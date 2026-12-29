@@ -182,6 +182,8 @@ and **Eject**, and with **Stop Reading** while a program waits for a file. See
 
 ## Windows
 
+With the Windows archive list focused, **Home** and **End** select the first and last visible records in the current view or column. **Page Up** and **Page Down** move by a screen with one row of overlap. Hold **Shift** to extend the selection. Text fields keep their editing keys.
+
 **Alt** or **F10** reveals the menu headings. Left and Right change groups. Down opens the current group, and Escape dismisses the active surface. The **More commands** button also includes the menu hierarchy, Settings, Activity and Find a command. Hiding or editing the toolbar keeps these commands available by keyboard. **Ctrl+,** opens Settings in the workspace. Its search is separate from the archive and Files searches.
 
 The Extract button prepares a review for the selection, filtered results or the whole archive. The arrow includes explicit scopes, available presets and pinned destinations. **Browse** changes the parent using the system folder picker. The action in the review pane applies to the displayed plan. See the [Windows route comparison](verification/windows-workspace.md).

@@ -283,6 +283,14 @@ public static class ArcForgeDesktop
         Thread.Sleep(60);
     }
 
+    public static void WheelAt(IntPtr hwnd, int x, int y, int ticks)
+    {
+        MovePointer(x, y);
+        RequirePointerWindow(hwnd, x, y, false);
+        var wheel = new MouseInput { Flags = 0x0800, Data = unchecked((uint)(120 * ticks)) };
+        Send(new[] { new Input { Type = 0, Data = new InputUnion { Mouse = wheel } } });
+    }
+
     // Click the primary button at a screen point that the window must own.
     public static void ClickAt(IntPtr hwnd, int x, int y) { ClickAt(hwnd, x, y, false); }
 
@@ -949,7 +957,7 @@ function Get-ContentsType([IntPtr]$Window) {
 
 $script:Keys = @{
     Backspace = 0x08; Tab = 0x09; Enter = 0x0D; Shift = 0x10; Control = 0x11; Alt = 0x12; CapsLock = 0x14; Escape = 0x1B
-    Space = 0x20; End = 0x23; Home = 0x24; Left = 0x25; Up = 0x26; Right = 0x27; Down = 0x28
+    Space = 0x20; PageUp = 0x21; PageDown = 0x22; End = 0x23; Home = 0x24; Left = 0x25; Up = 0x26; Right = 0x27; Down = 0x28
     Insert = 0x2D; Delete = 0x2E; Apostrophe = 0xDE; Comma = 0xBC
 }
 foreach ($number in 1..12) { $script:Keys["F$number"] = 0x6F + $number }

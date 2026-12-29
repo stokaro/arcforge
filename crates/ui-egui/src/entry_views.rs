@@ -649,20 +649,27 @@ impl ArchiveWorkspace {
         if modifiers.command || modifiers.ctrl || modifiers.alt {
             return;
         }
+        const ARROWS: &[Key] = &[
+            Key::ArrowUp,
+            Key::ArrowDown,
+            Key::ArrowLeft,
+            Key::ArrowRight,
+        ];
+        const PAGES: &[Key] = &[Key::Home, Key::End, Key::PageUp, Key::PageDown];
+        let paging = self.windows_workspace && self.archive_focus_holder(ui.ctx()).is_some();
         let Some(key) = ui.input_mut(|input| {
-            [
-                Key::ArrowUp,
-                Key::ArrowDown,
-                Key::ArrowLeft,
-                Key::ArrowRight,
-            ]
-            .into_iter()
-            .find(|key| keys::consume(input, modifiers, *key))
+            ARROWS
+                .iter()
+                .chain(if paging { PAGES } else { &[] })
+                .copied()
+                .find(|key| keys::consume(input, modifiers, *key))
         }) else {
             return;
         };
         let start = self.keyboard_row_index(&document);
-        let target = if let Some(index) = start {
+        let target = if PAGES.contains(&key) {
+            self.archive_page_target(start, key)
+        } else if let Some(index) = start {
             let target = self.arrow_target(&document, index, key, ui.ctx());
             // With no row beyond it, the keyboard row itself gets selected.
             if target.is_none()
@@ -700,6 +707,40 @@ impl ArchiveWorkspace {
             if !self.visible_rows.contains(&index) || self.applied_view_mode == ViewMode::Columns {
                 self.reveal_keyboard_row = Some(index);
             }
+        }
+    }
+
+    // Columns have separate scroll positions. Page keys stay in the current
+    // column, even when the adjoining folder contains more rows.
+    fn archive_page_target(&self, start: Option<usize>, key: Key) -> Option<usize> {
+        let column = start.and_then(|index| self.rows[index].column).or_else(|| {
+            self.rows
+                .last()?
+                .column
+                .map(|_| jobs::archive_columns(self.applied_folder.as_deref()).len() - 1)
+        });
+        let (first, last) = if let Some(column) = column {
+            let first = self.rows.partition_point(|row| row.column < Some(column));
+            let end = self.rows.partition_point(|row| row.column <= Some(column));
+            if first == end {
+                return None;
+            }
+            (first, end - 1)
+        } else {
+            (0, self.rows.len() - 1)
+        };
+        let index = start.unwrap_or(first);
+        let step = self
+            .marquee_lanes
+            .iter()
+            .find_map(|lane| lane.page_step(index))
+            .unwrap_or(1);
+        match key {
+            Key::Home => Some(first),
+            Key::End => Some(last),
+            Key::PageUp => Some(index.saturating_sub(step).max(first)),
+            Key::PageDown => Some(index.saturating_add(step).min(last)),
+            _ => None,
         }
     }
 

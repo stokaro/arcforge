@@ -26,7 +26,7 @@ $report = [ordered]@{
 
 function Measure-ArchiveWindow([string]$Name, [string]$Binary, [string]$Revision) {
     $portable = (New-Item -ItemType Directory -Path (Join-Path $fixture $Name)).FullName
-    @{ appearance = 'light'; window = @{ width = 1100; height = 700 } } |
+    @{ appearance = 'light'; window = @{ width = 940; height = 660 } } |
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $portable 'settings.json')
     $start = [Diagnostics.ProcessStartInfo]::new([IO.Path]::GetFullPath($Binary))
     $start.UseShellExecute = $false
@@ -35,6 +35,7 @@ function Measure-ArchiveWindow([string]$Name, [string]$Binary, [string]$Revision
     $sample = [ordered]@{ revision = $Revision; binary_sha256 = (Get-FileHash -LiteralPath $Binary).Hash }
     $report.runs[$Name] = $sample
     $timer = [Diagnostics.Stopwatch]::StartNew()
+    $window = [IntPtr]::Zero
     $app = [Diagnostics.Process]::Start($start)
     try {
         $window = Wait-For 'first visible record in Large.zip' {
@@ -49,20 +50,46 @@ function Measure-ArchiveWindow([string]$Name, [string]$Binary, [string]$Revision
         [ArcForgeDesktop]::MoveIntoView($window)
         [void][ArcForgeDesktop]::SetForegroundWindow($window)
         $null = Wait-For 'large window foreground' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window }
-        $null = Move-FocusToList $app.Id 'archive'
-        foreach ($step in @(@('End', 'Note 099999.txt'), @('Home', 'Note 000000.txt'))) {
+        $null = Select-ArchiveRow $app.Id 'Note 000000.txt'
+        $bounds = (Find-Row $window 'Note 000000.txt').Current.BoundingRectangle
+        $x = [int]($bounds.Left + $bounds.Width / 2)
+        $y = [int]($bounds.Top + 85)
+        # Compare the same native wheel input on both builds. The original
+        # build has no End/Home binding for archive contents.
+        foreach ($ticks in @(-8, 8)) {
             $timer.Restart()
-            Send-Chord $app.Id $step[0]
-            $null = Wait-For "visible selection at $($step[0])" { Test-Selected $window $step[1] } 45
-            $sample["$($step[0])_ms"] = $timer.ElapsedMilliseconds
-            Start-Sleep -Milliseconds 650
-            $sample["$($step[0])_pixels"] = [ArcForgeDesktop]::Capture($window, $app.Id, (Join-Path $Output "$Name-$($step[0]).png"))
+            [ArcForgeDesktop]::WheelAt($window, $x, $y, $ticks)
+            $null = Wait-For 'archive list scrolled' {
+                $first = Find-Row $window 'Note 000000.txt'
+                if ($ticks -lt 0) { -not $first -or -not (Test-Shown $first) } else { $first -and (Test-Shown $first) }
+            } 30
+            $key = if ($ticks -lt 0) { 'down' } else { 'up' }
+            $sample["wheel_${key}_ms"] = $timer.ElapsedMilliseconds
+            Start-Sleep -Milliseconds 700
+            [ArcForgeDesktop]::MovePointer(4, 4)
+            $sample["wheel_${key}_pixels"] = [ArcForgeDesktop]::Capture($window, $app.Id, (Join-Path $Output "$Name-$key.png"))
+        }
+        if ($Name -eq 'candidate') {
+            foreach ($step in @(@('End', 'Note 099999.txt'), @('Home', 'Note 000000.txt'))) {
+                $timer.Restart()
+                Send-Chord $app.Id $step[0]
+                $null = Wait-For "visible selection at $($step[0])" { Test-Selected $window $step[1] } 45
+                $sample["$($step[0])_ms"] = $timer.ElapsedMilliseconds
+                Start-Sleep -Milliseconds 650
+                $sample["$($step[0])_pixels"] = [ArcForgeDesktop]::Capture($window, $app.Id, (Join-Path $Output "$Name-$($step[0]).png"))
+            }
         }
         $app.Refresh()
         $sample.peak_working_set_bytes = $app.PeakWorkingSet64
         if ((Get-FileHash -LiteralPath $archive).Hash -cne $report.source_sha256) {
             throw 'Browsing changed the large fixture.'
         }
+    } catch {
+        if ($window -and -not $app.HasExited) {
+            $sample.focus = Describe-Element (Get-Focused $app.Id)
+            $sample.failure = [ArcForgeDesktop]::Capture($window, $app.Id, (Join-Path $Output "$Name-failure.png"))
+        }
+        throw
     } finally {
         if (-not $app.HasExited) { $app.Kill(); $null = $app.WaitForExit(5000) }
         $app.Dispose()

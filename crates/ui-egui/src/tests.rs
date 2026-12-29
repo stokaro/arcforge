@@ -14677,6 +14677,50 @@ fn archive_key(key: egui::Key, modifiers: egui::Modifiers) -> Vec<egui::Event> {
 }
 
 #[test]
+fn windows_page_keys_use_the_visible_archive_rows_and_respect_text_editing() {
+    use egui::{Key, Modifiers};
+    let fixture = Fixture::new(b"guide.txt");
+    let names: Vec<_> = (0..100).map(|i| format!("Note {i:03}.txt")).collect();
+    let entries: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"text".as_slice()))
+        .collect();
+    fs::write(&fixture.path, stored_zip_entries(&entries)).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    let size = egui::vec2(1100.0, 620.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let press = |workspace: &mut ArchiveWorkspace, frame, key, modifiers| {
+        native_workspace_frame_with(
+            &context,
+            workspace,
+            size,
+            frame,
+            archive_key(key, modifiers),
+            modifiers,
+        );
+        finish_job(workspace);
+    };
+    press(&mut workspace, 2, Key::End, Modifiers::NONE);
+    assert_eq!(workspace.selected, Some(99));
+    assert!(workspace.visible_rows.contains(&99));
+    press(&mut workspace, 3, Key::PageUp, Modifiers::NONE);
+    let above = workspace.selected.unwrap();
+    assert!((70..98).contains(&above));
+    press(&mut workspace, 4, Key::PageDown, Modifiers::SHIFT);
+    assert_eq!(workspace.selected, Some(99));
+    assert_eq!(workspace.selection_count(), 100 - above as usize);
+    press(&mut workspace, 5, Key::Home, Modifiers::NONE);
+    assert_eq!(workspace.selected, Some(0));
+    assert_eq!(workspace.selection_count(), 1);
+    assert!(workspace.visible_rows.contains(&0));
+    workspace.set_native_text_editing(true);
+    press(&mut workspace, 6, Key::End, Modifiers::NONE);
+    assert_eq!(workspace.selected, Some(0));
+}
+
+#[test]
 fn archive_arrows_move_between_rows_and_open_and_close_outline_folders() {
     let fixture = Fixture::new(b"guide.txt");
     fs::write(

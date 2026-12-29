@@ -634,9 +634,10 @@ try {
     Start-Sleep -Milliseconds 300
     $afterMenu = Describe-Element (Get-Focused $app.Id)
     Save-Frame $workspace '12-menu-closed'
-    if ($fileMenu -and (-not $afterMenu -or $afterMenu.control_type -ne 'Button' -or $afterMenu.name -cne 'File')) {
+    if ($fileMenu -and (-not $afterMenu -or -not (Test-RowName $afterMenu.name 'Guide.txt') -or
+        (Find-Typed $workspace 'File' ([System.Windows.Automation.ControlType]::Button)))) {
         $where = if ($afterMenu) { "$($afterMenu.control_type) $($afterMenu.name)" } else { 'no element' }
-        $report.problems.Add("Menu bar: after Down on File and Escape the focus is on $where, not on the heading File.")
+        $report.problems.Add("Menu bar: Escape did not hide the headings and return to Guide.txt. Focus reached $where.")
     }
     if (-not (Test-Selected $workspace 'Guide.txt')) { $report.problems.Add('Menu bar: Down on File moved the selection in the archive list.') }
     Add-Step 'menu bar' @('F10', 'Right', 'F10', 'F10', 'Left', 'UI Automation SetFocus on Go', 'F10', 'F10', 'Down', 'Escape') ([ordered]@{
@@ -801,11 +802,15 @@ try {
     }
     Move-PointerAside $workspace
     $null = Wait-For 'the tooltip closed over the list' { -not @(Find-NamesContaining $workspace $reason).Count }
+    Press 'F10'
+    $null = Wait-Heading 'File'
     $heading = (Find-Typed $workspace 'Help' ([System.Windows.Automation.ControlType]::Button)).Current.BoundingRectangle
     $off.highlights = @(
         (Get-HighlightAfter 'Help' @([int]($heading.Right + 20), [int]($heading.Y + $heading.Height / 2)))
         (Get-HighlightAfter 'Add files' @(($corner[0] + $report.frame_pixels[0] - 115), ($corner[1] + 16)))
     )
+    Press 'F10'
+    $null = Wait-FilesItem 'ArcForge replay' 'Collapsed'
     Move-PointerAside $workspace
     Start-Sleep -Milliseconds 800
     Add-Step 'folder that is not pinned' @('Left', 'Left', 'pointer over the four buttons, then straight to the title bar',

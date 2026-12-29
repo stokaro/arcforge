@@ -69,6 +69,14 @@ impl Lane {
         }
     }
 
+    /// The last painted viewport accounts for density, font scale and icon grids.
+    pub(super) fn page_step(&self, index: usize) -> Option<usize> {
+        self.entries.contains(&index).then(|| {
+            let rows = (self.viewport.height() / self.pitch).floor() as usize;
+            rows.saturating_sub(1).max(1) * self.columns
+        })
+    }
+
     fn rows(&self) -> usize {
         self.entries.len().div_ceil(self.columns)
     }
