@@ -2,7 +2,7 @@
 
 [Task #1200](https://github.com/stokaro/arcforge/issues/1200) · [Design source](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/README.md) · [Builds and reproduction steps](README.md) · [Regression scenarios](../../docs/verification/windows-workspace.md#regression-scenarios)
 
-Each ID opens the design and its transitions at the original design commit. 132 rows link to related application images. 2 more link to keyboard traces. 57 have no evidence linked here. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
+Each ID opens the design and its transitions at the original design commit. 133 rows link to related application images. 2 more link to keyboard traces. 56 have no evidence linked here. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
 
 ## A · Opening
 
@@ -207,7 +207,7 @@ Each ID opens the design and its transitions at the original design commit. 132 
 | [I04](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i04-manage-open-archive-folders) | Manage open archive folders | Open |
 | [I05](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i05-release-a-folder-and-keep-the-others) | Release a folder and keep the others | Open |
 | [I06](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i06-explain-when-the-folder-service-is-unavailable) | Explain when the folder service is unavailable | Open |
-| [I07](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i07-preview-an-archive-inside-explorer) | Preview an archive inside Explorer | Open |
+| [I07](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i07-preview-an-archive-inside-explorer) | Preview an archive inside Explorer | [Explorer preview tree expanded with the keyboard](explorer-preview-arm/23-keyboard-expanded.png) |
 | [I08](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i08-drag-an-entry-into-an-explorer-folder) | Drag an entry into an Explorer folder | [Second Explorer drop](explorer-arm64/explorer-after-second-drop.png) |
 | [I09](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i09-use-the-windows-10-frame) | Use the Windows 10 frame | Open |
 | [I10](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i10-give-the-inspector-its-own-view) | Give the Inspector its own view | Open |
