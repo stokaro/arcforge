@@ -191,6 +191,22 @@ approval and a simulated purchase on another device. The trial date
 appears once. Prices are local fixtures. The [account checks](../../appstore/review-notes.md)
 still require a signed build.
 
+### Declining an upgrade
+
+![Pro stays available after an upgrade request is declined](store-27/06-declined-upgrade-light.png)
+
+The [packaged purchase replay](https://github.com/stokaro/arcforge/actions/runs/52405672935/job/162119031069)
+ran on macOS 27.0.1 (26A434) ARM64 at 1024 × 768 and 1× in light appearance.
+The 720 × 544 capture includes the native title bar. The package used
+`108fa7d0e25e3ed4d808f39ac9068cc48b39ee73` (head `13b52b78b`).
+
+In the Xcode store, buy Pro and request its upgrade with Ask to Buy on.
+Quit, decline in the test host, verify the remaining purchase and relaunch.
+Pro alone shows Bought. The upgrade price, trial and Restore Purchases
+remain available. No waiting message or success notice covers the footer.
+The separate approval step also passed. The later cancellation step in
+this run showed an error and failed. This capture covers only the relaunch.
+
 ## Listing examples on macOS 26
 
 The [ArcForge](https://github.com/stokaro/arcforge/actions/runs/52397914820/job/162091684807)

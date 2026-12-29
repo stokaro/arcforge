@@ -200,17 +200,23 @@ the pair. The XCTest host checks a pending Ask to Buy request while the
 window stays at Pro. The app quits before the host declines the upgrade.
 Xcode 27.2 can report the same request as failed in StoreKitTest and as
 an active, verified purchase in StoreKit 2. The host waits up to ten
-seconds for the exact request to disappear or fail. It removes only a
-failed test record that is no longer pending, then verifies that Pro is the
+seconds for the exact request to disappear or lose its confirmation flag.
+macOS 15 can leave that record in the deferred state after decline. The
+host removes only a failed or deferred test record with the flag cleared.
+It refuses to remove a purchase, then verifies that Pro is the
 sole remaining purchase. ArcForge must reopen at Pro. A live decline still
 needs an Apple sandbox account. For a separate request, the replay clicks
 the same offer twice in one window and checks the informational response
 and outstanding request. Approval must dismiss that message and grant
 Ultimate in the open window. The local store also
 simulates a network failure so the app must keep Pro without offering
-stale prices. Canceling a purchase on a fresh account must leave Free
-active with no charge or error. The toolbar follows the trial without a
-restart.
+stale prices. On a fresh account the driver presses Cancel in the test
+store's own confirmation for ArcForge Pro. Free must stay active with no
+charge or error. The toolbar follows the trial without a restart.
+
+Scenes that require Ultimate wait for the test ledger and a verified,
+unrevoked grant for that product before launching the app. The separate
+host uses the same product-specific query as ArcForge.
 
 A small Xcode project opens the test store with the bundle ID of ArcForge. StoreKit
 then serves it to the packaged application as well. The products of App Store
