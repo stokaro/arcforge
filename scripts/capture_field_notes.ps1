@@ -84,7 +84,11 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
                 }
                 if ($Conflicts) {
                     if (-not (Find-Named $window '2 conflicts')) { return }
-                } elseif (-not (Find-Typed $window 'Extract' ([System.Windows.Automation.ControlType]::Button))) { return }
+                } else {
+                    $name = if ($Stage -eq 'more') { 'Continue…' } else { 'Extract' }
+                    $button = Find-Typed $window $name ([System.Windows.Automation.ControlType]::Button)
+                    if (-not (Test-Shown $button) -or -not $button.Current.IsEnabled) { return }
+                }
                 if (Find-NamesContaining $window '3 files · 7.6 MiB') { $visible }
             } 30
             Assert-Originals 3

@@ -729,37 +729,7 @@ impl ArchiveWorkspace {
                                 for warning in &plan.warnings {
                                     ui.label(warning);
                                 }
-                                if plan.paths.len() > 3
-                                    && ui
-                                        .link(if pane.show_all {
-                                            "Show fewer"
-                                        } else {
-                                            "Show all"
-                                        })
-                                        .clicked()
-                                {
-                                    pane.show_all = !pane.show_all;
-                                }
-                                if pane.show_all {
-                                    let row = ui.text_style_height(&egui::TextStyle::Body);
-                                    egui::ScrollArea::vertical()
-                                        .max_height(240.0)
-                                        .id_salt("all-paths")
-                                        .show_rows(ui, row, plan.paths.len(), |ui, range| {
-                                            for path in &plan.paths[range] {
-                                                ui.add(
-                                                    egui::Label::new(path)
-                                                        .truncate()
-                                                        .selectable(true),
-                                                )
-                                                .on_hover_text(path);
-                                            }
-                                        });
-                                } else {
-                                    for path in plan.paths.iter().take(3) {
-                                        ui.add(egui::Label::new(path).wrap().selectable(true));
-                                    }
-                                }
+                                show_paths(ui, &plan.paths, &mut pane.show_all);
                             }
                         }
                     }
@@ -873,5 +843,87 @@ impl ArchiveWorkspace {
         } else if start && self.confirmed_selection().is_some() {
             self.submit_extraction_form(ui.ctx());
         }
+    }
+}
+
+fn show_paths(ui: &mut egui::Ui, paths: &[String], show_all: &mut bool) {
+    const SAMPLE: usize = 3;
+    // A merge or conflict decision can disappear between two drafts.
+    // Once the sample shows everything there is no "Show fewer" control.
+    if paths.len() <= SAMPLE {
+        *show_all = false;
+    } else if ui
+        .link(if *show_all { "Show fewer" } else { "Show all" })
+        .clicked()
+    {
+        *show_all = !*show_all;
+    }
+    let visible = if *show_all {
+        paths.len()
+    } else {
+        SAMPLE.min(paths.len())
+    };
+    // Small plans use the Inspector's outer scroll area. Wrap the entire
+    // path so a long shared prefix never hides all the filenames.
+    if visible <= 12 {
+        for path in &paths[..visible] {
+            ui.add(egui::Label::new(path).wrap().selectable(true));
+        }
+    } else {
+        // Keep large plans virtualized, with horizontal access to the full
+        // text instead of making the filename available only on hover.
+        let row = ui.text_style_height(&egui::TextStyle::Body);
+        egui::ScrollArea::both()
+            .max_height(240.0)
+            .id_salt("all-paths")
+            .show_rows(ui, row, paths.len(), |ui, range| {
+                for path in &paths[range] {
+                    ui.add(egui::Label::new(path).extend().selectable(true))
+                        .on_hover_text(path);
+                }
+            });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::show_paths;
+
+    #[test]
+    fn expanding_four_paths_then_removing_the_merge_row_keeps_filenames_visible() {
+        let paths = [
+            "Illustrations · Merge",
+            "Illustrations/Alpine lake.png · Needs a decision",
+            "Illustrations/Blue hour.png · Needs a decision",
+            "Illustrations/First light.png",
+        ]
+        .map(|name| format!("C:/Users/Example/Documents/Projects/{name}"));
+        let context = egui::Context::default();
+        let mut expanded = true;
+        for items in [&paths[..], &paths[1..]] {
+            let mut frame = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(260., 500.),
+                    )),
+                    ..Default::default()
+                },
+                |ui| show_paths(ui, items, &mut expanded),
+            );
+            frame.textures_delta.clear();
+            let mut shown = 0;
+            for shape in frame.shapes {
+                if let egui::Shape::Text(text) = shape.shape
+                    && items.contains(&text.galley.job.text)
+                {
+                    assert!(!text.galley.elided, "{}", text.galley.job.text);
+                    assert!(text.galley.rows.len() > 1);
+                    shown += 1;
+                }
+            }
+            assert_eq!(shown, items.len());
+        }
+        assert!(!expanded);
     }
 }
