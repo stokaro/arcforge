@@ -4879,7 +4879,7 @@ func captureAppStorePurchases() throws {
     try choose("Buy ArcForge Pro")
     try shows("Thank you. You have ArcForge Pro.")
     try store("only \(pro)")
-    try store("current \(pro)")
+    try store("grants \(pro)")
     try require(!said("You already requested this purchase.") && said("Bought")
                 && button(upgradeButton) != nil && button("Buy ArcForge Pro") == nil,
                 "The canceled request blocked a retry in the same window")
@@ -4895,14 +4895,18 @@ func captureAppStorePurchases() throws {
     try store("clear")
 
     // A direct Ultimate purchase and a Pro upgrade use different products.
-    // Ask the Xcode store to count transactions before and after restoring.
+    // The test store can reuse the Pro transaction ID for Ultimate after
+    // a reset. Check all four products as well as the purchase ledger at
+    // each account change. Never retry a purchase or restore on failure.
     try store("only")
+    try store("grants")
     try restart()
     _ = try awaitState("The direct Ultimate price did not appear", timeout: 30) { button("Buy ArcForge Ultimate") }
     try require(button("Upgrade to ArcForge Ultimate") == nil, "A new account was offered the Pro upgrade")
     try choose("Buy ArcForge Ultimate")
     try shows("Thank you. You have ArcForge Ultimate.")
     try store("only com.stokaro.arcforge.ultimate")
+    try store("grants com.stokaro.arcforge.ultimate")
     try restart()
     try shows("Bought")
     try choose("Restore Purchases")
@@ -4913,9 +4917,7 @@ func captureAppStorePurchases() throws {
             || said("The App Store has no purchase") ? true : nil
     }
     try store("only com.stokaro.arcforge.ultimate")
-    if !said("Your purchases are restored.") {
-        try store("current com.stokaro.arcforge.ultimate")
-    }
+    try store("grants com.stokaro.arcforge.ultimate")
     try shows("Your purchases are restored.")
     try shows("Bought")
     try require(button("Buy ArcForge") == nil && button("Upgrade to ArcForge Ultimate") == nil
@@ -4926,6 +4928,8 @@ func captureAppStorePurchases() throws {
     // Also cover Apple's no-purchases test with an empty transaction list.
     quit()
     try store("clear")
+    try store("only")
+    try store("grants")
     try restart()
     _ = try awaitState("The trial was not offered on the empty account", timeout: 30) { button("Start 14-day Trial") }
     try choose("Restore Purchases")

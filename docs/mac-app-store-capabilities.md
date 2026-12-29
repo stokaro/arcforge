@@ -233,6 +233,15 @@ either empty history or one failed, unrefunded attempt for the same
 product, as observed on macOS 15. A live confirmation sheet still
 needs a sandbox tester. The toolbar follows the trial without a restart.
 
+The retry buys Pro in the same window. After that purchase, Xcode can
+reuse its transaction ID for a direct purchase of Ultimate on a reset
+account. The replay checks all four products twice against the expected
+account state after Pro, after clearing the account, before relaunching
+Ultimate, after restoring it and before testing an empty account again.
+The host also checks the purchase ledger separately. An unexpected first
+launch or restore still fails the replay. It never repeats a purchase or
+restore to get a passing result.
+
 Scenes that require Ultimate wait for the test ledger and a verified,
 unrevoked grant for that product before launching the app. The separate
 host uses the same product-specific query as ArcForge.
