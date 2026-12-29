@@ -1,0 +1,87 @@
+{
+  "product": {
+    "application_sha256": "fecc6e7e5d9e932e5f2b29ae3b6c93a9fb954975e147f8d1fc09bdf505a7dd11",
+    "driver_commit": "04eff7a74bb5e362064c906f044aa412717b5a93",
+    "product_commit": "04eff7a74bb5e362064c906f044aa412717b5a93"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.10251",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261213.244.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "original": "0BFA09E60D26C5B05D6A3601A469641319BB6F8128002768396027614ACE6263",
+  "sources": {
+    "North\\Field notes.zip": "0FA0A5EDF2A61A38B0473A36B8408778D34A96CBE8E014B75C5534FBC79A280D",
+    "Incomplete.zip": "4AE74EFC226D78165EDDFC819DDE49D2D9B26C454793351D401BC7553CCB37C1",
+    "South\\Field notes.zip": "958502B55299D5B240F0385A989169E324725531F6CC09BFCA4CDFFC072BDA14",
+    "Unknown.dat": "016771E9CE66A68D766A29F59813172A978ADDF3138C7B48D7B5AF30EF93AC40"
+  },
+  "frames": {
+    "log-start": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "log-result": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "log-before": {
+      "title": "Activity",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "log-cancel": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "log-after-cancel": {
+      "title": "Activity",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "log-confirm": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "log-after-confirm": {
+      "title": "Activity",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "clear log and confirm",
+  "extracted": "C240F7F1A507202AB218F4297C271CC992161B8EFE182F24FFC78B99F0E9E08F"
+}
