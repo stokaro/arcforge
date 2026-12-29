@@ -13,6 +13,10 @@ use super::Test;
 
 pub(crate) const TESTS: &[Test] = &[
     (
+        "files_search_fits_beside_refresh_without_losing_the_query",
+        files_search,
+    ),
+    (
         "the_file_menu_explains_unavailable_archive_folders",
         restricted_folders,
     ),
@@ -52,6 +56,50 @@ pub(crate) const TESTS: &[Test] = &[
 /// toolbar's Move menu has them; File > Move To… reaches every folder, and
 /// Settings has the Places page.
 const IN_THE_MOVE_MENU: [isize; 5] = [51, 52, 53, 54, 97];
+
+fn files_search(mtm: MainThreadMarker) {
+    use super::pictures;
+    use arcforge_platform_macos::NativeShell;
+    use objc2_app_kit::{NSAccessibility, NSAppearanceNameAqua, NSSearchField};
+    use objc2_foundation::NSString;
+    use raw_window_handle::WindowHandle;
+
+    // SAFETY: AppKit's appearance name is immutable on the main thread.
+    let window = pictures::owner(mtm, unsafe { NSAppearanceNameAqua });
+    // SAFETY: The owner retains this view until the shell is dropped.
+    let handle = unsafe { WindowHandle::borrow_raw(pictures::handle(&window)) };
+    let shell = NativeShell::attach_document(&handle, Edition::default(), false, || {}).unwrap();
+    // SAFETY: The retained window owns its frame view and the Files controls.
+    let frame = unsafe { window.contentView().unwrap().superview().unwrap() };
+    let field = frame
+        .subviews()
+        .iter()
+        .find_map(|view| view.downcast::<NSSearchField>().ok())
+        .expect("Files search");
+    let resize = |width| shell.update_files_controls(Some(([10., 80., width, 24.], "", true)));
+    resize(142.);
+    assert_eq!(field.frame().size.width, 107.);
+    assert_eq!(field.placeholderString().unwrap().to_string(), "Search");
+    assert!(window.makeFirstResponder(Some(&field)));
+    field.setStringValue(&NSString::from_str("guide"));
+    let editor = field.currentEditor().unwrap();
+    for (width, hint) in [(89., ""), (220., "Search Files"), (142., "Search")] {
+        resize(width);
+        assert_eq!(
+            field
+                .placeholderString()
+                .map(|s| s.to_string())
+                .unwrap_or_default(),
+            hint
+        );
+        assert_eq!(
+            field.accessibilityLabel().unwrap().to_string(),
+            "Search Files"
+        );
+        assert_eq!(field.stringValue().to_string(), "guide");
+        assert!(std::ptr::eq(&*editor, &*field.currentEditor().unwrap()));
+    }
+}
 
 fn document_menu(mtm: MainThreadMarker) {
     use super::pictures;

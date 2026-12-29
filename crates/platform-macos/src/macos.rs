@@ -2660,6 +2660,24 @@ enum PathSummary {
     Notice(&'static str),
 }
 
+const FILES_SEARCH: &str = "Search Files";
+const SHORT_SEARCH: &str = "Search";
+
+// Measure before installing the delegate. Reserve the native clear button
+// even while empty so editing and clearing never change the chosen hint.
+fn files_search_widths(mtm: MainThreadMarker) -> [f64; 2] {
+    let sample = NSSearchField::new(mtm);
+    sample.setFrameSize(NSSize::new(220., 24.));
+    sample.setStringValue(&NSString::from_str("x"));
+    let insets = sample.bounds().size.width - sample.searchTextBounds().size.width;
+    [FILES_SEARCH, SHORT_SEARCH].map(|text| {
+        let label = NSTextField::labelWithString(&NSString::from_str(text), mtm);
+        label.setFont(sample.font().as_deref());
+        label.sizeToFit();
+        (insets + label.frame().size.width).ceil()
+    })
+}
+
 struct SelectionLabel {
     field: Retained<NSTextField>,
     previous: RefCell<Option<PathSummary>>,
@@ -4256,6 +4274,7 @@ pub struct NativeShell {
     startup_buttons: [Retained<NSButton>; 2],
     previous_inspector_tab: Cell<u8>,
     files_search: Retained<NSSearchField>,
+    files_search_widths: [f64; 2],
     files_refresh: Retained<NSButton>,
     archive_path: Retained<NSControl>,
     path_selection: SelectionLabel,
@@ -4522,8 +4541,7 @@ impl NativeShell {
             ),
         ];
         let files_search = NSSearchField::new(mtm);
-        let search_label = NSString::from_str("Search Files");
-        files_search.setPlaceholderString(Some(&search_label));
+        let search_label = NSString::from_str(FILES_SEARCH);
         files_search.setSendsWholeSearchString(false);
         files_search.setSendsSearchStringImmediately(true);
         files_search.setHidden(true);
@@ -4743,6 +4761,7 @@ impl NativeShell {
             startup_buttons,
             previous_inspector_tab: Cell::new(0),
             files_search,
+            files_search_widths: files_search_widths(mtm),
             files_refresh,
             archive_path,
             path_selection,
@@ -4944,6 +4963,23 @@ impl NativeShell {
         } else {
             width
         };
+        if self.files_search.frame().size.width != search_width || self.files_search.isHidden() {
+            let [full, short] = self.files_search_widths;
+            let hint = if search_width >= full {
+                Some(FILES_SEARCH)
+            } else if search_width >= short {
+                Some(SHORT_SEARCH)
+            } else {
+                None
+            };
+            self.files_search
+                .setPlaceholderString(hint.map(NSString::from_str).as_deref());
+            self.files_search.setToolTip(
+                (search_width < full)
+                    .then(|| NSString::from_str(FILES_SEARCH))
+                    .as_deref(),
+            );
+        }
         self.place_over_workspace(
             &self.files_search,
             NSRect::new(NSPoint::new(x, bottom), NSSize::new(search_width, height)),

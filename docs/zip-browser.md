@@ -55,6 +55,9 @@ the new listing arrives.
 Hover over a folder to see whether its listing is incomplete, or how many
 archives it holds. Any other file opens through **Open**. On macOS, AppKit provides **Search Files**
 and the **Refresh Folder** button. Search Files filters the sidebar.
+As the sidebar narrows, the placeholder shortens to **Search** and then
+leaves just the magnifying glass. The tooltip and VoiceOver still identify
+the field as **Search Files**. Resizing keeps the query and keyboard focus.
 The directory scan starts its time budget after the folder opens and its
 first read returns, so time spent answering a system access prompt does
 not exhaust the budget.
