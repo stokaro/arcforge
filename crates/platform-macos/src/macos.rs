@@ -3756,6 +3756,8 @@ struct DocumentMenus {
     launch_frame: NSRect,
     // The owner's frame and display during a full-screen preview.
     preview_return: Cell<Option<(NSRect, NSRect)>>,
+    // A move or resize began at the intermediate Space transition frame.
+    possible_launch_reset: Cell<bool>,
     late_return: Cell<Option<(NSRect, NSRect, std::time::Instant)>>,
     menu: Retained<NSMenu>,
     windows: Retained<NSMenu>,
@@ -3763,9 +3765,25 @@ struct DocumentMenus {
 }
 
 impl DocumentMenus {
-    fn forget_frame(&self) {
+    fn geometry_will_change(&self, phase: &str) {
+        // On a Space change AppKit can signal either a move or a live
+        // resize with the inactive owner already at its launch origin
+        // but still at its chosen size. Defer the decision until exit.
+        if let Some((frame, display)) = self.preview_return.get()
+            && let Some(window) = self.document.load()
+            && !window.isKeyWindow()
+            && window.frame().origin == self.launch_frame.origin
+            && window.frame().size == frame.size
+            && window
+                .screen()
+                .is_some_and(|screen| screen.frame() == display)
+        {
+            self.possible_launch_reset.set(true);
+            self.trace_preview(phase);
+            return;
+        }
         if self.preview_return.get().is_some() || self.late_return.get().is_some() {
-            self.trace_preview("move or live resize");
+            self.trace_preview(phase);
         }
         self.preview_return.set(None);
         self.late_return.set(None);
@@ -3796,6 +3814,13 @@ impl DocumentMenus {
         let Some(window) = self.document.load() else {
             return;
         };
+        // A gesture at the same origin that ended at a different size
+        // belongs to the user. Only reverse the exact automatic reset.
+        if self.possible_launch_reset.replace(false)
+            && (window.isKeyWindow() || window.frame() != self.launch_frame)
+        {
+            return;
+        }
         if window.inLiveResize()
             || window.isMiniaturized()
             || window.styleMask().contains(NSWindowStyleMask::FullScreen)
@@ -3873,6 +3898,7 @@ define_class!(
         #[unsafe(method(previewWillEnterFullScreen:))]
         fn remember_document(&self, _notification: &NSNotification) {
             self.ivars().late_return.set(None);
+            self.ivars().possible_launch_reset.set(false);
             let frame = self.ivars().document.load().and_then(|window| {
                 if window.inLiveResize() || window.isMiniaturized()
                     || window.styleMask().contains(NSWindowStyleMask::FullScreen)
@@ -3898,27 +3924,13 @@ define_class!(
         // SAFETY: Only the owner's NSWindowWillMoveNotification.
         #[unsafe(method(documentWillMove:))]
         fn will_move(&self, _notification: &NSNotification) {
-            // Returning from a full-screen preview can move the inactive
-            // document to its launch origin before resetting its size.
-            // AppKit sends WillMove *after* that first step. Never treat a
-            // live resize or a move of the active owner as a Space change.
-            if let Some((frame, display)) = self.ivars().preview_return.get()
-                && let Some(window) = self.ivars().document.load()
-                && !window.isKeyWindow() && !window.inLiveResize()
-                && window.frame().origin == self.ivars().launch_frame.origin
-                && window.frame().size == frame.size
-                && window.screen().is_some_and(|screen| screen.frame() == display)
-            {
-                self.ivars().trace_preview("Space moved inactive owner");
-                return;
-            }
-            self.ivars().forget_frame();
+            self.ivars().geometry_will_change("move");
         }
 
         // SAFETY: Observes the document's live resize notification.
         #[unsafe(method(documentWillResize:))]
-        fn forget_frame(&self, _notification: &NSNotification) {
-            self.ivars().forget_frame();
+        fn will_resize(&self, _notification: &NSNotification) {
+            self.ivars().geometry_will_change("live resize");
         }
     }
 );
@@ -4482,6 +4494,7 @@ impl NativeShell {
             document: Weak::new(&window),
             launch_frame: window.frame(),
             preview_return: Cell::new(None),
+            possible_launch_reset: Cell::new(false),
             late_return: Cell::new(None),
             menu,
             windows,

@@ -165,9 +165,10 @@ the native windows, motion preference and keyboard in both appearances.
   also posts AppKit notifications to two different windows. Only the
   preview can restore its owner, and a user resize cancels restoration.
   The test also applies the launch frame after the exit notification and
-  repeats it with a live resize. Replay the move of an inactive owner
-  to its launch origin before the automatic resize. Only the automatic
-  change should revert.
+  repeats it with a live resize. With the inactive owner at its launch
+  origin and still at its chosen size, replay both move and resize
+  notifications. Only a return to the exact launch frame should revert.
+  A different size chosen at the same origin must stick.
   Inspect the owner frame before, during and immediately after full
   screen in the keyboard report. When the window is absent from the
   accessibility tree in another Space, compare the `Preview frame`

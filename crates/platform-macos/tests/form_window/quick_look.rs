@@ -71,6 +71,25 @@ fn full_screen_owner(mtm: MainThreadMarker) {
     root.setFrame_display(launch, false);
     notify(leave, &preview);
     assert_eq!(root.frame(), original);
+    // On the hosted Mac the move to launch origin is followed by a
+    // resize notification before the owner takes on its launch size.
+    // SAFETY: AppKit provides this immutable name on the main thread.
+    let resizing = unsafe { objc2_app_kit::NSWindowWillStartLiveResizeNotification };
+    notify(enter, &preview);
+    root.setFrameOrigin(launch.origin);
+    notify(resizing, &root);
+    root.setFrame_display(launch, false);
+    notify(leave, &preview);
+    assert_eq!(root.frame(), original);
+    // An actual resize to a different size at that origin must stick.
+    notify(enter, &preview);
+    root.setFrameOrigin(launch.origin);
+    notify(resizing, &root);
+    root.setContentSize(NSSize::new(740.0, 460.0));
+    let resized = root.frame();
+    notify(leave, &preview);
+    assert_eq!(root.frame(), resized);
+    root.setFrame_display(original, false);
     // A move to a different position still belongs to the user.
     notify(enter, &preview);
     notify(moving, &root);
