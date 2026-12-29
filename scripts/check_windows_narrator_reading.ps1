@@ -175,15 +175,22 @@ try {
             }
             Send-Chord $AppId 'Insert+Tab'
             Start-Sleep -Milliseconds 2200
-            Send-Chord $AppId 'Insert+Alt+X'
-            $recap = Read-Recap
-            $report.speech[$SceneName] = $recap
-            if (-not $recap.recap_window) { throw "Missing Speech recap at $SceneName." }
-            # Return to the same window, including an owned review, before
-            # continuing with the next key. Do not set focus to a UIA control.
-            $script:target = $owner
-            Clear-NarratorWindows
-            $script:target = [IntPtr]::Zero
+            # A recap window can exist but fail to serve any text through
+            # UI Automation. Reopen just that window once in this case.
+            # Never repeat an archive action or replace nonempty speech.
+            for ($read = 1; $read -le 2; $read++) {
+                Send-Chord $AppId 'Insert+Alt+X'
+                $recap = Read-Recap
+                $recap.attempts = $read
+                $report.speech[$SceneName] = $recap
+                # Return to the same window, including an owned review,
+                # without setting focus on an individual control.
+                $script:target = $owner
+                Clear-NarratorWindows
+                $script:target = [IntPtr]::Zero
+                if ($recap.recap_window -and $recap.text.Count) { return }
+            }
+            throw "Narrator exposed no Speech recap text at $SceneName."
         }
         Save-FieldNotesWorkspace $Application $Output -ObserveSpeech $observe
         $report.stage = 'check spoken names, scope, conflict, result and edited archive'
