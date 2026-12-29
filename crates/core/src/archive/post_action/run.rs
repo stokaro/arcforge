@@ -555,8 +555,14 @@ impl PostActions {
                 self.report.steps[at].sources = sources;
             }
             PostActionStep::Reveal => {
-                let shown: Vec<PathBuf> = match self.prepared.operation {
-                    PostActionOperation::Extract => vec![self.prepared.result.clone()],
+                let shown: Vec<PathBuf> = match (&self.prepared.operation, &self.evidence) {
+                    (PostActionOperation::Extract, _) => vec![self.prepared.result.clone()],
+                    #[cfg(target_os = "macos")]
+                    (PostActionOperation::Create, Evidence::Written(written)) => written
+                        .iter()
+                        .flat_map(WrittenArchive::published_files)
+                        .cloned()
+                        .collect(),
                     _ => self
                         .archives
                         .iter()

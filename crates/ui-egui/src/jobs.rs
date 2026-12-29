@@ -2831,7 +2831,7 @@ pub(super) fn execute(
                         &mut |sample| progress(JobProgress::CreationBatch(sample)),
                     )?;
                     if let Some(after) = after {
-                        after.wrote_each(&created.archives, encryption, &request.cancel);
+                        after.wrote_each(&created, options, encryption, &request.cancel);
                     }
                     return Ok(Completed::CreatedBatch(created));
                 }
@@ -2840,7 +2840,7 @@ pub(super) fn execute(
                 .as_ref()
                 .map(|after| after.before_one(inputs, destination))
                 .transpose()?;
-            let created = arcforge_core::archive::create_and_open_archive(
+            let mut created = arcforge_core::archive::create_and_open_archive(
                 inputs,
                 destination,
                 options,
@@ -2852,12 +2852,7 @@ pub(super) fn execute(
             let path = created.report.file_to_open(destination).to_path_buf();
             // A published archive stays published even if a late cancel
             // arrives while preparing its first view.
-            let view = match &created.snapshot {
-                Ok(snapshot) => {
-                    prepare_clean_view(snapshot.clone(), *mode).map_err(NotOpened::from)
-                }
-                Err(reason) => Err(reason.clone()),
-            };
+            let view = prepare_created_view(&mut created, *mode, &request.cancel);
             if let Some(after) = after {
                 after.wrote(&created.report, created.snapshot, destination, encryption);
             }
@@ -3775,7 +3770,7 @@ pub(super) fn execute(
             // Publication won the race against any late cancel. Always report
             // the committed copy, even if preparing its display should fail.
             let path = saved.snapshot.path().to_path_buf();
-            let view = prepare_clean_view(saved.snapshot, *mode);
+            let view = prepare_clean_view(saved.snapshot, *mode, &CancellationToken::new());
             return Ok(Completed::Saved {
                 report: saved.report,
                 nested: false,
@@ -4241,13 +4236,33 @@ fn document_limits(document: &PreparedDocument) -> ExtractionLimits {
     limits
 }
 
+fn prepare_created_view(
+    created: &mut arcforge_core::archive::CreatedFiles,
+    mode: ViewMode,
+    cancel: &CancellationToken,
+) -> Result<(Arc<PreparedDocument>, Vec<ViewRow>), NotOpened> {
+    let snapshot = created.snapshot.clone()?;
+    if cfg!(target_os = "macos") && !created.report.volumes.is_empty() {
+        // A set has a separate, cancelable Opening phase. Keep the report
+        // of the committed files, but do not give follow-up actions a
+        // successful snapshot if the user stopped before seeing its rows.
+        let view = prepare_clean_view(snapshot, mode, cancel);
+        if cancel.is_cancelled() || matches!(view, Err(ArchiveError::Cancelled)) {
+            created.snapshot = Err(NotOpened::Canceled);
+            return Err(NotOpened::Canceled);
+        }
+        return view.map_err(NotOpened::from);
+    }
+    prepare_clean_view(snapshot, mode, &CancellationToken::new()).map_err(NotOpened::from)
+}
+
 fn prepare_clean_view(
     snapshot: ArchiveSnapshot,
     mode: ViewMode,
+    cancel: &CancellationToken,
 ) -> Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError> {
-    let cancel = CancellationToken::new();
-    let document = Arc::new(PreparedDocument::new(snapshot, &cancel)?);
-    let rows = document.view_rows("", None, mode, &BTreeSet::new(), &cancel)?;
+    let document = Arc::new(PreparedDocument::new(snapshot, cancel)?);
+    let rows = document.view_rows("", None, mode, &BTreeSet::new(), cancel)?;
     Ok((document, rows))
 }
 
@@ -4302,6 +4317,53 @@ fn prepare(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn stopping_after_reading_a_set_also_suppresses_its_follow_up_actions() {
+        use arcforge_core::archive::{
+            CreateCompression, VolumeKind, VolumeOptions, create_and_open_archive,
+            plan_new_archive_inputs,
+        };
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("photo.raw");
+        std::fs::write(&file, [42; 100_000]).unwrap();
+        let token = CancellationToken::new();
+        let inputs =
+            plan_new_archive_inputs(std::slice::from_ref(&file), &InputLimits::default(), &token)
+                .unwrap();
+        let options = CreateOptions {
+            compression: CreateCompression::Stored,
+            volumes: Some(VolumeOptions {
+                size: 65_536,
+                kind: VolumeKind::Native,
+            }),
+            ..CreateOptions::default()
+        };
+        let mut created = create_and_open_archive(
+            &inputs,
+            &folder.path().join("Field.zip"),
+            &options,
+            None,
+            &StreamLimits::user_started(),
+            &token,
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(created.report.volumes.len(), 2);
+        assert!(created.snapshot.is_ok());
+        let (_, rows) = prepare_created_view(&mut created, ViewMode::List, &token).unwrap();
+        assert_eq!(rows.len(), 1);
+        token.cancel();
+        assert!(matches!(
+            prepare_created_view(&mut created, ViewMode::List, &token),
+            Err(NotOpened::Canceled)
+        ));
+        // FollowUp::wrote receives this value separately from the view.
+        assert!(matches!(created.snapshot, Err(NotOpened::Canceled)));
+        assert!(created.report.volumes.iter().all(|path| path.is_file()));
+        assert_eq!(std::fs::read(file).unwrap(), vec![42; 100_000]);
+    }
 
     fn request(number: u64) -> Request {
         Request {

@@ -16,7 +16,7 @@
 //
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 // Run it only on a disposable hosted runner: it drives the real desktop.
 
 import AppKit
@@ -1315,14 +1315,15 @@ func pressFormButton(_ title: String, on form: AXUIElement) throws {
     }
     keyLog.append("AXPress (\(title))")
     let response = AXUIElementPerformAction(button, "AXPress" as CFString)
-    if title == "Review Outputs…" && (response == .cannotComplete || response == .invalidUIElement) {
+    if ["Show All…", "Review Outputs…"].contains(title) && (response == .cannotComplete || response == .invalidUIElement) {
         // The native conflict sheet can disappear before AXPress replies.
         // Never repeat the press. Prove the transition, then the caller
         // checks every choice and its resulting path in that sheet.
         keyLog.append("AXPress reply \(response.rawValue), verifying output sheet")
         _ = try awaitState("The review did not advance after AXPress (\(response.rawValue))") {
+            let next = title == "Show All…" ? "Review Conflicts…" : "Extract"
             guard sheet(withButton: [title]) == nil,
-                  let review = sheet(withButton: ["Extract"]), buttons(review).contains("Back"),
+                  let review = sheet(withButton: [next]), buttons(review).contains("Back"),
                   formText(review).contains("Review Extraction Paths") else { return nil as Bool? }
             return true
         }
@@ -1589,6 +1590,154 @@ func checkWorkspaceSave() throws {
         try require(try Data(contentsOf: source) == changed, "The other editor's source changed")
         report["tested_entries"] = count
         return ["verified": count]
+    }
+}
+
+struct FinderItem {
+    let urls: Set<URL>
+    let labels: Set<String>
+}
+
+// A Finder row without an AXURL must have an unambiguous file name.
+// Map a hidden extension using the directory contents, not the expected
+// selection. Every selected row has to account for exactly one file.
+func observedBatchFiles(_ selected: [FinderItem], in folder: URL, contents: [String]) -> [String]? {
+    var files = Set<String>()
+    for item in selected {
+        let file: String
+        if let url = item.urls.first {
+            guard item.urls.count == 1, url.deletingLastPathComponent().resolvingSymlinksInPath().path ==
+                    folder.resolvingSymlinksInPath().path else { return nil }
+            file = url.lastPathComponent
+        } else {
+            let matches = contents.filter { name in
+                let stem = folder.appendingPathComponent(name).deletingPathExtension().lastPathComponent
+                return item.labels.contains { label in
+                    label == name || label == stem || label.hasPrefix(name + ", ") || label.hasPrefix(stem + ", ")
+                }
+            }
+            guard matches.count == 1 else { return nil }
+            file = matches[0]
+        }
+        guard files.insert(file).inserted else { return nil }
+    }
+    return files.sorted()
+}
+
+// Read Finder's native selection without asking Finder to change it.
+func finderBatchSelection(_ folder: URL, outputs: [URL]) -> (CGRect, [String])? {
+    guard let front = NSWorkspace.shared.frontmostApplication, front.bundleIdentifier == "com.apple.finder"
+    else { return nil }
+    let finder = AXUIElementCreateApplication(front.processIdentifier)
+    guard let window = children(finder, "AXWindows").first(where: { label($0) == folder.lastPathComponent }),
+          let rect = bounds(window),
+          let contents = try? FileManager.default.contentsOfDirectory(atPath: folder.path)
+    else { return nil }
+    for list in descendants(window, limit: 1500) {
+        let rows = children(list, "AXSelectedRows")
+        let selection = rows.isEmpty ? children(list, "AXSelectedChildren") : rows
+        guard selection.count == outputs.count else { continue }
+        let items = selection.map { row in
+            let nodes = descendants(row, limit: 80)
+            let urls = Set(nodes.compactMap { attribute($0, "AXURL") as? URL })
+            let labels = Set(nodes.flatMap { item in
+                ["AXTitle", "AXDescription", "AXValue"].compactMap { attribute(item, $0) as? String }
+            })
+            return FinderItem(urls: urls, labels: labels)
+        }
+        if let observed = observedBatchFiles(items, in: folder, contents: contents),
+           observed == outputs.map(\.lastPathComponent).sorted() {
+            return (rect, observed)
+        }
+    }
+    return nil
+}
+
+func checkWorkspaceBatch() throws {
+    let source = try startFieldNotes(range: true)
+    let original = try Data(contentsOf: source)
+    let folder = fixtures.appendingPathComponent("Field exports", isDirectory: true)
+    let names = ["Rain.txt", "Route.csv"]
+    let outputs = names.map { folder.appendingPathComponent($0 + " (1).zip") }
+    func panel(_ titles: Set<String>) -> AXUIElement? {
+        let stack = sheets()
+        let nested = stack.flatMap { children($0, "AXSheets") }
+        return (nested + stack + children(appElement, "AXWindows")).first {
+            !Set(buttons($0)).isDisjoint(with: titles)
+        }
+    }
+    func each(_ form: AXUIElement) -> AXUIElement? {
+        descendants(form).first { text($0, "AXRole") == "AXCheckBox" && label($0) == "One archive for each item" }
+    }
+    try step("F20 choose two inputs and one archive for each") {
+        try key(45, .maskCommand, name: "Command-N")
+        for (index, name) in names.enumerated() {
+            let form = try awaitState("New Archive did not offer Add Files") { panel(["Add Files…"]) }
+            try pressFormButton("Add Files…", on: form)
+            _ = try awaitState("Missing the system file panel") { panel(["Choose", "Open"]) }
+            pause(0.4)
+            _ = try goTo(folder.appendingPathComponent(name).path, name: name, then: "select \(name)")
+            try key(Key.returnKey, name: "Return (add \(name))")
+            let expected = index == 0 ? "1 file, " : "2 files, "
+            _ = try awaitState("New Archive did not accept \(name)") {
+                guard let form = panel(["Create"]), descendants(form).contains(where: { item in
+                    ["AXDescription", "AXTitle", "AXValue"].contains { text(item, $0)?.contains(expected) == true }
+                }) else { return nil as Bool? }
+                return true
+            }
+        }
+        let short = try awaitState("Missing New Archive") { panel(["More Options"]) }
+        capture("F01", frame: bounds(short))
+        try pressFormButton("More Options", on: short)
+        for _ in 0..<5 {
+            let form = try awaitState("Missing the next assistant page") { panel(["Continue"]) }
+            try pressFormButton("Continue", on: form)
+            pause(0.35)
+        }
+        let box = try awaitState("Missing One archive for each item") { panel(["Create"]).flatMap(each) }
+        try require(AXUIElementPerformAction(box, "AXPress" as CFString) == .success, "Could not choose separate outputs")
+        let ready = try awaitState("The separate batch is not ready") {
+            guard let form = panel(["Create"]), let box = each(form),
+                  (attribute(box, "AXValue") as? NSNumber)?.boolValue == true else { return nil as AXUIElement? }
+            return form
+        }
+        capture("F20", frame: bounds(ready))
+        try pressFormButton("Create", on: ready)
+        return ["inputs": names]
+    }
+    try step("F21 use both free names without replacing the existing files") {
+        let alert = try awaitState("Missing the two taken names") { panel(["Use Free Names"]) }
+        let rows = formText(alert).joined(separator: "\n")
+        try require(names.allSatisfy { rows.contains($0 + ".zip") }, "The alert omitted a taken name")
+        try require(outputs.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) }, "Output appeared before consent")
+        capture("F21", frame: bounds(alert))
+        try pressFormButton("Use Free Names", on: alert)
+        return ["kept": names.map { $0 + ".zip" }]
+    }
+    try step("F24 show both completed ZIP files in Finder and retain the selection") {
+        let result = try awaitState("The batch did not report both created files", timeout: 40) {
+            guard let form = panel(["Show in Finder"]), outputs.allSatisfy({ file in
+                formText(form).contains { $0.contains(file.lastPathComponent) }
+            }) else { return nil as AXUIElement? }
+            return form
+        }
+        capture("F24", frame: bounds(result))
+        try pressFormButton("Show in Finder", on: result)
+        let (rect, observed) = try awaitState("Finder did not select exactly the two batch outputs") {
+            finderBatchSelection(folder, outputs: outputs)
+        }
+        capture("F24-finder", frame: rect)
+        report["finder_selected"] = observed
+        _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+        _ = try awaitState("The original document or its selection changed") {
+            guard let document = archiveWindow() else { return nil as Bool? }
+            return archiveHasKeyboard() && sheets().isEmpty && windowTitle().contains(source.lastPathComponent)
+                && ["Alpine lake.png", "Blue hour.png", "First light.png"].allSatisfy(isSelected)
+                && children(document).contains(where: { label($0)?.hasPrefix("3 selected · ") == true }) ? true : nil
+        }
+        try require(try Data(contentsOf: source) == original, "Creating the batch changed the original ZIP")
+        capture("F24-return")
+        return ["selection_retained": true]
     }
 }
 
@@ -1879,9 +2028,11 @@ func checkWorkspace(_ appearance: String) throws {
     report["untouched"] = true
 }
 
-if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-save"].contains(auditTool) {
+if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-save", "--workspace-batch"].contains(auditTool) {
     do {
-        if auditTool == "--workspace-save" {
+        if auditTool == "--workspace-batch" {
+            try checkWorkspaceBatch()
+        } else if auditTool == "--workspace-save" {
             try checkWorkspaceSave()
         } else if auditTool == "--workspace-extract" || auditTool == "--workspace-cancel" {
             try checkWorkspaceExtraction(cancel: auditTool == "--workspace-cancel")

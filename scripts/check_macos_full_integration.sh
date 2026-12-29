@@ -182,6 +182,22 @@ check_save() (
   python3 -B scripts/macos_workspace.py saved "$run/Archive fixtures"
 )
 
+check_batch() (
+  set -e
+  local run="$output/workspace-batch"
+  isolate_recovery
+  mkdir "$run"
+  python3 -B scripts/macos_workspace.py prepare "$run/Archive fixtures"
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-batch "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == []
+    and .finder_selected == ["Rain.txt (1).zip", "Route.csv (1).zip"]
+    and .steps[-1].detail.selection_retained
+    and (["F01", "F20", "F21", "F24", "F24-finder", "F24-return"] - .frames == [])
+  ' "$run/replay.json"
+  python3 -B scripts/macos_workspace.py batch "$run/Archive fixtures"
+)
+
 # Preserve each failing status and still gather independent evidence.
 failed=0
 check_result() {
@@ -214,5 +230,7 @@ check_extraction extract false completed
 check_result "$?" "Extract the reviewed files"
 check_save
 check_result "$?" "Save As after revalidating the staged rename"
+check_batch
+check_result "$?" "New Archive batch and Finder selection"
 set -e
 exit "$failed"

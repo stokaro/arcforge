@@ -15,6 +15,8 @@ mod contents;
 mod draft;
 mod kinds;
 mod look;
+#[cfg(target_os = "macos")]
+pub(super) mod macos_results;
 mod order;
 mod pages;
 mod parts;
@@ -127,6 +129,18 @@ struct BatchResult {
     warning: bool,
     /// The one new archive, which is there and not open.
     reveal: Option<PathBuf>,
+    #[cfg(target_os = "macos")]
+    selection: Vec<PathBuf>,
+}
+
+impl BatchResult {
+    fn can_reveal(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if !self.selection.is_empty() {
+            return true;
+        }
+        self.reveal.is_some()
+    }
 }
 
 /// `text` in Windows sentence case: every word after the first that is
@@ -1056,14 +1070,14 @@ impl NewArchive {
                     let _ = write!(detail, "\n\n{rows}");
                 }
                 let mut actions = Vec::new();
-                if result.reveal.is_some() {
+                if result.can_reveal() {
                     let key = if cfg!(windows) { 'l' } else { 'F' };
                     actions.push((super::open_failure::reveal_label().to_owned(), key));
                 }
                 if pages > 1 {
                     let _ = write!(detail, "\n\nPage {} of {pages}", self.batch_page + 1);
                     let (label, key) = if self.batch_page + 1 == pages {
-                        ("First Page", 'F')
+                        ("First Page", if result.can_reveal() { 'P' } else { 'F' })
                     } else {
                         ("Next Page", 'N')
                     };
@@ -1752,6 +1766,22 @@ impl ArchiveWorkspace {
         let Some(creation) = &mut self.new_archive else {
             return;
         };
+        #[cfg(target_os = "macos")]
+        if matches!(answer, NativeAlertAnswer::Action(0))
+            && let Some(result) = &mut creation.batch_result
+            && !result.selection.is_empty()
+        {
+            let files = std::mem::take(&mut result.selection);
+            self.new_archive = None;
+            if let Some(desktop) = self.help.desktop.clone() {
+                self.on_helper_thread("arcforge-reveal", context, move || {
+                    desktop.reveal_files(&files).map_err(|error| {
+                        format!("The saved files could not be shown in Finder. {error}")
+                    })
+                });
+            }
+            return;
+        }
         let reveal = creation.batch_result.as_mut().map(|it| it.reveal.take());
         if let Some(path) = reveal.flatten() {
             self.new_archive = None;
@@ -2240,17 +2270,10 @@ impl ArchiveWorkspace {
         self.error = None;
         self.show_creation_batch_result(
             batch.output,
-            batch
-                .archives
-                .into_iter()
-                .map(|report| report.destination)
-                .collect(),
+            batch.archives,
+            batch.destination_verified,
             message,
-            flush_failed
-                || !batch.destination_verified
-                || !links.is_empty()
-                || left_out.is_some()
-                || changed.is_some(),
+            flush_failed || !links.is_empty() || left_out.is_some() || changed.is_some(),
         );
     }
 
@@ -2290,24 +2313,31 @@ impl ArchiveWorkspace {
         }
         self.status = status;
         self.error = Some(reason);
-        self.show_creation_batch_result(
-            output,
-            published
-                .into_iter()
-                .map(|report| report.destination)
-                .collect(),
-            message,
-            true,
-        );
+        self.show_creation_batch_result(output, published, destination_verified, message, true);
     }
 
     fn show_creation_batch_result(
         &mut self,
         output: BatchOutput,
-        paths: Vec<String>,
+        reports: Vec<CreateReport>,
+        destination_verified: bool,
         message: String,
         warning: bool,
     ) {
+        #[cfg(target_os = "macos")]
+        let (paths, selection) = macos_results::saved_files(
+            self.new_archive
+                .as_ref()
+                .and_then(|creation| creation.order.as_ref()),
+            reports,
+            destination_verified && self.help.desktop.is_some(),
+            self.error.is_some(),
+        );
+        #[cfg(not(target_os = "macos"))]
+        let paths = reports
+            .into_iter()
+            .map(|report| report.destination)
+            .collect();
         self.new_archive = Some(NewArchive {
             stage: Stage::BatchResult,
             batch_result: Some(BatchResult {
@@ -2317,8 +2347,10 @@ impl ArchiveWorkspace {
                 }),
                 paths,
                 message,
-                warning,
+                warning: warning || !destination_verified,
                 reveal: None,
+                #[cfg(target_os = "macos")]
+                selection,
             }),
             ..NewArchive::default()
         });
@@ -2326,7 +2358,13 @@ impl ArchiveWorkspace {
 
     /// The new archive has its name, and was not opened after that. `moves`
     /// says that its files were to go away then.
-    fn show_unopened_archive(&mut self, path: &Path, reason: &NotOpened, moves: bool) {
+    fn show_unopened_archive(
+        &mut self,
+        path: &Path,
+        reason: &NotOpened,
+        moves: bool,
+        #[cfg(target_os = "macos")] report: &CreateReport,
+    ) {
         let mut message = match reason {
             NotOpened::Failed(error) => format!(
                 "It could not be opened. {}",
@@ -2338,15 +2376,31 @@ impl ArchiveWorkspace {
         if moves && !matches!(reason, NotOpened::Failed(_)) {
             message.push_str(" The packed files stay where they are.");
         }
+        let result = BatchResult {
+            title: format!("“{}” was created.", super::archive_label(path)),
+            paths: Vec::new(),
+            message,
+            warning: matches!(reason, NotOpened::Failed(_)),
+            reveal: self.help.desktop.is_some().then(|| path.to_path_buf()),
+            #[cfg(target_os = "macos")]
+            selection: Vec::new(),
+        };
+        #[cfg(target_os = "macos")]
+        let mut result = result;
+        #[cfg(target_os = "macos")]
+        if report.volumes.len() > 1 || !report.recovery_volumes.is_empty() {
+            let files = macos_results::all_parts(report, path);
+            result.paths = files
+                .iter()
+                .map(|file| file.display().to_string())
+                .collect();
+            if result.reveal.take().is_some() {
+                result.selection = files;
+            }
+        }
         self.new_archive = Some(NewArchive {
             stage: Stage::BatchResult,
-            batch_result: Some(BatchResult {
-                title: format!("“{}” was created.", super::archive_label(path)),
-                paths: Vec::new(),
-                message,
-                warning: matches!(reason, NotOpened::Failed(_)),
-                reveal: self.help.desktop.is_some().then(|| path.to_path_buf()),
-            }),
+            batch_result: Some(result),
             ..NewArchive::default()
         });
     }
@@ -2396,7 +2450,13 @@ impl ArchiveWorkspace {
             Err(reason) => {
                 let order = creation.and_then(|creation| creation.order);
                 let moves = order.is_some_and(|it| it.after.sources != SourceAction::Keep);
-                self.show_unopened_archive(path, &reason, moves);
+                self.show_unopened_archive(
+                    path,
+                    &reason,
+                    moves,
+                    #[cfg(target_os = "macos")]
+                    &report,
+                );
             }
             Ok(_) => {}
         }

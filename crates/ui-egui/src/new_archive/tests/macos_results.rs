@@ -1,0 +1,249 @@
+use super::*;
+use arcforge_core::archive::{
+    CancellationToken, StreamLimits, create_and_open_archive, create_archive_batch,
+};
+
+fn parts(each: bool, desktop: Arc<Shows>) -> Window {
+    let mut window = Window::new();
+    window.workspace.set_desktop(desktop);
+    window.write("photo.raw", &[42; 100_000]);
+    window.write("notes.txt", b"meeting");
+    window
+        .workspace
+        .dispatch_command(WorkspaceCommand::NewArchive, &window.context);
+    window.send(FormEvent::Files(
+        ["photo.raw", "notes.txt"]
+            .map(|file| window.path(file))
+            .to_vec(),
+    ));
+    window.settle();
+    if each {
+        window.toggle(Step::Save, key::EACH, true);
+    }
+    window.choose(Step::Compression, key::LEVEL, "No compression");
+    window.choose(Step::Parts, key::PARTS, "Several parts");
+    window.settle();
+    window.choose(Step::Parts, key::PART_SIZE, "Another size");
+    window.text(Step::Parts, key::OWN_SIZE, "64 KiB");
+    if each {
+        window.choose(Step::Parts, key::CUT, "Numbered files (.zip.001)");
+    }
+    window
+}
+
+fn check_selection(window: &mut Window, desktop: &Shows, expected: &[PathBuf]) {
+    let asked = window.asked().last().cloned().unwrap();
+    assert!(
+        asked.labels.iter().any(|label| label == "Show in Finder"),
+        "{asked:?}"
+    );
+    window.answer("Show in Finder");
+    assert!(window.workspace.new_archive.is_none());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while desktop.0.lock().unwrap().is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Finder did not receive any files"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let mut expected = expected.to_vec();
+    expected.sort();
+    let mut selected = desktop.0.lock().unwrap().clone();
+    selected.sort();
+    assert_eq!(selected, expected);
+    assert!(selected.iter().all(|file| file.is_file()));
+}
+
+#[test]
+fn canceling_open_reveals_both_saved_parts_and_keeps_inputs() {
+    let desktop = Arc::new(Shows::default());
+    let mut window = parts(false, desktop.clone());
+    let creation = window.workspace.new_archive.as_mut().unwrap();
+    creation.draft.after.sources = SourceAction::Trash;
+    let mut order = creation.order().unwrap();
+    order.options.volumes = Some(VolumeOptions {
+        kind: VolumeKind::Native,
+        size: 65_536,
+    });
+    let CreationPlan::Combined(inputs) = &order.inputs else {
+        panic!("one archive")
+    };
+    let folder = order.folder().to_owned();
+    let path = folder.join("Field notes.zip");
+    let cancel = CancellationToken::new();
+    let created = create_and_open_archive(
+        inputs,
+        &path,
+        &order.options,
+        None,
+        &StreamLimits::user_started(),
+        &cancel,
+        &mut |at| {
+            if at.phase == CreatePhase::Opening {
+                cancel.cancel();
+            }
+        },
+    )
+    .unwrap();
+    assert!(matches!(created.snapshot, Err(NotOpened::Canceled)));
+    creation.order = Some(order);
+    creation.stage = Stage::Writing;
+    let files = [folder.join("Field notes.z01"), path.clone()];
+    assert_eq!(created.report.volumes, files);
+    window.workspace.creation_finished(
+        created.report,
+        &path,
+        ViewMode::List,
+        Err(NotOpened::Canceled),
+    );
+    window.settle();
+    let question = window.asked().last().cloned().unwrap();
+    assert!(
+        question
+            .detail
+            .contains("The packed files stay where they are.")
+    );
+    assert!(question.detail.contains("Field notes.z01"), "{question:?}");
+    check_selection(&mut window, &desktop, &files);
+    assert_eq!(
+        std::fs::read(window.path("photo.raw")).unwrap(),
+        vec![42; 100_000]
+    );
+    assert_eq!(std::fs::read(window.path("notes.txt")).unwrap(), b"meeting");
+}
+
+#[test]
+fn a_batch_reveals_every_part_of_every_output() {
+    let desktop = Arc::new(Shows::default());
+    let mut window = parts(true, desktop.clone());
+    window.create();
+    let expected = [
+        "photo.raw.zip.001",
+        "photo.raw.zip.002",
+        "notes.txt.zip.001",
+    ]
+    .map(|n| window.path(n));
+    let asked = window.asked().last().cloned().unwrap();
+    assert!(asked.detail.contains("photo.raw.zip.002"), "{asked:?}");
+    check_selection(&mut window, &desktop, &expected);
+}
+
+#[test]
+fn a_mismatched_list_of_parts_cannot_offer_a_finder_selection() {
+    let window = parts(true, Arc::new(Shows::default()));
+    let order = window.creation().order().unwrap();
+    let CreationPlan::Separate(plan) = &order.inputs else {
+        panic!("a batch")
+    };
+    let batch = create_archive_batch(
+        plan,
+        order.folder(),
+        &order.options,
+        &StreamLimits::user_started(),
+        &CancellationToken::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    for mismatch in ["sibling", "absent", "recovery"] {
+        let mut reports = batch.archives.clone();
+        let report = reports.iter_mut().find(|r| r.volumes.len() == 2).unwrap();
+        match mismatch {
+            "sibling" => report.volumes[1] = window.path("other.zip"),
+            "absent" => report.volumes.clear(),
+            _ => report.recovery_volumes.push(window.path("other.rev")),
+        }
+        let (rows, selection) =
+            super::super::macos_results::saved_files(Some(&order), reports, true, false);
+        assert!(!rows.is_empty());
+        assert!(selection.is_empty(), "{mismatch}");
+    }
+}
+
+#[test]
+fn paging_the_report_does_not_limit_the_selection_or_launch_finder() {
+    let desktop = Arc::new(Shows::default());
+    let names = ["a", "b", "c", "d", "e", "f", "g"];
+    let mut window = Window::open(&names);
+    window.workspace.set_desktop(desktop.clone());
+    window.toggle(Step::Save, key::EACH, true);
+    window.create();
+    window.answer("Next Page");
+    assert!(
+        window
+            .asked()
+            .last()
+            .unwrap()
+            .detail
+            .contains("Page 2 of 2")
+    );
+    assert!(desktop.0.lock().unwrap().is_empty());
+    let expected = names.map(|n| window.path(&format!("{n}.zip")));
+    check_selection(&mut window, &desktop, &expected);
+}
+
+#[test]
+fn partial_result_identifies_the_remaining_inputs_and_only_reveals_verified_outputs() {
+    for verified in [true, false] {
+        let desktop = Arc::new(Shows::default());
+        let mut window = Window::open(&["one.txt", "two.txt", "three.txt"]);
+        window.workspace.set_desktop(desktop.clone());
+        window.toggle(Step::Save, key::EACH, true);
+        let creation = window.workspace.new_archive.as_mut().unwrap();
+        let order = creation.order().unwrap();
+        let CreationPlan::Separate(plan) = &order.inputs else {
+            panic!("a batch")
+        };
+        let names: Vec<_> = plan
+            .archives()
+            .iter()
+            .map(|p| p.inputs.single_file().unwrap().to_owned())
+            .collect();
+        let cancel = CancellationToken::new();
+        let error = create_archive_batch(
+            plan,
+            order.folder(),
+            &order.options,
+            &StreamLimits::user_started(),
+            &cancel,
+            &mut |progress| {
+                if progress.archive == 2 {
+                    cancel.cancel();
+                }
+            },
+        )
+        .unwrap_err();
+        let ArchiveError::CreateBatchIncomplete {
+            published, cause, ..
+        } = error
+        else {
+            panic!("{error}")
+        };
+        assert_eq!(published.len(), 1);
+        let expected = order
+            .folder()
+            .join(plan.archives()[0].filename.as_ref().unwrap());
+        creation.order = Some(order);
+        creation.stage = Stage::Writing;
+        window
+            .workspace
+            .creation_batch_stopped(published, verified, &cause);
+        window.settle();
+        let asked = window.asked().last().cloned().unwrap();
+        for path in &names[1..] {
+            assert!(
+                asked
+                    .detail
+                    .contains(path.file_name().unwrap().to_str().unwrap()),
+                "{asked:?}"
+            );
+        }
+        if verified {
+            check_selection(&mut window, &desktop, &[expected]);
+        } else {
+            assert!(!asked.labels.iter().any(|label| label == "Show in Finder"));
+            window.answer("");
+            assert!(desktop.0.lock().unwrap().is_empty());
+        }
+    }
+}

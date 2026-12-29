@@ -291,13 +291,33 @@ impl Prepared<'_> {
         self.after.leave(self.actions.after_writing(vec![written]));
     }
 
-    /// `reports` are those of the archives, in the order of their inputs.
+    /// Only reopen a batch whose files still belong to its destination.
     pub fn wrote_each(
         self,
-        reports: &[CreateReport],
+        batch: &arcforge_core::archive::CreatedArchiveBatch,
+        options: &arcforge_core::archive::CreateOptions,
         encryption: Option<&NewArchiveEncryption>,
         cancel: &CancellationToken,
     ) {
+        let reports = &batch.archives;
+        #[cfg(not(target_os = "macos"))]
+        let _ = options;
+        #[cfg(target_os = "macos")]
+        if !batch.destination_verified
+            || self
+                .inputs
+                .iter()
+                .zip(reports)
+                .any(|((destination, _), report)| {
+                    !super::new_archive::macos_results::matches_output(options, destination, report)
+                })
+        {
+            self.after.leave(
+                self.actions
+                    .without_result("the saved files could no longer be verified"),
+            );
+            return;
+        }
         let actions = match WrittenArchive::open_batch(self.inputs, reports, encryption, cancel) {
             Some(archives) => self.actions.after_writing(archives),
             None => self.actions.without_result("not every archive was written"),

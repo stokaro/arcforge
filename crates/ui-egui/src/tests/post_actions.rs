@@ -439,6 +439,73 @@ fn changes_made_while_the_archive_moved_stay_in_the_window() {
     assert_eq!(document.snapshot.entries.len(), 1);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn finder_after_a_batch_requires_the_verified_folder_and_selects_every_part() {
+    use crate::preset_use::FollowUp;
+    use arcforge_core::archive::{
+        BatchOutput, CreateCompression, VolumeKind, VolumeOptions, create_archive_batch,
+        plan_create_batch,
+    };
+    for verified in [false, true] {
+        let folder = tempfile::tempdir().unwrap();
+        let input = folder.path().join("photo.raw");
+        fs::write(&input, [19; 100_000]).unwrap();
+        let output = folder.path().join("out");
+        fs::create_dir(&output).unwrap();
+        let desktop = FakeDesktop::new(folder.path());
+        let host = Arc::new(Host(desktop.clone()));
+        let order = FollowUp::new(
+            PostActionPlan {
+                reveal: true,
+                ..PostActionPlan::default()
+            },
+            host.clone(),
+            vec![input.clone()],
+        );
+        let token = CancellationToken::new();
+        let plan = plan_create_batch(
+            std::slice::from_ref(&input),
+            BatchOutput::Zip,
+            None,
+            &InputLimits::default(),
+            &token,
+        )
+        .unwrap();
+        let options = CreateOptions {
+            compression: CreateCompression::Stored,
+            volumes: Some(VolumeOptions {
+                size: 65_536,
+                kind: VolumeKind::Native,
+            }),
+            ..CreateOptions::default()
+        };
+        let prepared = order.before_each(&plan, &output).unwrap();
+        let mut batch =
+            create_archive_batch(&plan, &output, &options, &limits(), &token, &mut |_| {}).unwrap();
+        assert_eq!(batch.archives[0].volumes.len(), 2);
+        if !verified {
+            fs::rename(&output, folder.path().join("moved")).unwrap();
+            fs::create_dir(&output).unwrap();
+            for path in &batch.archives[0].volumes {
+                fs::write(path, b"unrelated file").unwrap();
+            }
+        }
+        batch.destination_verified = verified;
+        prepared.wrote_each(&batch, &options, None, &token);
+        let mut actions = order.take().unwrap();
+        actions.run(&*host, &token, &mut |_| {});
+        let asked = desktop.asked.lock().unwrap();
+        if verified {
+            assert_eq!(asked.revealed, batch.archives[0].volumes);
+        } else {
+            assert!(asked.revealed.is_empty(), "{:?}", asked.revealed);
+            assert!(actions.retryable().is_empty());
+        }
+        assert_eq!(fs::read(input).unwrap(), vec![19; 100_000]);
+    }
+}
+
 #[test]
 fn try_again_repeats_only_what_failed() {
     let fixture = Fixture::new(b"entry.txt");

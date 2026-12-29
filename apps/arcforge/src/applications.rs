@@ -360,6 +360,11 @@ pub(crate) fn bind_desktop_window(
     target_os = "freebsd"
 ))]
 impl arcforge_ui_egui::Desktop for Desktop {
+    #[cfg(target_os = "macos")]
+    fn reveal_files(&self, files: &[std::path::PathBuf]) -> Result<(), String> {
+        arcforge_platform_macos::reveal_files(files)
+    }
+
     fn reveal(&self, path: &std::path::Path) -> Result<(), String> {
         #[cfg(target_os = "macos")]
         return arcforge_platform_macos::reveal(path);

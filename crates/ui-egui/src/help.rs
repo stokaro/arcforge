@@ -111,6 +111,14 @@ pub trait Desktop: Send + Sync {
     /// Show `path` selected in the platform's file manager. Called off the
     /// event loop.
     fn reveal(&self, path: &Path) -> Result<(), String>;
+    /// Ask Finder to select one published set in a single request.
+    #[cfg(target_os = "macos")]
+    fn reveal_files(&self, files: &[PathBuf]) -> Result<(), String> {
+        match files {
+            [file] => self.reveal(file),
+            _ => Err("This desktop cannot select several files together.".into()),
+        }
+    }
     /// The operating system's name and version, such as "macOS 26.1",
     /// without the computer's or the user's name.
     fn system(&self) -> String;

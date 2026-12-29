@@ -6310,6 +6310,29 @@ impl Drop for NativeShell {
     }
 }
 
+/// Ask Finder to select the entire set together. Called on a worker.
+pub fn reveal_files(files: &[std::path::PathBuf]) -> Result<(), String> {
+    use objc2_foundation::NSURL;
+    if files.is_empty() {
+        return Err("There are no files to show.".into());
+    }
+    if let [file] = files {
+        return crate::reveal(file);
+    }
+    objc2::rc::autoreleasepool(|_| {
+        let urls = files
+            .iter()
+            .map(|file| {
+                std::fs::symlink_metadata(file).map_err(|error| error.to_string())?;
+                NSURL::from_file_path(file).ok_or_else(|| "The path is not a file URL.".to_owned())
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        NSWorkspace::sharedWorkspace()
+            .activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&urls));
+        Ok(())
+    })
+}
+
 /// See [`crate::trash`].
 pub(crate) fn trash(path: &std::path::Path) -> Result<(), String> {
     use objc2_foundation::{NSFileManager, NSURL};

@@ -117,3 +117,34 @@ both 780 × 572 Light preview windows keep the document below the controls.
 a 120 MiB middle page. [Note.rtf](formatted-rtf.png) preserves the red
 heading and italic text. The replay checked Hex and the return to formatted
 content, resizing and cleanup. A separate relaunch checked the saved viewer.
+
+## Editing an archive changed by another writer
+
+[The packaged run](https://github.com/stokaro/arcforge/actions/runs/52426635218)
+used `28c962eee1fd71d80717617ab8d2a1e456ac743a` with the native AppKit
+shell and Metal on two hosted Macs. These original 1× frames include
+the title bar and sheets. The Light windows measure 944 × 628 on
+[Apple silicon](https://github.com/stokaro/arcforge/actions/runs/52426635218/artifacts/18106694794)
+with macOS 26.7.3 (25G342) at 1024 × 768 and 1174 × 700 on
+[Intel](https://github.com/stokaro/arcforge/actions/runs/52426635218/artifacts/18107518128)
+with macOS 15.8.3 (24H241) at 1920 × 1080.
+
+Run the [packaged workflow](../../scripts/check_macos_full_integration.sh)
+on a disposable Mac with the workspace checks enabled. The
+`--workspace-save` pass creates a fresh Field notes.zip using the
+[fixture generator](../../scripts/macos_workspace.py).
+
+| Step | Evidence |
+| --- | --- |
+| [G03](G03.png) and [G04](G04.png) | Press Return on Alpine lake.png, rename it to Braies.png and show only staged changes. The path and count agree with the highlighted row. |
+| [G05](G05.png) | Undo the rename. The highlighted row returns to Alpine lake.png. The inspector still asks for a selection after both the edit and Undo. |
+| [G07](G07.png) and [Intel](G07-intel.png) | Redo, append a member outside ArcForge and press Command-S. The bar explains why Save stopped. The staged name stays visible. |
+| [G07 Revert](G07-revert.png) | Choose Reopen and cancel the attached confirmation. Preserve the other writer's ZIP before restoring the fixture and using Save As. |
+| [H01](H01.png) and [Intel](H01-intel.png) | Reopen Revised.zip and press Command-T. Both alerts report 89 intact entries. The independent ZIP comparison also passed. |
+
+[D01 on Intel](D01-dark-intel.png) shows the separate Dark keyboard
+pass with Reduce Motion. After returning from full screen, extend the
+selection with Shift-Down twice. The 900 × 580 window shows three
+thumbnails and a matching total. The table leaves little space for
+the last column. This frame predates the pane sizing change. The same
+full-screen return failed on Apple silicon in this run.

@@ -16,6 +16,22 @@ class WorkspaceTest(unittest.TestCase):
         self.root = Path(directory.name) / "run"
         workspace.prepare(self.root)
 
+    def test_batch_checks_the_two_new_archives_and_the_files_already_there(self):
+        directory = self.root / "Field exports"
+        for name in ["Rain.txt", "Route.csv"]:
+            with ZipFile(directory / f"{name} (1).zip", "x") as archive:
+                archive.write(directory / name, name)
+        workspace.check_batch(self.root)
+        with ZipFile(directory / "Rain.txt (1).zip", "w") as archive:
+            archive.writestr("Rain.txt", b"wrong bytes")
+        with self.assertRaises(ValueError):
+            workspace.check_batch(self.root)
+        with ZipFile(directory / "Rain.txt (1).zip", "w") as archive:
+            archive.write(directory / "Rain.txt", "Rain.txt")
+        (directory / "Route.csv.zip").write_bytes(b"overwritten")
+        with self.assertRaises(ValueError):
+            workspace.check_batch(self.root)
+
     def test_preview_documents_match_the_complete_stored_members(self):
         path = self.root / "documents"
         workspace.documents(path)

@@ -66,8 +66,16 @@ def documents(root):
             archive.write(member, member.name)
 
 
+BATCH = {"Rain.txt": b"Brief showers.\n", "Route.csv": b"day,distance\n1,14\n"}
+
+
 def prepare(root):
     root.mkdir()
+    exports = root / "Field exports"
+    exports.mkdir()
+    for name, data in BATCH.items():
+        (exports / name).write_bytes(data)
+        (exports / f"{name}.zip").write_bytes(b"Keep this file.\n" + data)
     original = notes()
     (root / SOURCE).write_bytes(original)
     with ZipFile(root / "Delivery.zip", "x") as archive:
@@ -150,9 +158,23 @@ def check_save(root):
         raise ValueError("Save As did not preserve the reviewed members and rename")
 
 
+def check_batch(root):
+    directory = root / "Field exports"
+    expected = {name + suffix for name in BATCH for suffix in ("", ".zip", " (1).zip")}
+    if {file.name for file in directory.iterdir() if file.name != ".DS_Store"} != expected:
+        raise ValueError("Unexpected batch output names or temporary files")
+    if (root / SOURCE).read_bytes() != notes():
+        raise ValueError("New Archive changed the open document")
+    for name, data in BATCH.items():
+        if (directory / name).read_bytes() != data or (directory / f"{name}.zip").read_bytes() != b"Keep this file.\n" + data:
+            raise ValueError(f"Creating a batch changed {name} or an existing file")
+        if members(directory / f"{name} (1).zip") != {name: data}:
+            raise ValueError(f"The new ZIP has the wrong contents for {name}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("step", choices=("prepare", "documents", "before", "canceled", "completed", "written", "saved"))
+    parser.add_argument("step", choices=("prepare", "documents", "before", "canceled", "completed", "written", "saved", "batch"))
     parser.add_argument("root", type=Path)
     args = parser.parse_args()
     if args.step == "prepare":
@@ -161,6 +183,8 @@ def main():
         documents(args.root)
     elif args.step == "saved":
         check_save(args.root)
+    elif args.step == "batch":
+        check_batch(args.root)
     else:
         check_projects(args.root, args.step)
 
