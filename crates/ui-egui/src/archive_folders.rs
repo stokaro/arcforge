@@ -134,6 +134,7 @@ enum Outcome {
 }
 
 struct Pending {
+    opening_archive: bool,
     generation: u64,
     reply: Receiver<Result<Outcome, String>>,
     progress: Arc<Mutex<Option<(u64, u64)>>>,
@@ -390,6 +391,7 @@ impl ArchiveWorkspace {
             command,
             WorkspaceCommand::OpenAsFolder | WorkspaceCommand::OpenMountedFolder(_)
         );
+        let opening_archive = opening.is_some();
         let cancel = opens.then(CancellationToken::new);
         let token = cancel.clone();
         let progress = Arc::new(Mutex::new(None));
@@ -512,6 +514,7 @@ impl ArchiveWorkspace {
         }
         self.archive_folders.listing = None;
         self.archive_folders.pending = Some(Pending {
+            opening_archive,
             generation: self.generation,
             reply,
             progress,
@@ -568,6 +571,7 @@ impl ArchiveWorkspace {
             Err(TryRecvError::Disconnected) => Err("The archive folder worker stopped.".into()),
             Ok(result) => result,
         };
+        let opening_archive = job.opening_archive;
         let canceled = job
             .cancel
             .as_ref()
@@ -604,8 +608,22 @@ impl ArchiveWorkspace {
             Ok(Outcome::RetryPassword) => self.status = "Opening the folder was canceled.".into(),
             Err(_) if canceled => self.status = "Opening the folder was canceled.".into(),
             Err(message) => {
-                self.error = Some(message);
                 self.status = "The archive folder operation could not be completed.".into();
+                // Reopening an existing mount can refer to a different
+                // archive. Only offer the document that requested a new view.
+                if opening_archive
+                    && self.windows_workspace
+                    && self.native_alerts.is_some()
+                    && self.can_open_extraction(crate::ExtractionScope::All)
+                {
+                    self.archive_folders.consent =
+                        Some(Consent::extract_instead(self.generation, message));
+                    if let Some(context) = &self.repaint {
+                        context.request_repaint();
+                    }
+                } else {
+                    self.error = Some(message);
+                }
             }
         }
     }
