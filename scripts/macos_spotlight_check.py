@@ -8,8 +8,9 @@ indexing off (`sudo mdutil -i on /System/Volumes/Data` turns it on):
 
     python3 -B scripts/macos_spotlight_check.py path/to/ArcForge.app
 
-For the Free download, pass --creator path/to/full/afc to make the 7z
-and RAR fixtures. The importer always comes from the app under test.
+For the Free download, pass --creator path/to/full/afc to make and
+check fixtures including 7z and RAR. The importer always comes from
+the app under test.
 
 It installs the importer the way Install Spotlight Importer… does: it copies
 the app's Contents/PlugIns/ArcForgeSpotlight.mdimporter to ~/Library/Spotlight
@@ -30,6 +31,8 @@ everything it created, the importer included, even when a check fails.
 """
 
 import argparse
+import csv
+import io
 import json
 from pathlib import Path
 import platform
@@ -48,6 +51,28 @@ WAIT = 600
 
 def run(*args, stdin=None, check=True):
     return subprocess.run([str(arg) for arg in args], input=stdin, capture_output=True, text=True, check=check)
+
+
+def check_large_fixtures(cli, compact, long_paths, long_folder, token):
+    """Prove both archives are readable and refusal is a memory limit.
+
+    A missing search hit alone cannot distinguish a bad fixture from a
+    header over budget. The foreground listing has different accounting
+    from the preview reader, so use Spotlight itself for the positive hit.
+    """
+    expected = {f"{index:05}" for index in range(20_000)} | {f"{token}-last.txt"}
+    for path, folder in [(compact, "Many"), (long_paths, long_folder)]:
+        listing = run(cli, "list", path, "--csv", "--max-memory-bytes", 16 * 1024 * 1024)
+        paths = [row["path"] for row in csv.DictReader(io.StringIO(listing.stdout)) if row["kind"] == "file"]
+        if len(paths) != len(expected) or set(paths) != {f"{folder}/{name}" for name in expected}:
+            raise AssertionError(f"{path.name}: expected all 20,001 files under {folder}")
+    budget = 2 * 1024 * 1024
+    result = run(cli, "list", long_paths, "--json", "--max-memory-bytes", budget, check=False)
+    if result.returncode != 4:
+        raise AssertionError(f"{long_paths.name}: expected a memory refusal, got exit {result.returncode}")
+    failure = json.loads(result.stderr)["data"]["open_failure"]
+    if failure["kind"] != "memory_needed" or failure["limit"]["bytes"] != budget or failure["needed"] <= budget:
+        raise AssertionError(f"Unexpected 7z listing failure: {failure}")
 
 
 def search(folder, text):
@@ -107,7 +132,7 @@ def registered(bundle):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("app", type=Path, help="a packaged ArcForge.app with the importer")
-    parser.add_argument("--creator", type=Path, help="Full afc used only to create fixtures for the Free package")
+    parser.add_argument("--creator", type=Path, help="Full afc used only to prepare and check the Free package's fixtures")
     parser.add_argument("--open-result", type=Path, metavar="DRIVER",
                         help="also open a search match with the compiled Finder driver in a disposable Mac VM")
     parser.add_argument("--wait", type=int, default=600, help="seconds to wait for each index change (default 600)")
@@ -175,6 +200,7 @@ def main():
         over = source / "Long folder name to exceed the background metadata allowance for the compressed file listing"
         many.rename(over)
         make("over-budget.7z", [over.name], "--format", "7z")
+        check_large_fixtures(cli, archives / "large.7z", archives / "over-budget.7z", over.name, token)
         make("names-encrypted.7z", ["Reports"], "--format", "7z", "--encrypt-names", password="secret\n")
         make("content-encrypted.7z", ["Reports"], "--format", "7z", password="secret\n")
         damaged = (archives / "plain.7z").read_bytes()
