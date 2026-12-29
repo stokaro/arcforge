@@ -88,10 +88,25 @@ function Get-FilesTree([string]$Scene, [object[]]$Elements, [IntPtr]$Window) {
     if (-not $items.Count) { $report.problems.Add("${Scene}: the Files tree has no items.") }
     $selected = @($items | Where-Object { $_.PSObject.Properties['selected'] -and $_.selected })
     if ($selected.Count -ne 1) { $report.problems.Add("${Scene}: $($selected.Count) Files items are selected.") }
-    $notice = @($Elements | Where-Object { $_.framework_id -eq 'AccessKit' -and $_.name -ceq 'No archives' })
-    if ($notice.Count -ne 1 -or $notice[0].control_type -ne 'Text' -or @($notice[0].patterns) -contains 'Invoke' -or
-        $notice[0].keyboard_focusable) {
-        $report.problems.Add("${Scene}: the notice No archives is not one plain text: $($notice | ForEach-Object { "$($_.control_type) [$(@($_.patterns) -join ' ')]" }).")
+    # Downloads starts expanded. Clicking Desktop in the focus test opens
+    # another empty location. Each empty parent gets its own static notice.
+    $notices = @{}
+    $parent = $null
+    foreach ($child in $children) {
+        if ($child.control_type -eq 'TreeItem') { $parent = $child; continue }
+        if ($child.name -cne 'No archives') { continue }
+        if (-not $parent -or $parent.expand_state -ne 'Expanded' -or
+            $child.control_type -ne 'Text' -or @($child.patterns) -contains 'Invoke' -or $child.keyboard_focusable) {
+            $report.problems.Add("${Scene}: No archives must be static text under an expanded folder.")
+            continue
+        }
+        if ($notices.ContainsKey($parent.name)) { $report.problems.Add("${Scene}: duplicate notice under $($parent.name).") }
+        $notices[$parent.name] = $true
+    }
+    foreach ($folder in $items) {
+        if ($folder.expand_state -eq 'Expanded' -and -not $notices.ContainsKey($folder.name)) {
+            $report.problems.Add("${Scene}: missing No archives under $($folder.name).")
+        }
     }
     [ordered]@{ control_type = 'Tree'; patterns = $Elements[$named[0]].patterns; items = $sets
         children = @($children | ForEach-Object {
@@ -129,7 +144,28 @@ function Audit-Window([string]$Scene, [IntPtr]$Window, [string]$Note) {
     })
     # The element that takes the focus also holds the rows, so the main
     # window has exactly one of that name (#703).
-    if ($Window -eq $workspace -and $named.Count -ne 1) {
+    $settingsPage = $Scene -ceq '03-settings'
+    if ($settingsPage) {
+        # The Settings page replaces the archive workspace in the same HWND.
+        if ($named.Count -or @($elements | Where-Object { $_.name -ceq 'Files' -and $_.control_type -eq 'Tree' }).Count) {
+            $report.problems.Add("${Scene}: hidden archive or Files tree exposed on the Settings page.")
+        }
+        foreach ($expected in @(@('Edit', 'Find a setting', 'Value'), @('Button', 'Back to archive', 'Invoke'))) {
+            $controls = @($elements | Where-Object {
+                $_.name -ceq $expected[1] -and $_.control_type -eq $expected[0] -and $_.keyboard_focusable -and
+                    @($_.patterns) -contains $expected[2]
+            })
+            if ($controls.Count -ne 1) { $report.problems.Add("${Scene}: expected one keyboard-accessible $($expected[1]).") }
+        }
+        $pages = @($elements | Where-Object { $_.control_type -eq 'TabItem' -and $_.keyboard_focusable -and
+            @($_.patterns) -contains 'SelectionItem' })
+        $expectedPages = @('General', 'Toolbar', 'Columns', 'Extracting', 'Creating and saving', 'Opening files',
+            'Formats', 'Places', 'Filters', 'Presets', 'Passwords', 'Advanced')
+        if (($pages.name -join '|') -cne ($expectedPages -join '|') -or
+            (@($pages | Where-Object { $_.selected } | ForEach-Object name) -join '|') -cne 'General') {
+            $report.problems.Add("${Scene}: Settings must expose each page and select only General on first open.")
+        }
+    } elseif ($Window -eq $workspace -and $named.Count -ne 1) {
         $types = @($named | ForEach-Object { $elements[$_].control_type })
         $report.problems.Add("${Scene}: $($named.Count) elements are named 'Archive contents': $($types -join ', ').")
     }
@@ -148,7 +184,7 @@ function Audit-Window([string]$Scene, [IntPtr]$Window, [string]$Note) {
             $report.problems.Add("${Scene}: archive rows are not keyboard focusable: $(@($blocked | ForEach-Object { $_.name }) -join ', ').")
         }
     }
-    if ($Window -eq $workspace) { $files = Get-FilesTree $Scene $elements $Window }
+    if ($Window -eq $workspace -and -not $settingsPage) { $files = Get-FilesTree $Scene $elements $Window }
     $file = "$Scene.json"
     [ordered]@{ scene = $Scene; window_title = [ArcForgeDesktop]::Title($Window)
         window_class = [ArcForgeDesktop]::ClassOf($Window); client = 'Windows PowerShell 5.1 System.Windows.Automation'
