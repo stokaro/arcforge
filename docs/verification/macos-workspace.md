@@ -260,6 +260,21 @@ the native windows, motion preference and keyboard in both appearances.
   the untouched namesake outside Projects. A [scroll regression](../../crates/ui-egui/src/tests/nested_archives.rs)
   records the first visible row and the selected member's screen
   coordinate before entering a child and after staging its replacement.
+- G14 and N09 use the [hosted app drop](../../scripts/probe_macos_archive_app_drop.swift)
+  with `finder_app_icon=true`. Leave a writer open on the copy actually
+  handed to TextEdit. Cancel quitting, try again after closing the writer
+  and stage the edit. After Save, make another edit and choose Quit Anyway.
+  Keep the writer open through relaunch and append its final bytes after
+  the recovery question appears. Cancel, quit and launch again. Both
+  launches must offer the same archive and member. Compare the copy after
+  each exit and verify both ZIP members independently.
+  The [recovery tests](../../crates/core/src/archive/temporary/tests.rs)
+  also attempt Discard and Recover with a live writer and test a stale
+  decision after its last write or a new file from Save As. The
+  [window tests](../../crates/ui-egui/src/tests/temporary_copies.rs)
+  cover N08 with a real decrypted member, a canceled Save panel and
+  another chance to decide without showing the private name in an alert.
+  These tests use scripted alert responses and do not measure app focus.
 - G24 uses `--workspace-transfer`. In two windows of the same packaged
   app, cut Instructions.txt from Delivery.zip. Switch with the Window
   menu and paste into Documents in Field notes.zip. Check that the source

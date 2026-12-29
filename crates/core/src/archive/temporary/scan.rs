@@ -14,6 +14,8 @@ use super::copy::{
     PAYLOAD_DIR, RECORD_FILE, RecoveredEditorVersion, SavedRecovery, Sensitivity, Written, compare,
     completion_binding, dragged_source_files, dragged_source_unchanged, open_regular_at, place_new,
 };
+#[cfg(target_os = "macos")]
+use super::copy::{RemoveFailure, macos};
 use super::folder::{FOLDER_PREFIX, HANDED_OFF};
 use super::save::{self, Finding, FoundSave, Settled};
 use super::session::{
@@ -122,6 +124,8 @@ pub struct FoundCopy {
     payload: PathBuf,
     related_payloads: Vec<PathBuf>,
     dragged: bool,
+    #[cfg(target_os = "macos")]
+    offered: Vec<(PathBuf, Written)>,
     editor_update: Option<Box<EditorUpdate>>,
 }
 
@@ -698,6 +702,21 @@ fn found_copy(
         binding.map(|binding| (prefix.as_path(), binding)),
     )?;
     let matched = recorded.is_some();
+    // Include even the unmodified original if the editor saved a new name
+    // beside it. Only the new name may appear in the recovery question.
+    #[cfg(target_os = "macos")]
+    let offered = if record.as_ref().is_some_and(|r| r.dragged_out_at.is_some()) {
+        recorded
+            .iter()
+            .chain(&other)
+            .map(|path| {
+                let version = macos::version(&folder, path).map_err(|_| ())?;
+                Ok((path.clone(), version))
+            })
+            .collect::<Result<Vec<_>, ()>>()?
+    } else {
+        Vec::new()
+    };
     let mut other = other.into_iter();
     let Some(mut payload) = recorded.or_else(|| other.next()) else {
         // Nothing was written, or the other application removed it.
@@ -722,6 +741,8 @@ fn found_copy(
             payload,
             related_payloads: Vec::new(),
             dragged: false,
+            #[cfg(target_os = "macos")]
+            offered: Vec::new(),
             editor_update: None,
         }));
     };
@@ -768,6 +789,10 @@ fn found_copy(
                 if let Some(file) = other.next() {
                     payload = file;
                 } else if dragged_source_unchanged(source_files) {
+                    #[cfg(target_os = "macos")]
+                    if expired() || macos::inspect(&folder, &payload, Instant::now()).is_err() {
+                        return Ok(CopyFinding::Grace);
+                    }
                     return Ok(CopyFinding::ExpiredDrag);
                 }
                 FoundState::Unverified
@@ -798,6 +823,8 @@ fn found_copy(
         directory: directory.to_owned(),
         payload,
         related_payloads: other.collect(),
+        #[cfg(target_os = "macos")]
+        offered,
         dragged: record.dragged_out_at.is_some(),
         editor_update,
     }))
@@ -881,6 +908,33 @@ fn find_payload(
     Ok(found)
 }
 
+// Recheck the file count as well as the versions. A new Save As file
+// beside an unchanged path must not be deleted with the old folder.
+#[cfg(target_os = "macos")]
+pub(super) fn check_payload_count(
+    folder: &Dir,
+    payload: &Path,
+    count: usize,
+    started: Instant,
+) -> Result<(), RemoveFailure> {
+    let limits = ScanLimits::default();
+    let binding = completion_binding(payload);
+    let found = find_payload(
+        folder,
+        &limits,
+        &|| started.elapsed() >= limits.time,
+        Some((Path::new(""), &binding)),
+    );
+    if matches!(found, Ok(files) if files.recorded.is_some() && files.other.len() + 1 == count) {
+        Ok(())
+    } else {
+        Err(RemoveFailure::Failed(
+            "The files in the working folder changed or could not be checked. Review them again."
+                .into(),
+        ))
+    }
+}
+
 impl std::fmt::Debug for FoundCopy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut debug = f.debug_struct("FoundCopy");
@@ -903,6 +957,26 @@ impl std::fmt::Debug for FoundCopy {
 }
 
 impl FoundCopy {
+    // The session lock excludes another recovery scan, but the original
+    // editor may still be writing after the user chose Quit Anyway.
+    #[cfg(target_os = "macos")]
+    fn check_handoff(&self, dir: &Dir, started: Instant) -> Result<(), String> {
+        if !self.dragged {
+            return Ok(());
+        }
+        let folder = dir
+            .open_dir_nofollow(&self.directory)
+            .map_err(|_| "the temporary copy is unavailable")?;
+        let explain = |reason| match reason {
+            RemoveFailure::Locked => "another app still has the file open".to_string(),
+            RemoveFailure::Failed(message) => message,
+        };
+        for (path, expected) in &self.offered {
+            macos::recheck(&folder, path, expected, started).map_err(explain)?;
+        }
+        check_payload_count(&folder, &self.payload, self.offered.len(), started).map_err(explain)
+    }
+
     /// A dragged copy can remain in another app after a normal quit.
     pub fn was_dragged_out(&self) -> bool {
         self.dragged
@@ -1113,6 +1187,8 @@ impl AbandonedSession {
                 kept.push(record.clone());
             }
         }
+        #[cfg(target_os = "macos")]
+        let started = Instant::now();
         let entries = dir
             .entries()
             .map_err(|error| format!("an abandoned session folder could not be read: {error}"))?;
@@ -1124,6 +1200,17 @@ impl AbandonedSession {
                 || name == MARKER_FILE
                 || kept.iter().any(|record| name == record.as_str())
             {
+                continue;
+            }
+            #[cfg(target_os = "macos")]
+            if let Some(copy) = self
+                .copies
+                .iter()
+                .find(|copy| name == copy.directory.as_str())
+                && let Err(problem) = copy.check_handoff(&dir, started)
+            {
+                failed += 1;
+                reason.get_or_insert(problem);
                 continue;
             }
             let result = match dir.symlink_metadata(&name) {
@@ -1176,7 +1263,16 @@ impl AbandonedSession {
             return recovered;
         };
         let session_path = self.root_path.join(&self.name);
+        #[cfg(target_os = "macos")]
+        let started = Instant::now();
         for copy in &self.copies {
+            #[cfg(target_os = "macos")]
+            if let Err(problem) = copy.check_handoff(dir, started) {
+                recovered
+                    .failed
+                    .push(format!("{} could not be moved: {problem}", copy.describe()));
+                continue;
+            }
             for payload in std::iter::once(&copy.payload).chain(&copy.related_payloads) {
                 match recover_one(dir, &session_path, copy, payload, folder) {
                     Ok(path) => recovered.moved.push(path),

@@ -1336,6 +1336,203 @@ fn hand_off_dragged_file(workspace: &mut ArchiveWorkspace, entry: EntryId) -> Pa
     path
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn canceling_keep_for_a_decrypted_copy_returns_to_the_private_quit_question() {
+    let fixture = encrypted_fixture();
+    let original = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let name = first_name(&workspace);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(0), NativeAlertAnswer::Cancel],
+    );
+    let path = open_first_file(&mut workspace, &context);
+    fs::write(&path, b"private changes").unwrap();
+    PANEL_ANSWER.with(|answer| *answer.borrow_mut() = None);
+    PANEL_REQUESTS.with(|requests| requests.borrow_mut().clear());
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    let alerts = asked.lock().unwrap();
+    assert_eq!(alerts.len(), 2);
+    for alert in alerts.iter() {
+        assert!(alert.question.contains("a decrypted file from “files.rar”"));
+        assert!(!alert.question.contains(&name) && !alert.detail.contains(&name));
+        assert_eq!(action_labels(alert), ["Keep…", "Delete"]);
+        assert_eq!(alert.destructive, Some(1));
+        assert_eq!(alert.dismiss, Dismiss::Cancel);
+    }
+    PANEL_REQUESTS.with(|requests| {
+        let requests = requests.borrow();
+        assert_eq!(requests.len(), 1);
+        assert!(matches!(requests[0].mode, FilePickerMode::Save { .. }));
+    });
+    assert!(workspace.window_close_canceled);
+    assert_eq!(workspace.temporary.copies().len(), 1);
+    assert_eq!(fs::read(path).unwrap(), b"private changes");
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn canceling_an_earlier_quit_question_also_resumes_the_busy_drag_edit() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Cancel]);
+    let ordinary = open_first_file(&mut workspace, &context);
+    let busy = hand_off_dragged_file(&mut workspace, 0);
+    fs::write(&ordinary, b"first").unwrap();
+    fs::write(&busy, b"second").unwrap();
+    let editor = fs::File::open(&busy).unwrap();
+    editor.try_lock().unwrap();
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    let alerts = asked.lock().unwrap();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(
+        alerts[0].question,
+        "Do you want to keep the changes made to “notes.txt”?"
+    );
+    assert!(workspace.window_close_canceled);
+    assert!(!workspace.temporary.asks());
+    assert_eq!(workspace.temporary.copies().len(), 2);
+    assert_eq!(fs::read(ordinary).unwrap(), b"first");
+    assert_eq!(fs::read(busy).unwrap(), b"second");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn quitting_rechecks_a_busy_drag_edit_and_cancel_resumes_tracking_it() {
+    let fixture = Fixture::new(b"notes.txt");
+    let original = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(0), NativeAlertAnswer::Cancel],
+    );
+    let path = hand_off_dragged_file(&mut workspace, 0);
+    fs::write(&path, b"being edited").unwrap();
+    let editor = fs::File::open(&path).unwrap();
+    editor.try_lock().unwrap();
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    {
+        let alerts = asked.lock().unwrap();
+        assert_eq!(alerts.len(), 2);
+        for alert in alerts.iter() {
+            assert_eq!(alert.question, "“notes.txt” is still open in another app.");
+            assert_eq!(action_labels(alert), ["Try Again", "Quit Anyway"]);
+            assert!(alert.detail.contains("restart"));
+        }
+    }
+    assert!(workspace.window_close_canceled);
+    assert!(!workspace.temporary.exit_done());
+    assert!(!workspace.temporary.asks());
+    assert_eq!(workspace.temporary.copies().len(), 1);
+    assert_eq!(workspace.temporary.copies()[0].path(), path);
+    drop(editor);
+    fs::write(&path, b"final edit").unwrap();
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    let alerts = asked.lock().unwrap();
+    assert_eq!(alerts.len(), 3);
+    assert!(alerts[2].question.contains("keep the changes"));
+    assert!(!workspace.temporary.exit_done());
+    assert_eq!(fs::read(path).unwrap(), b"final edit");
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn an_editor_can_reopen_a_busy_drag_edit_while_the_delete_question_is_visible() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let path = hand_off_dragged_file(&mut workspace, 0);
+    fs::write(&path, b"still being edited").unwrap();
+    let editor = fs::File::open(&path).unwrap();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let recorded = asked.clone();
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        let mut questions = recorded.lock().unwrap();
+        questions.push(alert);
+        let answer = if questions.len() == 1 {
+            editor.try_lock().unwrap();
+            NativeAlertAnswer::Action(1)
+        } else {
+            NativeAlertAnswer::Cancel
+        };
+        Box::pin(std::future::ready(answer))
+    }));
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    let alerts = asked.lock().unwrap();
+    assert_eq!(alerts.len(), 2);
+    assert_eq!(alerts[0].actions[1].label, "Delete");
+    assert_eq!(action_labels(&alerts[1]), ["Try Again", "Quit Anyway"]);
+    assert!(workspace.window_close_canceled);
+    assert_eq!(fs::read(path).unwrap(), b"still being edited");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_replacement_during_the_quit_question_needs_a_new_decision() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let path = hand_off_dragged_file(&mut workspace, 0);
+    fs::write(&path, b"first").unwrap();
+    let edit = path.clone();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let recorded = asked.clone();
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        let mut questions = recorded.lock().unwrap();
+        questions.push(alert);
+        let answer = if questions.len() == 1 {
+            let temp = edit.with_extension("tmp");
+            fs::write(&temp, b"newer").unwrap();
+            fs::rename(&temp, &edit).unwrap();
+            NativeAlertAnswer::Action(1)
+        } else {
+            NativeAlertAnswer::Cancel
+        };
+        Box::pin(std::future::ready(answer))
+    }));
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    let alerts = asked.lock().unwrap();
+    assert_eq!(alerts.len(), 2);
+    assert_eq!(alerts[0].actions[1].label, "Delete");
+    assert!(alerts[1].detail.contains("file changed"));
+    assert!(workspace.window_close_canceled);
+    assert_eq!(fs::read(path).unwrap(), b"newer");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn quitting_anyway_leaves_the_busy_drag_edit_for_recovery() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(1)]);
+    let path = hand_off_dragged_file(&mut workspace, 0);
+    fs::write(&path, b"unsaved").unwrap();
+    let editor = fs::File::open(&path).unwrap();
+    editor.try_lock().unwrap();
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    let alerts = asked.lock().unwrap();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(action_labels(&alerts[0]), ["Try Again", "Quit Anyway"]);
+    assert!(workspace.temporary.exit_done());
+    assert!(!workspace.temporary.asks());
+    drop(editor);
+    assert_eq!(fs::read(path).unwrap(), b"unsaved");
+}
+
 #[test]
 fn updating_a_dragged_file_reopens_the_closed_archive_without_saving_it() {
     let fixture = Fixture::new(b"notes.txt");

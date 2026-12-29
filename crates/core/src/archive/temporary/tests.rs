@@ -952,6 +952,161 @@ fn dragged_out_copies_survive_release_and_a_new_process_during_the_grace_period(
     assert!(!path.exists());
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn a_locked_drag_edit_waits_for_the_editor_and_recovers_the_last_write() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let original = fs::read(&archive).unwrap();
+    let session = Session::start(&scratch.root()).unwrap();
+    let snapshot = open(&archive);
+    let mut copy = copy_of(&session, &snapshot, 0);
+    copy.mark_dragged_out(&snapshot).unwrap();
+    let path = copy.path().to_owned();
+    let mut editor = fs::File::create(&path).unwrap();
+    editor.try_lock().unwrap();
+    editor.write_all(b"first").unwrap();
+    let Released::Unremoved(blocked) = copy.release(std::time::Instant::now()) else {
+        panic!("offered a decision while the editor held a lock")
+    };
+    assert_eq!(blocked.reason, RemoveFailure::Locked);
+    let Released::Unremoved(retry) = blocked.copy.release(std::time::Instant::now()) else {
+        panic!("Try Again forgot the lock")
+    };
+    assert_eq!(retry.reason, RemoveFailure::Locked);
+    drop(retry); // Quit Anyway, even before the editor finishes writing.
+    end_session(session);
+    let next = Session::start(&scratch.root()).unwrap();
+    let offered = || {
+        next.scan(&ScanLimits::default(), &CancellationToken::new())
+            .sessions
+            .pop()
+            .expect("recovery must keep offering the held file")
+    };
+    assert!(offered().discard().is_err());
+    let out = scratch.0.join("recovered");
+    fs::create_dir(&out).unwrap();
+    let result = offered().recover_into(&out);
+    assert!(result.moved.is_empty());
+    assert_eq!(result.failed.len(), 1);
+    assert!(fs::read_dir(&out).unwrap().next().is_none());
+    let old_offer = offered();
+    editor.write_all(b" and last").unwrap();
+    drop(editor);
+    assert!(old_offer.discard().is_err(), "cannot discard a later edit");
+    let scan = next.scan(&ScanLimits::default(), &CancellationToken::new());
+    assert_eq!(scan.sessions.len(), 1);
+    assert_eq!(scan.sessions[0].copies.len(), 1);
+    assert_eq!(fs::read(&path).unwrap(), b"first and last");
+    let result = scan.sessions.into_iter().next().unwrap().recover_into(&out);
+    assert!(result.failed.is_empty());
+    assert_eq!(result.moved.len(), 1);
+    assert_eq!(fs::read(&result.moved[0]).unwrap(), b"first and last");
+    assert_eq!(fs::read(archive).unwrap(), original);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_new_save_as_file_invalidates_the_quit_and_recovery_decisions() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let session = Session::start(&scratch.root()).unwrap();
+    let snapshot = open(&archive);
+    let mut copy = copy_of(&session, &snapshot, 0);
+    copy.mark_dragged_out(&snapshot).unwrap();
+    let path = copy.path().to_owned();
+    fs::write(&path, b"changed").unwrap();
+    let Released::Changed(copy) = copy.release(std::time::Instant::now()) else {
+        panic!("no decision for the changed file")
+    };
+    let first = path.with_file_name("first.txt");
+    fs::write(&first, b"first").unwrap();
+    assert!(copy.check_drag_edit(std::time::Instant::now()).is_err());
+    copy.retain().unwrap();
+    end_session(session);
+
+    let next = Session::start(&scratch.root()).unwrap();
+    let offered = || {
+        next.scan(&ScanLimits::default(), &CancellationToken::new())
+            .sessions
+            .pop()
+            .unwrap()
+    };
+    let old = offered();
+    let last = path.with_file_name("last.txt");
+    fs::write(&last, b"last").unwrap();
+    assert!(old.discard().is_err());
+    for (file, bytes) in [(&path, "changed"), (&first, "first"), (&last, "last")] {
+        assert_eq!(fs::read_to_string(file).unwrap(), bytes);
+    }
+    let out = scratch.0.join("recovered");
+    fs::create_dir(&out).unwrap();
+    let result = offered().recover_into(&out);
+    assert!(result.failed.is_empty(), "{:?}", result.failed);
+    assert_eq!(result.moved.len(), 3);
+    assert_eq!(fs::read(out.join("last.txt")).unwrap(), b"last");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_drag_edit_cannot_be_offered_after_the_owner_check_budget_expires() {
+    if crate::BuildVariant::CURRENT.is_sandboxed() {
+        return;
+    }
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let session = Session::start(&scratch.root()).unwrap();
+    let snapshot = open(&archive);
+    let mut copy = copy_of(&session, &snapshot, 0);
+    copy.mark_dragged_out(&snapshot).unwrap();
+    fs::write(copy.path(), b"changed").unwrap();
+    let earlier = std::time::Instant::now() - std::time::Duration::from_secs(9);
+    let Released::Unremoved(blocked) = copy.release(earlier) else {
+        panic!("no time left for a direct check")
+    };
+    assert!(matches!(blocked.reason, RemoveFailure::Failed(_)));
+    assert_eq!(fs::read(blocked.copy.path()).unwrap(), b"changed");
+    assert!(matches!(
+        blocked.copy.release(std::time::Instant::now()),
+        Released::Changed(_)
+    ));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_drag_edit_open_in_another_process_can_be_reviewed_after_it_closes() {
+    if crate::BuildVariant::CURRENT.is_sandboxed() {
+        return;
+    }
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let session = Session::start(&scratch.root()).unwrap();
+    let snapshot = open(&archive);
+    let mut copy = copy_of(&session, &snapshot, 0);
+    copy.mark_dragged_out(&snapshot).unwrap();
+    fs::write(copy.path(), b"changed").unwrap();
+    let mut editor = std::process::Command::new("/bin/sleep")
+        .arg("10")
+        .stdin(fs::File::open(copy.path()).unwrap())
+        .spawn()
+        .unwrap();
+    let release = copy.release(std::time::Instant::now());
+    let _ = editor.kill();
+    editor.wait().unwrap();
+    let Released::Unremoved(blocked) = release else {
+        panic!("another process still has the dragged copy open")
+    };
+    assert_eq!(blocked.reason, RemoveFailure::Locked);
+    assert!(matches!(
+        blocked.copy.release(std::time::Instant::now()),
+        Released::Changed(_)
+    ));
+}
+
 #[test]
 fn a_live_dragged_editor_save_acknowledges_only_the_published_version() {
     use std::collections::BTreeSet;
