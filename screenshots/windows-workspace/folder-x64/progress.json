@@ -1,0 +1,19 @@
+{
+  "source": "e6609a0beef4c5aa7f1de18d805b13e20bc0b622",
+  "platform": "Microsoft Windows Server 2025 Datacenter",
+  "version": "10.0.26100.0",
+  "target": "x86_64-pc-windows-msvc",
+  "display": "1920 x 1080",
+  "dpi": 96,
+  "realTimeProtection": "False",
+  "firstRows": 3.879008,
+  "rowsAtCapture": 5120,
+  "explorer": 25.0110681,
+  "removal": 33.9190096,
+  "copyWindow": 1.4377909,
+  "captured": 2.533381,
+  "otherFile": 0.0194223,
+  "canceledAfter": 17.1529416,
+  "secondCopy": 0.5062245,
+  "complete": true
+}

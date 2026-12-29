@@ -2,7 +2,7 @@
 
 [Task #1200](https://github.com/stokaro/arcforge/issues/1200) · [Design source](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/README.md) · [Builds and reproduction steps](README.md) · [Regression scenarios](../../docs/verification/windows-workspace.md#regression-scenarios)
 
-Each ID opens the design and its transitions at the original design commit. 133 rows link to related application images. 2 more link to keyboard traces. 56 have no evidence linked here. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
+Each ID opens the design and its transitions at the original design commit. 139 rows link to related application images. 2 more link to keyboard traces. 50 have no evidence linked here. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
 
 ## A · Opening
 
@@ -190,8 +190,8 @@ Each ID opens the design and its transitions at the original design commit. 133 
 | [H13](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/H.md#h13-remove-protection-on-save) | Remove protection on save | Open |
 | [H14](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/H.md#h14-export-a-listing-by-scope) | Export a listing by scope | [Listing destination](actions/14-listing-save-panel-native-window.png) |
 | [H15](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/H.md#h15-export-outlook-messages-as-eml) | Export Outlook messages as EML | [Export result](reports/165-message-export-report-native-window.png) |
-| [H16](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/H.md#h16-move-the-archive-file) | Move the archive file | Open |
-| [H17](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/H.md#h17-rename-the-archive-on-disk) | Rename the archive on disk | Open |
+| [H16](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/H.md#h16-move-the-archive-file) | Move the archive file | [File menu and destination choices](archive-move/09-move-archive-to.png) |
+| [H17](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/H.md#h17-rename-the-archive-on-disk) | Rename the archive on disk | [Rename the archive during a move](archive-move/11-name-taken.png) |
 | [H18](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/H.md#h18-recycle-bin-unavailable) | Recycle Bin unavailable | Open |
 | [H19](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/H.md#h19-a-move-would-overwrite-a-member) | A move would overwrite a member | Open |
 | [H20](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/H.md#h20-update-and-freshen-from-disk) | Update and freshen from disk | Open |
@@ -202,10 +202,10 @@ Each ID opens the design and its transitions at the original design commit. 133 
 | Design | Task | Running application |
 | --- | --- | --- |
 | [I01](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i01-open-a-saved-archive-from-explorer) | Open a saved archive from Explorer | Open |
-| [I02](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i02-prepare-a-read-only-archive-folder) | Prepare a read-only archive folder | Open |
-| [I03](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i03-read-a-file-in-explorer) | Read a file in Explorer | Open |
-| [I04](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i04-manage-open-archive-folders) | Manage open archive folders | Open |
-| [I05](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i05-release-a-folder-and-keep-the-others) | Release a folder and keep the others | Open |
+| [I02](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i02-prepare-a-read-only-archive-folder) | Prepare a read-only archive folder | [Building the 30,000-entry folder](folder-arm64/07-listing-progress.png) |
+| [I03](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i03-read-a-file-in-explorer) | Read a file in Explorer | [File read through Explorer](folder-arm64/01-explorer.png) |
+| [I04](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i04-manage-open-archive-folders) | Manage open archive folders | [Active read-only folder menu](folder-arm64/05-folder-menu.png) |
+| [I05](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i05-release-a-folder-and-keep-the-others) | Release a folder and keep the others | [Keyboard close for one folder](folder-arm64/05-folder-menu.png) |
 | [I06](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i06-explain-when-the-folder-service-is-unavailable) | Explain when the folder service is unavailable | Open |
 | [I07](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i07-preview-an-archive-inside-explorer) | Preview an archive inside Explorer | [Explorer preview tree expanded with the keyboard](explorer-preview-arm/23-keyboard-expanded.png) |
 | [I08](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i08-drag-an-entry-into-an-explorer-folder) | Drag an entry into an Explorer folder | [Second Explorer drop](explorer-arm64/explorer-after-second-drop.png) |
