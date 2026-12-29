@@ -46,7 +46,7 @@ permissions:
 jobs:
   compare:
     if: ${{ !inputs.packaged && !inputs.large_only && !inputs.windows11_only }}
-    runs-on: windows-2025
+    runs-on: windows-2022
     timeout-minutes: 60
     defaults:
       run:
@@ -101,9 +101,9 @@ jobs:
         if: inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility
         run: |
           ./scripts/check_windows_workspace_scale.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/live-workspace"
-      - name: Check the full Windows keyboard workflow including Alt Space and Escape
+      - name: Check the standard Windows caption before build 22000
         if: inputs.live_workspace && inputs.keyboard_only && !inputs.accessibility
-        run: ./scripts/check_windows_keyboard_workflow.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/transfer"
+        run: ./scripts/check_windows_frame_replay.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/transfer"
       - name: Restore the original Windows display mode
         if: always() && (inputs.live_workspace || inputs.accessibility)
         shell: powershell
@@ -245,7 +245,7 @@ jobs:
   large-archive:
     if: ${{ !inputs.packaged && !inputs.windows11_only && (inputs.large_only || (inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility)) }}
     name: Compare 100,000 rows with the default branch
-    runs-on: windows-2025
+    runs-on: windows-2022
     timeout-minutes: 45
     env:
       TARGET: x86_64-pc-windows-msvc

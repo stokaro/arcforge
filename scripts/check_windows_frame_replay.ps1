@@ -93,7 +93,7 @@ try {
     Press 'Alt+Space'
     Start-Sleep -Milliseconds 900
     Shot 'menu'
-    $report.activeMenu=(Get-NativeFocus $window).flags
+    $report.activeMenu=Get-NativeFocus $window
     $report.systemMenu = @(foreach ($label in 'Move','Size','Minimize','Maximize','Close') {
         if ([ArcForgeDesktop]::PopupContains($app.Id,$label)) { $label }
     })
@@ -110,7 +110,6 @@ try {
     $report.openMenu=[ArcForgeDesktop]::PopupContains($app.Id,'Move')
     $report.focused=Describe-Element ([System.Windows.Automation.AutomationElement]::FocusedElement)
     $report.win32=Get-NativeFocus $window
-    $report.returnedFlags=$report.win32.flags
     [ArcForgeDesktop]::TypeText($app.Id,'.txt')
     Start-Sleep -Seconds 1
     $report.finalText=Get-ElementValue (Find-Named $window 'Search archive')
