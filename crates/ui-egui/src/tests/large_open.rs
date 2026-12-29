@@ -141,6 +141,7 @@ fn windows_gallery_shows_provisional_rows_after_closing_the_previous_archive() {
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
     workspace.windows_workspace = true;
+    super::rar_capture::files_sidebar(&mut workspace, &context);
     assert!(workspace.document.is_some());
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut frame = 0;
