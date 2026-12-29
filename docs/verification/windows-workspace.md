@@ -63,6 +63,24 @@ Run `python3 scripts/check_windows_workspace_inventory.py` after regenerating th
 | Extract with a screen reader | Platform accessibility services | Narrator in a Windows contrast theme | Hear scope, action, result and Done. After dismissal the selection remains and Inspector has focus | V · [x64 speech and bytes](../../screenshots/windows-workspace/README.md#narrator-through-extraction-and-the-first-late-arrival-observation) |
 | Late conflict after two decisions | Shared planner | Preflight, revalidate before extraction | Another file appears at a planned path. Do not start the write | V · [Linux CLI](../../screenshots/windows-workspace/linux/outputs.json), [x64 desktop and six files](../../screenshots/windows-workspace/README.md#late-collision-and-verified-folder-choice) |
 
+## Regression scenarios
+
+These are the [eleven acceptance scenarios](https://github.com/stokaro/arcforge/issues/1200#8-delivery-and-acceptance). Each link identifies the portion exercised. A shared Rust test alone cannot establish focus, native dialog ownership or speech on Windows.
+
+| Scenario | Evidence | Further observation |
+| --- | --- | --- |
+| Alpine lake.png in Preview, Info and Hex | [Decoded image on Windows 11 ARM64](../../screenshots/windows-workspace/win11-arm64/light-preview.png) and [Inspector controls on x64](../../screenshots/windows-workspace/audit/accessibility.json) | Repeat every tab on the same image and compare the selected ID and byte counts |
+| Three images, placement and folder structure | [Short and expanded previews and file checks](../../screenshots/windows-workspace/win11-arm64/field-notes.json), [placement and folder combinations](../../crates/ui-egui/src/tests/extraction_sheet.rs) | Exercise the drop onto a Projects pin and toggle both options without leaving the pane |
+| Collapse a parent over a selected row and press Delete | [Outline navigation and selection tests](../../crates/ui-egui/src/tests.rs) | Observe the parent focus and reopen without a selection |
+| Four matches, one selection, then zero | [Search for PNG](../../screenshots/windows-workspace/win11-arm64/light-search.png) and [empty search and single result extraction](../../screenshots/windows-workspace/results/routes.json) | Check the transition starting with a selected match |
+| Rename, sort, undo, redo, save and reopen | [Edit history and Save As](../../screenshots/windows-workspace/README.md#conflict-decisions-and-save-as) and [keyboard sort](../../screenshots/windows-workspace/focus/replay.json) | Run the complete sequence with the fixture image |
+| Cancel one decision, retry, then handle a third file | [x64 native review and all six files](../../screenshots/windows-workspace/late/field-notes.json) and [CLI comparison](../../screenshots/windows-workspace/linux/outputs.json) | Repeat on client systems |
+| Edit a nested ZIP and cancel the parent save | [Nested archive tests](../../crates/ui-egui/src/tests/nested_archives.rs) cover duplicate parent names, a separate verified child file, a cancelled parent replacement, retry, undo and recovery | Replay in the Windows desktop with the parent replacement question |
+| Switch documents with a background job waiting | [Extraction job tests](../../crates/ui-egui/src/tests/extraction_sheet.rs) pin the archive and job ID across a document switch, password retry and late conflict. [Activity tests](../../crates/ui-egui/src/tests/activity.rs) check retained output | Observe the waiting prompt and a stop near completion in a packaged build |
+| Browse 100,000 rows and move between displays | [Large archive](../../screenshots/windows-workspace/large/large.json) and [monitor move](../../screenshots/windows-workspace/menus/replay.json) | Repeat with a preview in flight during a document switch |
+| Menu input while searching | [Search, Alt+F and Escape](../../screenshots/windows-workspace/win11-arm64/field-notes.json), [heading change](../../screenshots/windows-workspace/documents/replay.json), [immediate F10](../../screenshots/windows-workspace/focus/replay.json) | Repeat with client DPI and input methods |
+| Keyboard and speech under contrast | [Keyboard](../../screenshots/windows-workspace/pins/replay.json), [Narrator speech and extraction](../../screenshots/windows-workspace/spoken/narrator.json) | Combine the full selection, conflict, edit and save sequence with Narrator |
+
 ## Code and CLI checks
 
 See also the [100,000-entry Windows comparison](../../screenshots/windows-workspace/README.md#large-archive-comparison) for first row, wheel, End, Home and working set on the same display.

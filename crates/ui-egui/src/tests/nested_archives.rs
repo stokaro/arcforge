@@ -1886,6 +1886,24 @@ fn saving_a_child_stages_only_its_parent_entry_until_the_parent_is_saved() {
     assert!(saved_child.is_file());
     assert!(workspace.toolbar_state().can_save);
 
+    // Cancel a parent Save As at the final replacement question. The
+    // verified child remains available for a retry, even when both parent
+    // records have exactly the same displayed filename.
+    let other = fixture.directory.join("previous.zip");
+    fs::write(&other, &original).unwrap();
+    let child_bytes = fs::read(&saved_child).unwrap();
+    workspace.start_save_as(other.clone(), &context);
+    wait_for_save_review(&mut workspace);
+    workspace.answer_save_review(NativeAlertAnswer::Cancel, &context);
+    finish_job(&mut workspace);
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert_eq!(fs::read(other).unwrap(), original);
+    assert_eq!(fs::read(&saved_child).unwrap(), child_bytes);
+    assert_eq!(workspace.levels.depth(), 0);
+    assert_eq!(workspace.selected, Some(ids[1]));
+    assert!(workspace.has_staged_edits());
+    assert!(workspace.toolbar_state().can_save);
+
     workspace.save(&context);
     finish_nested_test_save(&mut workspace, &context);
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
