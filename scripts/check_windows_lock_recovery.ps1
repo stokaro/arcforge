@@ -166,15 +166,20 @@ else:
         stage = 'launch'
     }
     $start = [Diagnostics.ProcessStartInfo]::new($Application)
+    if ($env:TARGET -eq 'x86_64-pc-windows-msvc' -and $report.desktop.architecture -eq 'Arm64') {
+        $start.Environment['GALLIUM_OVERRIDE_CPU_CAPS'] = 'sse2'
+        $start.Environment['LP_NATIVE_VECTOR_WIDTH'] = '128'
+    }
     $start.UseShellExecute = $false
     $start.Environment['ARCFORGE_PORTABLE_HOME'] = $profileDir
     $start.ArgumentList.Add($archive)
     $app = [Diagnostics.Process]::Start($start)
     try {
         $window = Wait-For 'the opened fixture' {
+            if ($app.HasExited) {throw "Application exited on launch with code $($app.ExitCode)."}
             $w = [ArcForgeDesktop]::Find($app.Id,'Field notes.zip',$false)
             if ($w -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $w -and (Find-Named $w 'Test')) { $w }
-        } 40
+        } 90
         [ArcForgeDesktop]::MoveIntoView($window)
         [ArcForgeDesktop]::MovePointer(4,4)
         Start-Sleep -Milliseconds 600
