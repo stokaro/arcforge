@@ -446,6 +446,14 @@ Finder's Open With menu and never displaces another app's default
 ([decision](decisions/macos-dmg.md#file-types-and-default-apps)). The [extension README](../crates/quicklook-macos/README.md)
 records the extension's contract.
 
+The native Quick Look check reads the verified bundle's `BUILD-INFO.json`.
+The Free edition shows ten of the 30 sample archives. For each of the
+other twenty, the extension must log that the format exceeds its level.
+The full edition runs all 30 previews and the shared corpus in the direct
+package job. Only the report and synthetic captures from that check are
+uploaded. A missing Finder result fails either job when automation is
+requested.
+
 An app extension must run in App Sandbox, and the entitlement is part of
 the code signature, so the development bundle is signed ad hoc without
 credentials by `scripts/macos_sign.py ad-hoc`, the path Developer ID

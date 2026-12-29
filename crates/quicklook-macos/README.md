@@ -261,6 +261,18 @@ small archive of every format with the bundled CLI, records the content
 type macOS assigns it, opens it with `qlmanage -p`, captures the panel,
 reads the state the extension logged and how many seconds after the
 launch it logged it, writes `report.json` and removes what it installed.
+
+The package manifest selects the expected results. Free previews ZIP, TAR,
+TAR.GZ and TAR.XZ. A single gzip stream and a compressed TAR exercise
+different decisions. For each recognized format above Free, the same
+extension process must prepare the request and explicitly decline that
+request by level. A settings exclusion, silence, another build or a visible
+outline fails the check. The [Free corpus cases](../../tests/fixtures/quicklook-free-declines.txt)
+are checked against the core detector on the actual fixture bytes. The
+full edition must show every expected state. Finder must also report the
+close when automation is requested. The second item after ZIP in the
+reselect check is TAR.GZ for Free and 7z for the full edition.
+
 Before the judged previews it previews a copy of one fixture that is not
 judged: the first preview after registration starts Quick Look in the
 host and the extension for the first time and is the slowest, in Finder
@@ -269,7 +281,7 @@ does not show. A qlmanage preview that stalls before Quick Look enters
 the extension's code, with no extension line at all (not even "building
 the view"), no crash report and qlmanage running without a window, is
 started once more and both attempts are recorded; a preview that reached
-the extension and showed nothing fails the check. With `--automation` it
+the extension without a matching response fails the check. With `--automation` it
 also presses Space on each fixture in Finder and Escape to close the
 panel, and requires the expected state and the extension's "preview
 closed" line for each; it moves to the next file inside one qlmanage

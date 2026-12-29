@@ -54,6 +54,37 @@ fn rows(
     }
 }
 
+/// The packaged Finder check uses this independent list for its Free
+/// expectations. Check the content detector on the same bytes, including
+/// the non-archive with a 7z suffix and the ZIP-based Android packages.
+#[test]
+fn free_quick_look_declines_only_recognized_formats_above_the_level() {
+    use arcforge_core::archive::{CancellationToken, builtin_registry};
+
+    if arcforge_core::BuildVariant::CURRENT == arcforge_core::BuildVariant::UnpackerFree {
+        return;
+    }
+    let folder = tempfile::tempdir().unwrap();
+    let mut declined = Vec::new();
+    for case in corpus::cases(false) {
+        let path = folder.path().join(&case.file);
+        std::fs::write(&path, &case.bytes).unwrap();
+        if builtin_registry().is_above_level(
+            arcforge_core::Level::Free,
+            &path,
+            &CancellationToken::new(),
+        ) {
+            declined.push(case.file);
+        }
+    }
+    assert_eq!(
+        declined,
+        include_str!("../../../tests/fixtures/quicklook-free-declines.txt")
+            .lines()
+            .collect::<Vec<_>>(),
+    );
+}
+
 #[test]
 fn the_shared_corpus_shows_its_rows_summary_and_states() {
     let folder = tempfile::tempdir().unwrap();
