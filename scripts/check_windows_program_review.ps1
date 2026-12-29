@@ -179,7 +179,10 @@ try {
         Start-Sleep -Milliseconds 1100
         Shot 'forget-cancel'
         $report.afterCancel = @(Find-NamesContaining $window 'password')
-    }
+        if ($report.focus -cne 'Cancel' -or !(Find-Named $window 'Forget all…') -or !$report.afterCancel) {
+            throw 'Dismissing the password prompt lost the Passwords page.'
+        }
+    } else { throw 'Forget all was unavailable.' }
     if ((Get-FileHash -LiteralPath $archive).Hash -cne $report.original) { throw 'ZIP changed.' }
     $report.status = 'passed'
 } catch {
