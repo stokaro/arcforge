@@ -1720,10 +1720,25 @@ func checkWorkspaceDocuments() throws {
                 && focusPlace() == "archive list"
                 && text(first, "AXTitle") == previous && text(second, "AXTitle") == current ? true : nil
         }
-        if !isSelected(name) { try key(Key.down, name: "Down (select the nested ZIP)") }
-        _ = try awaitState("The second list did not select its own entry") { isSelected(name) ? true : nil }
+        // The panel can expose the list before this document is ready
+        // for input. Test Archive requires an idle, unblocked document.
+        // At compact widths its toolbar button can be in overflow.
+        try operation("Archive")
+        _ = try awaitState("Annex did not enable Test Archive") {
+            menuItems(of: menuBarItem("Archive")).contains {
+                text($0, "AXTitle") == "Test Archive" && ["1", "true"].contains(text($0, "AXEnabled") ?? "")
+            } ? true : nil
+        }
+        try closeMenus()
+        _ = try awaitState("Annex did not reclaim its keyboard focus") {
+            active(second) && focusPlace() == "archive list" && shown(name) && !isSelected(name) ? true : nil
+        }
+        try key(Key.down, name: "Down (select the nested ZIP)")
+        _ = try awaitState("The second list did not select its own entry") {
+            active(second) && isSelected(name) && focusPlace() == "archive list" ? true : nil
+        }
         capture("M13", frame: display)
-        return ["documents": documents().count]
+        return ["documents": documents().count, "test_enabled": true, "selected_with_down": true]
     }
     try step("N02 switch owners, then open an already represented recent") {
         try operation("Window")

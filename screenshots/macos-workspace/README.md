@@ -165,3 +165,38 @@ drop target, the Inspector is empty and the toolbar keeps Search visible
 beside overflow. The driver verified two enabled AppKit buttons inside
 the measured frame. The subsequent M13 attempt showed the right archive
 but did not select its row. This capture covers only the empty window.
+
+## Reopening, reviewing paths and switching windows
+
+These are unmodified frames from the full direct package in Light
+appearance at 1× on a 1024 × 768 point display. Use the
+[integration script](../../scripts/check_macos_full_integration.sh) and
+[synthetic ZIPs](../../scripts/macos_workspace.py). Paths under
+`/private/tmp/ArcForge.*` identify a fresh disposable fixture directory.
+
+The [macOS 26.7.3 (25G342) Apple silicon run](https://github.com/stokaro/arcforge/actions/runs/52448638260/job/162249022700)
+used `680adedb51c723119c6c057e9b09640ca1dd0f32`. The opening and
+extraction frames include the title bar of the 944 × 628 window.
+
+| Route and frame | What to check |
+| --- | --- |
+| `--workspace-opening` · [A09](A09.png), [A11](A11.png) | Select Alpine lake.png. Open Protected.7z with a wrong password, then cancel. The empty retry field has focus and Keychain remains unchecked. Open Partial.zip. Both questions keep the previous image and row behind the sheet. |
+| [A17](A17.png) | Cancel once, open Partial.zip again and scan. The result reports 89 recovered entries and read-only access. The count sits below the warning. |
+| `--workspace-extract` · [D03](D03.png), [D06](D06.png), [D07](D07.png) | Select three images and choose Projects. Show All lists the destinations and two decisions. Keep both versions of Alpine lake.png. One choice remains. |
+| [D08](D08.png), [D09](D09.png) | Choose Replace if newer for Blue hour.png. After review, create a directory at First light.png. The two prior decisions remain and only one new decision appears. Scroll to inspect the last path. Both Cancel and completion passed independent file checks. |
+| `--workspace-batch` · [F20](F20.png) | Add Rain.txt and Route.csv. Advance to Save and choose one archive for each item. The 660 × 516 sheet shows the destination, switch and separate actions. The replay checked both free names in Finder and compared the two ZIPs with their inputs. |
+
+The [macOS 15.8.3 (24H241) Apple silicon replay](https://github.com/stokaro/arcforge/actions/runs/52448635390/job/162249129224)
+used merge `d2afa40ecd199bebb56c183a0ded06ab9475d8fe`.
+Run `--workspace-documents` and open another Field notes.zip in a
+900 × 440 window over the first. [M13](M13.png) shows its own selected
+ZIP. The compact title truncates the parent. [N02](N02.png) shows both
+full titles and the active checkmark. [A20](A20.png) shows both recent
+paths. These three frames include the menu bar and both documents.
+Close the second window and move its ZIP. [A14](A14.png) shows the
+944 × 628 first window with Locate, removal and Cancel. The replay
+confirmed that only the missing recent was removed.
+
+These runs still failed the full-screen return check. On macOS 26 the
+second list also failed to select its entry. The macOS 15 document
+sequence above predates the additional Archive menu readiness check.

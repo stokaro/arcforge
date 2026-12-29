@@ -134,7 +134,9 @@ the native windows, motion preference and keyboard in both appearances.
 
 - A01, A14, A20, M13 and N02–N03 use `--workspace-documents`. Open a
   second, compact window and verify both native actions. Open a different
-  Field notes.zip there. Switch by the Window menu and by Open Recent.
+  Field notes.zip there. Check that Archive enables Test Archive, close
+  the menu and select its only entry with one Down press. Switch by the
+  Window menu and by Open Recent.
   Check each selection, keyboard focus and the checkmark. Command-W must
   leave the second window empty. Close it with the title bar button and
   verify the first window's selection. Hide the toolbar and find with Command-F. Move

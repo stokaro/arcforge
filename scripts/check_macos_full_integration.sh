@@ -204,6 +204,8 @@ check_documents() (
   REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-documents "$run"
   jq -e --arg sha "$PACKAGE_COMMIT" '
     .source_commit == $sha and .status == "passed" and .failures == []
+    and .steps[1].detail.documents == 2 and .steps[1].detail.test_enabled
+    and .steps[1].detail.selected_with_down
     and .verified_owners and .steps[-1].detail.remaining_recents == 1
     and .steps[-1].detail.unchanged
     and (["A01", "M13", "N02", "N03", "A20", "A14"] - .frames == [])
