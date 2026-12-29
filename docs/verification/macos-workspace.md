@@ -443,6 +443,22 @@ the native windows, motion preference and keyboard in both appearances.
   Entries must reveal the first Report.txt and retire the other preview.
   Check the hidden member too. If a folder has to open, reveal the row
   only after the new list is ready. The damaged archive stays unchanged.
+- I01, I03–I05 and I07–I09 run in the [hosted Finder check](../../scripts/check_macos_workspace_folders.sh)
+  with the verified full direct package. Open Photos.zip as a folder and
+  compare both files through the read-only filesystem. Close Finder and
+  show the same mount again. Compare the disk image identity across
+  both commands. Hold One.txt open, cancel the first busy
+  warning, then close the reader and retry. Replace the source ZIP while
+  mounted. Hold Two.bin open across the replacement and require a read
+  error 11 MiB into that file while the same image is still attached.
+  Close the reader and wait for ejection. Open New Version must show
+  the two new payloads. Attach Portfolio.zip at the same time. Only
+  Public.txt is visible and the app explains one omission and how to
+  extract. Eject Photos.zip and recheck the other volume before ejecting
+  it. Verify the source bytes, protected entry and absence of attached
+  archive images. Finder captures include the file area only.
+  The [separate VM exercises](../development.md#macos-archive-folders)
+  cover longer reads and forced ejection.
 - [L05](../../screenshots/macos-workspace/README.md#repeated-upgrade-request)
   uses the [local test store](../../crates/store-macos/test-store/HostTests/Session.swift).
   Two clicks on the same offer in one window must leave a single request.

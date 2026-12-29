@@ -21,6 +21,25 @@ class WorkspaceTest(unittest.TestCase):
         self.root = Path(directory.name) / "run"
         workspace.prepare(self.root)
 
+    def test_finder_inputs_keep_private_data_in_the_archive_and_check_the_replacement(self):
+        workspace.prepare_folders(self.root)
+        with ZipFile(self.root / "Photos.zip") as archive:
+            self.assertEqual(archive.read("Two.bin"), b"x" * (16 << 20))
+        with ZipFile(self.root / "Portfolio.zip") as archive:
+            self.assertEqual(archive.read("Public.txt"), b"For everyone.\n")
+            with self.assertRaises(RuntimeError):
+                archive.read("Private.txt")
+            self.assertEqual(archive.read("Private.txt", pwd=b"sample"), b"Only in the archive.\n")
+        with self.assertRaises(ValueError):
+            workspace.check_folders(self.root)
+        path = self.root / "Photos.zip"
+        path.write_bytes((self.root / "Replacement.zip").read_bytes())
+        workspace.check_folders(self.root)
+        with ZipFile(path, "a") as archive:
+            archive.writestr("OneMore.txt", "unexpected")
+        with self.assertRaises(ValueError):
+            workspace.check_folders(self.root)
+
     def test_conversion_and_cleanup_validate_different_record_sets(self):
         workspace.prepare_tools(self.root)
         source = self.root / "Workshop.zip"

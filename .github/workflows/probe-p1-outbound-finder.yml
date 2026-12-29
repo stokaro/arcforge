@@ -234,6 +234,12 @@ jobs:
             .source_commit == $sha and .result == "passed" and .failures == []
             and any(.steps[]; .keyboard_command == "Archive > Test" and .verified and .source_unchanged)
           ' "$output/report.json"
+      - name: Mount read-only archives in Finder and check the busy and changed cases
+        if: ${{ !cancelled() && steps.desktop.outputs.program != '' }}
+        timeout-minutes: 10
+        env:
+          PROGRAM: ${{ steps.desktop.outputs.program }}
+        run: bash scripts/check_macos_workspace_folders.sh "$PROGRAM"
       # No app, scratch directory, settings, editor copy or fixture archive.
       - name: Retain the reports and synthetic scenes
         if: always() && !cancelled()

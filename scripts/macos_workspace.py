@@ -220,6 +220,44 @@ def repair_files(*, completed):
     return files
 
 
+def folder_files(replaced):
+    return {"One.txt": b"other", "New.txt": b"third"} if replaced else {
+        "One.txt": b"first", "Two.bin": b"x" * (16 << 20)}
+
+
+def prepare_folders(root):
+    for name in ("Photos.zip", "Replacement.zip"):
+        with ZipFile(root / name, "x") as archive:
+            for item, content in folder_files(name == "Replacement.zip").items():
+                archive.writestr(entry(item), content)
+    with ZipFile(root / "Portfolio.zip", "x") as archive:
+        archive.writestr(entry("Public.txt"), b"For everyone.\n")
+    # Info-ZIP produces a real password-protected entry and keeps the
+    # original public entry readable without credentials.
+    private = root / "Private.txt"
+    with private.open("xb") as file:
+        file.write(b"Only in the archive.\n")
+    try:
+        subprocess.run(["/usr/bin/zip", "-q", "-P", "sample", "Portfolio.zip", private.name],
+                       check=True, cwd=root)
+    finally:
+        private.unlink()
+
+
+def check_folders(root):
+    for name in ("Photos.zip", "Replacement.zip", "Portfolio.zip"):
+        expected = ({"Public.txt": b"For everyone.\n", "Private.txt": b"Only in the archive.\n"}
+                    if name == "Portfolio.zip" else folder_files(True))
+        with ZipFile(root / name) as archive:
+            if archive.namelist() != list(expected):
+                raise ValueError(f"{name} has unexpected entries")
+            for info in archive.infolist():
+                if bool(info.flag_bits & 1) != (info.filename == "Private.txt"):
+                    raise ValueError("The password boundary changed")
+                if archive.read(info, pwd=b"sample") != expected[info.filename]:
+                    raise ValueError(f"{name} has unexpected contents")
+
+
 def prepare_repair(root):
     folder = root / "Survey"
     folder.mkdir()
@@ -561,6 +599,7 @@ def main():
         "prepare-move", "moved", "nested", "prepare-mail", "mail", "prepare-listing", "listing",
         "prepare-names", "names", "prepare-tools", "tools", "prepare-damage",
         "prepare-repair", "repaired",
+        "prepare-folders", "folders",
     ))
     parser.add_argument("root", type=Path)
     args = parser.parse_args()
@@ -571,6 +610,10 @@ def main():
     elif args.step == "saved":
         check_save(args.root)
         check_damage(args.root)
+    elif args.step == "prepare-folders":
+        prepare_folders(args.root)
+    elif args.step == "folders":
+        check_folders(args.root)
     elif args.step == "prepare-repair":
         prepare_repair(args.root)
     elif args.step == "repaired":

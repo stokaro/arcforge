@@ -18,7 +18,7 @@
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-mail|--workspace-listing|--workspace-names|--workspace-tools|--workspace-recovery|--workspace-repair OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-mail|--workspace-listing|--workspace-names|--workspace-tools|--workspace-recovery|--workspace-repair|--workspace-folders OUTPUT_DIR
 // Run it only on a disposable hosted runner: it drives the real desktop.
 
 import AppKit
@@ -1183,7 +1183,7 @@ func step(_ name: String, recover: (() throws -> Void)? = nil, _ body: () throws
     entry["sheets"] = sheets().map { buttons($0) }
     steps.append(entry)
     if entry["ok"] as? Bool == false {
-        capture("failure-\(steps.count)", frame: display)
+        if auditTool != "--workspace-folders" { capture("failure-\(steps.count)", frame: display) }
         guard let recover else { throw Failure("Stopped at \(name)") }
         try recover()
     }
@@ -2189,6 +2189,251 @@ func checkWorkspaceNames() throws {
     try require(try Data(contentsOf: source) == original, "Conversion overwrote Postcards.zip")
     try require(try Data(contentsOf: conflict) == headings, "Conversion overwrote Headings.zip")
     report["untouched"] = true
+}
+
+// I01 and I03–I09. Use the actual direct package, the native File menu,
+// Finder's accessibility tree and the mounted filesystem. Never mount or
+// detach a disk image from the harness itself.
+func checkWorkspaceFolders() throws {
+    let source = fixtures.appendingPathComponent("Photos.zip")
+    let mixed = fixtures.appendingPathComponent("Portfolio.zip")
+    let next = fixtures.appendingPathComponent("Replacement.zip")
+    let original = try Data(contentsOf: source), replacement = try Data(contentsOf: next)
+    let protected = try Data(contentsOf: mixed)
+    let manager = FileManager.default
+    let name = source.lastPathComponent
+    let open = "Open as Folder in Finder"
+    let command = { menuItems(of: menuBarItem("File")) }
+    let folders = { menuItems(of: command().first { label($0) == "Archive Folders" }) }
+    let volumes = """
+    import os, subprocess
+    for line in subprocess.check_output(['/sbin/mount'], text=True).splitlines():
+        path = line.partition(' on ')[2].rpartition(' (')[0]
+        if '/arcforge-volumes-' in path:
+            print(path)
+    """
+    func mounts() throws -> [URL] {
+        try python(volumes, []).split(separator: "\n").map { URL(fileURLWithPath: String($0), isDirectory: true) }
+    }
+    func mounted(_ titles: Set<String>) throws -> [String: URL] {
+        try awaitState("Expected exactly these mounted archives: \(titles.sorted())", timeout: 45) {
+            guard let paths = try? mounts(), paths.count == titles.count,
+                  Set(paths.map(\.lastPathComponent)) == titles else { return nil }
+            return Dictionary(uniqueKeysWithValues: paths.map { ($0.lastPathComponent, $0) })
+        }
+    }
+    // A later attachment can reuse the same mount path. The image server
+    // gives each attachment a distinct URL. Keep that value off the report.
+    func soleImage() throws -> String {
+        try python("""
+        import subprocess
+        info = subprocess.check_output(['/usr/bin/hdiutil', 'info'], text=True)
+        rows = [line for line in info.splitlines() if 'image-path' in line and '/arcforge-volumes-' in line]
+        if len(rows) != 1:
+            raise RuntimeError('Expected exactly one attached archive image')
+        print(rows[0])
+        """, [])
+    }
+    let firstContents = ["One.txt": Data("first".utf8), "Two.bin": Data(repeating: 120, count: 16 << 20)]
+    let mixedContents = ["Public.txt": Data("For everyone.\n".utf8)]
+    func verify(_ volume: URL, members: [String: Data]) throws {
+        let flags = try python("""
+        import os, sys
+        print(bool(os.statvfs(sys.argv[1]).f_flag & os.ST_RDONLY))
+        """, [volume.path])
+        try require(flags == "True", "The mounted volume must be read-only")
+        let visible = try manager.contentsOfDirectory(atPath: volume.path).filter { !$0.hasPrefix(".") }
+        try require(visible.sorted() == members.keys.sorted(), "Unexpected mounted listing: \(visible)")
+        for (file, value) in members {
+            try require(try Data(contentsOf: volume.appendingPathComponent(file)) == value,
+                        "Wrong bytes for \(file)")
+        }
+    }
+    func activate() throws {
+        _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+        _ = try awaitState("ArcForge did not return to the foreground") { foreground() ? true : nil }
+    }
+    func attach() throws {
+        try activate()
+        try operation("File")
+        _ = try moveHighlight(to: open, key: Key.down, name: "Down", maximum: 60, command)
+        try key(Key.returnKey, name: "Return (Open as Folder in Finder)")
+    }
+    func action(_ volume: String, _ title: String, frame: String? = nil) throws {
+        try activate()
+        try operation("File")
+        _ = try moveHighlight(to: "Archive Folders", key: Key.down, name: "Down", maximum: 60, command)
+        try key(Key.right, name: "Right (Archive Folders)")
+        _ = try awaitState("Archive Folders did not open") { highlighted(folders()) }
+        _ = try moveHighlight(to: volume, key: Key.down, name: "Down", folders)
+        let choices = { menuItems(of: folders().first { label($0) == volume }) }
+        try key(Key.right, name: "Right (commands for \(volume))")
+        _ = try awaitState("Missing folder commands") { highlighted(choices()) }
+        try require(choices().compactMap(label) == ["Show in Finder", "Eject"],
+                    "An idle folder must only offer Show in Finder and Eject")
+        _ = try moveHighlight(to: title, key: Key.down, name: "Down", choices)
+        if let frame, let document = archiveWindow().flatMap(bounds) {
+            capture(frame, frame: document)
+        }
+        try key(Key.returnKey, name: "Return (\(title))")
+    }
+    func finder(_ title: String, showing member: String) throws -> (AXUIElement, CGRect) {
+        try awaitState("Finder did not show \(member) on \(title)", timeout: 30) {
+            guard let front = NSWorkspace.shared.frontmostApplication, front.bundleIdentifier == "com.apple.finder"
+                else { return nil }
+            let app = AXUIElementCreateApplication(front.processIdentifier)
+            guard let window = children(app, "AXWindows").first(where: { label($0) == title }),
+                  let rect = bounds(window) else { return nil }
+            for view in descendants(window, limit: 1500) where text(view, "AXRole") == "AXScrollArea" {
+                guard let frame = bounds(view)?.intersection(rect), !frame.isEmpty else { continue }
+                if formText(view).contains(where: { $0 == member || $0.hasPrefix(member + ", ") ||
+                        $0 == String(member.dropLast(4)) }) {
+                    return (window, frame)
+                }
+            }
+            return nil
+        }
+    }
+    func closeFinder(_ window: AXUIElement) throws {
+        guard let close = element(window, "AXCloseButton") else { throw Failure("No Finder close button") }
+        _ = AXUIElementPerformAction(close, "AXPress" as CFString)
+        _ = try awaitState("The reviewed Finder window did not close") {
+            text(window, "AXRole") == nil ? true : nil
+        }
+    }
+    try require(try mounts().isEmpty, "A fresh hosted run is required")
+    try manager.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz keyboard and accessibility actions in ArcForge and Finder"
+    report["appearance"] = "light"
+    report["fixture"] = [name, next.lastPathComponent, mixed.lastPathComponent]
+    try start(source, showing: ["One.txt", "Two.bin"])
+
+    try step("I01 I03 I04 close the Finder window, then show the same folder again") {
+        try attach()
+        let (window, frame) = try finder(name, showing: "One.txt")
+        guard let volume = try mounted([name])[name] else { throw Failure("Missing Photos volume") }
+        let image = try soleImage()
+        try verify(volume, members: firstContents)
+        capture("I03", frame: frame)
+        try closeFinder(window)
+        try require(try mounted([name])[name] == volume, "Closing Finder ejected the volume")
+        try require(try soleImage() == image, "Closing Finder changed the disk image")
+        try action(name, "Show in Finder", frame: "I04")
+        let (again, _) = try finder(name, showing: "Two.bin")
+        try require(try mounted([name])[name] == volume, "Show in Finder attached another volume")
+        try require(try soleImage() == image, "Show in Finder replaced the disk image")
+        try closeFinder(again)
+        return ["read_only": true, "members": 2, "reused": true]
+    }
+
+    try step("I07 hold a real file open and cancel the first ejection, then retry after closing it") {
+        guard let volume = try mounted([name])[name],
+              let reader = FileHandle(forReadingAtPath: volume.appendingPathComponent("One.txt").path) else {
+            throw Failure("Could not hold the mounted file open")
+        }
+        defer { try? reader.close() }
+        func busy() throws -> AXUIElement {
+            try action(name, "Eject")
+            return try awaitState("Missing warning for the open file", timeout: 30) {
+                guard let alert = sheet(withButton: ["Try Again"]),
+                      Set(buttons(alert)).isSuperset(of: ["Eject Anyway", "Cancel"]),
+                      formText(alert).contains(where: { $0.contains(name) && $0.contains("still in use") }),
+                      formText(alert).contains(where: { $0.contains("gets an error") }) else { return nil }
+                return alert
+            }
+        }
+        let first = try busy()
+        capture("I07")
+        try pressFormButton("Cancel", on: first) { sheets().isEmpty }
+        try require(try mounted([name])[name] == volume, "Cancel detached the volume")
+        try verify(volume, members: firstContents)
+        let second = try busy()
+        try reader.close()
+        try pressFormButton("Try Again", on: second) { sheets().isEmpty }
+        _ = try mounted([])
+        return ["canceled": true, "retry_ejected": true]
+    }
+
+    try step("I08 replace the backing ZIP, reject an old read and open the new snapshot") {
+        try require(try Data(contentsOf: source) == original, "Ejection modified the source")
+        try attach()
+        let (window, _) = try finder(name, showing: "One.txt")
+        guard let old = try mounted([name])[name] else { throw Failure("Missing initial volume") }
+        try closeFinder(window)
+        try activate()
+        let image = try soleImage()
+        guard let held = FileHandle(forReadingAtPath: old.appendingPathComponent("Two.bin").path) else {
+            throw Failure("Could not hold the old volume")
+        }
+        defer { try? held.close() }
+        try require(try held.read(upToCount: 1) == Data([120]), "Could not read the initial member")
+        // Ask for a distant block in the same open file after replacement.
+        // The mounted filesystem can already have cached the first blocks.
+        try held.seek(toOffset: 11 << 20)
+        try replacement.write(to: source, options: .atomic)
+        let owner = try awaitState("Missing old-version notice", timeout: 30) {
+            guard let window = archiveWindow(),
+                  formText(window).contains(where: { $0.contains("Its folder in Finder showed the old version") })
+                else { return nil as AXUIElement? }
+            return window
+        }
+        try require(try soleImage() == image, "The volume disappeared while in use")
+        var rejected = false
+        do {
+            _ = try held.read(upToCount: 4096)
+        } catch {
+            rejected = true
+        }
+        try require(rejected, "The stale read returned data or EOF instead of a read error")
+        try require(try mounted([name])[name] == old, "The old volume detached during the stale read")
+        try require(try soleImage() == image, "A new attachment masked the stale read")
+        try held.close()
+        _ = try mounted([])
+        capture("I08")
+        try pressFormButton("Open New Version", on: owner)
+        let (newWindow, _) = try finder(name, showing: "New.txt")
+        guard let current = try mounted([name])[name] else { throw Failure("No new volume") }
+        try require(try soleImage() != image, "Open New Version kept the stale disk image")
+        try verify(current, members: ["One.txt": Data("other".utf8), "New.txt": Data("third".utf8)])
+        try closeFinder(newWindow)
+        return ["stale_read_refused": true, "new_members": 2]
+    }
+
+    try step("I09 I05 omit the protected entry and eject only the chosen volume") {
+        try activate()
+        try key(Key.o, .maskCommand, name: "Command-O")
+        let panel = try awaitState("No Open panel") { sheet(withButton: ["Open"]) }
+        pause(0.5)
+        _ = try goTo(mixed.path, name: mixed.lastPathComponent, then: "open mixed ZIP")
+        try pressFormButton("Open", on: panel) { sheets().isEmpty && shown("Public.txt") && shown("Private.txt") }
+        try attach()
+        let other = mixed.lastPathComponent
+        let (window, frame) = try finder(other, showing: "Public.txt")
+        let both = try mounted([name, other])
+        guard let first = both[name], let second = both[other] else { throw Failure("Expected both volumes") }
+        try verify(second, members: mixedContents)
+        try require(!manager.fileExists(atPath: second.appendingPathComponent("Private.txt").path),
+                    "A password-protected member appeared on the mount")
+        capture("I09-folder", frame: frame)
+        try closeFinder(window)
+        try activate()
+        _ = try awaitState("No omitted-entry count or Extract alternative") {
+            guard let window = archiveWindow() else { return nil as Bool? }
+            return formText(window).contains(where: { $0.contains("1 entry omitted") && $0.contains("Use Extract") }) ? true : nil
+        }
+        capture("I09")
+        try action(name, "Eject", frame: "I05")
+        try require(try mounted([other])[other] == second, "Eject removed the wrong volume")
+        try require(!manager.fileExists(atPath: first.appendingPathComponent("New.txt").path), "Stale file")
+        try verify(second, members: mixedContents)
+        try action(other, "Eject")
+        _ = try mounted([])
+        try require(try Data(contentsOf: mixed) == protected, "Protected source changed")
+        try require(try Data(contentsOf: source) == replacement, "Replacement changed")
+        return ["omitted": 1, "other_still_readable": true, "remaining": 0]
+    }
+    report["sources_checked"] = true
 }
 
 // H03–H04. The first RAR has its own recovery record. The two
@@ -3687,10 +3932,12 @@ func checkWorkspace(_ appearance: String) throws {
 if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
-    "--workspace-names", "--workspace-tools", "--workspace-recovery", "--workspace-repair"].contains(auditTool) {
+    "--workspace-names", "--workspace-tools", "--workspace-recovery", "--workspace-repair", "--workspace-folders"].contains(auditTool) {
     do {
         if auditTool == "--workspace-recovery" {
             try checkWorkspaceRecovery()
+        } else if auditTool == "--workspace-folders" {
+            try checkWorkspaceFolders()
         } else if auditTool == "--workspace-repair" {
             try checkWorkspaceRepair()
         } else if auditTool == "--workspace-tools" {
@@ -3730,7 +3977,7 @@ if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace
                     text($0, "AXSelected") == "true" || label($0) == "Alpine lake.png"
                 }.prefix(10).map { describe($0) }
             }
-            capture("workspace-failure")
+            if auditTool != "--workspace-folders" { capture("workspace-failure") }
         }
     }
     if application.isRunning {
