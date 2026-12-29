@@ -518,8 +518,13 @@ impl ArchiveWorkspace {
             self.forms.asked_from = Some(FormWindow::Settings);
         } else {
             // The Windows page shares its owner with the confirmation.
-            // Keep the page to return to if the user dismisses Reset.
-            if self.windows_workspace && matches!(command, WorkspaceCommand::ResetWorkspaceSettings)
+            // Keep the page so cancelling a confirmation returns to it.
+            if self.windows_workspace
+                && matches!(
+                    command,
+                    WorkspaceCommand::ResetWorkspaceSettings
+                        | WorkspaceCommand::ForgetAllRememberedPasswords
+                )
             {
                 self.forms.return_to = self.forms.settings.take();
             }

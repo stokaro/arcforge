@@ -1583,3 +1583,24 @@ fn windows_reset_confirmation_returns_to_advanced_after_cancel() {
     workspace.take_form_updates(&context);
     assert_eq!(form(&mut workspace, SETTINGS, &context).page, page);
 }
+
+#[test]
+fn windows_forget_all_confirmation_returns_to_passwords_after_cancel() {
+    use arcforge_core::archive::credentials::{MemoryStore, RememberedPasswords, StoreKind};
+    let context = egui::Context::default();
+    let mut workspace = hosted(FormHost::Modal);
+    workspace.windows_workspace = true;
+    workspace.set_credential_store(RememberedPasswords::new(std::sync::Arc::new(
+        MemoryStore::new(StoreKind::CredentialManager),
+    )));
+    workspace.open_settings(Some(crate::SettingsPage::Passwords));
+    let page = form(&mut workspace, SETTINGS, &context).page;
+    let forget = row(&mut workspace, "Remembered passwords", &context).key;
+    workspace.apply_form_event(SETTINGS, FormEvent::Press { row: forget }, &context);
+    workspace.take_form_updates(&context);
+    assert!(workspace.forget_all_dialog.is_some());
+    assert!(!workspace.form_window_open(SETTINGS));
+    workspace.forget_all_dialog = None;
+    workspace.take_form_updates(&context);
+    assert_eq!(form(&mut workspace, SETTINGS, &context).page, page);
+}
