@@ -10,12 +10,26 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_NEXTDLGCTL, WM_SHOWWINDOW,
 };
 
+fn trace(t: String) {
+    use std::io::Write;
+    if let Some(p) = std::env::var_os("AF_TEST_RECYCLE_LOG") {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(p)
+        {
+            let _ = writeln!(f, "{t}");
+        }
+    }
+}
+
 pub(super) struct RecycleWarning(HHOOK);
 
 impl RecycleWarning {
     pub(super) fn watch() -> Result<Self, String> {
         // SAFETY: this is our own worker thread, never a desktop-wide
         // subscription. The procedure resides in this executable.
+        trace(format!("start {}", unsafe { GetCurrentThreadId() }));
         let handle = unsafe {
             SetWindowsHookExW(
                 WH_CALLWNDPROCRET,
@@ -44,6 +58,16 @@ unsafe extern "system" fn after_dialog_init(code: i32, w: usize, l: isize) -> is
         // SAFETY: the dialog manager provides this return record during
         // WH_CALLWNDPROCRET. Copy before any nested SendMessage calls.
         let record = unsafe { *(l as *const CWPRETSTRUCT) };
+        if matches!(record.message, 0x0110 | 0x0018 | 7 | 0x0401 | 0x28) {
+            trace(format!(
+                "window {} message {:x} wparam {} yes {} no {}",
+                record.hwnd as usize,
+                record.message,
+                record.wParam,
+                unsafe { GetDlgItem(record.hwnd, IDYES) } as usize,
+                unsafe { GetDlgItem(record.hwnd, IDNO) } as usize
+            ));
+        }
         if record.message == WM_INITDIALOG
             || (record.message == WM_SHOWWINDOW && record.wParam != 0)
         {

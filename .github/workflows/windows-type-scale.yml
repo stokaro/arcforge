@@ -101,7 +101,7 @@ jobs:
         if: inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility
         run: |
           ./scripts/check_windows_workspace_scale.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/live-workspace"
-      - name: Check the default choice on the real shell warning and press Escape
+      - name: Identify the shell dialog thread and native control IDs
         if: inputs.live_workspace && inputs.keyboard_only && !inputs.accessibility
         run: ./scripts/check_windows_recycle_replay.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/transfer"
       - name: Restore the original Windows display mode

@@ -79,6 +79,8 @@ try {
     $start = [Diagnostics.ProcessStartInfo]::new($Application)
     $start.UseShellExecute = $false
     $start.Environment['ARCFORGE_PORTABLE_HOME'] = $profileDir
+    $log=Join-Path $work 'trace.log'
+    $start.Environment['AF_TEST_RECYCLE_LOG'] = $log
     $start.ArgumentList.Add($archive)
     $app = [Diagnostics.Process]::Start($start)
     $window = Wait-For 'opened test archive' {
@@ -110,6 +112,22 @@ try {
     if ($fg -ne $window) {
         $report.labels = @(Find-NamesContaining $fg ' ')
         $report.default = (Get-Focused $app.Id).Current.Name
+        Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class RecycleInspect {
+ [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr owner, out uint pid);
+ [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr hwnd);
+}
+'@
+        [uint32]$ownerid=0
+        $report.worker=[RecycleInspect]::GetWindowThreadProcessId($fg,[ref]$ownerid)
+        $report.window=[long]$fg
+        $report.controls=@(foreach($b in 'Yes','No') {
+            $c=(Find-Named $fg $b).Current
+            @{id=$c.AutomationId; hwnd=$c.NativeWindowHandle; name=$b; ctrlid=[RecycleInspect]::GetDlgCtrlID([intptr]$c.NativeWindowHandle)}
+        })
+        if (Test-Path $log) {$report.events=@(Get-Content $log |Select-Object -First 50)}
         Shot 'system'
         Press 'Escape'
         $null = Wait-For 'back to the original archive' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window }
