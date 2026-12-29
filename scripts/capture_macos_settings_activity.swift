@@ -4813,6 +4813,7 @@ func captureAppStorePurchases() throws {
     try ready("Buy ArcForge Pro", after: emptyAccount)
     try store("canceled \(pro)")
     let unchanged = said("Free") && !said("Bought") && !said("Thank you") && !said("waits for an approval")
+                && !said("You already requested this purchase.")
                 && button("Start 14-day Trial") != nil && button(upgradeButton) == nil
     let quiet = !said("The App Store") && !said("macOS could not verify") && !said("This Mac does not allow")
                 && !said("The purchase is not active")
@@ -4823,6 +4824,17 @@ func captureAppStorePurchases() throws {
         try shoot("cancel-response", window: levels()!)
         report["cancel_response"] = levels().map(texts)
     }
+    // A pending request also returns to an enabled button. Prove that
+    // retrying this exact offer in the same window reaches the store.
+    // Remove the injected error without resetting the account or client.
+    try store("network on")
+    try choose("Buy ArcForge Pro")
+    try shows("Thank you. You have ArcForge Pro.")
+    try store("current \(pro)")
+    try require(!said("You already requested this purchase.") && said("Bought")
+                && button(upgradeButton) != nil && button("Buy ArcForge Pro") == nil,
+                "The canceled request blocked a retry in the same window")
+    report["same_window_retry_bought_pro"] = true
     quit()
     // Repeat the same sync and purchase in the independent XCTest host.
     // A service error must remain visible and cannot count as a cancellation.
