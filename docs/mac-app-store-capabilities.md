@@ -231,9 +231,16 @@ either empty history or one failed, unrefunded attempt for the same
 product, as observed on macOS 15. A live confirmation sheet still
 needs a sandbox tester. The toolbar follows the trial without a restart.
 
-Scenes that require Ultimate wait for the test ledger and a verified,
-unrevoked grant for that product before launching the app. The separate
-host uses the same product-specific query as ArcForge.
+The replay buys Ultimate directly on a fresh test account before any Pro
+attempt. On macOS 15 a restore after an earlier Pro attempt left the
+purchase in the ledger without a current grant. The replay checks both
+before and after one restore, then checks an empty account separately.
+
+Other scenes that require Ultimate use the local store’s purchase date.
+The host checks the ledger and waits for two identical verified snapshots
+with only Ultimate active before launching the app. A failed signature
+check cannot grant access. Dated purchases stay explicit in tests of
+trial expiration and purchase history.
 
 A small Xcode project opens the test store with the bundle ID of ArcForge. StoreKit
 then serves it to the packaged application as well. The products of App Store
