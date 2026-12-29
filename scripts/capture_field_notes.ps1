@@ -229,7 +229,13 @@ with zipfile.ZipFile(sys.argv[1]) as outer, zipfile.ZipFile(sys.argv[2]) as copy
         }
         $manifest.nested.prompt = [ArcForgeDesktop]::Title($prompt)
         Save-Scene 'nested-confirm'
-        Send-Chord $process.Id 'Escape'
+        # The Shell can leave this confirmation open after Escape. Decline
+        # explicitly on its own HWND, without relying on the default button.
+        $decline = Wait-For 'No in the replacement question' {
+            $no = Find-Typed $prompt 'No' ([System.Windows.Automation.ControlType]::Button)
+            if ($no -and (Test-Shown $no) -and $no.Current.IsEnabled) { $no.Current.BoundingRectangle }
+        }
+        [ArcForgeDesktop]::ClickAt($prompt, ($decline.Left + $decline.Width / 2), ($decline.Top + $decline.Height / 2), $true)
         $null = Wait-For 'the save panel or archive after declining replacement' {
             $front = [ArcForgeDesktop]::GetForegroundWindow()
             $front -eq $window -or [ArcForgeDesktop]::Title($front) -eq 'Save ZIP As'
