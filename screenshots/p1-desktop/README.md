@@ -1,5 +1,31 @@
 # Archive windows and short forms
 
+## View in Free and Full on macOS 15
+
+These are 1180 × 90 pixel crops of the native title bar and toolbar.
+Both jobs ran on Apple silicon with macOS 15.8.3 (24H241), in Light
+at 1×. They used the development packages built from
+`1ca310407cd401f075f6a8933321195f1efc141b` (head `36c9f9587`).
+Run [the toolbar check](../../scripts/check_macos_toolbar_overflow.swift)
+with the packaged ArcForge.app and an empty output directory on a
+disposable Mac. It opens Overflow.zip, requests 1180 × 700 points and
+saves the top 90 points before exercising the overflow menu.
+
+[Free](https://github.com/stokaro/arcforge/actions/runs/52544924699/job/162573136904)
+
+![Free toolbar with a single View button beside Archive](mac-toolbar/free.png)
+
+[Full](https://github.com/stokaro/arcforge/actions/runs/52544924699/job/162572238353)
+
+![Full toolbar with View between Add and Delete in Files](mac-toolbar/full.png)
+
+Free centers View under one icon. AppKit exposes it directly as
+`AXButton View`. Full keeps the Files caption under Add, View, Delete
+and New Folder. In both crops the text fits below the icons and Search
+stays clear of the group to its left. The checks resize to 1050, 900
+and 1050 points and compare the available commands with the overflow
+menu. These crops do not show the archive rows or the full Inspector.
+
 ## ArcForge Unpacker on macOS 15 and 26
 
 The [native runs](https://github.com/stokaro/arcforge/actions/runs/52291722309)
