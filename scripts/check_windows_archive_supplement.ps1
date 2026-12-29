@@ -96,6 +96,12 @@ function Test-Folder([string]$Entry,[string]$Heading) {
     $null = Enter-DialogPath $app.Id $folder
     Shot "$mode-picker"
     Press 'Enter'
+    # Enter can navigate into the folder without accepting it.
+    Start-Sleep -Milliseconds 1600
+    if ([ArcForgeDesktop]::GetForegroundWindow() -eq $picker) {
+        $null = Move-FocusTo $app.Id @('Select Folder')
+        Press 'Enter'
+    }
     $dialog = Get-Alert $Heading
     $report.review = @(Find-NamesContaining $dialog ' ')
     Shot "$mode-review"

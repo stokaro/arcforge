@@ -164,6 +164,8 @@ function Test-Log {
     Shot 'log-result'
     Click-Control $done 'Done'
     $null = Wait-For 'original window' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window }
+    # The owned dialog is gone before the document processes the focus change.
+    Start-Sleep -Milliseconds 900
     $report.stage = 'open Activity'
     Press 'Ctrl+J'
     $activity = Owned-Prompt 'Activity'
