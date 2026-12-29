@@ -17,12 +17,37 @@ $env:ARCFORGE_PORTABLE_HOME = (New-Item -ItemType Directory -Path (Join-Path $wo
 $sample = Join-Path $work 'Field notes.txt'
 Set-Content -LiteralPath $sample -Value 'Public archive fixture'
 $report.input_sha256 = (Get-FileHash -LiteralPath $sample).Hash
-function Measure-Fields {
-    @((Get-Root $form).FindAll([System.Windows.Automation.TreeScope]::Descendants,
-        [System.Windows.Automation.PropertyCondition]::new(
-            [System.Windows.Automation.AutomationElement]::IsPasswordProperty, $true)) |
-                Where-Object { Test-Shown $_ } | ForEach-Object { $_.Current.Name })
+# The hosted desktop may expose Win32 Edit as an untyped UIA pane.
+# Check the actual password style and clipping without reading any value.
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class ArcForgeFormBounds {
+    public struct Box { public int Left, Top, Right, Bottom; }
+    delegate bool Visit(IntPtr child, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Visit visit, IntPtr data);
+    [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr window);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Box box);
+    [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr window, int index);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr window,StringBuilder name,int count);
+    public static Box[] ProtectedEdits(IntPtr form) {
+        var visible = new List<Box>();
+        EnumChildWindows(form, (child, data) => {
+            var name = new StringBuilder(128);
+            if (GetClassNameW(child,name,name.Capacity)>0 && name.ToString()=="Edit" && IsWindowVisible(child) &&
+                (GetWindowLongW(child,-16)&0x20)!=0 && GetWindowRect(child,out Box b) && GetWindowRect(GetParent(child),out Box pane) &&
+                b.Left >= pane.Left && b.Top >= pane.Top && b.Right <= pane.Right && b.Bottom <= pane.Bottom)
+                    visible.Add(b);
+            return true;
+        },IntPtr.Zero);
+        return visible.ToArray();
+    }
 }
+'@
+function Measure-Fields { [ArcForgeFormBounds]::ProtectedEdits($form) }
 function Save-Form([string]$Scene) {
     Start-Sleep -Milliseconds 500
     $report.frames[$Scene] = @{
@@ -56,6 +81,9 @@ try {
     Save-Form 'full'
     $null = Move-FocusTo $app.Id @('Fewer options') -Maximum 80
     Send-Chord $app.Id 'Space'
+    # Returning focuses Name. Tab to Password again without toggling it.
+    $null = Wait-For 'short form restored' { Find-Named $form 'More options' }
+    $null = Move-FocusTo $app.Id @('Password')
     $null = Wait-For 'two protected fields after returning' {
         (Find-Named $form 'More options') -and @(Measure-Fields).Count -eq 2
     }

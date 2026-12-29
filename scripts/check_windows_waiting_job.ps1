@@ -180,13 +180,21 @@ try {
     $report.before_stop = Count-Outputs
     if ($report.before_stop -ge 45000) { throw 'All files existed before Stop.' }
     Click-Control $activity 'Stop'
-    $null = Wait-For 'terminal activity result' {
+    $null = Wait-For 'the job no longer accepts Stop' {
         $button = Find-Named $activity 'Stop'
-        $button -and -not $button.Current.IsEnabled -and
-            ((Find-NamesContaining $activity 'Canceled') -or (Find-NamesContaining $activity 'Cancelled') -or
-                (Find-NamesContaining $activity 'Completed'))
+        $button -and -not $button.Current.IsEnabled
     } 90
-    Start-Sleep -Milliseconds 600
+    Start-Sleep -Seconds 2
+    # Finishing replaces the running job with a history row. Select it
+    # before checking the full report. Never send another Stop.
+    $activity = Show-Activity
+    Press 'Space'
+    Start-Sleep -Milliseconds 500
+    $report.terminal = Wait-For 'the terminal report of the original project' {
+        $summary = @(Find-NamesContaining $activity 'Extraction canceled')
+        if (-not $summary.Count) { $summary = @(Find-NamesContaining $activity 'Extraction completed') }
+        if ($summary.Count -and (Find-NamesContaining $activity 'Projects.zip')) { $summary }
+    } 25
     $report.after_stop = Count-Outputs
     $report.outcome = [ArcForgeNativeFocus]::SelectedRow($activity)
     Save-Observed '09-terminal'
