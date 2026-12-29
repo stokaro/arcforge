@@ -208,11 +208,13 @@ sole remaining purchase. ArcForge must reopen at Pro. A live decline still
 needs an Apple sandbox account. A separate
 request is approved while the window is open. The local store also
 simulates a network failure so the app must keep Pro without offering
-stale prices. On an empty account the test store simulates cancellation
+stale prices. The first test on a fresh account configures cancellation
 before the packaged client launches. The app must clear its previous
-restore message, keep Free, offer a retry and show no error. The test
-ledger must remain empty. A live confirmation sheet still needs a sandbox
-tester. The toolbar follows the trial without a restart.
+restore message, keep Free, offer a retry and show no error. An independent
+host rejects a current entitlement or a pending request. It accepts
+either empty history or one failed, unrefunded attempt for the same
+product, as observed on macOS 15. A live confirmation sheet still
+needs a sandbox tester. The toolbar follows the trial without a restart.
 
 Scenes that require Ultimate wait for the test ledger and a verified,
 unrevoked grant for that product before launching the app. The separate

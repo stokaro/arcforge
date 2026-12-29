@@ -66,6 +66,29 @@ final class Session: XCTestCase {
                     NSLocalizedDescriptionKey: "Expected purchases \(expected), found \(states)"
                 ])
             }
+        case "canceled":
+            // The store was empty immediately before this attempt. macOS
+            // 15 can keep the failed transaction in its history. Do not
+            // delete it or relax the separate "only" purchase checks.
+            let product = try XCTUnwrap(words.last)
+            let records = session.allTransactions()
+            guard records.count <= 1, records.allSatisfy({
+                $0.productIdentifier == product && $0.state == .failed
+                    && !$0.pendingAskToBuyConfirmation && $0.cancelDate == nil
+            }) else {
+                let states = records.map { "\($0.productIdentifier) state=\($0.state.rawValue) pending=\($0.pendingAskToBuyConfirmation)" }
+                throw NSError(domain: "StoreSession", code: 5, userInfo: [
+                    NSLocalizedDescriptionKey: "Unexpected history after canceling \(product) \(states)"
+                ])
+            }
+            let unexpected = NSError(domain: "StoreSession", code: 6, userInfo: [
+                NSLocalizedDescriptionKey: "Canceling \(product) left a current entitlement"
+            ])
+            if #available(macOS 15.4, *) {
+                for await _ in Transaction.currentEntitlements(for: product) { throw unexpected }
+            } else if await Transaction.currentEntitlement(for: product) != nil {
+                throw unexpected
+            }
         case "current":
             // Check the grant in the independent host before launch or after sync.
             // Recorded purchases can include refunds. Do not equate history
