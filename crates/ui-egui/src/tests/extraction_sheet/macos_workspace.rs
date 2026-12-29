@@ -768,6 +768,8 @@ fn macos_field_notes_background_decision_preserves_the_foreground_document() {
 fn macos_field_notes_changed_source_and_reviewed_save_as() {
     let context = egui::Context::default();
     let (fixture, root, mut workspace) = field_notes(&context);
+    // The shared save replay also checks that the damaged neighbor is untouched.
+    check(&root, "prepare-damage");
     let initial = fs::read(&fixture.path).unwrap();
     workspace.dispatch_command(WorkspaceCommand::RenameSelected, &context);
     workspace.inline_rename.as_mut().unwrap().text = "Braies.png".into();
