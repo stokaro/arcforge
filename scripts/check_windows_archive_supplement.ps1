@@ -59,7 +59,7 @@ function Get-Alert([string]$Text) {
     } 12
 }
 function Test-PasswordUI {
-    Archive-Command 'Set password…'
+    Archive-Command 'Set password'
     $dialog = Owned-Prompt 'password'
     Start-Sleep -Milliseconds 800
     $report.title = [ArcForgeDesktop]::Title($dialog)
@@ -72,7 +72,7 @@ function Test-PasswordUI {
     Shot "$mode-return"
 }
 function Test-Cleanup {
-    Archive-Command 'Portable cleanup…'
+    Archive-Command 'Portable cleanup'
     $dialog = Get-Alert 'Portable Cleanup'
     $report.review = @(Find-NamesContaining $dialog ' ')
     Shot 'cleanup-review'
@@ -186,9 +186,9 @@ else:
             existing { Test-PasswordUI }
             plain { Test-PasswordUI }
             cleanup { Test-Cleanup }
-            update { Test-Folder 'Update folder…' 'Update from Disk' }
-            freshen { Test-Folder 'Freshen folder…' 'Freshen Existing Entries' }
-            sync { Test-Folder 'Synchronize folder…' 'Synchronize Folder' }
+            update { Test-Folder 'Update folder' 'Update from Disk' }
+            freshen { Test-Folder 'Freshen folder' 'Freshen Existing Entries' }
+            sync { Test-Folder 'Synchronize folder' 'Synchronize Folder' }
             move { Test-Move }
         }
         if ((Get-FileHash -LiteralPath $archive).Hash -cne $report.original) { throw 'Input changed.' }
