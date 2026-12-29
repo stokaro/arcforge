@@ -15,13 +15,13 @@ $second = Join-Path $work 'Other.zip'
 $other = Join-Path $work 'Other'
 $dest = (New-Item -ItemType Directory -Path (Join-Path $work 'Project')).FullName
 $first = Join-Path $dest 'Note-00000.txt'
-$late = Join-Path $dest 'Note-17999.txt'
+$late = Join-Path $dest 'Note-44999.txt'
 [IO.File]::WriteAllText($first,'first existing file')
 New-FixtureZip $second ([ordered]@{ 'Untouched.txt' = "Keep this document open." })
 $code = @'
 import sys,zipfile
 with zipfile.ZipFile(sys.argv[1],'x') as out:
-    for index in range(18000):
+    for index in range(45000):
         info = zipfile.ZipInfo(f'Project/Note-{index:05}.txt',(2026,1,1,0,0,0))
         out.writestr(info, (f'Public note {index:05}.\n'*96).encode())
 '@
@@ -49,7 +49,7 @@ function Save-Observed([string]$Name) {
 }
 function Click-Control([IntPtr]$Hwnd, [string]$Label) {
     $b = Wait-For $Label {
-        $el = Find-Typed $Hwnd $Label ([System.Windows.Automation.ControlType]::Button)
+        $el = Find-Named $Hwnd $Label
         if ((Test-Shown $el) -and $el.Current.IsEnabled) { $el.Current.BoundingRectangle }
     } 90
     [ArcForgeDesktop]::ClickAt($Hwnd, ($b.Left + $b.Width/2), ($b.Top + $b.Height/2), $true)
@@ -123,8 +123,17 @@ try {
     [IO.File]::WriteAllText($late,'late existing file')
     $report.stage = 'background'
     Press 'Enter'
-    $progress = Wait-Front 'Continue in background'
-    Click-Control $progress 'Continue in background'
+    $null = Wait-For 'enabled Continue in background' {
+        $fg = [ArcForgeDesktop]::GetForegroundWindow()
+        if ($fg -eq $window -or [ArcForgeDesktop]::ProcessOf($fg) -ne $app.Id) { return }
+        $btn = Find-Named $fg 'Continue in background'
+        if ((Test-Shown $btn) -and $btn.Current.IsEnabled) {
+            $b = $btn.Current.BoundingRectangle
+            $report.progress_control = Describe-Element $btn
+            [ArcForgeDesktop]::ClickAt($fg, ($b.Left + $b.Width/2), ($b.Top + $b.Height/2), $true)
+            return $true
+        }
+    } 30
     $null = Wait-For 'the unblocked archive' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window }
     Save-Observed '03-background'
     $report.stage = 'switch document'
@@ -167,9 +176,9 @@ try {
     }
     Save-Observed '08-running'
     $report.stage = 'stop near completion'
-    $null = Wait-For '85 percent of the original entries' { (Count-Outputs) -ge 15300 } 300
+    $null = Wait-For '85 percent of the original entries' { (Count-Outputs) -ge 38250 } 300
     $report.before_stop = Count-Outputs
-    if ($report.before_stop -ge 18000) { throw 'All files existed before Stop.' }
+    if ($report.before_stop -ge 45000) { throw 'All files existed before Stop.' }
     Click-Control $activity 'Stop'
     $null = Wait-For 'terminal activity result' {
         $button = Find-Named $activity 'Stop'
@@ -191,7 +200,7 @@ try {
 import sys,zipfile,pathlib,json
 with zipfile.ZipFile(sys.argv[1]) as z:
     out=pathlib.Path(sys.argv[2])
-    kept=[f for f in out.iterdir() if f.name not in ('Note-00000.txt','Note-17999.txt')]
+    kept=[f for f in out.iterdir() if f.name not in ('Note-00000.txt','Note-44999.txt')]
     bad=[f.name for f in kept if f.read_bytes()!=z.read('Project/'+f.name)]
     print(json.dumps(dict(checked=len(kept), bad=bad)))
 '@
