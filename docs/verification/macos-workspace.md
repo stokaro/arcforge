@@ -150,8 +150,12 @@ the native windows, motion preference and keyboard in both appearances.
   Check that Finder selects exactly Rain.txt (1).zip and Route.csv (1).zip
   and that the original document retains all three selected rows on return.
   Python verifies the original bytes, ZIP members, checksums and output set.
-- G03–G07, G15 and H01 use a separate temporary directory. The packaged
-  app must reject the concurrent change, preserve the staged rename on
+- G03–G07, G15 and H01 use a separate temporary directory. Replace the
+  selected stem with Braies. Check the extension, row, Inspector title
+  and preview after filtering, Undo and Redo. The [filter tests](../../crates/ui-egui/src/tests/staged_changes.rs)
+  also check the scroll offset on Show All and remove a hidden preview.
+  The packaged app must reject the concurrent change, retire the stale
+  image, keep the staged title, preserve the staged rename on
   Cancel and reopen a reviewed replacement. Test Archive must verify
   all 89 entries. Python checks the revised ZIP and the other writer's
   original independently.

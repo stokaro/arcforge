@@ -1477,28 +1477,61 @@ func checkWorkspaceSave() throws {
     }
     func textFromFocus() -> String? { focused().flatMap { text($0, "AXValue") } }
 
+    func checkInspector(_ name: String, changed: Bool = false) throws {
+        _ = try awaitState("The Inspector and the selected row disagree for \(name)") {
+            guard isSelected(name), let window = archiveWindow(), let frame = bounds(window) else {
+                return nil as Bool?
+            }
+            let nodes = descendants(window).filter { node in
+                guard let rect = bounds(node) else { return false }
+                return rect.midX > frame.minX + frame.width * 0.67 && frame.intersects(rect)
+            }
+            guard nodes.contains(where: {
+                text($0, "AXRole") == "AXStaticText" && label($0) == name
+            }) else { return nil }
+            let image = nodes.contains { node in
+                guard text(node, "AXRole") == "AXImage", let rect = bounds(node) else { return false }
+                return rect.width > 80 && rect.height > 60
+            }
+            if changed {
+                return !image && nodes.contains(where: {
+                    label($0) == "Reopen the archive to preview this file."
+                }) ? true : nil
+            }
+            return image ? true : nil
+        }
+    }
+
     try step("G03–G05 rename, filter, undo and redo") {
+        try checkInspector(first)
         try key(Key.returnKey, name: "Return (rename)")
         _ = try awaitState("The inline editor did not appear on the selected member") {
             focusIsTextField() && textFromFocus()?.hasPrefix("Alpine lake") == true ? true : nil
         }
-        try replaceField(renamed)
+        try type("Braies", name: "Braies")
+        _ = try awaitState("Typing over the stem did not preserve the extension") {
+            textFromFocus() == renamed ? true : nil
+        }
         capture("G03")
         try key(Key.returnKey, name: "Return (confirm)")
         _ = try awaitState("The rename was not staged") { shown(renamed) && !shown(first) ? true : nil }
+        try checkInspector(renamed)
         let menu = try highlightViewItem("Only Staged Changes")
         try key(Key.returnKey, name: "Return (Only Staged Changes)")
         _ = try awaitState("Filtering did not isolate the rename") {
             shown(renamed) && !shown("Blue hour.png") && !shown("README.txt") ? true : nil
         }
+        try checkInspector(renamed)
         capture("G04")
         try key(6, .maskCommand, name: "Command-Z")
         _ = try awaitState("Undo did not restore the full list and previous name") {
             shown(first) && !shown(renamed) && shown("Blue hour.png") ? true : nil
         }
+        try checkInspector(first)
         capture("G05")
         try key(6, [.maskCommand, .maskShift], name: "Shift-Command-Z")
         _ = try awaitState("Redo did not stage the rename again") { shown(renamed) && !shown(first) ? true : nil }
+        try checkInspector(renamed)
         try require(try Data(contentsOf: source) == original, "Editing the list wrote to the archive")
         return menu
     }
@@ -1518,6 +1551,7 @@ func checkWorkspaceSave() throws {
             formText(window).contains { $0.contains(warning) } && shown(renamed) ? true : nil
         }
         try require(try Data(contentsOf: source) == changed, "Save overwrote another editor's revision")
+        try checkInspector(renamed, changed: true)
         capture("G07")
         try pressFormButton("Reopen", on: window)
         let revert = try awaitState("Reopen did not ask before discarding the rename") {

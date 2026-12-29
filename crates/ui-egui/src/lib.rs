@@ -5038,6 +5038,8 @@ impl ArchiveWorkspace {
                 if let Some(selecting) = &mut self.selecting {
                     selecting.marked = marked;
                 }
+                #[cfg(target_os = "macos")]
+                let entering_changes = changed_only && !self.applied_show_changes;
                 self.show_changes = changed_only;
                 self.applied_show_changes = changed_only;
                 self.status = view_status(
@@ -5050,9 +5052,14 @@ impl ArchiveWorkspace {
                 self.replace_rows(rows, mode);
                 #[cfg(target_os = "macos")]
                 if (self.testing.reveal.take() == Some(reply.ticket)
+                    || entering_changes
                     || mode != self.applied_view_mode)
                     && let Some(document) = &self.document
                 {
+                    if entering_changes {
+                        // The old visible range belongs to the full list.
+                        self.visible_rows = 0..0;
+                    }
                     self.reveal_keyboard_row = self.keyboard_row_index(document);
                 }
                 self.applied_query = query.clone();
@@ -5645,6 +5652,10 @@ impl ArchiveWorkspace {
         scroll: egui::ScrollArea,
         widget_key: &'static str,
     ) -> egui::ScrollArea {
+        // A short review can clamp both offsets to zero. Show All must
+        // return to the original document's scroll position.
+        #[cfg(target_os = "macos")]
+        let widget_key = (widget_key, self.applied_show_changes);
         // Use the same ID as ScrollArea to reset this widget's state.
         let id = ui.make_persistent_id(egui::IdSalt::new(widget_key));
         let generation_id = id.with("document_generation");
@@ -5873,14 +5884,19 @@ impl ArchiveWorkspace {
         // navigation and reinterpretation still reset the Inspector. An input
         // method's uncommitted candidate is not part of the query.
         let query = self.search_composition.committed(&self.query).to_owned();
-        let same_entries = self.show_changes == self.applied_show_changes
-            && query == self.applied_query
+        let same_location = query == self.applied_query
             && self.folder == self.applied_folder
             && self.policy == document.snapshot.policy;
-        let layout_only = same_entries
-            && (self.view_mode != self.applied_view_mode
-                || self.view_mode == ViewMode::Outline
-                || self.list_order != self.applied_list_order);
+        // Only Staged Changes narrows this location. On the Mac keep
+        // the inspector until the worker tells us which rows survived.
+        let layout_only = same_location
+            && if self.show_changes != self.applied_show_changes {
+                cfg!(target_os = "macos")
+            } else {
+                self.view_mode != self.applied_view_mode
+                    || self.view_mode == ViewMode::Outline
+                    || self.list_order != self.applied_list_order
+            };
         // A disclosed folder isn't necessarily the current location. When
         // moving to Columns on Mac, show the selected file's parent lane
         // alongside its ancestors. Keep the physical record and its preview.
