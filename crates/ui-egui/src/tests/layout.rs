@@ -827,6 +827,80 @@ fn toggling_side_panes_animates_the_archive_viewport() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn narrow_mac_names_with_the_same_label_show_the_correct_tooltip() {
+    let names = [
+        "Report number 1 with a long name.txt",
+        "Report number 2 with a long name.txt",
+    ];
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(names[0].as_bytes(), b"one"), (names[1].as_bytes(), b"two")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.all_styles_mut(|style| {
+        style.animation_time = 0.0;
+        style.interaction.tooltip_delay = 0.0;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    context.set_zoom_factor(2.0);
+    let mut time = 0.0;
+    let mut render = |workspace: &mut ArchiveWorkspace, position: Option<egui::Pos2>| {
+        time += 0.2;
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(450.0, 400.0),
+                )),
+                time: Some(time),
+                events: position
+                    .map(egui::Event::PointerMoved)
+                    .into_iter()
+                    .collect(),
+                ..Default::default()
+            },
+            |ui| workspace.show(ui),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render(&mut workspace, None);
+    let output = render(&mut workspace, None);
+    assert!(workspace.favorites_names_only);
+    let texts = painted_texts(&output);
+    let label = texts
+        .iter()
+        .find(|text| text.starts_with('R') && text.contains('…'))
+        .unwrap_or_else(|| panic!("Missing short names in {texts:?}"));
+    let mut rows = painted_text_rects(&output, label);
+    assert_eq!(rows.len(), 2, "{texts:?}");
+    rows.sort_by(|a, b| a.0.top().total_cmp(&b.0.top()));
+    assert!(
+        names
+            .iter()
+            .all(|name| !texts.iter().any(|text| text == name))
+    );
+    for (index, (rect, clip)) in rows.into_iter().enumerate() {
+        let pos = rect.intersect(clip).center();
+        for _ in 0..3 {
+            render(&mut workspace, Some(pos));
+        }
+        let hovered = painted_texts(&render(&mut workspace, Some(pos)));
+        assert!(
+            hovered.iter().any(|text| text == names[index]),
+            "{hovered:?}"
+        );
+        assert!(!hovered.iter().any(|text| text == names[1 - index]));
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn narrow_mac_names_keep_accents_and_joined_characters_with_their_base() {
     use unicode_segmentation::UnicodeSegmentation as _;
 

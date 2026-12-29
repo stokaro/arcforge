@@ -6,6 +6,27 @@ checkout used merge `47685b2c53dffc35e6be4fd9f749c3bfb7879711` of
 `943324448` with `2b22194e6`. Use the [state index](../../docs/verification/macos-workspace.md)
 to find the corresponding interaction and the separate outcome tests.
 
+## B12 and B26 on Apple silicon
+
+These Full direct builds opened the generated Field notes.zip in Outline.
+Each capture includes the full document and its title bar at 1×. Use the
+[keyboard replay](../../scripts/check_macos_keyboard_workflow.swift) with the
+[packaged workspace recipe](../../docs/verification/macos-workspace.md#repeat-on-a-packaged-intel-or-apple-silicon-mac).
+
+| Environment and revision | Independent searches | Large List Icons |
+| --- | --- | --- |
+| [macOS 15.8.3 (24H241)](https://github.com/stokaro/arcforge/actions/runs/52597688935/job/162755413638), Light, 1092 × 666, merge `b28c58ac06b5f9a2dfc091ad50d056ad3bf1c2e3` | [B12](B12-macos-15.png) | [B26](B26-macos-15.png) |
+| [macOS 26.7.3 (25G342)](https://github.com/stokaro/arcforge/actions/runs/52597689892/job/162755198817), Dark, 900 × 580, `0ac0384c86763bffdb65ff8bf8ac0a694e6e456f` | [B12](B12-macos-26.png) | [B26](B26-macos-26.png) |
+
+In B12 the toolbar search has focus and the selected row is inactive.
+Refreshing Projects added New maps.zip beside Maps.zip. The archive query
+stayed at `alpine`. The Inspector retained the full name and color chart
+of Alpine lake.png. The narrower Files pane scrolls horizontally. In B26
+the list has keyboard focus. Both replays measured a 20 → 36 → 20 point
+row pitch while the original selection, preview and ZIP bytes stayed
+intact. The narrower toolbar shows More. The separate VoiceOver runs on
+26 stopped before Appearance in the longer View menu on this revision.
+
 ## M14 on macOS 27
 
 [The first report with Increase Contrast and Reduce Transparency](M14-contrast.png)
