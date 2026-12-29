@@ -38,7 +38,11 @@ try {
         $w = [ArcForgeDesktop]::Find($app.Id, 'New archive', $true)
         if ($w -ne [IntPtr]::Zero -and (Find-Named $w 'More options')) { $w }
     } 30
-    $null = Wait-For 'the focused name' { (Get-ElementValue (Get-Focused $app.Id)) -ceq 'Field notes.txt.zip' }
+    $null = Wait-For 'the focused name' {
+        $edit = [ArcForgeNativeFocus]::FocusedEdit($form)
+        $edit -ne [IntPtr]::Zero -and [ArcForgeNativeFocus]::EditText($edit) -ceq 'Field notes.txt.zip'
+    }
+    $report.initial_focus = Get-NativeFocus $form
     [ArcForgeDesktop]::MovePointer(4,4)
     Save-Form 'initial'
     if ($report.frames.initial.fields.Count) { throw 'Unexpected password fields.' }
