@@ -243,6 +243,11 @@ the native windows, motion preference and keyboard in both appearances.
   size and modification time, mix two pastes and replay an unrelated
   receipt. The [window tests](../../crates/ui-egui/src/tests/file_transfer.rs)
   check Save As, one-step Undo and a changed private copy.
+  An [AppKit test](../../crates/platform-macos/tests/form_window/menus.rs)
+  sets both document titles before attaching the shells. Each title must
+  appear once across menu changes and disappear when its shell closes.
+  The replay accepts AppKit's “(Edited)” suffix for a staged document
+  and verifies the identity of the focused window after each switch.
 - C21–C26 run the [document replay](../../scripts/check_macos_workspace_documents.sh).
   Compare the red PDF page, formatted Note.rtf and a Stored PDF with a
   120 MiB middle page. Each original is separate from the ZIP. Inspect

@@ -3774,6 +3774,15 @@ struct DocumentMenus {
     help: Retained<NSMenu>,
 }
 
+// A viewport can set its title before the Window menu exists. AppKit
+// cannot rely on another setTitle: to add that document to the list.
+fn register_document(app: &NSApplication, window: &NSWindow) {
+    let title = window.title();
+    if !window.isExcludedFromWindowsMenu() && !title.is_empty() {
+        app.changeWindowsItem_title_filename(window, &title, false);
+    }
+}
+
 impl DocumentMenus {
     fn geometry_will_change(&self, resizing: bool) {
         let phase = if resizing { "live resize" } else { "move" };
@@ -3910,6 +3919,9 @@ impl DocumentMenus {
             app.setMainMenu(Some(&self.menu));
             app.setWindowsMenu(Some(&self.windows));
             app.setHelpMenu(Some(&self.help));
+            if let Some(window) = self.document.load() {
+                register_document(app.as_ref(), &window);
+            }
         }
     }
 }
@@ -5421,6 +5433,12 @@ impl NativeShell {
         if self.window.title().to_string() != state.title {
             self.window.setTitle(&NSString::from_str(&state.title));
         }
+        if before.title != state.title
+            && (self.shows_menus() || self.window.isVisible() || self.window.isMiniaturized())
+        {
+            let app = NSApplication::sharedApplication(self.target.mtm());
+            register_document(&app, &self.window);
+        }
         self.window.setDocumentEdited(state.dirty);
         let subtitle = crate::window_subtitle(state);
         if self.window.subtitle().to_string() != subtitle {
@@ -6422,6 +6440,7 @@ impl Drop for NativeShell {
         }
         self.toolbar.setDelegate(None);
         let app = NSApplication::sharedApplication(self.target.mtm());
+        app.removeWindowsItem(&self.window);
         if app
             .mainMenu()
             .is_some_and(|current| std::ptr::eq(&*current, &*self.menu_observer.ivars().menu))

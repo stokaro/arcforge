@@ -12,6 +12,10 @@ use objc2::MainThreadMarker;
 use super::Test;
 
 pub(crate) const TESTS: &[Test] = &[
+    (
+        "the_window_menu_keeps_documents_with_different_names",
+        document_menu,
+    ),
     ("every_command_is_in_the_menu_bar", every_command),
     ("no_two_items_share_a_shortcut", shortcuts),
     ("each_menu_fits_a_laptop_screen", heights),
@@ -44,6 +48,65 @@ pub(crate) const TESTS: &[Test] = &[
 /// toolbar's Move menu has them; File > Move To… reaches every folder, and
 /// Settings has the Places page.
 const IN_THE_MOVE_MENU: [isize; 5] = [51, 52, 53, 54, 97];
+
+fn document_menu(mtm: MainThreadMarker) {
+    use super::pictures;
+    use arcforge_platform_macos::NativeShell;
+    use objc2_app_kit::{NSAppearanceNameAqua, NSApplication, NSWindow};
+    use objc2_foundation::NSString;
+    use raw_window_handle::WindowHandle;
+    let app = NSApplication::sharedApplication(mtm);
+    let document = |name: &str| {
+        // SAFETY: AppKit's appearance name is immutable on the main thread.
+        let window = pictures::owner(mtm, unsafe { NSAppearanceNameAqua });
+        // The viewport may already have the document title before
+        // the native shell installs this window's menu bar.
+        window.setTitle(&NSString::from_str(name));
+        // SAFETY: The owner retains this view until the shell is dropped.
+        let handle = unsafe { WindowHandle::borrow_raw(pictures::handle(&window)) };
+        let shell =
+            NativeShell::attach_document(&handle, Edition::default(), false, || {}).unwrap();
+        shell.show_menus();
+        shell.update(
+            &State {
+                title: name.into(),
+                ..State::default()
+            },
+            [0.0, 0.0],
+        );
+        (window, shell)
+    };
+    let occurrences = |window: &NSWindow| {
+        app.windowsMenu()
+            .unwrap()
+            .itemArray()
+            .iter()
+            .filter(|item| item.title() == window.title())
+            .count()
+    };
+    let (first, destination) = document("Field notes.zip");
+    assert_eq!(occurrences(&first), 1);
+    let (second, source) = document("Delivery.zip");
+    for shell in [&source, &destination, &source] {
+        shell.show_menus();
+        assert_eq!(
+            occurrences(&first),
+            1,
+            "The destination disappeared or occurs twice"
+        );
+        assert_eq!(
+            occurrences(&second),
+            1,
+            "The source disappeared or occurs twice"
+        );
+    }
+    assert!(!first.isVisible() && !second.isVisible());
+    drop(source);
+    destination.show_menus();
+    assert_eq!(occurrences(&second), 0);
+    assert_eq!(occurrences(&first), 1);
+    drop(destination);
+}
 
 fn every_command(_: MainThreadMarker) {
     let (_, without) = menu_bar_items(Edition::default()).unwrap();

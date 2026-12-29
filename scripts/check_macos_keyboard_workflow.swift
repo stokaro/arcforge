@@ -624,9 +624,11 @@ func marks(_ items: [AXUIElement]) -> [String: String] {
 /// Press a key until the highlighted item has the title. Returns how many
 /// presses it took.
 func moveHighlight(to title: String, key code: CGKeyCode, name: String, maximum: Int = 24,
+                   allowEdited: Bool = false,
                    _ items: () -> [AXUIElement]) throws -> Int {
     for presses in 0...maximum {
-        if highlighted(items()) == title { return presses }
+        let current = highlighted(items())
+        if current == title || (allowEdited && current == title + " (Edited)") { return presses }
         if presses == maximum { break }
         try key(code, name: name)
         pause(0.15)
@@ -1689,12 +1691,16 @@ func checkWorkspaceTransfer() throws {
         shown("Guide.txt") && isSelected("Documents") ? true : nil
     }
 
-    func switchTo(_ window: AXUIElement, _ name: String) throws {
+    func switchTo(_ window: AXUIElement, _ name: String, allowEdited: Bool = false) throws {
         try operation("Window")
-        _ = try moveHighlight(to: name, key: Key.down, name: "Down") { menuItems(of: menuBarItem("Window")) }
+        _ = try moveHighlight(to: name, key: Key.down, name: "Down", allowEdited: allowEdited) {
+            menuItems(of: menuBarItem("Window"))
+        }
         try key(Key.returnKey, name: "Return (\(name))")
         _ = try awaitState("Window menu did not activate \(name)") {
-            active(window) && windowTitle() == name && focusPlace() == "archive list" ? true : nil
+            let title = windowTitle()
+            let matches = title == name || (allowEdited && title == name + " (Edited)")
+            return active(window) && matches && focusPlace() == "archive list" ? true : nil
         }
     }
 
@@ -1743,7 +1749,7 @@ func checkWorkspaceTransfer() throws {
     }
     guard let second else { throw Failure("The source window disappeared") }
     try step("G24 commit the copy, then undo and redo the source removal") {
-        try switchTo(first, retained)
+        try switchTo(first, retained, allowEdited: true)
         try key(Key.s, .maskCommand, name: "Command-S (destination)")
         _ = try awaitState("Save did not commit the destination") {
             guard active(first), sheets().isEmpty, let data = try? Data(contentsOf: target),
@@ -1752,7 +1758,7 @@ func checkWorkspaceTransfer() throws {
         }
         let committed = try zipEntries(target)
         try require(committed == expected && committed.count == 90, "The committed copy is incomplete")
-        try switchTo(second, source.lastPathComponent)
+        try switchTo(second, source.lastPathComponent, allowEdited: true)
         _ = try awaitState("The receipt did not stage just the saved file for deletion") {
             !shown(sent) && shown(retained) ? true : nil
         }
