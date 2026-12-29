@@ -4796,9 +4796,36 @@ func captureAppStorePurchases() throws {
     var toolbars: [String: [String]] = [:]
     defer { report["toolbars"] = toolbars }
 
+    // Start with a new test account, before any refund, Ask to Buy
+    // request or network simulation. Dismissal must clear the previous
+    // notice, leave no grant and return to an enabled purchase button.
+    let emptyAccount = "The App Store has no purchase of ArcForge for this Apple Account."
+    let upgradeButton = "Upgrade to ArcForge Ultimate"
+    try store("cancel-purchase")
+    try store("only")
+    try restart()
+    try ready("Buy ArcForge Pro")
+    try choose("Restore Purchases")
+    try shows(emptyAccount, timeout: 45)
+    try store("only")
+    try choose("Buy ArcForge Pro")
+    try ready("Buy ArcForge Pro", after: emptyAccount)
+    try store("canceled \(pro)")
+    let canceled = !said("Bought") && !said("Thank you") && !said("The App Store could not")
+                && !said("The App Store did not answer") && button("Start 14-day Trial") != nil
+                && button(upgradeButton) == nil
+    if canceled {
+        try shoot("07-canceled-purchase", window: levels()!)
+    } else {
+        try shoot("cancel-response", window: levels()!)
+        report["cancel_response"] = levels().map(texts)
+    }
+    report["canceled_purchase_kept_free"] = canceled
+    quit()
+    try store("clear")
+
     // A direct Ultimate purchase and a Pro upgrade use different products.
     // Ask the Xcode store to count transactions before and after restoring.
-    // Use the initial test account before any simulated refunds or resets.
     try store("only")
     try restart()
     _ = try awaitState("The direct Ultimate price did not appear", timeout: 30) { button("Buy ArcForge Ultimate") }
@@ -4832,7 +4859,6 @@ func captureAppStorePurchases() throws {
     try restart()
     _ = try awaitState("The trial was not offered on the empty account", timeout: 30) { button("Start 14-day Trial") }
     try choose("Restore Purchases")
-    let emptyAccount = "The App Store has no purchase of ArcForge for this Apple Account."
     try shows(emptyAccount, timeout: 45)
     try require(!said("Bought") && button("Start 14-day Trial") != nil, "Restore changed an empty account")
     try store("only")
@@ -4954,7 +4980,6 @@ func captureAppStorePurchases() throws {
 
     // Ask to Buy can be declined without an update to the purchasing Mac.
     // Check the request in the independent store, not a pending label.
-    let upgradeButton = "Upgrade to ArcForge Ultimate"
     quit()
     try store("clear")
     try store("buy \(pro) 60")
@@ -5053,25 +5078,9 @@ func captureAppStorePurchases() throws {
     _ = try awaitState("Try Again did not bring the prices") { button("Upgrade to ArcForge Ultimate") }
     report["pro_kept_without_network"] = true
 
-    // Install cancellation before launch, while no packaged client is
-    // connected. Do not rely on a remote confirmation sheet on the runner.
-    quit()
-    try store("clear")
-    try store("cancel-purchase")
-    try store("only")
-    try restart()
-    try ready("Buy ArcForge Pro")
-    try choose("Restore Purchases")
-    try shows(emptyAccount, timeout: 45)
-    try store("only")
-    try choose("Buy ArcForge Pro")
-    try ready("Buy ArcForge Pro", after: emptyAccount)
-    try store("only")
-    try require(!said("Bought") && !said("Thank you") && !said("The App Store could not")
-                && !said("The App Store did not answer") && button("Start 14-day Trial") != nil
-                && button(upgradeButton) == nil, "Canceling a purchase changed Free or showed an error")
-    try shoot("07-canceled-purchase", window: levels()!)
-    report["canceled_purchase_kept_free"] = true
+    // Collect the independent purchase and refund evidence even if the
+    // simulated cancellation produced a different response on this Mac.
+    try require(canceled, "Canceling a purchase changed Free or showed an error")
 }
 
 /// Type the list "Not archives" in Settings, for
