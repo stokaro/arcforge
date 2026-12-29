@@ -18,9 +18,9 @@ final class Session: XCTestCase {
             let product = try String(contentsOf: seed, encoding: .utf8)
             // A recorded purchase alone does not establish that the account
             // already owns it when a new document samples its capabilities.
-            try await run("buy \(product) 60", in: session)
+            try await session.buyProduct(identifier: product)
             try await run("only \(product)", in: session)
-            try await run("current \(product)", in: session)
+            try await run("grants \(product)", in: session)
         }
         try Data().write(to: folder.appendingPathComponent("ready"))
         var number = 1

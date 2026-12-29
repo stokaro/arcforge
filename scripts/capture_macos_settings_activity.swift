@@ -4823,10 +4823,9 @@ func captureAppStorePurchases() throws {
     let emptyAccount = "The App Store has no purchase of ArcForge for this Apple Account."
     let upgradeButton = "Upgrade to ArcForge Ultimate"
 
-    // Restore Ultimate before any other successful purchase. On macOS
-    // 15 the local store can reuse the previous Pro ID after a reset.
-    // Even two matching reads before AppStore.sync did not prevent the
-    // grant disappearing on sync while the ledger still showed Ultimate.
+    // Start with a fresh store. On macOS 15 a sync after earlier Pro
+    // attempts left Ultimate in the ledger but without a verified grant.
+    // Check both the ledger and the grants on either side of one sync.
     try store("only")
     try store("grants")
     try restart()
@@ -4893,9 +4892,8 @@ func captureAppStorePurchases() throws {
     report["cancellation_control"] = control
     try store("clear")
 
-    // Start with a new test account, before any refund, Ask to Buy
-    // request or network simulation. Dismissal must clear the previous
-    // notice, leave no grant and return to an enabled purchase button.
+    // Dismissal must clear the previous notice, leave no grant and
+    // return to an enabled purchase button.
     try store("cancel-purchase")
     try store("only")
     try restart()

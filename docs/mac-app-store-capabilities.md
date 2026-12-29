@@ -245,9 +245,11 @@ The host also checks the purchase ledger separately. An unexpected first
 launch or restore still fails the replay. It never repeats a purchase or
 restore to get a passing result.
 
-Scenes that require Ultimate wait for the test ledger and a verified,
-unrevoked grant for that product before launching the app. The separate
-host uses the same product-specific query as ArcForge.
+Other scenes that require Ultimate use the local store’s purchase date.
+The host checks the ledger and waits for two identical verified snapshots
+with only Ultimate active before launching the app. A failed signature
+check cannot grant access. Dated purchases stay explicit in tests of
+trial expiration and purchase history.
 
 A small Xcode project opens the test store with the bundle ID of ArcForge. StoreKit
 then serves it to the packaged application as well. The products of App Store
