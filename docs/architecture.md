@@ -411,6 +411,12 @@ window is found to own that source, or routing fails. When another window
 owns the archive, ArcForge brings it forward and keeps the edited copy
 available for recovery from the original workspace.
 
+On macOS the startup scan can finish before the desktop routes a Finder
+request. Delay the recovery question until routing and the first archive
+read finish. An earlier sheet would reserve the empty window and cause the
+requested document to open in another window above the question. Keep the
+scan result pending and let Open use the window in the meantime.
+
 The startup recovery scan classifies abandoned files before spending any
 remaining budget hashing editor updates. An update from a dragged copy
 requires its recorded payload path, the backing files of the original

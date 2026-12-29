@@ -1204,6 +1204,13 @@ impl eframe::App for DocumentDesktop {
             self.wayland_targets
                 .associate(frame, context, &self.root.wayland_drops);
             self.route(context);
+            // While the Finder request waits for StoreKit or file identities,
+            // a recovery sheet would make the empty window unavailable. The
+            // router would put the archive in a new window above the sheet.
+            #[cfg(target_os = "macos")]
+            self.root
+                .workspace
+                .set_open_routing_pending(self.resolving.is_some() || !self.queued.is_empty());
         }
         // A routed file-manager action may start a picker in the same frame.
         // Consume its activation before the owning workspace runs its logic.

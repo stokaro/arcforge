@@ -195,7 +195,9 @@ the native windows, motion preference and keyboard in both appearances.
   `--workspace-batch` with four inputs and two occupied names. Rain.txt
   and Route.csv start in Field exports. Lake.tsv and Wind.log start in
   Field readings so their names stay distinct from their ZIPs when
-  Finder hides extensions. Use Escape to cancel only the front collision
+  Finder hides extensions. Select those two together with Command-A in
+  the isolated folder. Check the accepted input count after each Add.
+  Use Escape to cancel only the front collision
   alert. Both sheets can expose a Cancel button. Compare all
   files with the original contents of both folders.
   The Save page must retain the separate outputs switch. Try again with
@@ -250,7 +252,8 @@ the native windows, motion preference and keyboard in both appearances.
   and verifies the identity of the focused window after each switch.
 - G28 uses `--workspace-recovery` on an isolated hosted Mac. Interrupt
   the test app at Replace File after verifying its journal and all 89 ZIP
-  payloads. On relaunch Cancel must keep the original and the checked copy.
+  payloads. On relaunch the recovery sheet must belong to Field notes.zip,
+  the only document window. Cancel must keep the original and the checked copy.
   Recover must skip two occupied names. Interrupt a second save and
   Discard it. Compare both originals, the first alternate name and the
   earlier recovered ZIP. The [core tests](../../crates/core/src/archive/provider_tests/interrupted_saves.rs)

@@ -375,6 +375,8 @@ pub(super) struct TemporaryWork {
     running: usize,
     questions: VecDeque<Question>,
     recovery: Option<Recovery>,
+    #[cfg(target_os = "macos")]
+    open_routing_pending: bool,
     opening_for_update: Option<RecoveryUpdate>,
     opening_for_editor: Option<EditorReopen>,
     applying_recovery_update: Option<(Ticket, RecoveryUpdate)>,
@@ -404,6 +406,8 @@ impl Default for TemporaryWork {
             running: 0,
             questions: VecDeque::new(),
             recovery: None,
+            #[cfg(target_os = "macos")]
+            open_routing_pending: false,
             opening_for_update: None,
             opening_for_editor: None,
             applying_recovery_update: None,
@@ -1060,6 +1064,13 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Keep scanning while the desktop decides which document window owns
+    /// a Finder request. Only the startup recovery sheet waits for routing.
+    #[cfg(target_os = "macos")]
+    pub fn set_open_routing_pending(&mut self, pending: bool) {
+        self.temporary.open_routing_pending = pending;
+    }
+
     pub(super) fn resume_after_closed_window(&mut self) {
         if self.temporary.exit == Exit::Done {
             self.temporary.exit = Exit::Idle;
@@ -1398,6 +1409,15 @@ impl ArchiveWorkspace {
         if work.opening_for_editor.is_some() {
             return;
         }
+        #[cfg(target_os = "macos")]
+        let wait_for_open = work.open_routing_pending
+            || self.system_open.is_some()
+            || self
+                .opening_document
+                .as_ref()
+                .is_some_and(|(ticket, _)| Some(*ticket) == self.current);
+        #[cfg(not(target_os = "macos"))]
+        let wait_for_open = false;
         let prompt = if work.exit == Exit::Idle
             && let Some(before) = work.before_close.take()
         {
@@ -1407,6 +1427,7 @@ impl ArchiveWorkspace {
         } else if work.exit == Exit::Releasing && work.running == 0 && !work.blocked.is_empty() {
             Prompt::Blocked
         } else if work.exit == Exit::Idle
+            && !wait_for_open
             && let Some(recovery) = work.recovery.take()
         {
             Prompt::Recovery(recovery)

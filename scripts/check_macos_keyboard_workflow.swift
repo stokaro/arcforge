@@ -3127,10 +3127,15 @@ func checkWorkspaceRecovery() throws {
     func offer() throws -> AXUIElement {
         try start(source, showing: [], recovery: true)
         return try awaitState("No recovery offer for the verified replacement", timeout: 30) {
-            guard let alert = sheet(withButton: ["Recover…"]),
+            guard windowTitle() == source.lastPathComponent,
+                  let alert = sheet(withButton: ["Recover…"]),
                   Set(["Discard", "Cancel"]).isSubset(of: buttons(alert)),
                   formText(alert).contains(where: { $0.contains(target.lastPathComponent) && $0.contains("stays in place") })
             else { return nil as AXUIElement? }
+            let documents = children(appElement, "AXWindows").filter { window in
+                children(window).contains { text($0, "AXRole") == "AXToolbar" }
+            }
+            guard documents.count == 1 else { return nil }
             return alert
         }
     }
@@ -3537,7 +3542,10 @@ func checkWorkspaceBatch() throws {
     }
     try step("F20 choose four inputs and one archive for each") {
         try key(45, .maskCommand, name: "Command-N")
-        for (index, name) in names.enumerated() {
+        var count = 0
+        let groups = taken.map { [$0] } + [Array(names.dropFirst(taken.count))]
+        for group in groups {
+            let name = group[0]
             let form = try awaitState("New Archive did not offer Add Files") { panel(["Add Files…"]) }
             try pressFormButton("Add Files…", on: form)
             _ = try awaitState("Missing the system file panel") { panel(["Choose", "Open"]) }
@@ -3545,10 +3553,17 @@ func checkWorkspaceBatch() throws {
             let path = try goTo(input(name).path, name: name, then: "select \(name)")
             try require(path["path_shown"] as? Bool == true && path["field_closed"] as? Bool == true,
                         "The system picker did not resolve \(name)")
-            // Return can be consumed by the path field while the selected
-            // row opens its preview. Use the actual enabled panel button.
             let picker = try awaitState("Missing the Open button for \(name)") { panel(["Open", "Choose"]) }
-            let expected = index == 0 ? "1 file, " : "\(index + 1) files, "
+            if group.count > 1 {
+                // Field readings contains just these inputs. Select them
+                // together in the panel. Go to Folder can highlight a
+                // sibling in the current directory yet leave Open disabled.
+                try require(group.allSatisfy { input($0).deletingLastPathComponent() == readings },
+                            "Select All requires the isolated readings folder")
+                try key(0, .maskCommand, name: "Command-A (Lake.tsv and Wind.log)")
+            }
+            count += group.count
+            let expected = count == 1 ? "1 file, " : "\(count) files, "
             try pressFormButton(buttons(picker).contains("Open") ? "Open" : "Choose", on: picker) {
                 guard panel(["Open", "Choose"]) == nil, let form = panel(["Create"]) else { return false }
                 return descendants(form).contains { item in

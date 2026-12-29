@@ -2056,6 +2056,46 @@ fn an_unfinished_save_offer_rejects_an_in_place_edit_even_with_the_same_length_a
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn startup_recovery_cannot_take_the_blank_window_from_a_finder_open() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let root = fixture.directory.join("sessions");
+    let stage = unfinished_save(&root, &fixture, b"verified");
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.temporary.set_root(root);
+    workspace.set_managed_windows();
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Cancel]);
+    workspace.begin_independent_temporary_session(&context, true);
+    // Let the scan beat the desktop's background file identity lookup.
+    workspace.set_open_routing_pending(true);
+    workspace.finish_temporary_work();
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(
+        workspace.toolbar_state().can_open,
+        "Finder would open a second window over the recovery sheet"
+    );
+    assert!(asked.lock().unwrap().is_empty());
+
+    workspace.open_files_from_system(vec![fixture.path.clone()], 0, &context);
+    workspace.set_open_routing_pending(false);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(
+        asked.lock().unwrap().is_empty(),
+        "Still reading the document"
+    );
+    settle(&mut workspace, &context);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().source.path(),
+        fixture.path
+    );
+    let shown = asked.lock().unwrap();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].actions[0].label, "Recover…");
+    assert_eq!(fs::read(stage.join("archive.zip")).unwrap(), b"verified");
+}
+
 #[test]
 fn a_save_that_did_not_finish_is_offered_and_recovered_beside_the_original() {
     let fixture = Fixture::new(b"notes.txt");
