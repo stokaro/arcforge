@@ -6,7 +6,8 @@ struct ProbeFailure: Error, CustomStringConvertible { let description: String }
 func require(_ condition: Bool, _ message: String) throws {
     if !condition { throw ProbeFailure(description: message) }
 }
-func pause(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
+// NSWorkspace delivers foreground application changes on the main run loop.
+func pause(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
 
 let env = ProcessInfo.processInfo.environment
 let args = CommandLine.arguments
@@ -56,6 +57,7 @@ for _ in 0..<90 {
     }
     if AXUIElementCopyAttributeValue(target, "AXMainWindow" as CFString, &ax) == .success,
        let current = ax, CFGetTypeID(current) == AXUIElementGetTypeID(), window() != nil,
+       NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
        args.count != 4 || attribute(current as! AXUIElement, "AXTitle") as? String == URL(fileURLWithPath: args[3]).lastPathComponent {
         break
     }

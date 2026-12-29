@@ -137,6 +137,10 @@ the native windows, motion preference and keyboard in both appearances.
   preview. A [native window test](../../crates/platform-macos/tests/form_window/quick_look.rs)
   also posts AppKit notifications to two different windows. Only the
   preview can restore its owner, and a user resize cancels restoration.
+  The test also applies the launch frame after the exit notification and
+  repeats it with a live resize. Only the automatic change should revert.
+  Inspect the owner frame before, during and immediately after full
+  screen in the keyboard report.
 - G03–G07, G15 and H01 use a separate temporary directory. The packaged
   app must reject the concurrent change, preserve the staged rename on
   Cancel and reopen a reviewed replacement. Test Archive must verify

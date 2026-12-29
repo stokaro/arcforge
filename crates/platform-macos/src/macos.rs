@@ -3753,8 +3753,10 @@ type PendingMenu = (Retained<NSMenu>, NSPoint, Retained<NSView>);
 
 struct DocumentMenus {
     document: Weak<NSWindow>,
+    launch_frame: NSRect,
     // The owner's frame and display during a full-screen preview.
     preview_return: Cell<Option<(NSRect, NSRect)>>,
+    late_return: Cell<Option<(NSRect, NSRect, std::time::Instant)>>,
     menu: Retained<NSMenu>,
     windows: Retained<NSMenu>,
     help: Retained<NSMenu>,
@@ -3762,20 +3764,48 @@ struct DocumentMenus {
 
 impl DocumentMenus {
     fn restore_document(&self) {
-        // Moving out of the preview's Space can reset the owning window
-        // to its launch size. Consume the frame on the first Escape.
-        // Any later resize belongs to the user, including while the
-        // windowed preview is still open.
-        if let Some((frame, display)) = self.preview_return.take()
-            && let Some(window) = self.document.load()
-            && !window.inLiveResize()
-            && !window.isMiniaturized()
-            && !window.styleMask().contains(NSWindowStyleMask::FullScreen)
-            && let Some(screen) = window.screen()
-            && screen.frame() == display
-            && window.frame() != frame
+        let Some((frame, display)) = self.preview_return.take() else {
+            return;
+        };
+        let Some(window) = self.document.load() else {
+            return;
+        };
+        let Some(screen) = window.screen() else {
+            return;
+        };
+        if window.inLiveResize()
+            || window.isMiniaturized()
+            || window.styleMask().contains(NSWindowStyleMask::FullScreen)
+            || screen.frame() != display
         {
+            return;
+        }
+        if window.frame() != frame {
             window.setFrame_display(fit_document_frame(frame, screen.visibleFrame()), true);
+        } else if frame != self.launch_frame {
+            // The preview and its owner are in different Spaces. On macOS
+            // 26 the owner can receive its old launch frame *after* the
+            // preview's exit notification, while the preview is still key.
+            self.late_return
+                .set(Some((frame, display, std::time::Instant::now())));
+        }
+    }
+
+    fn check_late_return(&self) {
+        let Some((frame, display, since)) = self.late_return.get() else {
+            return;
+        };
+        let Some(window) = self.document.load() else {
+            return;
+        };
+        if since.elapsed() >= std::time::Duration::from_secs(2) || window.isKeyWindow() {
+            self.late_return.set(None);
+        } else if window.frame() != frame {
+            self.late_return.set(None);
+            if window.frame() == self.launch_frame {
+                self.preview_return.set(Some((frame, display)));
+                self.restore_document();
+            }
         }
     }
 
@@ -3809,11 +3839,16 @@ define_class!(
         // SAFETY: Only the registered preview's main-thread NSWindow notification.
         #[unsafe(method(previewWillEnterFullScreen:))]
         fn remember_document(&self, _notification: &NSNotification) {
+            self.ivars().late_return.set(None);
             let frame = self.ivars().document.load().and_then(|window| {
                 if window.inLiveResize() || window.isMiniaturized()
                     || window.styleMask().contains(NSWindowStyleMask::FullScreen)
                 {
                     return None;
+                }
+                let name = window.frameAutosaveName();
+                if !name.is_empty() {
+                    window.saveFrameUsingName(&name);
                 }
                 Some((window.frame(), window.screen()?.frame()))
             });
@@ -3830,6 +3865,7 @@ define_class!(
         #[unsafe(method(documentWillMoveOrResize:))]
         fn forget_frame(&self, _notification: &NSNotification) {
             self.ivars().preview_return.set(None);
+            self.ivars().late_return.set(None);
         }
     }
 );
@@ -3919,6 +3955,7 @@ impl ShellTarget {
     }
 
     fn bind_preview_window(&self, window: Option<&NSWindow>, menu: &DocumentMenuObserver) {
+        menu.ivars().check_late_return();
         let old = self
             .ivars()
             .preview_window
@@ -3937,6 +3974,7 @@ impl ShellTarget {
         // the saved frame, so neither the second nor a later close can
         // undo a user resize.
         menu.ivars().restore_document();
+        menu.ivars().late_return.set(None);
         if let Some(old) = &old {
             menu.stop_observing_preview(old);
         }
@@ -4382,7 +4420,9 @@ impl NativeShell {
         let (menu, windows, help) = build_menus(&target);
         let menus = DocumentMenus {
             document: Weak::new(&window),
+            launch_frame: window.frame(),
             preview_return: Cell::new(None),
+            late_return: Cell::new(None),
             menu,
             windows,
             help,

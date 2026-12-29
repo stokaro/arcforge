@@ -1314,7 +1314,21 @@ func pressFormButton(_ title: String, on form: AXUIElement) throws {
             && ["true", "1"].contains(text($0, "AXEnabled") ?? "") }
     }
     keyLog.append("AXPress (\(title))")
-    try require(AXUIElementPerformAction(button, "AXPress" as CFString) == .success, "Could not press \(title)")
+    let response = AXUIElementPerformAction(button, "AXPress" as CFString)
+    if title == "Review Outputs…" && (response == .cannotComplete || response == .invalidUIElement) {
+        // The native conflict sheet can disappear before AXPress replies.
+        // Never repeat the press. Prove the transition, then the caller
+        // checks every choice and its resulting path in that sheet.
+        keyLog.append("AXPress reply \(response.rawValue), verifying output sheet")
+        _ = try awaitState("The review did not advance after AXPress (\(response.rawValue))") {
+            guard sheet(withButton: [title]) == nil,
+                  let review = sheet(withButton: ["Extract"]), buttons(review).contains("Back"),
+                  formText(review).contains("Review Extraction Paths") else { return nil as Bool? }
+            return true
+        }
+    } else {
+        try require(response == .success, "Could not press \(title) (\(response.rawValue))")
+    }
     pause(0.35)
 }
 
@@ -1798,6 +1812,12 @@ func checkWorkspace(_ appearance: String) throws {
     }
     try step("C11 browse images in full screen, then exit one layer at a time") {
         guard let before = archiveWindow().flatMap(bounds) else { throw Failure("No document before full screen") }
+        func recordDocument(_ stage: String) {
+            if let frame = archiveWindow().flatMap(bounds) {
+                report["document_\(stage)"] = [frame.minX, frame.minY, frame.width, frame.height]
+            }
+        }
+        recordDocument("before_full_screen")
         try require(before.size == size, "Space changed the document size to \(before)")
         var detail = try highlightViewItem("Browse Images in Full Screen")
         try key(Key.returnKey, name: "Return")
@@ -1805,6 +1825,7 @@ func checkWorkspace(_ appearance: String) throws {
             preview(name, fullScreen: true)
         }
         pause(1.0)
+        recordDocument("in_full_screen")
         try key(Key.right, name: "Right")
         let second = "Blue hour.png"
         _ = try awaitState("Right did not move to Blue hour") { preview(second, fullScreen: true) }
@@ -1815,6 +1836,7 @@ func checkWorkspace(_ appearance: String) throws {
         _ = try awaitState("Escape closed the window or left it full screen", timeout: 15) {
             preview(second, fullScreen: false)
         }
+        recordDocument("at_full_screen_exit")
         pause(1.0)
         _ = try awaitState("The document did not return to \(before) after full screen") {
             guard let frame = archiveWindow().flatMap(bounds) else { return nil as Bool? }

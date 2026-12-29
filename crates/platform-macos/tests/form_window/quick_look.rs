@@ -50,6 +50,7 @@ fn full_screen_owner(mtm: MainThreadMarker) {
     let other = pictures::owner(mtm, appearance);
     let shell =
         NativeShell::attach_document(&Owner(&root), Edition::default(), false, || {}).unwrap();
+    let launch = root.frame();
     shell.preview_window_registration()(Owner(&preview).window_handle().unwrap());
     let center = NSNotificationCenter::defaultCenter();
     let notify = |name, sender: &NSWindow| {
@@ -67,6 +68,24 @@ fn full_screen_owner(mtm: MainThreadMarker) {
     assert_eq!(root.frame(), changed);
     notify(leave, &preview);
     assert_eq!(root.frame(), original);
+    // On the hosted Mac the owner's launch frame can be applied after
+    // the preview has already returned to its original Space.
+    notify(enter, &preview);
+    notify(leave, &preview);
+    root.setFrame_display(launch, false);
+    shell.preview_window_registration()(Owner(&preview).window_handle().unwrap());
+    assert_eq!(root.frame(), original);
+    // The same frame chosen by hand must stick, even immediately after exit.
+    notify(enter, &preview);
+    notify(leave, &preview);
+    // SAFETY: AppKit provides this immutable name on the main thread.
+    notify(
+        unsafe { objc2_app_kit::NSWindowWillStartLiveResizeNotification },
+        &root,
+    );
+    root.setFrame_display(launch, false);
+    shell.preview_window_registration()(Owner(&preview).window_handle().unwrap());
+    assert_eq!(root.frame(), launch);
     // The preview is still open. The user can now resize the document.
     root.setFrame_display(changed, false);
     notify(leave, &preview);
