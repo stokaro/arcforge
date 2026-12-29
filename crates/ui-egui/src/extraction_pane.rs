@@ -137,6 +137,14 @@ struct Plan {
     warnings: Vec<String>,
 }
 
+impl Plan {
+    /// A skipped path is still shown in the review. Only an output or a
+    /// decision that could produce one can enable the next step.
+    fn has_output(&self) -> bool {
+        self.files != 0 || self.folders != 0 || self.conflicts != 0
+    }
+}
+
 fn calculate(
     scope: &Scope,
     target: Target,
@@ -680,7 +688,8 @@ impl ArchiveWorkspace {
     pub(super) fn confirmed_selection(&self) -> Option<ExtractionSelection> {
         if let Some(pane) = &self.extraction.pane {
             let plan = pane.plan.as_ref()?.as_ref().ok()?;
-            return (pane.editing.is_none()
+            return (plan.has_output()
+                && pane.editing.is_none()
                 && !pane.stale
                 && pane.scope.current(self)
                 && pane.target.as_ref() == Some(&self.pane_target(pane)))
@@ -738,7 +747,7 @@ impl ArchiveWorkspace {
                         pane.poll(self, ui.ctx());
                         match &pane.plan {
                             Some(Ok(plan)) => {
-                                allowed = !plan.paths.is_empty();
+                                allowed = plan.has_output();
                                 ui.strong(format!(
                                     "{} to extract",
                                     counted(plan.files as u64, "file", "files")
@@ -892,7 +901,7 @@ impl ArchiveWorkspace {
                                 }
                             }
                             Some(Ok(plan)) => {
-                                allowed = !plan.paths.is_empty();
+                                allowed = plan.has_output();
                                 ui.label(format!(
                                     "{} · {}",
                                     counted(plan.files as u64, "file", "files"),
@@ -901,7 +910,7 @@ impl ArchiveWorkspace {
                                 if plan.folders != 0 {
                                     ui.label(counted(plan.folders as u64, "folder", "folders"));
                                 }
-                                if plan.paths.is_empty() {
+                                if !plan.has_output() {
                                     ui.label("The current layout and filters produce no output.");
                                 }
                                 if plan.conflicts != 0 {
