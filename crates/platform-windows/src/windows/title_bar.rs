@@ -541,6 +541,7 @@ unsafe extern "system" fn window_message(
         }
         _ => {}
     }
+    let _menu = super::menu_bar::SystemMenu::track(message, wparam, lparam);
     // SAFETY: Forward unhandled messages using their original arguments.
     unsafe { DefSubclassProc(window, message, wparam, lparam) }
 }

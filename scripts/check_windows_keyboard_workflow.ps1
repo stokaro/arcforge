@@ -280,6 +280,20 @@ try {
         $focused = Get-Focused $app.Id
         if ($focused -and $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit) { $focused }
     }
+    # Alt+Space belongs to Windows. One Escape must give the first
+    # character back to the editor without inserting the menu's space.
+    Press 'Alt+Space'
+    $null = Wait-For 'the system menu' {
+        [ArcForgeDesktop]::PopupContains($app.Id, 'Move') -and
+            [ArcForgeDesktop]::PopupContains($app.Id, 'Size')
+    }
+    Save-Frame $workspace '03-system-menu'
+    Press 'Escape'
+    $null = Wait-For 'focus back on the unchanged archive search' {
+        $focus = Get-Focused $app.Id
+        $focus -and $focus.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and
+            $focus.Current.Name -eq 'Search archive' -and (Get-ElementValue $focus) -ceq ''
+    }
     [ArcForgeDesktop]::TypeText($app.Id, 'notes')
     $filtered = Wait-For 'only Notes.txt in the filtered rows' {
         $names = @(Get-VisibleNames $workspace @('Guide.txt', 'Notes.txt'))
@@ -328,7 +342,7 @@ try {
     }
     # The two searches hid each row once, so nothing is selected (#701).
     $afterEscape = Get-UnselectedList 'Escape in Search'
-    Add-Step 'search' @('Ctrl+F', 'type notes', 'Ctrl+A', 'Ctrl+C', 'Ctrl+X', 'Ctrl+V', 'Ctrl+A', 'Ctrl+V', 'Ctrl+A',
+    Add-Step 'search' @('Ctrl+F', 'Alt+Space', 'Escape', 'type notes', 'Ctrl+A', 'Ctrl+C', 'Ctrl+X', 'Ctrl+V', 'Ctrl+A', 'Ctrl+V', 'Ctrl+A',
         'Backspace', 'Escape') ([ordered]@{ search_field = $search.Current.Name; filtered_rows = $filtered
         clipboard = $clipboard; after_escape = $afterEscape })
 

@@ -54,6 +54,11 @@ and COM interfaces on the same thread.
   `IDCANCEL` or `IDNO` for that button. The callback never approves an action.
   The guard spans only `SHFileOperationW`. If registration fails the archive
   stays put. [Unattended actions](../platform-fs/README.md) always decline.
+- Both title bars let Windows open the system menu. While processing the
+  Alt+Space system command, a message filter on this window's UI thread
+  ends menu tracking at Escape. The editor can then receive the next key.
+  The desktop host drops a printable space paired with the original shortcut
+  while retaining ordinary typing, key releases and AltGr.
 - The native menu adapter keeps menu command IDs in order on the owner thread.
   The desktop host retains the corresponding command tree until it has applied
   the queued actions. Windows destroys an attached menu with its window.

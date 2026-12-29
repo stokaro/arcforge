@@ -155,6 +155,65 @@ unsafe extern "system" fn on_owner_message(
         }
         _ => {}
     }
+    let _menu = SystemMenu::track(message, wparam, lparam);
     // SAFETY: Forward unhandled messages using the original arguments.
     unsafe { DefSubclassProc(window, message, wparam, lparam) }
+}
+
+// Alt+Space can leave the hidden menu bar tracking after Escape. The
+// native popup is already gone, but Windows takes the editor's next key.
+// Limit the filter to the synchronous system menu command on this window.
+pub(super) struct SystemMenu(windows_sys::Win32::UI::WindowsAndMessaging::HHOOK);
+
+impl SystemMenu {
+    pub(super) fn track(message: u32, command: WPARAM, key: LPARAM) -> Option<Self> {
+        use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_SPACE;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SC_KEYMENU, SetWindowsHookExW, WH_MSGFILTER, WM_SYSCOMMAND,
+        };
+        if message != WM_SYSCOMMAND
+            || command & 0xfff0 != SC_KEYMENU as usize
+            || key != VK_SPACE as isize
+        {
+            return None;
+        }
+        // SAFETY: the callback lives in this executable and only runs on
+        // this UI thread, during the system command below.
+        let hook = unsafe {
+            SetWindowsHookExW(
+                WH_MSGFILTER,
+                Some(filter_escape),
+                null_mut(),
+                GetCurrentThreadId(),
+            )
+        };
+        (!hook.is_null()).then(|| Self(hook))
+    }
+}
+
+impl Drop for SystemMenu {
+    fn drop(&mut self) {
+        // SAFETY: we own the successful registration on this thread.
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(self.0) };
+    }
+}
+
+unsafe extern "system" fn filter_escape(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, EndMenu, MSG, MSGF_MENU, WM_KEYDOWN,
+    };
+    if code == MSGF_MENU as i32 && l != 0 {
+        // SAFETY: Windows supplies a live MSG during menu filtering.
+        let msg = unsafe { &*(l as *const MSG) };
+        if msg.message == WM_KEYDOWN && msg.wParam == usize::from(VK_ESCAPE) {
+            // SAFETY: exit only the current native menu on the UI thread.
+            if unsafe { EndMenu() } != 0 {
+                return 1;
+            }
+        }
+    }
+    // SAFETY: forward the untouched arguments, including negative codes.
+    unsafe { CallNextHookEx(null_mut(), code, w, l) }
 }
