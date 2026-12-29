@@ -3752,12 +3752,33 @@ unsafe fn set_collapsed_without_animation(item: &AnyObject, collapsed: bool) {
 type PendingMenu = (Retained<NSMenu>, NSPoint, Retained<NSView>);
 
 struct DocumentMenus {
+    document: Weak<NSWindow>,
+    // The owner's frame and display during a full-screen preview.
+    preview_return: Cell<Option<(NSRect, NSRect)>>,
     menu: Retained<NSMenu>,
     windows: Retained<NSMenu>,
     help: Retained<NSMenu>,
 }
 
 impl DocumentMenus {
+    fn restore_document(&self) {
+        // Moving out of the preview's Space can reset the owning window
+        // to its launch size. Consume the frame on the first Escape.
+        // Any later resize belongs to the user, including while the
+        // windowed preview is still open.
+        if let Some((frame, display)) = self.preview_return.take()
+            && let Some(window) = self.document.load()
+            && !window.inLiveResize()
+            && !window.isMiniaturized()
+            && !window.styleMask().contains(NSWindowStyleMask::FullScreen)
+            && let Some(screen) = window.screen()
+            && screen.frame() == display
+            && window.frame() != frame
+        {
+            window.setFrame_display(fit_document_frame(frame, screen.visibleFrame()), true);
+        }
+    }
+
     fn activate(&self, mtm: MainThreadMarker) {
         let app = NSApplication::sharedApplication(mtm);
         if !app
@@ -3784,6 +3805,32 @@ define_class!(
         fn became_key(&self, _notification: &NSNotification) {
             self.ivars().activate(self.mtm());
         }
+
+        // SAFETY: Only the registered preview's main-thread NSWindow notification.
+        #[unsafe(method(previewWillEnterFullScreen:))]
+        fn remember_document(&self, _notification: &NSNotification) {
+            let frame = self.ivars().document.load().and_then(|window| {
+                if window.inLiveResize() || window.isMiniaturized()
+                    || window.styleMask().contains(NSWindowStyleMask::FullScreen)
+                {
+                    return None;
+                }
+                Some((window.frame(), window.screen()?.frame()))
+            });
+            self.ivars().preview_return.set(frame);
+        }
+
+        // SAFETY: Only the registered preview's main-thread NSWindow notification.
+        #[unsafe(method(previewDidExitFullScreen:))]
+        fn restore_document(&self, _notification: &NSNotification) {
+            self.ivars().restore_document();
+        }
+
+        // SAFETY: Observes AppKit's move and resize notifications on the document.
+        #[unsafe(method(documentWillMoveOrResize:))]
+        fn forget_frame(&self, _notification: &NSNotification) {
+            self.ivars().preview_return.set(None);
+        }
     }
 );
 
@@ -3797,6 +3844,21 @@ impl DocumentMenuObserver {
         // SAFETY: NSObject's initializer preserves the allocated subclass.
         let observer: Retained<Self> = unsafe { msg_send![super(observer), init] };
         observer.observe_window(window);
+        // SAFETY: Both notifications have an NSNotification argument and
+        // are delivered on the owning document's main thread.
+        unsafe {
+            for name in [
+                objc2_app_kit::NSWindowWillStartLiveResizeNotification,
+                objc2_app_kit::NSWindowWillMoveNotification,
+            ] {
+                NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                    &observer,
+                    sel!(documentWillMoveOrResize:),
+                    Some(name),
+                    Some(window),
+                );
+            }
+        }
         observer
     }
 
@@ -3813,12 +3875,33 @@ impl DocumentMenuObserver {
         }
     }
 
-    fn stop_observing_window(&self, window: &NSWindow) {
-        // SAFETY: Remove only this window's registration, on the AppKit thread.
+    fn observe_preview(&self, window: &NSWindow) {
+        self.observe_window(window);
+        // SAFETY: Only this preview sends the corresponding main-thread
+        // notifications to the two NSNotification selectors above.
+        unsafe {
+            let center = NSNotificationCenter::defaultCenter();
+            center.addObserver_selector_name_object(
+                self,
+                sel!(previewWillEnterFullScreen:),
+                Some(objc2_app_kit::NSWindowWillEnterFullScreenNotification),
+                Some(window),
+            );
+            center.addObserver_selector_name_object(
+                self,
+                sel!(previewDidExitFullScreen:),
+                Some(objc2_app_kit::NSWindowDidExitFullScreenNotification),
+                Some(window),
+            );
+        }
+    }
+
+    fn stop_observing_preview(&self, window: &NSWindow) {
+        // SAFETY: Remove only this preview's registrations on the AppKit thread.
         unsafe {
             NSNotificationCenter::defaultCenter().removeObserver_name_object(
                 self,
-                Some(NSWindowDidBecomeKeyNotification),
+                None,
                 Some(window),
             );
         }
@@ -3844,22 +3927,43 @@ impl ShellTarget {
             .and_then(Weak::load);
         if match (&old, window) {
             (Some(old), Some(window)) => std::ptr::eq(&**old, window),
-            (None, None) => true,
+            (None, None) => self.ivars().preview_window.borrow().is_none(),
             _ => false,
         } {
             return;
         }
+        // Closing with Space can release a full-screen window before
+        // AppKit sends the exit notification. The first path consumes
+        // the saved frame, so neither the second nor a later close can
+        // undo a user resize.
+        menu.ivars().restore_document();
         if let Some(old) = &old {
-            menu.stop_observing_window(old);
+            menu.stop_observing_preview(old);
         }
         *self.ivars().preview_window.borrow_mut() = window.map(Weak::new);
         if let Some(window) = window {
-            menu.observe_window(window);
+            menu.observe_preview(window);
             if window.isKeyWindow() {
                 menu.ivars().activate(self.mtm());
             }
         }
     }
+}
+
+/// AppKit uses bottom-left screen coordinates. A secondary display can
+/// start below or to the left of the main one.
+fn fit_document_frame(mut frame: NSRect, visible: NSRect) -> NSRect {
+    frame.size.width = frame.size.width.min(visible.size.width);
+    frame.size.height = frame.size.height.min(visible.size.height);
+    frame.origin.x = frame.origin.x.clamp(
+        visible.origin.x,
+        visible.origin.x + (visible.size.width - frame.size.width),
+    );
+    frame.origin.y = frame.origin.y.clamp(
+        visible.origin.y,
+        visible.origin.y + (visible.size.height - frame.size.height),
+    );
+    frame
 }
 
 /// Owns the exact desktop window's native presentation. Main-thread-only by its
@@ -4255,14 +4359,30 @@ impl NativeShell {
         #[cfg(feature = "native-capture")]
         let _ = primary;
         #[cfg(not(feature = "native-capture"))]
-        if primary {
+        {
             let name = NSString::from_str("ArcForge Main Window");
-            window.setFrameUsingName(&name);
-            window.setFrameAutosaveName(&name);
+            if primary {
+                window.setFrameUsingName(&name);
+            }
+            if let Some(screen) = window.screen() {
+                let visible = screen.visibleFrame();
+                let frame = window.frame();
+                // A new document can start at 1280 × 800 on a smaller Mac.
+                // Leave deliberate placement alone if the window fits.
+                if frame.size.width > visible.size.width || frame.size.height > visible.size.height
+                {
+                    window.setFrame_display(fit_document_frame(frame, visible), false);
+                }
+            }
+            if primary {
+                window.setFrameAutosaveName(&name);
+            }
         }
 
         let (menu, windows, help) = build_menus(&target);
         let menus = DocumentMenus {
+            document: Weak::new(&window),
+            preview_return: Cell::new(None),
             menu,
             windows,
             help,
@@ -6392,6 +6512,23 @@ mod tests {
     use objc2_foundation::NSUnderlyingErrorKey;
 
     use super::*;
+
+    #[test]
+    fn a_full_screen_image_cannot_leave_its_owning_document_beyond_the_display() {
+        let frame = |x, y, w, h| NSRect::new(NSPoint::new(x, y), NSSize::new(w, h));
+        let visible = frame(0.0, 58.0, 1024.0, 679.0);
+        let original = frame(62.0, 94.0, 900.0, 580.0);
+        let reset = frame(-128.0, -16.0, 1280.0, 800.0);
+        assert_eq!(fit_document_frame(reset, visible), visible);
+        assert_eq!(fit_document_frame(original, visible), original);
+        let secondary = frame(-1280.0, 40.0, 1280.0, 890.0);
+        let saved = frame(-1200.0, 160.0, 1092.0, 666.0);
+        assert_eq!(fit_document_frame(saved, secondary), saved);
+        assert_eq!(
+            fit_document_frame(reset, secondary),
+            frame(-1280.0, 40.0, 1280.0, 800.0)
+        );
+    }
 
     #[test]
     fn macos_path_bar_gives_up_size_then_count_before_it_loses_navigation() {

@@ -21,6 +21,10 @@ pub(crate) const TESTS: &[Test] = &[
         "embedded_quick_look_keeps_same_named_preview_controls_with_their_owners",
         keeps_same_named_preview_controls_with_their_owners,
     ),
+    (
+        "exiting_full_screen_restores_only_the_preview_owner_once",
+        full_screen_owner,
+    ),
 ];
 
 struct Owner<'a>(&'a NSWindow);
@@ -30,6 +34,67 @@ impl HasWindowHandle for Owner<'_> {
         // SAFETY: The caller's retained NSWindow owns this test content view.
         Ok(unsafe { WindowHandle::borrow_raw(pictures::handle(self.0)) })
     }
+}
+
+fn full_screen_owner(mtm: MainThreadMarker) {
+    // SAFETY: AppKit provides these immutable names on the main thread.
+    let (appearance, enter, leave) = unsafe {
+        (
+            NSAppearanceNameAqua,
+            objc2_app_kit::NSWindowWillEnterFullScreenNotification,
+            objc2_app_kit::NSWindowDidExitFullScreenNotification,
+        )
+    };
+    let root = pictures::owner(mtm, appearance);
+    let preview = pictures::owner(mtm, appearance);
+    let other = pictures::owner(mtm, appearance);
+    let shell =
+        NativeShell::attach_document(&Owner(&root), Edition::default(), false, || {}).unwrap();
+    shell.preview_window_registration()(Owner(&preview).window_handle().unwrap());
+    let center = NSNotificationCenter::defaultCenter();
+    let notify = |name, sender: &NSWindow| {
+        // SAFETY: The documented sender of both notifications is NSWindow.
+        unsafe { center.postNotificationName_object(name, Some(sender)) };
+    };
+    root.setContentSize(NSSize::new(700.0, 420.0));
+    root.center();
+    let original = root.frame();
+    notify(enter, &preview);
+    root.setContentSize(NSSize::new(960.0, 540.0));
+    let changed = root.frame();
+    assert_ne!(original, changed);
+    notify(leave, &other);
+    assert_eq!(root.frame(), changed);
+    notify(leave, &preview);
+    assert_eq!(root.frame(), original);
+    // The preview is still open. The user can now resize the document.
+    root.setFrame_display(changed, false);
+    notify(leave, &preview);
+    assert_eq!(root.frame(), changed);
+    // A user resize on a second screen also wins during full screen.
+    notify(enter, &preview);
+    // SAFETY: AppKit provides this immutable name on the main thread.
+    notify(
+        unsafe { objc2_app_kit::NSWindowWillStartLiveResizeNotification },
+        &root,
+    );
+    root.setFrame_display(original, false);
+    notify(leave, &preview);
+    assert_eq!(root.frame(), original);
+    root.setFrame_display(changed, false);
+    shell.clear_preview_window();
+    assert_eq!(root.frame(), changed);
+    notify(enter, &preview);
+    root.setFrame_display(original, false);
+    notify(leave, &preview);
+    assert_eq!(root.frame(), original);
+    // Space can dismiss the whole viewer without a windowed intermediate
+    // state. The rendering host releases its preview before the exit event.
+    shell.preview_window_registration()(Owner(&preview).window_handle().unwrap());
+    notify(enter, &preview);
+    root.setFrame_display(changed, false);
+    shell.clear_preview_window();
+    assert_eq!(root.frame(), original);
 }
 
 fn keeps_same_named_preview_controls_with_their_owners(mtm: MainThreadMarker) {

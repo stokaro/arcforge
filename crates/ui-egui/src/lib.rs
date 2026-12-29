@@ -12043,6 +12043,20 @@ impl ArchiveWorkspace {
                                             None => row_full_path(&document, row),
                                         })
                                     };
+                                    // VoiceOver can read a row under the cursor
+                                    // without announcing AXSelected. Keep its
+                                    // name stable and include selection in AXHelp
+                                    // alongside the existing path and edit detail.
+                                    #[cfg(target_os = "macos")]
+                                    if selected {
+                                        ui.ctx().accesskit_node_builder(response.id, |node| {
+                                            let detail = node.description().map_or_else(
+                                                || row_full_path(&document, row),
+                                                str::to_owned,
+                                            );
+                                            node.set_description(format!("Selected. {detail}"));
+                                        });
+                                    }
                                     #[cfg(feature = "native-capture")]
                                     self.capture_rows
                                         .push((row_full_path(&document, row), response.rect));

@@ -287,6 +287,18 @@ transition preserves the previous Forward destination. A search, a hidden
 selection or a new document discards the retry. Explicit preview requests
 are never replayed automatically.
 
+The document's AppKit observer listens for full-screen transitions only
+on its registered preview. It records the document frame and display
+on entry and consumes them on exit. A user move or resize cancels that
+return. Closing the preview removes its observer registrations. A new
+document that exceeds the display's usable area fits within that area.
+Only the first document restores the main window's saved frame.
+
+On Mac, each selected archive row retains its name and selection
+attribute. Its accessibility help also says “Selected” before the path
+and edit detail. VoiceOver can read a row under the pointer without
+speaking its selection attribute.
+
 The Mac path bar and selection overview total up to 512 selected records
 from prepared metadata, counting each selected subtree once. The overview
 samples at most four names beyond this limit and leaves out totals and

@@ -15429,6 +15429,58 @@ fn the_flat_archive_list_reports_row_positions_and_selection() {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_selected_rows_speak_selection_without_changing_their_names() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"first.txt", b"one"),
+            (b"second.txt", b"two"),
+            (b"third.txt", b"three"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::Outline, &context);
+    finish_job(&mut workspace);
+    let size = egui::vec2(1100.0, 700.0);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::SHIFT, &context);
+    for pass in [1, 3] {
+        native_workspace_frame(&context, &mut workspace, size, pass, Vec::new());
+        let output = native_workspace_frame(&context, &mut workspace, size, pass + 1, Vec::new());
+        let update = output.platform_output.accesskit_update.unwrap();
+        for label in ["first.txt", "second.txt", "third.txt"] {
+            let (_, row) = update
+                .nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some(label) && node.is_selected().is_some())
+                .unwrap_or_else(|| panic!("missing row {label}"));
+            let selected = if pass == 1 {
+                label != "third.txt"
+            } else {
+                label == "third.txt"
+            };
+            assert_eq!(row.is_selected(), Some(selected));
+            let detail = row.description().unwrap_or_default();
+            assert_eq!(
+                detail.starts_with("Selected. "),
+                selected,
+                "{label} {detail}"
+            );
+            if selected {
+                assert!(detail.contains(label));
+            }
+        }
+        workspace.select_row_key(&RowKey::Entry(2), egui::Modifiers::NONE, &context);
+    }
+}
+
 /// #712: rows are not Tab stops, but a client may focus one. The list then
 /// has the focus and the row is the one it follows.
 #[test]
