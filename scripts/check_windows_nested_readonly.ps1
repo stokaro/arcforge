@@ -86,15 +86,29 @@ try {
     $null = Select-ArchiveRow $app.Id 'Field notes.zip'
     Start-Sleep -Milliseconds 900
     Shot 'encrypted-entry'
-    Press 'Enter'
+    Click-Control $window 'Enter password…'
     $report.stage = 'unlock this fixture'
     $prompt = Owned-Prompt 'nested entry'
     Start-Sleep -Milliseconds 750
-    if (![System.Windows.Automation.AutomationElement]::FocusedElement.Current.IsPassword) { throw 'Expected a protected edit.' }
     Shot 'unlock'
+    $report.title = [ArcForgeDesktop]::Title($prompt)
+    $protected = (Get-Root $prompt).FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::IsPasswordProperty,$true))
+    if (!$protected) {throw 'Expected a protected edit.'}
+    $protected.SetFocus()
+    $null = Wait-For 'protected edit in this process' { (Get-Focused $app.Id).Current.IsPassword }
+    if ([ArcForgeDesktop]::GetForegroundWindow() -ne $prompt) {throw 'Lost password owner.'}
     [ArcForgeDesktop]::TypeText($app.Id,$fixtureKey)
     Press 'Enter'
     $fixtureKey = $null
+    $null = Wait-For 'encrypted ZIP verified' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and !(Find-Named $window 'Enter password…') }
+    Start-Sleep -Milliseconds 1600
+    $report.stage = 'enter archive'
+    Shot 'verified-entry'
+    $null = Select-ArchiveRow $app.Id 'Field notes.zip'
+    Press 'Enter'
+    Start-Sleep -Milliseconds 1500
+    if ([ArcForgeDesktop]::GetForegroundWindow() -ne $window) { Shot 'entry-question' }
     $null = Wait-For 'child archive' {
         [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Find-Row $window 'Notes.txt')
     } 22
