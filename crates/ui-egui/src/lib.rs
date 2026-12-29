@@ -4925,6 +4925,16 @@ impl ArchiveWorkspace {
                     self.install_with_source(document, rows, picked)
                 }
                 None => {
+                    if self.document.is_some()
+                        && self
+                            .opening_document
+                            .as_ref()
+                            .is_some_and(|(ticket, _)| *ticket == reply.ticket)
+                    {
+                        self.retire_document();
+                        self.sidecar_files
+                            .take_if(|(path, _)| path != document.snapshot.path());
+                    }
                     self.install_document(document, rows, query, mode);
                     if let Some(status) = self.relocated_status.take() {
                         self.status = status;
@@ -4936,6 +4946,7 @@ impl ArchiveWorkspace {
                     self.describe_recovered();
                     self.opened_with_password();
                     self.opened_for_file_manager(reply.ticket);
+                    self.opening_document = None;
                     self.offer_missing_source();
                 }
             },
@@ -5570,33 +5581,28 @@ impl ArchiveWorkspace {
         if !self.next_generation() {
             return;
         }
-        let kept_level = self.kept_level;
-        self.end_document();
-        if again {
-            self.kept_level = kept_level;
-        }
+        self.prepare_open(again);
         self.forget_open_failure();
         self.forget_password_prompt();
         self.native_picker_request = None;
-        self.document = None;
-        self.rows.clear();
-        self.reset_document_view();
         self.path_input = path.as_os_str().to_owned();
         // Files chosen for another archive's parts do not carry over.
         let sidecars = match &self.sidecar_files {
             Some((chosen_for, files)) if *chosen_for == path => files.clone(),
             _ => {
-                self.sidecar_files = None;
+                if self.document.is_none() {
+                    self.sidecar_files = None;
+                }
                 Vec::new()
             }
         };
         self.submit(
             Task::Open {
                 path: path.clone(),
-                policy: self.policy.clone(),
+                policy: FilenamePolicy::default(),
                 preferences: self.filename_preferences_path.clone(),
                 how: jobs::OpenAs::Document,
-                mode: self.view_mode,
+                mode: self.preferred_view,
                 password,
                 open_as,
                 sidecars,
@@ -5607,6 +5613,44 @@ impl ArchiveWorkspace {
             context,
         );
         self.opening_document = self.current.map(|ticket| (ticket, path));
+    }
+
+    /// On Windows keep the previous view, its temporary copies and its document
+    /// token until the matching worker returns a usable replacement. A reload
+    /// after a move must still retire the document at the old location.
+    fn prepare_open(&mut self, again: bool) {
+        if self.windows_workspace && self.document.is_some() && !again {
+            self.restore_filter();
+            return;
+        }
+        let kept_level = self.kept_level;
+        self.retire_document();
+        if again {
+            self.kept_level = kept_level;
+        }
+    }
+
+    fn retire_document(&mut self) {
+        self.end_document();
+        self.document = None;
+        self.rows.clear();
+        self.reset_document_view();
+    }
+
+    /// A password, recovery or volume prompt may resume the same attempt, but
+    /// must never replace a document opened or edited since the prompt appeared.
+    fn can_resume_open(&self, generation: u64, path: &Path) -> bool {
+        generation == self.generation
+            && (self.document.is_none()
+                || self.windows_workspace
+                    && self
+                        .opening_document
+                        .as_ref()
+                        .is_some_and(|(ticket, source)| {
+                            ticket.generation == generation
+                                && ticket.request == self.request
+                                && source == path
+                        }))
     }
 
     /// Reset selection, navigation, scrolling, filters and per-document dialogs for a
@@ -7461,7 +7505,13 @@ impl ArchiveWorkspace {
     }
 
     fn workspace_idle(&self) -> bool {
+        let replacing = self.document.is_some()
+            && self
+                .opening_document
+                .as_ref()
+                .is_some_and(|(ticket, _)| self.current == Some(*ticket));
         !self.file_job_active()
+            && !replacing
             && !self.modal_archive_alert_pending()
             && !self.edit_pending
             // A transition's save or Save panel is busy on its own account.

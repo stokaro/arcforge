@@ -2522,3 +2522,145 @@ fn open_anyway_keeps_the_password_and_agrees_to_the_amount_for_that_open() {
         crate::password_prompt::Source::Typed { remember: true }
     );
 }
+
+#[test]
+fn windows_replacement_failures_and_cancel_keep_the_current_archive_and_selection() {
+    let context = egui::Context::default();
+    let original = Fixture::new(b"Keep.txt");
+    let mut workspace = opened_workspace(&original, &context);
+    workspace.windows_workspace = true;
+    workspace.set_desktop(Arc::new(Shown::default()));
+    workspace.query = "Keep".into();
+    workspace.filter(&context);
+    finish_job(&mut workspace);
+    select_entry(&mut workspace, "Keep.txt");
+    let selected = workspace.selected.expect("selected member");
+    let token = workspace.document_token;
+    let document = workspace.document.clone().unwrap();
+    let incomplete_path = original.directory.join("Incomplete.zip");
+    fs::write(&incomplete_path, incomplete()).unwrap();
+    let unknown = original.directory.join("Unknown.dat");
+    fs::write(&unknown, [165; 32]).unwrap();
+    for path in [
+        original.directory.join("Absent.zip"),
+        unknown,
+        incomplete_path.clone(),
+    ] {
+        workspace.open(path, &context);
+        finish_job(&mut workspace);
+        if let Some(Pending::Ask(failed)) = workspace.open_failure.take() {
+            workspace.answer_open_failure(&failed, None, &context);
+        }
+        assert!(
+            workspace
+                .document
+                .as_ref()
+                .is_some_and(|doc| Arc::ptr_eq(doc, &document))
+        );
+        assert_eq!(workspace.document_token, token);
+        assert_eq!(workspace.selected, Some(selected));
+        assert_eq!(workspace.applied_query, "Keep");
+        assert_eq!(workspace.rows.len(), 1);
+    }
+    let other = Fixture::new(b"Replacement.txt");
+    workspace.open(other.path.clone(), &context);
+    workspace.cancel();
+    assert_eq!(workspace.selected, Some(selected));
+    assert_eq!(workspace.document_token, token);
+    workspace.open(incomplete_path, &context);
+    finish_job(&mut workspace);
+    let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+        panic!("scan should still be available")
+    };
+    workspace.answer_open_failure(&failed, Some(FailureAction::ScanEntries), &context);
+    finish_job(&mut workspace);
+    let recovered = workspace.document.as_ref().unwrap();
+    assert_eq!(recovered.snapshot.capabilities().format.id, "zip-recovered");
+    assert_ne!(workspace.document_token, token);
+    assert!(workspace.selected.is_none());
+    assert!(workspace.query.is_empty());
+    assert_eq!(workspace.rows.len(), 2);
+}
+
+#[test]
+fn windows_replacement_commits_only_the_latest_successful_open() {
+    let context = egui::Context::default();
+    let original = Fixture::new(b"Keep.txt");
+    let other = Fixture::new(b"Other.txt");
+    let mut workspace = opened_workspace(&original, &context);
+    workspace.windows_workspace = true;
+    select_entry(&mut workspace, "Keep.txt");
+    let token = workspace.document_token;
+    workspace.open(other.path.clone(), &context);
+    assert!(!workspace.toolbar_state().can_extract_selected);
+    workspace.open(original.directory.join("Missing.zip"), &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        original.path
+    );
+    assert_eq!(workspace.document_token, token);
+    assert!(workspace.selected.is_some());
+    workspace.open(other.path.clone(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        other.path
+    );
+    assert_ne!(workspace.document_token, token);
+    assert!(workspace.selected.is_none());
+    assert_eq!(workspace.selection_count(), 0);
+}
+
+#[test]
+fn windows_unreadable_archive_offers_retry_choose_and_path_specific_removal() {
+    let context = egui::Context::default();
+    let original = Fixture::new(b"Keep.txt");
+    let mut workspace = opened_workspace(&original, &context);
+    workspace.windows_workspace = true;
+    workspace.set_desktop(Arc::new(Shown::default()));
+    let missing = original.directory.join("South").join("fixture.zip");
+    workspace.recent_archives.push(missing.clone());
+    select_entry(&mut workspace, "Keep.txt");
+    for label in ["Remove from recents", "Choose file…", "Retry"] {
+        workspace.open(missing.clone(), &context);
+        finish_job(&mut workspace);
+        let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+            panic!("missing diagnostic");
+        };
+        let actions = workspace.failure_actions(&failed);
+        assert_eq!(
+            actions
+                .iter()
+                .any(|action| action.label() == "Remove from recents"),
+            label == "Remove from recents"
+        );
+        let action = actions
+            .into_iter()
+            .find(|action| action.label() == label)
+            .expect("recovery action");
+        if label == "Retry" {
+            fs::create_dir(missing.parent().unwrap()).unwrap();
+            fs::write(&missing, stored_zip(b"Restored.txt", b"now readable")).unwrap();
+        }
+        workspace.answer_open_failure(&failed, Some(action), &context);
+        if label == "Retry" {
+            finish_job(&mut workspace);
+            assert_eq!(
+                workspace.document.as_ref().unwrap().snapshot.path(),
+                missing
+            );
+            assert!(workspace.selected.is_none());
+        } else {
+            assert!(workspace.selected.is_some());
+            assert!(workspace.recent_archives.contains(&original.path));
+            assert!(!workspace.recent_archives.contains(&missing));
+            if label == "Choose file…" {
+                assert!(matches!(
+                    workspace.native_picker_request.take(),
+                    Some(NativePickerPurpose::OpenArchive)
+                ));
+            }
+        }
+    }
+}
