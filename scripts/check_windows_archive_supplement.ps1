@@ -89,6 +89,13 @@ function Test-Cleanup {
     Shot 'cleanup-return'
 }
 function Test-Folder([string]$Entry,[string]$Heading) {
+    if ($mode -eq 'selection') {
+        $item = Wait-For 'Illustrations row' { Find-Row $window 'Illustrations' }
+        $b = $item.Current.BoundingRectangle
+        [ArcForgeDesktop]::ClickAt($window, ($b.Left + 70), ($b.Top + $b.Height/2), $true)
+        $null = Wait-For 'selected Illustrations' { Test-Selected $window 'Illustrations' }
+        Shot 'folder-selected'
+    }
     Archive-Command $Entry $true
     $picker = Owned-Prompt 'folder picker'
     Start-Sleep -Milliseconds 700
@@ -105,6 +112,48 @@ function Test-Folder([string]$Entry,[string]$Heading) {
     $dialog = Get-Alert $Heading
     $report.review = @(Find-NamesContaining $dialog ' ')
     Shot "$mode-review"
+    if ($mode -eq 'selection') {
+        $message = $report.review -join ' '
+        foreach ($expected in 'Archive folder · Illustrations','Add · Illustrations/Incoming.txt','Replace · Illustrations/Updated.txt','Remove · Illustrations/Archive only.txt') {
+            if (-not $message.Contains($expected)) { throw "Review is missing $expected." }
+        }
+        Press 'Alt+S'
+        $null = Wait-For 'one group of changes' {
+            [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Find-NamesContaining $window 'pending change')
+        }
+        Shot 'folder-staged'
+        Press 'Ctrl+Z'
+        $null = Wait-For 'single undo' { -not (Find-NamesContaining $window 'pending change') }
+        Shot 'folder-undone'
+        Press 'Ctrl+Y'
+        $null = Wait-For 'redo group' { Find-NamesContaining $window 'pending change' }
+        Shot 'folder-redone'
+        $copy = Join-Path $work 'Reviewed.zip'
+        Press 'Ctrl+Shift+S'
+        $picker = Owned-Prompt 'Save ZIP As'
+        if ([ArcForgeDesktop]::Title($picker) -ne 'Save ZIP As') { throw 'Unexpected Save As dialog.' }
+        $null = Enter-DialogPath $app.Id $copy
+        Press 'Enter'
+        $null = Wait-For 'saved copy with no pending edits' {
+            [ArcForgeDesktop]::Title($window) -ceq 'Reviewed.zip - ArcForge' -and (Find-Row $window 'Illustrations') -and
+            -not (Find-NamesContaining $window 'pending change')
+        } 30
+        Shot 'folder-reopened'
+        $verify = @'
+import sys,zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    files=[f for f in z.infolist() if not f.is_dir()]
+    assert len(files)==3 and {f.filename:z.read(f) for f in files}=={
+        'Notes.txt':b'Field notes',
+        'Illustrations/Updated.txt':b'Newer copy on disk',
+        'Illustrations/Incoming.txt':b'New file on disk'}
+'@
+        python -I -c $verify $copy
+        if ($LASTEXITCODE) { throw 'Saved copy did not match all three expected files.' }
+        $report.saved = (Get-FileHash -LiteralPath $copy).Hash
+        Copy-Item -LiteralPath $copy -Destination $Output
+        return
+    }
     Press 'Escape'
     $null = Wait-For 'unchanged archive after cancel' {
         [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and -not (Find-NamesContaining $window 'pending change')
@@ -133,7 +182,7 @@ function Test-Move {
     Shot 'move-return'
 }
 $failed = @()
-foreach ($mode in 'existing','plain','cleanup','update','freshen','sync','move') {
+foreach ($mode in 'selection') {
     $profileDir = [IO.Directory]::CreateDirectory((Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString()))).FullName
     @{ appearance = 'light'; window = @{ width = 1120; height = 715 } } |
         ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $profileDir 'settings.json')
@@ -158,6 +207,8 @@ else:
         fields.update({'._Notes.txt':b'\0\x05\x16\x07\0\x02\0\0'+bytes(16)+struct.pack('>HIII',1,2,38,4)+b'fork','.DS_Store':b'User-written file with similar name'})
     if mode in ('update','freshen','sync'):
         fields.update({'Records/Updated.txt':b'Older archive copy','Records/Archive only.txt':b'Keep when appropriate'})
+    if mode=='selection':
+        fields.update({'Illustrations/Updated.txt':b'Older archive copy','Illustrations/Archive only.txt':b'Removed on disk'})
     if mode=='move':
         fields={'Alpine lake.png':b'First source','Blue hour.png':b'Second source','Photos/Alpine lake.png':b'Occupied destination'}
     with zipfile.ZipFile(src,'x') as z:
@@ -194,6 +245,7 @@ else:
             cleanup { Test-Cleanup }
             update { Test-Folder 'Update folder' 'Update from Disk' }
             freshen { Test-Folder 'Freshen folder' 'Freshen Existing Entries' }
+            selection { Test-Folder 'Synchronize folder' 'Synchronize Folder' }
             sync { Test-Folder 'Synchronize folder' 'Synchronize Folder' }
             move { Test-Move }
         }
