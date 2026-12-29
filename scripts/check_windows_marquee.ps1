@@ -520,7 +520,8 @@ public sealed class ArcForgeMarquee
         Button(LeftUp);
         transition.Samples.Add(new[] { 0, start });
         int previous = start, previousTime = 0, maxGap = 0, intermediate = 0, endpoint = -1;
-        bool needsIntermediateFrame = enabled && closing && pane == 1, savedIntermediate = false;
+        bool needsIntermediateFrame = enabled && closing && pane == 1;
+        System.Threading.Tasks.Task<bool> picture = null;
         // The strip still holds the initial read.
         byte[] last = StripPixels(strip);
         while (clock.ElapsedMilliseconds < 550)
@@ -582,8 +583,13 @@ public sealed class ArcForgeMarquee
                 else if (width != start && width != end)
                 {
                     intermediate++;
-                    if (needsIntermediateFrame && !savedIntermediate && intermediate >= 2)
-                        savedIntermediate = Capture(label + "-intermediate", open);
+                    // On software-rendered desktops the second observed width
+                    // may already be the last one before the pane disappears.
+                    // Start on the first change. Keep measuring the strip while
+                    // the separate full-frame bitmap is copied and encoded.
+                    if (needsIntermediateFrame && (picture == null ||
+                        (picture.IsCompleted && !picture.GetAwaiter().GetResult())))
+                        picture = System.Threading.Tasks.Task.Run(() => Capture(label + "-intermediate", open));
                 }
             }
             Thread.Sleep(4);
@@ -600,7 +606,7 @@ public sealed class ArcForgeMarquee
             Capture(label + "-unexpected");
             throw new InvalidOperationException($"Unexpected motion for {label}. Click at ({toggle.X - frame.X}, {toggle.Y - frame.Y}) in the composed frame. End {previous}/{end} at {endpoint} ms, intermediate widths {intermediate}, largest sample gap {maxGap} ms, torn reads {transition.TornReads}. Samples: {string.Join("; ", transition.Samples.ConvertAll(s => $"{s[0]} ms = {s[1]} px"))}.");
         }
-        if (needsIntermediateFrame && !savedIntermediate)
+        if (needsIntermediateFrame && (picture == null || !picture.GetAwaiter().GetResult()))
             throw new InvalidOperationException($"Could not capture an intermediate desktop frame during {label}.");
         if (!enabled && closing && pane == 0)
             Capture(label + "-settled");
