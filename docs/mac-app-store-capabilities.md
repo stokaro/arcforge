@@ -208,9 +208,11 @@ sole remaining purchase. ArcForge must reopen at Pro. A live decline still
 needs an Apple sandbox account. A separate
 request is approved while the window is open. The local store also
 simulates a network failure so the app must keep Pro without offering
-stale prices. On a fresh account the driver presses Cancel in the test
-store's own confirmation for ArcForge Pro. Free must stay active with no
-charge or error. The toolbar follows the trial without a restart.
+stale prices. On an empty account the test store simulates cancellation
+before the packaged client launches. The app must clear its previous
+restore message, keep Free, offer a retry and show no error. The test
+ledger must remain empty. A live confirmation sheet still needs a sandbox
+tester. The toolbar follows the trial without a restart.
 
 Scenes that require Ultimate wait for the test ledger and a verified,
 unrevoked grant for that product before launching the app. The separate

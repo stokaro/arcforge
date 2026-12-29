@@ -5042,37 +5042,18 @@ func captureAppStorePurchases() throws {
     _ = try awaitState("Try Again did not bring the prices") { button("Upgrade to ArcForge Ultimate") }
     report["pro_kept_without_network"] = true
 
-    // Cancel Apple's test sheet itself. Injecting a generic simulated
-    // error can instead produce "Unable to Complete Request" on macOS 27.
+    // Install cancellation before launch, while no packaged client is
+    // connected. Do not rely on a remote confirmation sheet on the runner.
     quit()
     try store("clear")
+    try store("cancel-purchase")
+    try store("only")
     try restart()
     try ready("Buy ArcForge Pro")
     try choose("Restore Purchases")
     try shows(emptyAccount, timeout: 45)
     try store("only")
-    try store("confirm-purchase")
     try choose("Buy ArcForge Pro")
-    let cancel = try awaitState("The local store did not present Cancel for ArcForge Pro", timeout: 30) {
-        () -> AXUIElement? in
-        let system = AXUIElementCreateSystemWide()
-        let focusedApp = element(system, "AXFocusedApplication")
-        let dialog = focusedApp.flatMap { element($0, "AXFocusedWindow") }
-        let windows = elements(arcforge, "AXWindows") + [dialog].compactMap { $0 }
-        for panel in windows.flatMap({ sheets($0) }) + windows {
-            let controls = descendants(panel)
-            guard let cancel = controls.first(where: {
-                role($0) == "AXButton" && label($0) == "Cancel" && text($0, "AXEnabled") == "1"
-            }) else { continue }
-            let labels = controls.flatMap { node in [label(node), text(node, "AXValue")].compactMap { $0 } }
-            guard labels.contains(where: { $0.contains("ArcForge Pro") }) else { continue }
-            return cancel
-        }
-        return nil
-    }
-    try require(AXUIElementPerformAction(cancel, "AXPress" as CFString) == .success,
-                "The local store's Cancel button did not respond")
-    record("canceled the test purchase of ArcForge Pro", keys: "AXPress")
     try ready("Buy ArcForge Pro", after: emptyAccount)
     try store("only")
     try require(!said("Bought") && !said("Thank you") && !said("The App Store could not")
