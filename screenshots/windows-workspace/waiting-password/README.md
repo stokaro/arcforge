@@ -1,0 +1,9 @@
+# E04 · Review the original extraction with another document open
+
+[Run 52629669016](https://github.com/stokaro/arcforge/actions/runs/52629669016) · [test and source](https://github.com/stokaro/arcforge/blob/10aa7827629719732968a2a9e926e7d6c2f417f3/scripts/check_windows_expiry_replay.ps1) · [observations](observations.json) · [SHA-256](SHA256SUMS)
+
+Windows Server 2025 Datacenter x64 at 96 DPI, light appearance, 1920 × 1080 desktop. A debug replay build with native capture support used fresh portable settings. These are unmodified application window captures including the caption on a disposable interactive desktop. The test scripts and inputs are separate from the product build.
+
+The [test-only synchronization point](https://github.com/stokaro/arcforge/blob/10aa7827629719732968a2a9e926e7d6c2f417f3/crates/ui-egui/src/jobs.rs#L3815) delayed the first extraction read and expired the session password for the single generated Postcards.7z fixture after the driver opened Local.zip. This is a controlled expiry, separate from the shipping code. Everything following expiry used the actual reader, job, Activity and native Windows password controls. Cancel and an invalid answer each left the extraction waiting without writing North.txt. Review returned focus to an empty protected field. The next answer verified successfully. The extracted SHA-256 matched the input, Postcards.7z was unchanged and Untouched.txt remained in the foreground document. No password was recorded. The corresponding queue tests in extraction_sheet.rs also assert the job ID and pinned document.
+
+[plan](plan.png) · [03-background](03-background.png) · [04-second](04-second.png) · [waiting](waiting.png) · [password](password.png) · [cancelled](cancelled.png) · [refused](refused.png) · [retry](retry.png) · [completed](completed.png) · [second](second.png)

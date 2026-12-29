@@ -1,0 +1,67 @@
+{
+  "product": {
+    "application_sha256": "41f6733fd0e9b5cbd9cd0a9b9732ee4636246ada99f9ec472d05c31a17a5f4b5",
+    "driver_commit": "15535ac8c64b06aa2090c3f7c2c723122868efec",
+    "product_commit": "15535ac8c64b06aa2090c3f7c2c723122868efec"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "EEB512D1E2F1267E47DC2106F6242E01244279D89E27468C58DF3CA362CCECB6",
+  "frames": {
+    "command": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "warning": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "cancel": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "plan": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "return": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "review extraction as an alternative",
+  "selected": true,
+  "default": "Extract all…",
+  "selectionRestored": true
+}

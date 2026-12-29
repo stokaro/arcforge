@@ -1,0 +1,120 @@
+{
+  "product": {
+    "application_sha256": "e3e6f318650cbe5203791932dd2006aeb5016fe49ce3b816b8f9dd365634d4df",
+    "driver_commit": "48db6b73f59f7d4321e617fec06fe2ea4fa2416d",
+    "product_commit": "48db6b73f59f7d4321e617fec06fe2ea4fa2416d"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "EEB512D1E2F1267E47DC2106F6242E01244279D89E27468C58DF3CA362CCECB6",
+  "mark": "[ZoneTransfer]\r\nZoneId=3\r\n",
+  "frames": {
+    "small-plan": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "small-result": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "restored": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "rechecked": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "other-plan": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "other-result": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "after-report": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    }
+  },
+  "status": "observed",
+  "stage": "recheck the new destination",
+  "volumes": [
+    {
+      "DriveLetter": "F",
+      "FileSystemLabel": "PROJECTS",
+      "FileSystemType": "FAT",
+      "Size": 402432000,
+      "SizeRemaining": 402415616
+    },
+    {
+      "DriveLetter": "E",
+      "FileSystemLabel": "TINY",
+      "FileSystemType": "FAT",
+      "Size": 67022848,
+      "SizeRemaining": 67014656
+    }
+  ],
+  "freeBefore": 1998848,
+  "reserve": 3351142.0,
+  "startedSmall": true,
+  "smallOutput": 0,
+  "sameDraft": true,
+  "occupiedIntact": true,
+  "files": [
+    {
+      "name": "North.txt",
+      "length": 17,
+      "sha256": "516EF6A3559D7F23BBA114EB5C4B2585E4ACE7385D1071441105F30B0D759930"
+    },
+    {
+      "name": "South.txt",
+      "length": 17,
+      "sha256": "5DF0FA2F7C19BDFACD657B5D2BAD66FC722BF31F42B53D4781ABEA0B456B750A"
+    },
+    {
+      "name": "West.txt",
+      "length": 16,
+      "sha256": "E8D0AEECA73FF4B211C245CBA888C96A92A8C4D0638A42B0983E5A0D85C4EA9E"
+    }
+  ]
+}

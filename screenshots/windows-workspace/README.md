@@ -653,3 +653,24 @@ Two independent tests cover the [G11 separate save after an editor change](keep-
 ## One saved password at a time
 
 [H21 on Server 2025 x64](forget-one/README.md) used different generated passwords for two encrypted ZIPs and five app processes. The [first archive stayed readable](forget-one/Delivery-forgotten.png) after the saved item was removed and [required a password on the next launch](forget-one/Delivery-recheck-prompt.png). The [second archive still opened](forget-one/Postcards-forget-preview.png) with its own item. Both ZIP hashes remained unchanged.
+
+## Windows storage, background input and cancellation
+
+These replays used fresh settings on Windows Server 2025 x64, 96 DPI, light appearance. Each link gives the input, verification revision, driver, native window screenshots and original file checksums. The disposable volumes were built inside a new file-backed disk on a hosted runner.
+
+- **D22 and E10.** [The tiny volume and the mark warning](space-and-mark/README.md) show refusal before any write, then the warning for a destination that cannot store a download mark. [Retry with an edited name](space-retry/README.md) verifies revalidation, retention of the occupied file and the actual bytes at the second destination.
+- **E04.** [Switch archives, cancel the prompt, then retry](waiting-password/README.md). A test-only delay expired the password for the generated Postcards.7z session before the first read. The driver checked the native protected field, the absence of output on cancel and on an invalid answer, the resumed file digest and the still-open second archive. The shipping job code has no delay or forced expiry.
+- **E12.** [A single gzip stream](stream-unknown/README.md) shows increasing byte counts with no known output total. The 288 MiB output was checked by SHA-256.
+- **F13.** [Cancel opening after both volumes appear](stop-after-creation/README.md). A [second run](split-verified/README.md) checked Explorer selection, both entries in the creation report, the set with `7z t` and the digest of a member crossing the split.
+- **H18.** Compare [initial selection before the change](recycle-before/README.md) with [Enter on No, then ordinary recycling](recycle-verified/README.md). The first ZIP retained its digest and selection. The second was found in the Recycle Bin with the expected digest. The separate unattended file-operation test [failed before the fix](https://github.com/stokaro/arcforge/actions/runs/52629493100/job/162863942865) and passed on [Server 2025](https://github.com/stokaro/arcforge/actions/runs/52630309034/job/162866674702) and [Server 2022](https://github.com/stokaro/arcforge/actions/runs/52631185047/job/162869690855). The latter also ran the hidden dialog test for both standard negative controls, an unrelated OK dialog and cleanup after the operation.
+- **I06.** [Reject redirected local storage](folder-storage/README.md). The [new native warning](folder-extract/README.md) preserved the selected row on Escape. Extract all… opened the normal plan from the warning. No text output was present before confirmation. This covers the storage restriction. Cloud Files was present.
+
+## Standard Windows caption and system menu
+
+The [before run](system-menu-before/README.md) and [fixed run](system-menu/README.md) used the same archived files on Windows Server 2022 x64, build 20348.6019 at 96 DPI. Both used the application's ordinary caption fallback on Windows builds below 22000. Alt+Space opened the real Windows system menu. Previously a printable space reached Search, then Escape closed the popup but left the menu bar tracking. The next period went to the menu. After the fix one Escape returned to the unchanged filter and the first key reached Search. The final string was North.txt with one matching entry. This covers the fallback code path. Windows 10 client verification remains open.
+
+## Keyboard input after the window menu
+
+At 96 DPI, light appearance, the [Server 2025 x64](system-keys-x64/README.md) and [Windows 11 ARM64](system-keys-arm64/README.md) replays each completed 23 steps with no reported problems. Each archive window had a 922 × 611 frame including the caption. Ctrl+F, Alt+Space, Escape and typing notes produced exactly one match. Both desktops then completed rename, Save As, extraction, sorting, menu switching, pinning and closing. The archive input and the saved ZIP had identical SHA-256 values across architectures. Reading both archives and the extracted files independently verified all 36 bytes of Guide.txt and 26 bytes of Notes.txt under its new name.
+
+On the [1024 × 768 ARM64 desktop](folder-extract-arm64/README.md), Escape from the folder warning kept the selection. The second attempt opened the three-file plan without writing data. The runner's default desktop displayed Windows first-run setup, so the repeat used the repository's isolated Win32 desktop. Build 26200.10251 identifies Windows 11.

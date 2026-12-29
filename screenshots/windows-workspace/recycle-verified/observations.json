@@ -1,0 +1,102 @@
+{
+  "product": {
+    "application_sha256": "0d6e0ca533c51526b463bdf277b51ba36b6875230c5e3865ab25dc774e8e0314",
+    "driver_commit": "911e8a277a36a0b4ba6d75ffdaaf027ca10f815b",
+    "product_commit": "911e8a277a36a0b4ba6d75ffdaaf027ca10f815b"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "frames": {
+    "original": {
+      "title": "Lake photographs.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "command": {
+      "title": "Lake photographs.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "system": {
+      "title": "Delete File",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "decline": {
+      "title": "Lake photographs.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "small": {
+      "title": "Check bin.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "recycle": {
+      "title": "Check bin.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "closed": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "ordinary recycle",
+  "volumes": [
+    {
+      "DriveLetter": "F",
+      "FileSystemLabel": "PROJECTS",
+      "FileSystemType": "FAT",
+      "Size": 402432000,
+      "SizeRemaining": 402415616
+    },
+    {
+      "DriveLetter": "E",
+      "FileSystemLabel": "TINY",
+      "FileSystemType": "FAT",
+      "Size": 67022848,
+      "SizeRemaining": 67014656
+    }
+  ],
+  "original": "A285ABFBBADFB74D7DA2AB8C5F339B92EC33B262D01B1E162C15A48FB24CA7EE",
+  "length": 41943269,
+  "default": "No",
+  "kept": true,
+  "small": "93D436E4103A6A735F0236532A0C63FFD9D3DB3D12F0C999B836F0CF15D8DD88",
+  "recycled": true,
+  "sourceUnchanged": true
+}
