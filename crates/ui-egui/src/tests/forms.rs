@@ -1494,3 +1494,92 @@ fn windows_pane_settings_uses_the_same_form_and_keeps_the_archive() {
     assert!(workspace.selected_entries.contains(&0));
     assert!(frame(&mut workspace).contains("kept.txt"));
 }
+
+#[test]
+fn windows_unreadable_settings_keep_activity_private_and_block_reset() {
+    let fixture = Fixture::new(b"kept.txt");
+    let path = fixture.path.with_file_name("settings.json");
+    fs::write(&path, b"{").unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.set_form_host(FormHost::Modal);
+    workspace.load_settings(path.clone(), &context);
+    workspace.open_settings(Some(crate::SettingsPage::Advanced));
+    let screen = frame(&mut workspace);
+    assert!(
+        screen.contains("Retry") && screen.contains("Open settings file location"),
+        "{screen}"
+    );
+    assert!(!row(&mut workspace, "Settings", &context).enabled);
+    workspace.dispatch_command(WorkspaceCommand::ResetWorkspaceSettings, &context);
+    assert!(workspace.reset_settings_dialog.is_none());
+    assert_eq!(workspace.activity.retention(), ActivityRetention::Session);
+    assert_eq!(fs::read(path).unwrap(), b"{");
+}
+
+#[test]
+fn windows_unreadable_settings_retry_stays_on_the_page_until_the_file_is_repaired() {
+    fn retry(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+        workspace.retry_settings(context);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while matches!(
+            workspace.settings_recovery,
+            Some(crate::preferences::SettingsRecovery::Reading(_))
+        ) {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            workspace.poll_settings(context);
+        }
+    }
+
+    let fixture = Fixture::new(b"kept.txt");
+    let path = fixture.path.with_file_name("settings.json");
+    fs::write(&path, b"{").unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.set_form_host(FormHost::Modal);
+    workspace.selected_entries.insert(0);
+    workspace.load_settings(path.clone(), &context);
+    workspace.open_settings(Some(crate::SettingsPage::Advanced));
+    let page = form(&mut workspace, SETTINGS, &context).page;
+    retry(&mut workspace, &context);
+    assert!(frame(&mut workspace).contains("still cannot read"));
+    assert_eq!(fs::read(&path).unwrap(), b"{");
+    assert_eq!(workspace.activity.retention(), ActivityRetention::Session);
+
+    let repaired = br#"{"appearance":"dark"}"#;
+    fs::write(&path, repaired).unwrap();
+    // A settings change before Retry must not modify the repaired file.
+    workspace.set_appearance(arcforge_core::settings::Appearance::Light, &context);
+    assert!(workspace.settings_saver.is_none());
+    retry(&mut workspace, &context);
+    assert_eq!(fs::read(&path).unwrap(), repaired);
+    assert_eq!(
+        workspace.appearance(),
+        arcforge_core::settings::Appearance::Dark
+    );
+    assert_eq!(workspace.activity.retention(), ActivityRetention::default());
+    assert_eq!(form(&mut workspace, SETTINGS, &context).page, page);
+    assert!(row(&mut workspace, "Settings", &context).enabled);
+    assert!(!frame(&mut workspace).contains("Open settings file location"));
+    assert!(workspace.selected_entries.contains(&0));
+}
+
+#[test]
+fn windows_reset_confirmation_returns_to_advanced_after_cancel() {
+    let context = egui::Context::default();
+    let mut workspace = hosted(FormHost::Modal);
+    workspace.windows_workspace = true;
+    workspace.open_settings(Some(crate::SettingsPage::Advanced));
+    let page = form(&mut workspace, SETTINGS, &context).page;
+    let reset = row(&mut workspace, "Settings", &context).key;
+    workspace.apply_form_event(SETTINGS, FormEvent::Press { row: reset }, &context);
+    workspace.take_form_updates(&context);
+    assert!(workspace.reset_settings_dialog.is_some());
+    assert!(!workspace.form_window_open(SETTINGS));
+    workspace.reset_settings_dialog = None;
+    workspace.take_form_updates(&context);
+    assert_eq!(form(&mut workspace, SETTINGS, &context).page, page);
+}

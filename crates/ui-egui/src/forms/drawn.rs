@@ -240,6 +240,24 @@ impl ArchiveWorkspace {
                     .clicked();
                 ui.heading("Settings");
             });
+            if let Some(recovery) = &self.settings_recovery {
+                use crate::preferences::SettingsRecovery;
+                let reading = matches!(recovery, SettingsRecovery::Reading(_));
+                ui.label(match recovery {
+                    SettingsRecovery::Unreadable => "ArcForge could not read settings.json. Changes and Activity stay in this session.",
+                    SettingsRecovery::Reading(_) => "Reading settings.json…",
+                    SettingsRecovery::Failed => "ArcForge still cannot read settings.json. Repair the file and retry. Changes and Activity stay in this session.",
+                });
+                ui.horizontal_wrapped(|ui| {
+                    let reveal = crate::HelpItem::RevealSettings;
+                    if ui.add_enabled(self.help_item_enabled(reveal), egui::Button::new("Open settings file location")).clicked() {
+                        self.run_help(reveal, &context);
+                    }
+                    if ui.add_enabled(!reading, egui::Button::new("Retry")).clicked() {
+                        self.retry_settings(&context);
+                    }
+                });
+            }
             ui.add_space(6.);
         });
         egui::CentralPanel::default().show(ui, |ui| {

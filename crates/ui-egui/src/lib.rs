@@ -1108,7 +1108,7 @@ pub struct ArchiveWorkspace {
     /// Favorites and Inspector visibility as last saved.
     saved_panes: (bool, bool),
     /// The settings file exists but could not be read.
-    settings_unreadable: bool,
+    settings_recovery: Option<preferences::SettingsRecovery>,
     settings_from_newer_version: bool,
     settings_notice_deadline: Option<std::time::Instant>,
     /// The view a newly opened archive starts in.
@@ -1677,7 +1677,7 @@ impl ArchiveWorkspace {
             thumbnails: None,
             show_sidebar: true,
             saved_panes: (true, true),
-            settings_unreadable: false,
+            settings_recovery: None,
             settings_from_newer_version: false,
             settings_notice_deadline: None,
             preferred_view: ViewMode::Outline,
@@ -2640,7 +2640,7 @@ impl ArchiveWorkspace {
         }
     }
 
-    fn persist_favorites(&mut self, context: &egui::Context) {
+    fn refresh_favorite_places(&mut self) {
         if let Some(browser) = &mut self.filesystem {
             if let Err(error) = browser.set_custom_places(&self.favorite_places) {
                 self.filesystem_error = Some(error);
@@ -2650,6 +2650,10 @@ impl ArchiveWorkspace {
             }
             self.rebuild_favorites_rows();
         }
+    }
+
+    fn persist_favorites(&mut self, context: &egui::Context) {
+        self.refresh_favorite_places();
         self.save_setting(
             preferences::Change::Favorites(self.favorite_places.clone()),
             context,
@@ -3123,7 +3127,9 @@ impl ArchiveWorkspace {
                     context,
                 );
             }
-            WorkspaceCommand::ResetWorkspaceSettings if self.toolbar_state().can_open => {
+            WorkspaceCommand::ResetWorkspaceSettings
+                if self.toolbar_state().can_open && self.can_reset_preferences() =>
+            {
                 self.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
                 context.request_repaint();
             }
@@ -4030,7 +4036,7 @@ impl ArchiveWorkspace {
         let native_titlebar = self.reserve_native_titlebar(ui);
         self.poll_background(ui.ctx());
         self.report_clipboard_failures(ui.ctx());
-        self.poll_settings();
+        self.poll_settings(ui.ctx());
         self.poll_presets(ui.ctx());
         let focused = ui.input(|input| input.focused);
         if std::mem::replace(&mut self.had_focus, focused) != focused && focused {
