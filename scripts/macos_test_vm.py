@@ -715,7 +715,16 @@ def main() -> int:
     commands.add_parser("status", help="list the VMs and their disk use")
     commands.add_parser("clean", help="stop and delete clones left behind")
 
-    options = parser.parse_args()
+    # Older argparse releases consume the empty command immediately
+    # after the version, then reject "-- COMMAND" following --put etc.
+    # Keep guest flags, including --keep, out of the host parser.
+    argv = sys.argv[1:]
+    split = argv.index("--") if "--" in argv else len(argv)
+    options = parser.parse_args(argv[:split])
+    if guest_args := argv[split + 1:]:
+        if options.action not in ("run", "ssh"):
+            parser.error(f"{options.action} does not accept a guest command")
+        options.command.extend(guest_args)
     if not options.host:
         parser.error("name the VM host with --host or $ARCFORGE_VM_HOST (an SSH destination, or `local`)")
     host = Host(options.host)

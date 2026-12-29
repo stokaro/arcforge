@@ -38,6 +38,17 @@ def fake_release() -> bytes:
 
 
 class ImageTests(unittest.TestCase):
+    def test_guest_arguments_after_vm_options_stay_with_the_command(self):
+        argv = ["macos_test_vm.py", "--host", "test-host", "run", "27", "--put", "a file",
+                "--disk-size", "60", "--", "python3", "-B", "check.py", "--keep", "x y"]
+        with patch.object(sys, "argv", argv), patch.object(vm, "Host"), patch.object(vm, "run") as run:
+            vm.main()
+        options = run.call_args.args[1]
+        self.assertEqual(options.version, "27")
+        self.assertEqual(options.disk_size, 60)
+        self.assertFalse(options.keep)
+        self.assertEqual(options.command, ["python3", "-B", "check.py", "--keep", "x y"])
+
     def test_expanding_the_disk_only_sets_the_clone_and_cleans_up_on_failure(self):
         with tempfile.TemporaryDirectory() as output:
             argv = ["macos_test_vm.py", "--host", "test-host", "run", "27",
