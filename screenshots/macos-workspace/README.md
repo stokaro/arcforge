@@ -6,6 +6,26 @@ checkout used merge `47685b2c53dffc35e6be4fd9f749c3bfb7879711` of
 `943324448` with `2b22194e6`. Use the [state index](../../docs/verification/macos-workspace.md)
 to find the corresponding interaction and the separate outcome tests.
 
+## I06 on Apple silicon
+
+[A program waiting for Late.txt](finder/03-waiting-macos-27.png)
+shows the original 1920 × 1080 desktop of a disposable macOS 27.3
+(26C62) VM at 1× in Light. The 1280 × 800 window includes AppKit
+chrome. A Quick Look installation notification is visible outside
+the document. The [Free package](https://github.com/stokaro/arcforge/actions/runs/52573318307)
+came from clean merge `22c4b17e24d44e50ab090f77ae0e662b917250a8`.
+
+Use the [Finder VM recipe](../../docs/development.md#macos-archive-folders)
+with this app and `check_macos_finder_folders.py check_long_read`.
+The generated Backup.tar.xz stores Late.txt after 2,000,000,000
+bytes of Front.bin in one compressed block. The bottom row showed
+the name, progress, Stop and Extract. Stop returned a read error
+after 2.7 seconds. After a second mount the extraction sheet opened
+while the original read was pending. Cancel dismissed the sheet
+and that read returned all four bytes, `late`. Eject removed the
+mount and the disk image. The test waits for both system operations
+and never detaches a device itself.
+
 ## I18 on Apple silicon
 
 The [Finder replay](https://github.com/stokaro/arcforge/actions/runs/52584098075)

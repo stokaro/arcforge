@@ -146,6 +146,16 @@ def gone(name):
     eventually(f"{name} is still there", lambda: name not in volumes())
 
 
+def wait_for_ejection():
+    # Finder removes the mount point before DiskImages2 detaches the
+    # backing device. Observe both phases without ejecting it ourselves.
+    def detached():
+        info = subprocess.run(["hdiutil", "info"], capture_output=True, text=True, check=True).stdout
+        return "arcforge-volumes-" not in info and not volumes()
+
+    eventually("An ArcForge disk image remained attached after Eject", detached)
+
+
 def check_open_and_eject(desktop):
     path = Path("Photos.zip").resolve()
     write_zip(path, One_txt="first", Two_txt="second")
@@ -393,8 +403,7 @@ def main():
     for check in checks:
         if len(sys.argv) < 2 or check.__name__ in sys.argv:
             check(desktop)
-    left = subprocess.run(["hdiutil", "info"], capture_output=True, text=True).stdout
-    assert "arcforge-volumes-" not in left, left
+    wait_for_ejection()
     event("everything passed")
 
 
