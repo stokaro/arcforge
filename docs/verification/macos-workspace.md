@@ -254,6 +254,13 @@ the native windows, motion preference and keyboard in both appearances.
   measure the wrapped paths and check that Return chooses Done without
   opening Finder. Longer lists must scroll.
   Python verifies the original bytes, ZIP members, checksums and output set.
+- The packaged [VoiceOver check](../../scripts/check_macos_voiceover_row.swift)
+  opens File › New Archive once with AXPress. The report records the
+  response, window and sheet counts and whether ArcForge was frontmost.
+  Wait for one More Options button at the same bounds on successive
+  observations before moving the pointer. Require the reader to say the
+  name and role. The keyboard replay independently opens the short form
+  with Command-N.
 - G03–G07, G15, G25 and H01 use a separate temporary directory. Replace
   the selected stem with Blue hour. Check the extension, rejected name
   and explanation in the focused field's AXHelp. Escape must restore

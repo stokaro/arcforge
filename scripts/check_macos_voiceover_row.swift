@@ -470,28 +470,36 @@ func readPackagedControl(_ app: AXUIElement, link: Bool) {
         problems.append("The packaged app was not frontmost.")
         return
     }
-    // Open New Archive only when its AppKit menu command is enabled.
-    // A cold launch can expose a window before startup has completed.
+    // Invoke the enabled File command once, without routing another
+    // shortcut through the reader. The keyboard workflow exercises
+    // Command-N separately.
     if !link {
         let until = Date().addingTimeInterval(15)
-        var ready = false
+        var command: AXUIElement?
         while Date() < until && foreground() {
-            if let item = titled(menuItems(titled(menuBarItems(app), "File")), "New Archive…") {
-                ready = ["true", "1"].contains(string(item, "AXEnabled") ?? "")
+            if let item = titled(menuItems(titled(menuBarItems(app), "File")), "New Archive…"),
+               ["true", "1"].contains(string(item, "AXEnabled") ?? "") {
+                command = item
+                break
             }
-            if ready { break }
             pause(0.25)
         }
-        guard ready else { problems.append("New Archive did not become available."); return }
-        send(45, .maskCommand)
+        guard let item = command, foreground() else { problems.append("New Archive did not become available."); return }
+        let response = AXUIElementPerformAction(item, "AXPress" as CFString)
+        report["new_archive_press"] = response.rawValue
     }
     let deadline = Date().addingTimeInterval(15)
     var matches: [AXUIElement] = []
+    var previous: CGRect?
+    var settled: CGRect?
     while Date() < deadline {
+        matches.removeAll()
         let windows = attribute(app, "AXWindows") as? [AXUIElement] ?? []
+        var sheetCount = 0
         // A sheet may be listed both as a window and as a child of its owner.
         for window in windows {
             let sheets = attribute(window, "AXSheets") as? [AXUIElement] ?? []
+            sheetCount += sheets.count
             for root in [window] + sheets {
                 for node in tree(root) where string(node, "AXRole") == role
                     && (name(node) ?? string(node, "AXValue")) == target
@@ -500,13 +508,23 @@ func readPackagedControl(_ app: AXUIElement, link: Bool) {
                 }
             }
         }
-        if !matches.isEmpty { break }
+        report["target_windows"] = windows.count
+        report["target_sheets"] = sheetCount
+        report["target_foreground"] = foreground()
+        // Wait for the sheet to finish moving before aiming the pointer.
+        // Do not combine nodes from two different layout passes.
+        let box = matches.count == 1 ? frame(matches[0]) : nil
+        if let box, !box.isEmpty, box == previous, foreground() {
+            settled = box
+            break
+        }
+        previous = box
         pause(0.25)
     }
     report["role"] = role
     report["count"] = matches.count
-    guard matches.count == 1, let box = frame(matches[0]), !box.isEmpty, foreground() else {
-        problems.append("Expected one visible \(role) named \(target).")
+    guard matches.count == 1, let box = settled, foreground() else {
+        problems.append("Expected one stationary, visible \(role) named \(target) in the active app.")
         return
     }
     spoken.start()
