@@ -1,0 +1,66 @@
+{
+  "product": {
+    "application_sha256": "8e1e3c5e4e5266f4a48176417ab3a9c48c17b7c77f3e06db1fe156b1396e7ab5",
+    "driver_commit": "04eff7a74bb5e362064c906f044aa412717b5a93",
+    "product_commit": "04eff7a74bb5e362064c906f044aa412717b5a93"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.10251",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261213.244.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "original": "507073354DFE2338DD5C3C7994356BDC2E5E707416CC54C1B20E78AC4ADA0695",
+  "frames": {
+    "scope-start": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "scope-before": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "scope-lost": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "scope-reselected": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "scope-restored": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "reselect and confirm scope",
+  "warning": "The scope changed. Choose what to extract.",
+  "sample": "D:\\a\\_temp\\d5eb28313dd1427888d9e193ec620e2a\\Travels\\Keep.txt"
+}
