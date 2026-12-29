@@ -125,6 +125,11 @@ function Test-EmptyScope {
     $report.folder = Wait-For 'folder preview' { Find-NamesContaining $window '1 folder' } 10
     Click-Control $window 'More options'
     $null = Wait-For 'folder options' { Find-Named $window 'Skip empty folders' }
+    if (-not (Test-Shown (Find-Named $window 'Skip empty folders'))) {
+        $origin = [ArcForgeDesktop]::Origin($window)
+        [ArcForgeDesktop]::WheelAt($window, ($origin[0]+805), ($origin[1]+456), -8)
+        Start-Sleep -Milliseconds 900
+    }
     Shot 'empty-before'
     Click-Control $window 'Skip empty folders'
     $report.warning = Wait-For 'explain no output' { Find-NamesContaining $window 'no output' } 10

@@ -124,8 +124,11 @@ function Test-Recent {
                 $f = [ArcForgeDesktop]::GetForegroundWindow()
                 [ArcForgeDesktop]::Owner($f) -eq $window -and [ArcForgeDesktop]::Title($f) -eq 'Open archive'
             }
+            $picker = [ArcForgeDesktop]::GetForegroundWindow()
+            $null = Wait-For 'loaded file picker' { (Find-Named $picker 'Cancel') -and (Find-Named $picker 'Open') }
+            Start-Sleep -Milliseconds 700
             Shot 'locked-picker'
-            Press 'Escape'
+            Click-Control $picker 'Cancel'
             $null = Wait-For 'selection after picker cancel' {
                 [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Test-Selected $window 'Keep.txt')
             }
