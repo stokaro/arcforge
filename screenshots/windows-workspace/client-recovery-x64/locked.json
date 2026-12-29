@@ -1,0 +1,90 @@
+{
+  "product": {
+    "application_sha256": "8e1e3c5e4e5266f4a48176417ab3a9c48c17b7c77f3e06db1fe156b1396e7ab5",
+    "driver_commit": "04eff7a74bb5e362064c906f044aa412717b5a93",
+    "product_commit": "04eff7a74bb5e362064c906f044aa412717b5a93"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.10251",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261213.244.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "original": "0BFA09E60D26C5B05D6A3601A469641319BB6F8128002768396027614ACE6263",
+  "sources": {
+    "South\\Field notes.zip": "958502B55299D5B240F0385A989169E324725531F6CC09BFCA4CDFFC072BDA14",
+    "Unknown.dat": "016771E9CE66A68D766A29F59813172A978ADDF3138C7B48D7B5AF30EF93AC40",
+    "North\\Field notes.zip": "0FA0A5EDF2A61A38B0473A36B8408778D34A96CBE8E014B75C5534FBC79A280D",
+    "Incomplete.zip": "4AE74EFC226D78165EDDFC819DDE49D2D9B26C454793351D401BC7553CCB37C1"
+  },
+  "frames": {
+    "locked-start": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "locked-recent": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "locked-prompt": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "locked-return": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "locked-picker": {
+      "title": "Open archive",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "locked-restored": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "retry restored path",
+  "labels": [
+    "D:\\a\\_temp\\016a46c74da64db4b8151e3c749177b9\\South\\Field notes.zip",
+    "D:\\a\\_temp\\016a46c74da64db4b8151e3c749177b9\\North\\Field notes.zip"
+  ],
+  "alert": [
+    "“Field notes.zip” could not be read.",
+    "The process cannot access the file because it is being used by another process. (os error 32).",
+    "See details",
+    "Choose file…",
+    "Remove from recents",
+    "Open file location"
+  ]
+}
