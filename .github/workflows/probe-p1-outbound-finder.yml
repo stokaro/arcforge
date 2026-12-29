@@ -240,6 +240,21 @@ jobs:
         env:
           PROGRAM: ${{ steps.desktop.outputs.program }}
         run: bash scripts/check_macos_workspace_folders.sh "$PROGRAM"
+      - name: Keep the selected Quick Look entry through header and hidden item changes
+        if: ${{ !cancelled() && steps.desktop.outputs.program != '' }}
+        run: |
+          input=$(mktemp -d)
+          out="$RUNNER_TEMP/arcforge-direct-replay/workspace-outline"
+          mkdir "$out"
+          xxd -r -p tests/fixtures/native-preview.hex "$input/Trip Photos.zip"
+          cargo run --locked --release --target "$TARGET" -p arcforge-quicklook-macos \
+            --features render-scenes --example render_scenes -- "$input" "$out" --workspace > "$input/outline.json"
+          jq -se --arg sha "$GITHUB_SHA" '
+            if length == 1 and (.[0] | .scene == "I12.png" and .state == "Complete"
+              and .rows == 9 and .message == "" and .points == [760,480] and .pixels == [1520,960])
+            then .[0] + {source_commit:$sha, capture:"controller"} else error("Unexpected outline") end
+          ' "$input/outline.json" > "$out/outline.json"
+          test -s "$out/I12.png"
       # No app, scratch directory, settings, editor copy or fixture archive.
       - name: Retain the reports and synthetic scenes
         if: always() && !cancelled()
@@ -251,6 +266,7 @@ jobs:
             ${{ runner.temp }}/arcforge-direct-replay/*.png
             ${{ runner.temp }}/arcforge-direct-replay/workspace-*/replay.json
             ${{ runner.temp }}/arcforge-direct-replay/workspace-*/preview-pixels.json
+            ${{ runner.temp }}/arcforge-direct-replay/workspace-outline/outline.json
             ${{ runner.temp }}/arcforge-direct-replay/workspace-*/*.png
             ${{ runner.temp }}/arcforge-direct-replay/pointer-*/marquee.json
             ${{ runner.temp }}/arcforge-direct-replay/pointer-*/*.png

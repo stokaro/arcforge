@@ -15,10 +15,17 @@ fn main() {
 
     let mut arguments = std::env::args_os().skip(1).map(PathBuf::from);
     let (Some(fixtures), Some(output)) = (arguments.next(), arguments.next()) else {
-        eprintln!("usage: render_scenes <fixtures> <output>");
+        eprintln!("usage: render_scenes <fixtures> <output> [--workspace]");
         std::process::exit(2);
     };
     let standard = Settings::default();
+    let workspace = match arguments.next().as_deref() {
+        None => false,
+        Some(flag) if flag == std::path::Path::new("--workspace") && arguments.next().is_none() => {
+            true
+        }
+        _ => std::process::exit(2),
+    };
     let all_columns = Settings {
         columns: Column::ALL.to_vec(),
         ..Settings::default()
@@ -441,6 +448,20 @@ fn main() {
             );
             (scene, Some(distance))
         }));
+    let configuration: Scene = (
+        "I12.png",
+        "Trip Photos.zip",
+        (760.0, 480.0),
+        false,
+        &standard,
+        &[],
+        Some("Trip Photos"),
+        false,
+        None,
+    );
+    let scenes = scenes
+        .filter(|_| !workspace)
+        .chain(workspace.then_some((configuration, None)));
     let mut failed = false;
     for ((file, archive, size, dark, settings, expand, recursive, hidden, select), date_drag) in
         scenes
@@ -457,6 +478,7 @@ fn main() {
             expand,
             expand_recursively: recursive,
             toggle_hidden: hidden,
+            check_configuration: workspace,
             select,
             drag_date_divider: date_drag,
         });

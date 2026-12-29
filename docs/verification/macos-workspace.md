@@ -468,6 +468,16 @@ the native windows, motion preference and keyboard in both appearances.
   cancellation and successful extraction. The [AppKit menu test](../../crates/platform-macos/tests/form_window/menus.rs)
   checks the tooltip directly, changes purchase levels while the
   restriction is active and restores the menu when the restriction ends.
+- I12 runs the [Quick Look controller](../../crates/quicklook-macos/src/macos/render.rs)
+  offscreen. With a fresh directory, decode `tests/fixtures/native-preview.hex`
+  using `xxd -r -p` to `Trip Photos.zip`. Run
+  `cargo run --locked -p arcforge-quicklook-macos --features render-scenes --example render_scenes -- DIR DIR --workspace`.
+  Expand Trip Photos recursively, select the second readme.txt, show Packed
+  Size and turn Show Hidden Items on, off and back on. Check the selection
+  by node identity, column visibility, menu checkmark, expansion and hidden
+  count after the changes. The renderer never saves column preferences.
+  Verify the physical clicks and Finder panel separately with the installed
+  provider. I11 and I13–I15 require the corresponding packaged extension.
 - [L05](../../screenshots/macos-workspace/README.md#repeated-upgrade-request)
   uses the [local test store](../../crates/store-macos/test-store/HostTests/Session.swift).
   Two clicks on the same offer in one window must leave a single request.
