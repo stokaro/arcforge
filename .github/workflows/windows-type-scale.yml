@@ -145,13 +145,14 @@ jobs:
           key: ${{ env.TARGET }}-field-notes
       - run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
       - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Record marquee and pane motion
-        run: ./scripts/run_windows_native_desktop.ps1 -Check Marquee -Output "$env:RUNNER_TEMP/field-notes/motion"
-      - name: Capture the native Windows gallery
+      - name: Keyboard including the system menu
+        run: ./scripts/check_windows_keyboard_workflow.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/field-notes/keyboard"
+      - name: Archive folders and the extraction alternative
         if: success() || failure()
-        env:
-          ARCFORGE_CAPTURE_NOTEPAD: "1"
-        run: ./scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/field-notes/gallery"
+        run: ./scripts/check_windows_storage_replay.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/field-notes/transfer"
+      - name: Check both shell buttons on hidden Windows dialogs
+        if: success() || failure()
+        run: cargo test --locked --target $env:TARGET -p arcforge-platform-windows --lib only_a_recycle_warning -- --nocapture
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
