@@ -1,0 +1,152 @@
+{
+  "product": {
+    "application_sha256": "1c992948cf92d978ecc0b3c4167a58eceec3452069b2303b9853e58645c61659",
+    "driver_commit": "f848992d3cc65db5798289a734bd8072365225cc",
+    "product_commit": "f848992d3cc65db5798289a734bd8072365225cc"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "DEAE8A42048D7A4FC95C50F7115CDE525E8CE11551503407837919BF057CD081",
+  "other": "FF87EC3CC12DFD23FE765D76C78603A870E40B5441838AF46F4FDB10D4468E52",
+  "frames": {
+    "choice-start": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "cancel-hover": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "cancel-choice": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "cancel-return": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "open-hover": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "open-choice": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "open-return": {
+      "title": "Other.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "add-hover": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "add-choice": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "add-result": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "add",
+  "cancel-source": [
+    "shown",
+    "over-label",
+    "began",
+    "accepted-copy",
+    "ended-copy"
+  ],
+  "cancel-options": [
+    "What would you like to do with “Other.zip”?",
+    "Open it in this window or add it as a file to “Current.zip”.",
+    "Open Archive",
+    "Add to Archive",
+    "Cancel"
+  ],
+  "open-source": [
+    "shown",
+    "over-label",
+    "began",
+    "accepted-copy",
+    "ended-copy"
+  ],
+  "open-options": [
+    "What would you like to do with “Other.zip”?",
+    "Open it in this window or add it as a file to “Current.zip”.",
+    "Open Archive",
+    "Add to Archive",
+    "Cancel"
+  ],
+  "add-source": [
+    "shown",
+    "over-label",
+    "began",
+    "accepted-copy",
+    "ended-copy"
+  ],
+  "add-options": [
+    "What would you like to do with “Other.zip”?",
+    "Open it in this window or add it as a file to “Current.zip”.",
+    "Open Archive",
+    "Add to Archive",
+    "Cancel"
+  ],
+  "add_details": [
+    "Add and Replace",
+    "Archive folder · Archive root\n1 added, 0 replaced, 0 kept, 0 removed, 0 skipped.\nZIP write limits · No Limits\nSave writes the staged changes to the archive.\n\nNew and replaced entries use reviewed disk times and basic permissions. Disk extended attributes and resource forks stay on disk.\n\nAdd · Other.zip · Modification time 2026-12-29 17:42:32 UTC · Disk read-only flag is clear · ZIP mode 0644",
+    "Stage Changes"
+  ]
+}
