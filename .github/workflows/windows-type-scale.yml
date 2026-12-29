@@ -99,9 +99,9 @@ jobs:
         if: inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility
         run: |
           ./scripts/check_windows_workspace_scale.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/live-workspace"
-      - name: Open the selected image in a narrow Inspector and return
+      - name: Save reusable settings, switch pages and cancel the draft
         if: inputs.live_workspace && inputs.keyboard_only && !inputs.accessibility
-        run: ./scripts/check_windows_zoom_supplement.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/zoom"
+        run: ./scripts/check_windows_preset_supplement.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/new-preset"
       - name: Restore the original Windows display mode
         if: always() && (inputs.live_workspace || inputs.accessibility)
         shell: powershell

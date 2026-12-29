@@ -100,7 +100,13 @@ try {
     Choose 'Next'
     Save-Form 'save'
     Choose 'Save as Preset'
-    Go-To 'Preset name'
+    $report.stage = 'preset name'
+    $null = Wait-For 'linked preset name' { Find-NamesContaining $form 'Preset name' }
+    Send-Chord $app.Id 'Shift+Tab'
+    $null = Wait-For 'suggested ZIP name' {
+        $edit = [ArcForgeNativeFocus]::FocusedEdit($form)
+        $edit -ne [IntPtr]::Zero -and [ArcForgeNativeFocus]::EditText($edit) -ceq 'ZIP'
+    }
     Send-Chord $app.Id 'Ctrl+A'
     [ArcForgeDesktop]::TypeText($app.Id, 'Summer records')
     Save-Form 'name'
