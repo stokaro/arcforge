@@ -1067,8 +1067,11 @@ function Find-NamesContaining([IntPtr]$Window, [string]$Text) {
 
 # A row that scrolled out of view keeps a line of one point at the edge (#738).
 function Test-Shown($Element) {
-    -not $Element.Current.IsOffscreen -and $Element.Current.BoundingRectangle.Height -gt 2 -and
-        $Element.Current.BoundingRectangle.Width -gt 2
+    # While scrolling, a virtual row can lose its bounds after FindAll.
+    # Read one rectangle and reject unavailable or empty geometry.
+    if (-not $Element -or $Element.Current.IsOffscreen) { return $false }
+    $rect = $Element.Current.BoundingRectangle
+    $rect -is [System.Windows.Rect] -and -not $rect.IsEmpty -and $rect.Height -gt 2 -and $rect.Width -gt 2
 }
 
 # Put the pointer over the empty part of the archive list, where it shows no

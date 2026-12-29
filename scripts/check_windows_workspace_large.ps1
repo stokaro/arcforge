@@ -69,10 +69,14 @@ function Measure-ArchiveWindow([string]$Name, [string]$Binary, [string]$Revision
             $timer.Restart()
             [ArcForgeDesktop]::WheelAt($window, $x, $y, $ticks)
             $null = Wait-For 'archive list scrolled' {
-                $first = Find-Row $window 'Note 000000.txt'
-                # Only visible rows are materialized. A removed row no longer
-                # has a bounding rectangle when Automation asks for it.
-                if ($ticks -lt 0) { -not $first } else { [bool]$first }
+                # The tree can briefly disappear while the app redraws. Require
+                # at least one visible numbered record for either observation.
+                $rows = @(Get-Rows $window | ForEach-Object { $_.Current.Name } |
+                    Where-Object { $_ -match '^Note [0-9]{6}\.txt' })
+                if ($rows.Count) {
+                    if ($ticks -lt 0) { $rows -notcontains 'Note 000000.txt' }
+                    else { $rows -contains 'Note 000000.txt' }
+                }
             } 30
             $key = if ($ticks -lt 0) { 'down' } else { 'up' }
             $sample["wheel_${key}_ms"] = $timer.ElapsedMilliseconds
@@ -97,6 +101,7 @@ function Measure-ArchiveWindow([string]$Name, [string]$Binary, [string]$Revision
         }
     } catch {
         $sample.error = $_.Exception.Message
+        $sample.trace = $_.ScriptStackTrace
         if ($window -ne [IntPtr]::Zero -and -not $app.HasExited) {
             $sample.focus = Describe-Element (Get-Focused $app.Id)
             $sample.failure = [ArcForgeDesktop]::Capture($window, $app.Id, (Join-Path $Output "$Name-failure.png"))

@@ -223,7 +223,7 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
                                     $front = [ArcForgeDesktop]::GetForegroundWindow()
                                     if ($front -ne $window -and [ArcForgeDesktop]::ProcessOf($front) -eq $process.Id -and
                                         (Find-NamesContaining $front '0 of 1 chosen') -and
-                                        (Find-NamesContaining $front 'First light.png')) { $front }
+                                        (Find-NamesContaining $front '2 kept with a new name')) { $front }
                                 } 30
                                 if (@(Get-ChildItem -LiteralPath $written -Recurse -File).Count -ne 3) {
                                     throw 'A file was written before the new conflict was resolved.'
