@@ -130,6 +130,51 @@ fn an_archive_over_the_background_budget_opens_and_shows_its_progress() {
     assert!(workspace.preview.is_some());
 }
 
+#[cfg(feature = "native-capture")]
+#[test]
+fn windows_gallery_shows_provisional_rows_after_closing_the_previous_archive() {
+    use crate::native_capture::{ReadyScene, Scene};
+
+    let fixture = Fixture::new(b"previous.txt");
+    let large = fixture.directory.join("Large listing.zip");
+    write_many_entries(&large, 12_000, 0).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    super::rar_capture::files_sidebar(&mut workspace, &context);
+    assert!(workspace.document.is_some());
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut frame = 0;
+    let ready = loop {
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            egui::vec2(1100., 760.),
+            frame,
+            vec![],
+        );
+        frame += 1;
+        if let Some(ready) = workspace
+            .prepare_native_capture(Scene::ListPreparation, &context, &fixture.path)
+            .unwrap()
+        {
+            break ready;
+        }
+        assert!(Instant::now() < deadline, "{}", workspace.status);
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    workspace.cancel_worker();
+    workspace.capture_preparation_hold.take().unwrap().release();
+    finish_job(&mut workspace);
+    let ReadyScene::ListPreparation(report) = ready else {
+        panic!("expected a partial index")
+    };
+    assert_eq!(report.total, 12_000);
+    assert!((1..report.total).contains(&report.prepared));
+    assert_eq!(report.first_visible_row, many_entries_name(0));
+    assert!(workspace.document.is_none());
+}
+
 #[test]
 fn opening_a_large_archive_shows_indexed_rows_and_stop_replaces_them() {
     let fixture = Fixture::new(b"unused.txt");

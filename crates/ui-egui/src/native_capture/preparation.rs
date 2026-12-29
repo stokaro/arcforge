@@ -30,6 +30,13 @@ impl ArchiveWorkspace {
                     "{PREPARATION_FIXTURE} must replace a clean document"
                 ));
             }
+            // The provisional rows are shown when opening from an empty
+            // window. A replacement on Windows keeps the previous list in
+            // view until the new archive is ready, including on Stop.
+            if self.document.is_some() {
+                self.close(context);
+                return Ok(None);
+            }
             let fixture = saved_copy.with_file_name(PREPARATION_FIXTURE);
             self.capture_preparation_hold = Some(crate::jobs::open_hold::arm_preparation(&fixture));
             self.open(fixture, context);
