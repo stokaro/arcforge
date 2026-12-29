@@ -239,7 +239,7 @@ fn an_archive_of_another_program_is_asked_about_and_opens_here() {
         "{}",
         alert.detail
     );
-    assert_eq!(alert.dismiss, Dismiss::Cancel);
+    assert_eq!(alert.dismiss, crate::lifecycle::Dismiss::Cancel);
     assert_eq!(alert.kind, AlertKind::Question);
     assert_eq!(alert.default_action(), Some(0));
 
@@ -519,52 +519,133 @@ fn a_question_ends_with_the_archive_it_is_about() {
     assert!(desk.copies(name).is_empty());
 }
 
-/// An encrypted file asks for the password once, before the question; the
-/// answer needs no second one.
-#[test]
-fn an_encrypted_file_asks_for_the_password_once() {
+fn encrypted_desk(
+    name: &str,
+    contents: &[u8],
+    answers: &[NativeAlertAnswer],
+) -> (Desk, Arc<Mutex<usize>>) {
     use arcforge_core::archive::{
         ArchivePassword, CreateOptions, InputLimits, NewArchiveEncryption, StreamLimits,
         create_archive_encrypted, plan_new_archive_inputs,
     };
+    let fixture = Fixture::new(b"unused.txt");
+    let input = fixture.directory.join(name);
+    fs::write(&input, contents).unwrap();
+    let cancel = CancellationToken::new();
+    let inputs = plan_new_archive_inputs(
+        std::slice::from_ref(&input),
+        &InputLimits::from(&StreamLimits::user_started()),
+        &cancel,
+    )
+    .unwrap();
+    fs::remove_file(&fixture.path).unwrap();
+    create_archive_encrypted(
+        &inputs,
+        &fixture.path,
+        &CreateOptions::default(),
+        Some(&NewArchiveEncryption {
+            password: ArchivePassword::new("outer-1057".into()).unwrap(),
+            encrypt_names: false,
+        }),
+        &StreamLimits::user_started(),
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap();
+    let mut desk = Desk::with(fixture, Ok(vec![program("Emulator", true)]), answers);
+    let passwords = Arc::new(Mutex::new(0));
+    let count = passwords.clone();
+    desk.workspace
+        .set_native_password_prompt(Box::new(move |_, _| {
+            *count.lock().unwrap() += 1;
+            Box::pin(std::future::ready(crate::PasswordAnswer::Typed {
+                password: crate::Zeroizing::new("outer-1057".to_owned()),
+                confirmation: None,
+                remember: false,
+            }))
+        }));
+    (desk, passwords)
+}
+
+#[test]
+fn windows_requires_consent_before_another_app_receives_a_decrypted_copy() {
+    let name = "private-guide.txt";
+    let (mut desk, prompts) = encrypted_desk(
+        name,
+        b"test contents",
+        &[NativeAlertAnswer::Cancel, NativeAlertAnswer::Action(0)],
+    );
+    desk.workspace.windows_workspace = true;
+    desk.double_click(name);
+    assert_eq!(desk.asked(), 1);
+    assert!(desk.system_opened(name).is_empty());
+    assert!(desk.opened().is_empty());
+    assert!(desk.copies(name).is_empty());
+    assert!(desk.workspace.temporary.copies().is_empty());
+    let alert = desk.alerts.lock().unwrap()[0].clone();
+    assert!(alert.question.contains("decrypted"));
+    assert!(!format!("{alert:?}").contains(name));
+    assert_eq!(alert.dismiss, crate::lifecycle::Dismiss::Cancel);
+    assert_eq!(labels(&alert), ["Open"]);
+    let entry = desk.entry(name);
+    desk.workspace.open_file_in(
+        entry,
+        crate::open_file::OpenTarget::Application(program("Editor", false)),
+        &desk.context,
+    );
+    desk.settle();
+    assert_eq!(desk.asked(), 2);
+    assert_eq!(*prompts.lock().unwrap(), 1);
+    assert_eq!(
+        desk.opened(),
+        [("Editor".to_owned(), b"test contents".to_vec())]
+    );
+    assert_eq!(desk.workspace.temporary.copies().len(), 1);
+}
+
+#[test]
+fn windows_cannot_share_a_decrypted_copy_after_the_archive_changes() {
+    let name = "stale-private.txt";
+    let (mut desk, _) = encrypted_desk(name, b"private", &[NativeAlertAnswer::Action(0)]);
+    desk.workspace.windows_workspace = true;
+    desk.workspace.open_file(desk.entry(name), &desk.context);
+    desk.settle_with(|desk| {
+        if desk.workspace.open_choice.is_some() {
+            desk.workspace.generation += 1;
+        }
+    });
+    assert!(desk.opened().is_empty());
+    assert!(desk.system_opened(name).is_empty());
+    assert!(desk.copies(name).is_empty());
+    assert!(desk.workspace.temporary.copies().is_empty());
+}
+
+#[test]
+fn windows_can_inspect_a_protected_archive_here_without_sharing_it() {
+    let name = "private.xapk";
+    let (mut desk, _) = encrypted_desk(
+        name,
+        &inner(),
+        &[PROGRAM, NativeAlertAnswer::Cancel, ARCHIVE],
+    );
+    desk.workspace.windows_workspace = true;
+    desk.double_click(name);
+    assert_eq!(desk.asked(), 2);
+    assert!(desk.opened().is_empty());
+    assert!(desk.copies(name).is_empty());
+    desk.double_click(name);
+    assert_eq!(desk.asked(), 3);
+    assert_eq!(desk.depth(), 1);
+    assert!(desk.opened().is_empty());
+}
+
+/// An encrypted file asks for the password once, before the question; the
+/// answer needs no second one.
+#[test]
+fn an_encrypted_file_asks_for_the_password_once() {
     for answer in [ARCHIVE, PROGRAM] {
-        let fixture = Fixture::new(b"unused.txt");
-        let input = fixture.directory.join("secret.xapk");
-        fs::write(&input, inner()).unwrap();
-        let cancel = CancellationToken::new();
-        let inputs = plan_new_archive_inputs(
-            std::slice::from_ref(&input),
-            &InputLimits::from(&StreamLimits::user_started()),
-            &cancel,
-        )
-        .unwrap();
-        fs::remove_file(&fixture.path).unwrap();
-        create_archive_encrypted(
-            &inputs,
-            &fixture.path,
-            &CreateOptions::default(),
-            Some(&NewArchiveEncryption {
-                password: ArchivePassword::new("outer-1057".into()).unwrap(),
-                encrypt_names: false,
-            }),
-            &StreamLimits::user_started(),
-            &cancel,
-            &mut |_| {},
-        )
-        .unwrap();
         let program_chosen = matches!(answer, PROGRAM);
-        let mut desk = Desk::with(fixture, Ok(vec![program("Emulator", true)]), &[answer]);
-        let passwords = Arc::new(Mutex::new(0));
-        let count = passwords.clone();
-        desk.workspace
-            .set_native_password_prompt(Box::new(move |_, _| {
-                *count.lock().unwrap() += 1;
-                Box::pin(std::future::ready(crate::PasswordAnswer::Typed {
-                    password: crate::Zeroizing::new("outer-1057".to_owned()),
-                    confirmation: None,
-                    remember: false,
-                }))
-            }));
+        let (mut desk, passwords) = encrypted_desk("secret.xapk", &inner(), &[answer]);
         desk.double_click("secret.xapk");
         assert_eq!(
             *passwords.lock().unwrap(),

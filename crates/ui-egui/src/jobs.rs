@@ -1463,13 +1463,14 @@ pub(super) enum Task {
         /// Shared with the window, which repeats the job with it after a
         /// question about memory.
         handoff: Arc<super::open_file::Handoff>,
+        confirm_decrypted: bool,
         session: Arc<arcforge_core::archive::temporary::Session>,
         origin: arcforge_core::archive::temporary::CopyOrigin,
     },
     /// Give a copy that was looked at to the program the user chose (#1057).
     HandOver {
         copy: super::open_choice::HeldCopy,
-        handoff: super::open_file::Handoff,
+        handoff: Arc<super::open_file::Handoff>,
     },
     Edit {
         document: Arc<PreparedDocument>,
@@ -3309,6 +3310,7 @@ pub(super) fn execute(
             document,
             entry,
             handoff,
+            confirm_decrypted,
             session,
             origin,
         } => {
@@ -3316,6 +3318,7 @@ pub(super) fn execute(
                 document,
                 entry: *entry,
                 handoff,
+                confirm_decrypted: *confirm_decrypted,
                 session,
                 origin: *origin,
             }

@@ -7409,6 +7409,7 @@ impl ArchiveWorkspace {
                 document,
                 entry,
                 handoff: handoff.clone(),
+                confirm_decrypted: self.windows_workspace,
                 session,
                 origin,
             },
