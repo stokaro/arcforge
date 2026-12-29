@@ -267,7 +267,7 @@ def check_long_read(desktop):
     start = time.monotonic()
     desktop.press("Stop")
     reader.join(60)
-    assert outcome and isinstance(outcome[0], OSError), outcome
+    assert not reader.is_alive() and len(outcome) == 1 and isinstance(outcome[0], OSError), outcome
     event(f"a stopped read ends with an error after {time.monotonic() - start:.1f} s")
     eventually("The row stays", lambda: not desktop.shows("A program is waiting"), 60)
     desktop.eject(path.name)
@@ -279,14 +279,16 @@ def check_long_read(desktop):
     outcome.clear()
     reader = threading.Thread(target=read)
     reader.start()
-    desktop.find("A program is waiting for “Late.txt”")
+    event(desktop.find("A program is waiting for “Late.txt”"))
+    assert reader.is_alive(), "The folder read finished before Extract"
     desktop.press("Extract…")
     desktop.find("Cancel", 60)
+    assert reader.is_alive(), "The reader did not overlap the extraction sheet"
     screenshot("extract", APP)
     desktop.press("Cancel")
     reader.join(600)
-    assert outcome and isinstance(outcome[0], str), outcome
-    event("a file can be extracted while a program waits for it")
+    assert not reader.is_alive() and outcome == ["late"], outcome
+    event("Canceling the extraction left the folder read intact. Late.txt matched its four bytes.")
     desktop.eject(path.name)
     gone(path.name)
 

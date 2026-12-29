@@ -608,7 +608,13 @@ the native windows, motion preference and keyboard in both appearances.
   it. Verify the source bytes, protected entry and absence of attached
   archive images. Finder captures include the file area only.
   The [separate VM exercises](../development.md#macos-archive-folders)
-  cover longer reads and forced ejection.
+  cover longer reads and forced ejection. For I06 run
+  `check_macos_finder_folders.py check_long_read` in the disposable
+  guest. Stop the first read of Late.txt and check the reader's error.
+  Start a new read, open Extract while it is still pending and cancel
+  the sheet. The original reader must finish with exactly `late`, the
+  four bytes after Front.bin in the single XZ block. Eject the image
+  and check that no archive mounts remain.
 - I10 opens File in the [Store extraction replay](../../scripts/capture_macos_settings_activity.swift)
   on a saved ZIP. **Open as Folder in Finder** must be disabled and
   **Archive Folders** absent. Capture the menu, dismiss it and verify
