@@ -59,8 +59,14 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
         $null = Wait-For 'a single selected result' {
             (Test-Selected $window 'Alpine lake.png') -and (Find-Named $window 'Extract 1 file')
         }
+        $field = Wait-For 'enabled query after the automatic preview' {
+            $edit = Find-Typed $window 'Search archive' ([System.Windows.Automation.ControlType]::Edit)
+            if ($edit -and $edit.Current.IsEnabled -and (Find-NamesContaining $window 'Data verified')) {
+                $edit.Current.BoundingRectangle
+            }
+        } 30
         Save-Scene 'search-selected'
-        Send-Chord $process.Id 'Ctrl+F'
+        [ArcForgeDesktop]::ClickAt($window, ($field.Left + 22), ($field.Top + $field.Height / 2))
         $null = Wait-For 'search query ready to edit' { (Get-ElementValue (Get-Focused $process.Id)) -ceq '.png' }
         Send-Chord $process.Id 'Ctrl+A'
         [ArcForgeDesktop]::TypeText($process.Id, 'missing.png')
@@ -77,7 +83,7 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
         $null = Wait-For 'expanded archive after search' { Find-Row $window 'Alpine lake.png' }
         $rect = (Find-Row $window 'Alpine lake.png').Current.BoundingRectangle
         [ArcForgeDesktop]::ClickAt($window, ($rect.Left + 108), ($rect.Top + $rect.Height / 2))
-        $null = Wait-For 'first image selected' { Test-Selected $window 'Alpine lake.png' }
+        $null = Wait-For 'first image selected' { (Test-Selected $window 'Alpine lake.png') -and (Find-NamesContaining $window 'Data verified') } 30
         Press-Control 'Collapse Illustrations'
         $null = Wait-For 'a collapsed parent without an implicit selection' {
             (Find-Named $window 'Expand Illustrations') -and -not (Find-Row $window 'Alpine lake.png') -and
@@ -97,7 +103,7 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
         Save-Scene 'expanded-after-delete'
         $rect = (Find-Row $window 'Alpine lake.png').Current.BoundingRectangle
         [ArcForgeDesktop]::ClickAt($window, ($rect.Left + 108), ($rect.Top + $rect.Height / 2))
-        $null = Wait-For 'image ready for inspection' { Test-Selected $window 'Alpine lake.png' }
+        $null = Wait-For 'image ready for inspection' { (Test-Selected $window 'Alpine lake.png') -and (Find-NamesContaining $window 'Data verified') } 30
         foreach ($tab in 'Info','Hex','Preview') {
             $chord = if ($tab -eq 'Preview') { 'Shift+Tab' } else { 'Tab' }
             $null = Move-FocusTo $process.Id @($tab) -Chord $chord -Maximum 120
