@@ -1373,6 +1373,18 @@ define_class!(
                 }
                 return;
             }
+            if matches!(action, Action::Close) {
+                // AppKit's About panel shares the document's menu. A close
+                // there must never reach the archive behind the panel.
+                let Some(key) = NSApplication::sharedApplication(self.mtm()).keyWindow() else {
+                    return;
+                };
+                let document = self.ivars().split_view.get().and_then(|view| view.window());
+                if !document.is_some_and(|window| std::ptr::eq(&*window, &*key)) {
+                    key.performClose(Some(sender));
+                    return;
+                }
+            }
             if let Some(selector) = action.edit_selector() {
                 let app = NSApplication::sharedApplication(self.mtm());
                 let native_history = !matches!(action, Action::Undo | Action::Redo)

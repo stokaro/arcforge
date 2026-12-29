@@ -136,7 +136,8 @@ the native windows, motion preference and keyboard in both appearances.
   and open Settings twice, raising the archive in between. Check for one
   modeless window with the preview preference. Verify the default operation
   limit and retention. From Advanced, search for `quarantine`. Down previews
-  Extracting with the query intact. Escape returns to Advanced. Repeat
+  Extracting with the query intact. Check focus in Search, the selected
+  sidebar row and both controls on Extracting. Escape returns to Advanced. Repeat
   with Return and require keyboard focus on the still-off download mark
   switch. Command-W must restore the same document and selection. Check
   the four frames. Reopen Advanced and capture the reset confirmation
@@ -742,7 +743,9 @@ the native windows, motion preference and keyboard in both appearances.
 Run `--workspace-help` in the [packaged direct replay](../../scripts/check_macos_full_integration.sh)
 on a disposable account. It clears that account's pasteboard. Require K01–K05
 frames, the actual build revision in copied diagnostics, visible copy receipts,
-the Desktop Setup checks, a matching version and distribution in About, and an
+the Desktop Setup checks and a matching version and distribution in About.
+Command-W with About focused must close just that panel, leaving every
+previous window, the document title and the selection intact. Check for an
 unchanged selection and archive after Help search and cancellation. The replay
 does not submit issues or open external links.
 

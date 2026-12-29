@@ -2264,9 +2264,17 @@ func checkWorkspaceHelp() throws {
             let value = formText(panel).joined(separator: " ")
             return value.contains("ArcForge") && value.contains(version) && value.contains(edition) ? true : nil
         }
+        _ = try awaitState("About did not take the keyboard") {
+            element(appElement, "AXFocusedWindow").map { CFEqual($0, panel) } == true ? true : nil
+        }
         capture("K04", frame: bounds(panel))
         try key(Key.w, .maskCommand, name: "Command-W in About")
-        _ = try awaitState("Closing About did not return to the same selection") { unchanged() ? true : nil }
+        _ = try awaitState("Closing About did not return to the same selection") {
+            let windows = children(appElement, "AXWindows")
+            return !windows.contains { CFEqual($0, panel) } && windows.count == open.count
+                && open.allSatisfy { original in windows.contains { CFEqual(original, $0) } }
+                && unchanged() && windowTitle() == source.lastPathComponent ? true : nil
+        }
         return ["bundle_version_matches": true, "edition": edition, "selected": selected]
     }
     try step("K05 find Extract Selected with system Help search") {
@@ -2323,10 +2331,13 @@ func checkWorkspaceSettings() throws {
               ["true", "1"].contains(text(control, "AXEnabled") ?? "") else { return nil }
         return text(control, "AXValue")
     }
-    func onPage(_ title: String) -> Bool {
+    func selectedPage() -> String? {
         let list = settingsPages(pages)
-        guard let index = list.selected, list.titles.indices.contains(index) else { return false }
-        return list.titles[index] == title && text(window, "AXTitle") == title
+        guard let index = list.selected, list.titles.indices.contains(index) else { return nil }
+        return list.titles[index]
+    }
+    func onPage(_ title: String) -> Bool {
+        selectedPage() == title && text(window, "AXTitle") == title
     }
     func search() throws {
         try key(Key.f, .maskCommand, name: "Command-F in Settings")
@@ -2378,8 +2389,22 @@ func checkWorkspaceSettings() throws {
     try step("J13 preview a match and cancel the search") {
         try search()
         try key(Key.down, name: "Down to the match")
-        _ = try awaitState("Down did not preview Extracting with search still active") {
-            onPage("Extracting") && textFromFocus() == "quarantine" && node("row.20") != nil ? true : nil
+        do {
+            // The preview has a subtitle. Check the selected page and both
+            // of its controls independently of how AX combines the titles.
+            _ = try awaitState("Down did not preview Extracting with search still active") {
+                guard selectedPage() == "Extracting", textFromFocus() == "quarantine",
+                      focused().flatMap({ text($0, "AXIdentifier") }) == "search",
+                      let mark = node("row.20"), label(mark) == "Leave out the download mark",
+                      ["0", "false"].contains(text(mark, "AXValue") ?? ""), choice("row.21") != nil
+                else { return nil as Bool? }
+                return true
+            }
+        } catch {
+            let focus = focused().flatMap { text($0, "AXIdentifier") }
+            throw Failure("\(error). Page \(selectedPage() ?? "-"), title \(text(window, "AXTitle") ?? "-"), "
+                + "focus \(focus ?? "-"), query intact \(textFromFocus() == "quarantine"), "
+                + "mark \(node("row.20") != nil), metadata \(choice("row.21") != nil)")
         }
         capture("J13", frame: bounds(window))
         try key(Key.escape, name: "Escape clears only the search")
