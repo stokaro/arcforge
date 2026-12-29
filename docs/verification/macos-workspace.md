@@ -379,6 +379,15 @@ the native windows, motion preference and keyboard in both appearances.
   The [view tests](../../crates/ui-egui/src/tests/views.rs) interrupt an
   automatic read, hide a selected child and cancel a change of lane with a
   different folder waiting in Forward history.
+- B20 and M09 use the [Inspector replay](../development.md#macos-keyboard-check).
+  Select Guide.txt. Hide the Inspector and use View → Inspector →
+  Information to reveal it. Command-I twice must restore Information.
+  Return to Overview. Option-Command-Right must reach the Inspector group.
+  Tab passes through the selected page to Open Preview Window. Press
+  Space and check the title of the new window. Escape must return to the
+  button in the same document with Guide.txt still selected. Compare the
+  ZIP bytes. The separate `loading_a_large_preview_from_the_keyboard_keeps_the_focus_in_the_inspector`
+  test covers the case where the focused control disappears.
 - I17 and I19 use fresh disposable Apple silicon Mac guests. Install
   the direct package at `/Applications/ArcForge.app`. Compile
   `scripts/check_macos_finder_services.swift` with `xcrun swiftc -warnings-as-errors`

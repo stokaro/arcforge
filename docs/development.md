@@ -777,12 +777,28 @@ is a native window of its own: the check opens it with Command-Comma, moves
 through its pages with the arrow keys, and expects the keyboard back in the
 archive list after Command-W.
 
-It needs `scripts/check_macos_accessibility_tree.swift` as a compiled tool, and
-it runs only on a GitHub-hosted runner, on a display that is large enough for
+The full audit needs `scripts/check_macos_accessibility_tree.swift` as a compiled tool and
+runs only on a GitHub-hosted runner, on a display that is large enough for
 the window (`capture_macos_window.swift --fit-desktop`). No CI job runs this full audit.
 Start it from a probe branch after a change to the keyboard focus, to Settings
 or to the sheets. Its output folder also holds a fixture of 4 GiB, so upload
 only the `.json`, `.txt` and `.png` files.
+
+For [B20 and M09](verification/macos-workspace.md#regression-cases),
+the focused `--workspace-inspector` mode also accepts an explicitly
+disposable virtual Mac. In a fresh test guest with Accessibility, input
+and screen recording access, unpack the direct build and run
+
+```sh
+xcrun swiftc -warnings-as-errors scripts/check_macos_keyboard_workflow.swift -o keyboard
+mkdir out
+ARCFORGE_DISPOSABLE_MAC=1 ./keyboard /Applications/ArcForge.app/Contents/MacOS/arcforge --workspace-inspector "$PWD/out"
+```
+
+This mode uses its own portable settings, enables Keyboard navigation
+before launch and checks restoration of the original setting on exit.
+Inspect `out/replay.json` and the three window captures. Keep the fixture
+and settings private.
 
 The full-edition macOS job also runs the shorter `--workspace-light` and
 `--workspace-dark` routes of this driver with the packaged direct build.

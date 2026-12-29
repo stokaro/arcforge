@@ -22,7 +22,8 @@
 //        check_macos_keyboard_workflow ARCFORGE --workspace-moved|--workspace-denied OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-mail|--workspace-listing|--workspace-names|--workspace-tools|--workspace-recovery|--workspace-repair|--workspace-folders OUTPUT_DIR
-// Run it only on a disposable hosted runner: it drives the real desktop.
+// The full audit drives a disposable hosted desktop. Only the focused
+// --workspace-inspector replay can also run in an explicit Mac test VM.
 
 import AppKit
 import ApplicationServices
@@ -177,8 +178,18 @@ enum Key {
 }
 
 let environment = ProcessInfo.processInfo.environment
-try require(environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIRONMENT"] == "github-hosted",
-            "Run this replay only on a disposable hosted runner")
+func disposableInspectorReplay() -> Bool {
+    guard environment["ARCFORGE_DISPOSABLE_MAC"] == "1", CommandLine.arguments.count == 4,
+          CommandLine.arguments[2] == "--workspace-inspector" else { return false }
+    var virtual: Int32 = 0
+    var size = MemoryLayout<Int32>.size
+    guard sysctlbyname("kern.hv_vmm_present", &virtual, &size, nil, 0) == 0, virtual == 1 else { return false }
+    var model = [CChar](repeating: 0, count: 128)
+    size = model.count
+    return sysctlbyname("hw.model", &model, &size, nil, 0) == 0 && model.starts(with: "VirtualMac".utf8CString.dropLast())
+}
+try require((environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIRONMENT"] == "github-hosted")
+            || disposableInspectorReplay(), "Use a hosted runner or the dedicated disposable Inspector guest")
 try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess(),
             "Accessibility, input or screen capture permission is unavailable")
 try require(CommandLine.arguments.count == 4, "Pass ArcForge, the AX audit tool and an output directory")
@@ -4721,6 +4732,111 @@ func checkSidebarSearch(_ project: URL) throws -> [String: Any] {
             "after_refresh": visibleFiles(), "restored": focusPlace()]
 }
 
+// B20 and M09. The page selector, the preview button and the document
+// belong to different responders. Follow real keys through all three.
+func checkInspectorKeyboard() throws {
+    try makeFixture()
+    let before = try Data(contentsOf: original)
+    try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: true)
+    let settings = #"{"appearance":"light","window":{"width":1180,"height":760}}"#
+    try Data(settings.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    let access = defaults(["read", "-g", "AppleKeyboardUIMode"])
+    try require(defaults(["write", "-g", "AppleKeyboardUIMode", "-int", "2"]).0 == 0,
+                "Could not enable Keyboard navigation")
+    defer {
+        let restore = access.0 == 0 ? ["write", "-g", "AppleKeyboardUIMode", "-int", access.1]
+                                    : ["delete", "-g", "AppleKeyboardUIMode"]
+        if defaults(restore).0 != 0 || defaults(["read", "-g", "AppleKeyboardUIMode"]) != access {
+            failures.append("Keyboard navigation did not return to the original setting")
+        }
+    }
+    try start(original, showing: [guide, notes])
+    guard let window = archiveWindow(), windowTitle() == archiveName else { throw Failure("No smoke archive") }
+    func active() -> Bool {
+        foreground() && element(appElement, "AXFocusedWindow").map { CFEqual($0, window) } == true
+            && windowTitle() == archiveName && isSelected(guide) && !isSelected(notes)
+    }
+    // A settings notification can overlap the toolbar on a fresh guest.
+    // Capture only the active document, including its native chrome.
+    func captureDocument(_ name: String) throws {
+        guard active(), let frame = bounds(window) else { throw Failure("Lost the document before \(name)") }
+        let matches = screenWindows().filter { _, item in
+            guard (item["pid"] as? NSNumber)?.int32Value == application.processIdentifier,
+                  item["layer"] as? Int == 0, let geometry = item["bounds"] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: geometry) else { return false }
+            return abs(rect.minX - frame.minX) < 2 && abs(rect.minY - frame.minY) < 2 &&
+                abs(rect.width - frame.width) < 2 && abs(rect.height - frame.height) < 2
+        }
+        guard matches.count == 1, let id = matches.keys.first else { throw Failure("No unique window for \(name)") }
+        let command = Process()
+        command.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        command.arguments = ["-x", "-o", "-l", String(id), output.appendingPathComponent(name + ".png").path]
+        try command.run()
+        command.waitUntilExit()
+        try require(command.terminationStatus == 0, "Missing capture for \(name)")
+        frames.append(name)
+    }
+    try key(Key.down, name: "Down")
+    _ = try awaitState("Guide.txt in the list") { active() && focusPlace() == "archive list" ? true : nil }
+    try step("B20 choose a page while the Inspector is hidden") {
+        func page(_ expected: String?) throws {
+            _ = try awaitState("Inspector page \(expected ?? "hidden")") { () -> Bool? in
+                let controls = appKitControls()
+                guard active(), controls["search_files"] != nil else { return nil }
+                if let expected { return selectedPage(controls) == expected ? true : nil }
+                return controls["page_control"] == nil && checksumPopUp() == nil ? true : nil
+            }
+        }
+        try page("Overview")
+        try key(34, .maskCommand, name: "Command-I (hide)")
+        try page(nil)
+        let detail = try chooseInspectorPage("Information")
+        try page("Information")
+        _ = try awaitState("The selected entry has no checksum control") { checksumPopUp() }
+        try captureDocument("B20-information")
+        try key(34, .maskCommand, name: "Command-I (hide Information)")
+        try page(nil)
+        try key(34, .maskCommand, name: "Command-I (restore Information)")
+        try page("Information")
+        _ = try chooseInspectorPage("Overview")
+        try page("Overview")
+        return ["selected": guide, "page": "Information", "menu": detail]
+    }
+    try step("M09 return to the Inspector button after closing Preview") {
+        let name = "Open Preview Window"
+        func buttonFocused() -> Bool {
+            guard active(), let node = focused() else { return false }
+            return text(node, "AXRole") == "AXButton" && label(node) == name && bounds(node) != nil
+        }
+        try require(active() && focusPlace() == "archive list", "The archive does not have the keyboard")
+        try key(Key.right, [.maskAlternate, .maskCommand], name: "Option-Command-Right")
+        _ = try awaitState("Focus Next Pane did not reach the Inspector") {
+            focusPlace() == "AXGroup: Inspector" ? true : nil
+        }
+        var stops = [focusPlace()]
+        for _ in 0..<2 where !buttonFocused() {
+            try key(Key.tab, name: "Tab")
+            stops.append(focusPlace())
+        }
+        try require(buttonFocused(), "No Inspector preview button in \(stops)")
+        try captureDocument("M09-before")
+        try key(Key.space, name: "Space (Open Preview Window)")
+        let preview = try awaitState("Guide.txt did not open in Preview") { () -> AXUIElement? in
+            guard let current = element(appElement, "AXFocusedWindow"), !CFEqual(window, current),
+                  text(current, "AXTitle") == "\(guide) — Preview" else { return nil }
+            return current
+        }
+        try key(Key.escape, name: "Escape (close Preview)")
+        _ = try awaitState("The button did not regain the keyboard") {
+            !children(appElement, "AXWindows").contains { CFEqual($0, preview) } && buttonFocused() ? true : nil
+        }
+        try captureDocument("M09-return")
+        return ["stops": stops, "returned": focusPlace(), "selected": guide]
+    }
+    try require(try Data(contentsOf: original) == before, "Inspector navigation changed the archive")
+    report["untouched"] = true
+}
+
 func checkWorkspace(_ appearance: String) throws {
     let source = fixtures.appendingPathComponent("Field notes.zip")
     let original = try Data(contentsOf: source)
@@ -5102,7 +5218,7 @@ func checkWorkspace(_ appearance: String) throws {
     report["untouched"] = true
 }
 
-if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
+if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -5115,7 +5231,9 @@ if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace
                         "Unsupported VoiceOver operation")
             try require(reader != nil, "VoiceOver did not start before opening the document")
         }
-        if auditTool == "--workspace-recovery" {
+        if auditTool == "--workspace-inspector" {
+            try checkInspectorKeyboard()
+        } else if auditTool == "--workspace-recovery" {
             try checkWorkspaceRecovery()
         } else if auditTool == "--workspace-installers" {
             try checkWorkspaceInstallers()
