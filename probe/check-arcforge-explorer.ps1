@@ -511,6 +511,10 @@ try {
                 }
                 $record.status = 'passed'
             } finally {
+                $record.shell_dialogs = @([DropDesktop]::Dialogs())
+                $record.staging_present = Test-StagedDrop
+                $record.observed_paths = @(Get-ChildItem -LiteralPath $destination.FullName -Recurse -Force |
+                    ForEach-Object { [IO.Path]::GetRelativePath($destination.FullName, $_.FullName) })
                 Capture-Desktop (Join-Path $Output 'explorer-after-source-change.png')
                 $record | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $Output 'changed-source.json')
             }

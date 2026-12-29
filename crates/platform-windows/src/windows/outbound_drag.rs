@@ -474,6 +474,7 @@ enum AsyncDrop {
     Running,
     Finished(HRESULT, DROPEFFECT),
     CopyReported,
+    PreparationFailed,
     Closed,
 }
 
@@ -482,6 +483,7 @@ impl AsyncDrop {
         let (status, effect) = match self {
             Self::Finished(status, effect) => (status, effect),
             Self::CopyReported => (S_OK, DROPEFFECT_COPY),
+            Self::PreparationFailed => (E_FAIL, DROPEFFECT_NONE),
             _ => return None,
         };
         // DoDragDrop has already accepted the transfer when EndOperation
@@ -568,7 +570,10 @@ impl Offer {
         (self.stopped)()
             || matches!(
                 self.operation.get(),
-                AsyncDrop::Finished(..) | AsyncDrop::CopyReported | AsyncDrop::Closed
+                AsyncDrop::Finished(..)
+                    | AsyncDrop::CopyReported
+                    | AsyncDrop::PreparationFailed
+                    | AsyncDrop::Closed
             )
     }
 
@@ -598,7 +603,20 @@ impl Offer {
             if self.data_closed() {
                 return Err(E_ABORT.into());
             }
+            // Explorer may never call EndOperation if CF_HDROP fails before
+            // any paths are published. This one-shot request already has a
+            // terminal error. Wake the window to report it and release the
+            // transfer even if the Shell never sends a receipt.
+            let failed = result.is_err()
+                && receiver == Receiver::Explorer
+                && self.operation.get() == AsyncDrop::Running
+                && !self.published.get()
+                && self.virtual_delivery.borrow().is_none();
             self.prepared.replace(Some(result));
+            if failed {
+                self.operation.set(AsyncDrop::PreparationFailed);
+                self.post_completion();
+            }
         }
         Ok(())
     }
@@ -859,8 +877,8 @@ impl IDataObjectAsyncCapability_Impl for Offer_Impl {
     ) -> windows_core::Result<()> {
         match self.operation.get() {
             AsyncDrop::Running | AsyncDrop::CopyReported => {}
-            // The window already processed the copy receipt or stopped.
-            AsyncDrop::Closed => return Ok(()),
+            // A late callback cannot replace an already terminal outcome.
+            AsyncDrop::Closed | AsyncDrop::PreparationFailed => return Ok(()),
             _ => return Err(E_FAIL.into()),
         }
         self.operation
@@ -1294,6 +1312,7 @@ mod tests {
             Rc::new(|| false),
             (false, None),
         )
+        .into()
     }
 
     fn test_offer(
@@ -1303,7 +1322,7 @@ mod tests {
         writing: Box<dyn Fn()>,
         stopped: Rc<dyn Fn() -> bool>,
         (published, virtual_delivery): (bool, Option<Result<(), String>>),
-    ) -> IDataObject {
+    ) -> Offer {
         Offer {
             async_enabled: Cell::new(false),
             operation,
@@ -1329,7 +1348,6 @@ mod tests {
             owner: null_mut(),
             wants_frame: Rc::new(|| false),
         }
-        .into()
     }
 
     #[test]
@@ -1347,7 +1365,7 @@ mod tests {
         let released = Rc::new(Cell::new(None));
         let operation = Rc::new(Cell::new(AsyncDrop::NotStarted));
         let started = Rc::new(Cell::new(0));
-        let data = test_offer(
+        let data: IDataObject = test_offer(
             Rc::new(Cell::new(false)),
             released.clone(),
             operation.clone(),
@@ -1357,7 +1375,8 @@ mod tests {
             }),
             Rc::new(|| false),
             (false, None),
-        );
+        )
+        .into();
         let capability = data.cast::<IDataObjectAsyncCapability>().unwrap();
         // SAFETY: This test invokes its own apartment-bound object on the
         // creating thread and passes null for the reserved bind context.
@@ -1391,14 +1410,15 @@ mod tests {
 
     #[test]
     fn a_stopped_offer_returns_terminal_cancellation_without_preparing_paths() {
-        let data = test_offer(
+        let data: IDataObject = test_offer(
             Rc::new(Cell::new(false)),
             Rc::new(Cell::new(Some(Receiver::Explorer))),
             Rc::new(Cell::new(AsyncDrop::Running)),
             Box::new(|| {}),
             Rc::new(|| true),
             (false, None),
-        );
+        )
+        .into();
         let format = FORMATETC {
             cfFormat: CF_HDROP.0,
             dwAspect: DVASPECT_CONTENT.0,
@@ -1412,6 +1432,47 @@ mod tests {
             panic!("a stopped transfer returned files")
         };
         assert_eq!(error.code(), E_ABORT);
+    }
+
+    #[test]
+    fn failed_explorer_preparation_finishes_without_a_shell_receipt() {
+        let operation = Rc::new(Cell::new(AsyncDrop::Running));
+        let offer = test_offer(
+            Rc::new(Cell::new(false)),
+            Rc::new(Cell::new(Some(Receiver::Explorer))),
+            operation.clone(),
+            Box::new(|| {}),
+            Rc::new(|| false),
+            (false, None),
+        );
+        offer
+            .prepare
+            .replace(Some(Box::new(|| Err("source changed".to_owned()))));
+        let prepared = offer.prepared.clone();
+        let data: IDataObject = offer.into();
+        let capability = data.cast::<IDataObjectAsyncCapability>().unwrap();
+        let format = FORMATETC {
+            cfFormat: CF_HDROP.0,
+            dwAspect: DVASPECT_CONTENT.0,
+            lindex: -1,
+            tymed: TYMED_HGLOBAL.0 as u32,
+            ..FORMATETC::default()
+        };
+        // SAFETY: Both interfaces refer to our object on its creating thread.
+        // The format lives through each call. There is no bind context.
+        unsafe {
+            assert!(data.GetData(&raw const format).is_err());
+            assert_eq!(operation.get().receipt(), Some((E_FAIL, DROPEFFECT_NONE)));
+            assert!(!capability.InOperation().unwrap().as_bool());
+            assert!(data.GetData(&raw const format).is_err());
+            capability
+                .EndOperation(S_OK, None, DROPEFFECT_COPY.0)
+                .unwrap();
+        }
+        assert_eq!(operation.get().receipt(), Some((E_FAIL, DROPEFFECT_NONE)));
+        assert!(
+            matches!(prepared.borrow().as_ref(), Some(Err(message)) if message == "source changed")
+        );
     }
 
     #[test]
@@ -1517,14 +1578,15 @@ mod tests {
             ),
         ] {
             let operation = Rc::new(Cell::new(AsyncDrop::Running));
-            let data = test_offer(
+            let data: IDataObject = test_offer(
                 Rc::new(Cell::new(false)),
                 Rc::new(Cell::new(Some(receiver))),
                 operation.clone(),
                 Box::new(|| {}),
                 Rc::new(|| false),
                 delivery,
-            );
+            )
+            .into();
             let format = FORMATETC {
                 cfFormat: format,
                 dwAspect: DVASPECT_CONTENT.0,
