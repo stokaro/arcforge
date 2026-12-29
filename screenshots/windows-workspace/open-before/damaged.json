@@ -1,0 +1,102 @@
+{
+  "product": {
+    "application_sha256": "5bb150a6238084860994adbc83066c5f765bf545f6554873952d8804b20ff48d",
+    "driver_commit": "483f56e070edc0377e5a68b8ae3468a5afc7ba94",
+    "product_commit": "483f56e070edc0377e5a68b8ae3468a5afc7ba94"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "0BFA09E60D26C5B05D6A3601A469641319BB6F8128002768396027614ACE6263",
+  "sources": {
+    "South\\Field notes.zip": "958502B55299D5B240F0385A989169E324725531F6CC09BFCA4CDFFC072BDA14",
+    "Unknown.dat": "016771E9CE66A68D766A29F59813172A978ADDF3138C7B48D7B5AF30EF93AC40",
+    "North\\Field notes.zip": "0FA0A5EDF2A61A38B0473A36B8408778D34A96CBE8E014B75C5534FBC79A280D",
+    "Incomplete.zip": "4AE74EFC226D78165EDDFC819DDE49D2D9B26C454793351D401BC7553CCB37C1"
+  },
+  "frames": {
+    "damaged-start": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "damaged-prompt": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "damaged-failed": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    }
+  },
+  "status": "failed",
+  "stage": "cancel",
+  "alert": [
+    "“Incomplete.zip” is incomplete.",
+    "The end of this ZIP archive is missing, which usually means its download or copy did not finish. Download or copy it again, or scan it for the entries that are there.",
+    "See details",
+    "Scan for entries",
+    "Open file location"
+  ],
+  "error": "Timed out waiting for original selection.",
+  "trace": "at Wait-For, D:\\a\\arcforge\\arcforge\\scripts\\windows_desktop_input.ps1: line 1015\r\nat Check-Return, D:\\a\\arcforge\\arcforge\\scripts\\check_windows_open_supplement.ps1: line 50\r\nat Close-Failure, D:\\a\\arcforge\\arcforge\\scripts\\check_windows_open_supplement.ps1: line 72\r\nat <ScriptBlock>, D:\\a\\arcforge\\arcforge\\scripts\\check_windows_open_supplement.ps1: line 194\r\nat <ScriptBlock>, D:\\a\\_temp\\59f3eda2-c6c5-41ac-abc7-511569eb854d.ps1: line 2\r\nat <ScriptBlock>, <No file>: line 1",
+  "focus": {
+    "name": "ArcForge",
+    "control_type": "Window",
+    "automation_id": "",
+    "value": null,
+    "selected": null,
+    "keyboard_focus": true
+  },
+  "names": [
+    "Search archive",
+    "Files",
+    "Open",
+    "Inspector",
+    "More commands",
+    "“Incomplete.zip” is incomplete.",
+    "ArcForge 0.4.0-dev",
+    "Search Files",
+    "Refresh folder",
+    "Pin Folder to Sidebar",
+    "Unpin Folder",
+    "Rename Pinned Folder",
+    "Move Location Up",
+    "Move Location Down",
+    "Files",
+    "Desktop",
+    "Documents",
+    "Downloads",
+    "No archives",
+    "Files",
+    "Recent archives…",
+    "Resize panel",
+    "Previews and file details appear here.",
+    "Resize panel",
+    "Drop an archive here to open",
+    "Open archive…",
+    "New archive…",
+    "Or drop on"
+  ],
+  "popup": []
+}
