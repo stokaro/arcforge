@@ -101,9 +101,10 @@ jobs:
         if: inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility
         run: |
           ./scripts/check_windows_workspace_scale.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/live-workspace"
-      - name: Check initial button focus on the shell warning on the disposable FAT disk
+      - name: Check refusal of permanent deletion for unattended post-actions
+        timeout-minutes: 4
         if: inputs.live_workspace && inputs.keyboard_only && !inputs.accessibility
-        run: ./scripts/check_windows_recycle_replay.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/transfer"
+        run: ./scripts/check_windows_sink_replay.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/transfer"
       - name: Restore the original Windows display mode
         if: always() && (inputs.live_workspace || inputs.accessibility)
         shell: powershell
