@@ -1,6 +1,6 @@
 # Run an existing native GUI check on an isolated hosted Win32 desktop.
 param(
-    [Parameter(Mandatory)][ValidateSet('FieldNotes', 'Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'FilesAccess', 'ArchiveMove', 'InternalArchiveEdits', 'ArchiveAvailability', 'RasterFormats', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider', 'WinUI')][string]$Check,
+    [Parameter(Mandatory)][ValidateSet('OpenRecovery', 'PlanRecovery', 'FieldNotes', 'Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'FilesAccess', 'ArchiveMove', 'InternalArchiveEdits', 'ArchiveAvailability', 'RasterFormats', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider', 'WinUI')][string]$Check,
     [Parameter(Mandatory)][string]$Output,
     [string]$ChildDesktop,
     [string]$RunDirectory
@@ -187,6 +187,14 @@ if ($ChildDesktop) {
         $expectedStatus = 'captured'
         $global:LASTEXITCODE = 0
         switch ($Check) {
+            'OpenRecovery' {
+                if ($env:ARCFORGE_FIELD_NOTES_EXE) { $application = $env:ARCFORGE_FIELD_NOTES_EXE }
+                & "$PSScriptRoot/check_windows_open_supplement.ps1" -Application $application -Output $Output *> $commandLog
+            }
+            'PlanRecovery' {
+                if ($env:ARCFORGE_FIELD_NOTES_EXE) { $application = $env:ARCFORGE_FIELD_NOTES_EXE }
+                & "$PSScriptRoot/check_windows_plan_supplement.ps1" -Application $application -Output $Output *> $commandLog
+            }
             'FieldNotes' {
                 if ($env:ARCFORGE_FIELD_NOTES_EXE) { $application = $env:ARCFORGE_FIELD_NOTES_EXE }
                 . "$PSScriptRoot/windows_desktop_input.ps1"

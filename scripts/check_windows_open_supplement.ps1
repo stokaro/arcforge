@@ -184,10 +184,11 @@ function Test-Log {
         if ((Get-FileHash -LiteralPath $expected).Hash -cne $report.extracted) { throw 'Clearing the log affected output bytes.' }
     }
 }
+$screen = [ArcForgeDesktop]::Screen()
 $failed = @()
 foreach ($mode in 'damaged','unsupported','missing','locked','log') {
     $profileDir = [IO.Directory]::CreateDirectory((Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString()))).FullName
-    @{ appearance = 'light'; window = @{ width = 1120; height = 715 } } |
+    @{ appearance = 'light'; window = @{ width = [Math]::Min(1120, $screen[0]-80); height = [Math]::Min(715, $screen[1]-80) } } |
         ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $profileDir 'settings.json')
     $work = [IO.Directory]::CreateDirectory((Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString('N')))).FullName
     $archive = Join-Path $work 'Current.zip'
@@ -216,6 +217,10 @@ foreach ($mode in 'damaged','unsupported','missing','locked','log') {
         $report.sources[[IO.Path]::GetRelativePath($work,$path)] = (Get-FileHash -LiteralPath $path).Hash
     }
     $start = [Diagnostics.ProcessStartInfo]::new($Application)
+    if ($env:TARGET -eq 'x86_64-pc-windows-msvc' -and $report.desktop.architecture -eq 'Arm64') {
+        $start.Environment['GALLIUM_OVERRIDE_CPU_CAPS'] = 'sse2'
+        $start.Environment['LP_NATIVE_VECTOR_WIDTH'] = '128'
+    }
     $start.UseShellExecute = $false
     $start.Environment['ARCFORGE_PORTABLE_HOME'] = $profileDir
     $start.ArgumentList.Add($archive)

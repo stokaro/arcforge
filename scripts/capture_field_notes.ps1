@@ -466,10 +466,12 @@ with zipfile.ZipFile(sys.argv[1]) as outer, zipfile.ZipFile(sys.argv[2]) as copy
         $copy = Join-Path $scene $zipName
         $saving = [Diagnostics.Stopwatch]::StartNew()
         Send-Chord $process.Id 'Ctrl+Shift+S'
-        $null = Wait-For 'owned Save ZIP As dialog' {
+        $pickerName = if ($env:ARCFORGE_LARGE_NOTES) { 'Save ZIP64 As' } else { 'Save ZIP As' }
+        $null = Wait-For "owned $pickerName dialog" {
             $front = [ArcForgeDesktop]::GetForegroundWindow()
-            [ArcForgeDesktop]::Owner($front) -eq $window -and [ArcForgeDesktop]::Title($front) -eq 'Save ZIP As'
+            [ArcForgeDesktop]::Owner($front) -eq $window -and [ArcForgeDesktop]::Title($front) -eq $pickerName
         }
+        if ($env:ARCFORGE_LARGE_NOTES) { Save-Scene "$Prefix-zip64-picker" }
         $null = Enter-DialogPath $process.Id $copy
         Send-Chord $process.Id 'Enter'
         $null = Wait-For 'clean title after opening the saved archive' {
@@ -512,6 +514,7 @@ else:
             $manifest.keyboard_sha256 = $savedHash
             if ($env:ARCFORGE_LARGE_NOTES) {
                 $manifest.independent = $members | ConvertFrom-Json -AsHashtable
+                Copy-Item -LiteralPath $copy -Destination (Join-Path $Output 'Dolomites.zip')
                 $process.Refresh()
                 $manifest.peak_bytes = $process.PeakWorkingSet64
             }

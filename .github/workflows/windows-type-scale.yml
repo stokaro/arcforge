@@ -146,17 +146,11 @@ jobs:
           key: ${{ env.TARGET }}-field-notes
       - run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
       - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Review, cancel and write on the isolated desktop
-        run: ./scripts/run_windows_native_desktop.ps1 -Check FieldNotes -Output "$env:RUNNER_TEMP/field-notes"
-      - name: Check selection, pane transitions and Open by Path on the Windows 11 desktop
-        if: always() && !cancelled() && inputs.windows11_only && !inputs.accessibility
-        run: ./scripts/run_windows_native_desktop.ps1 -Check Marquee -Output "$env:RUNNER_TEMP/field-notes/selection"
-      - name: Follow the keyboard workflow with Windows 11 Narrator in contrast mode
-        if: always() && !cancelled() && inputs.windows11_only && inputs.accessibility
-        env:
-          ARCFORGE_NARRATOR_CONTRAST: "1"
-          ARCFORGE_NARRATOR_FIELD_NOTES: "1"
-        run: ./scripts/run_windows_native_desktop.ps1 -Check NarratorReading -Output "$env:RUNNER_TEMP/field-notes/speech"
+      - name: Review failing opens and recovery on the isolated desktop
+        run: ./scripts/run_windows_native_desktop.ps1 -Check OpenRecovery -Output "$env:RUNNER_TEMP/field-notes/open-failure"
+      - name: Check selection changes, path changes, source protection and PDF navigation
+        if: success() || failure()
+        run: ./scripts/run_windows_native_desktop.ps1 -Check PlanRecovery -Output "$env:RUNNER_TEMP/field-notes/plan"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
@@ -222,6 +216,9 @@ jobs:
       - name: Exercise the packaged app on Windows 11
         if: matrix.runner == 'windows-11-arm'
         run: ./scripts/run_windows_native_desktop.ps1 -Check FieldNotes -Output "$env:RUNNER_TEMP/evidence/field-notes"
+      - name: Verify the installed files from the ZIP on the ARM64 desktop
+        if: always() && matrix.runner == 'windows-11-arm' && env.ARCFORGE_FIELD_NOTES_EXE
+        run: ./scripts/run_windows_native_desktop.ps1 -Check OpenRecovery -Output "$env:RUNNER_TEMP/evidence/open-failure"
       - name: Exercise the packaged app across display changes
         if: matrix.runner == 'windows-2025'
         run: |
@@ -229,6 +226,7 @@ jobs:
           try {
             powershell.exe -NoProfile -File ./scripts/probe_p1_parity_display.ps1 -Action Select -Report $report
             if ($LASTEXITCODE) { throw 'Display setup failed.' }
+            ./scripts/check_windows_open_supplement.ps1 -Application $env:ARCFORGE_FIELD_NOTES_EXE -Output "$env:RUNNER_TEMP/evidence/open-failure"
             ./scripts/check_windows_workspace_scale.ps1 -Application $env:ARCFORGE_FIELD_NOTES_EXE -Output "$env:RUNNER_TEMP/evidence/field-notes"
           } finally {
             if (Test-Path -LiteralPath $report) {
