@@ -10,6 +10,11 @@ on:
         type: boolean
         default: false
 
+      keyboard_only:
+        description: Limit a live workspace run to the x64 keyboard replay
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
@@ -58,7 +63,7 @@ jobs:
             throw 'The Windows desktop cannot display the minimum ArcForge window at the test scale.'
           }
       - name: Check the archive window across a live scale change
-        if: inputs.live_workspace
+        if: inputs.live_workspace && !inputs.keyboard_only
         env:
           ARCFORGE_PRODUCT_COMMIT: ${{ github.sha }}
         run: |
@@ -84,7 +89,7 @@ jobs:
           retention-days: 14
 
   field-notes-arm:
-    if: inputs.live_workspace
+    if: inputs.live_workspace && !inputs.keyboard_only
     name: Field notes on Windows 11 ARM64
     runs-on: windows-11-arm
     timeout-minutes: 45
@@ -118,7 +123,7 @@ jobs:
         run: cargo test --locked --target $env:TARGET -p arcforge-ui-egui --all-features --lib
 
   large-archive:
-    if: inputs.live_workspace
+    if: inputs.live_workspace && !inputs.keyboard_only
     name: Compare 100,000 rows with the default branch
     runs-on: windows-2025
     timeout-minutes: 45

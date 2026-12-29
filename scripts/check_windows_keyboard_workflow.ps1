@@ -594,9 +594,24 @@ try {
     # A wrong heading is a problem of its own: the check records it and goes
     # on, so the Files tree is still replayed.
     $headings = [Collections.Generic.List[object]]::new()
-    foreach ($move in @(@('F10', 'File'), @('Right', 'Edit'), @('F10', 'File'), @('Left', 'Help'), @('', 'Go'), @('F10', 'File'))) {
+    # A second F10 hides the headings and restores the original list focus.
+    # Check that return explicitly before traversing the headings again.
+    foreach ($move in @(@('F10', 'File'), @('Right', 'Edit'), @('F10', 'Guide.txt'),
+                        @('F10', 'File'), @('Left', 'Help'), @('', 'Go'), @('F10', 'Guide.txt'), @('F10', 'File'))) {
         if ($move[0]) { Press $move[0] } else {
-            (Find-Typed $workspace $move[1] ([System.Windows.Automation.ControlType]::Button)).SetFocus()
+            $heading = Wait-For 'visible Go heading' {
+                Find-Typed $workspace 'Go' ([System.Windows.Automation.ControlType]::Button)
+            }
+            $heading.SetFocus()
+        }
+        if ($move[1] -eq 'Guide.txt') {
+            $reached = Wait-For 'F10 returns from the headings to Guide.txt' {
+                $item = Describe-Element (Get-Focused $app.Id)
+                if ($item -and (Test-RowName $item.name 'Guide.txt') -and $item.selected -and
+                    -not (Find-Typed $workspace 'File' ([System.Windows.Automation.ControlType]::Button))) { $item }
+            }
+            $headings.Add([ordered]@{ keys = 'F10'; expected = 'Guide.txt'; reached = $reached })
+            continue
         }
         $pressed = if ($move[0]) { $move[0] } else { "UI Automation SetFocus on $($move[1])" }
         $reached = try { Wait-Heading $move[1] } catch { Describe-Element (Get-Focused $app.Id) }
@@ -624,7 +639,7 @@ try {
         $report.problems.Add("Menu bar: after Down on File and Escape the focus is on $where, not on the heading File.")
     }
     if (-not (Test-Selected $workspace 'Guide.txt')) { $report.problems.Add('Menu bar: Down on File moved the selection in the archive list.') }
-    Add-Step 'menu bar' @('F10', 'Right', 'F10', 'Left', 'UI Automation SetFocus on Go', 'F10', 'Down', 'Escape') ([ordered]@{
+    Add-Step 'menu bar' @('F10', 'Right', 'F10', 'F10', 'Left', 'UI Automation SetFocus on Go', 'F10', 'F10', 'Down', 'Escape') ([ordered]@{
         focused = $headings; file_menu = $fileMenu; focused_after_escape = $afterMenu })
 
     # Alt with a letter opens each menu (#729).
