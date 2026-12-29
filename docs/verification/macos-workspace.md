@@ -828,9 +828,10 @@ On macOS 27.3 (26C62), Apple silicon, the Full package from
 - **H21** removed the saved password for the first copy. The open document
   still passed Test Archive. After restarting, the second ZIP verified
   without a prompt and the first required input again.
-- **J17** used Archive › Forget All Remembered Passwords after moving
-  the second copy. Return chose Cancel and the stored item still worked
-  after restart. Explicit confirmation reported two removals. The open
+- **J17** opened Forget All from the Archive menu and Settings › Passwords
+  after moving the second copy. Return chose Cancel in both sheets.
+  Settings kept the Passwords page selected. The stored item still worked
+  after restart. Confirmation from Archive reported two removals. The open
   document still verified. After moving the second ZIP back and reopening
   each path, both requested passwords. Both ZIPs matched the input bytes.
 - **H25** switched between two header-protected 7z archives at the same
@@ -843,9 +844,8 @@ On macOS 27.3 (26C62), Apple silicon, the Full package from
   brought the prompt back after restart. Both inputs kept their original
   bytes.
 
-This run covers the Archive menu and an isolated file keychain. Check
-the Passwords settings route, interactive login keychain unlock, the
-E04 waiting job and the Store sandbox separately.
+This run uses an isolated file keychain. Check interactive login keychain
+unlock, the E04 waiting job and the Store sandbox separately.
 
 ## A · Launch and open archives
 

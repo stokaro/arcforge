@@ -5467,6 +5467,34 @@ func keychainFixture() throws {
             return true
         }
     }
+    func cancelFromSettings() throws {
+        try ready()
+        let (settings, list) = try openSettings()
+        guard let index = settingsPages(list).titles.firstIndex(of: "Passwords") else {
+            throw Failure("Expected the Passwords page")
+        }
+        try showSettingsPage(index, in: list)
+        func confirmation() -> AXUIElement? {
+            let attached = children(settings, "AXSheets") + children(settings).filter { text($0, "AXRole") == "AXSheet" }
+            return attached.first { control($0, "Forget All") != nil }
+        }
+        try checkStore()
+        try pressFormButton("Forget All…", on: settings) { confirmation() != nil }
+        _ = try awaitState("The Passwords page needs a sheet with Cancel as the default") {
+            guard let dialog = confirmation(), let cancel = control(dialog, "Cancel"),
+                  let primary = element(dialog, "AXDefaultButton"), CFEqual(cancel, primary)
+            else { return nil as Bool? }
+            return true
+        }
+        try key(Key.returnKey, name: "Return (Cancel in Passwords)")
+        _ = try awaitState("Return did not leave the Passwords page intact") {
+            guard confirmation() == nil, settingsPages(list).selected == index,
+                  let owner = element(appElement, "AXFocusedWindow"), CFEqual(owner, settings)
+            else { return nil as Bool? }
+            return true
+        }
+        try closeSettings(showing: "copy.txt")
+    }
     func forgetAll(cancel: Bool) throws {
         try choose("Forget All Remembered Passwords…")
         let confirmation = try awaitState("Expected a confirmation with Cancel as the default") {
@@ -5609,6 +5637,7 @@ func keychainFixture() throws {
         try testArchive()
         try enter(remember: true)
         try forgetAll(cancel: true)
+        try cancelFromSettings()
         try quitFixture()
         try startFixture()
         try testArchive()
