@@ -95,3 +95,28 @@ The two pairs match the [main control](https://github.com/stokaro/arcforge/actio
 1. In dark mode, extract the three illustrations, dismiss Done, then repeat against the same directory. [Review the three conflicts](conflicts/conflicts-cancel-plan.png). Choose Skip for one file. [One decision](conflicts/conflicts-partial.png) leaves Extract disabled. Escape preserves all three files.
 2. [Review again](conflicts/conflicts-resolve-plan.png). The old decision is gone. [Apply Keep both to all](conflicts/conflicts-ready.png) and extract. [Done](conflicts/conflicts-complete.png) reports the new writes. The driver checked names and bytes of all six files, including the three numbered copies.
 3. In Live display scale.zip, rename Guide.txt to Trip.txt, undo, redo, undo, then rename it to Notes.txt. Ctrl+Shift+S opens the [system picker](conflicts/10-save-as.png). [Saved notes.zip](conflicts/11-saved.png) contains only Notes.txt. Independent Python zipfile reads of both downloaded ZIPs passed CRC checks and confirmed identical member bytes and both recorded archive hashes.
+
+## Windows 11 ARM64
+
+[Native ARM64 job 162348428466](https://github.com/stokaro/arcforge/actions/runs/52478936972/job/162348428466) passed for dffa4a31c4229a1742398726f6c4b01b3fa76941 including 1,492 UI tests, 4 ignored. The x64 keyboard and benchmark jobs in that run failed at separate steps described below. Debug desktop with native capture, aarch64-pc-windows-msvc, windows-11-arm image win11-vs2026-arm64, 25H2 build 26200.10251. The registry product string still says Windows 10 Enterprise. The image and build identify Windows 11. Display 1024 × 768, full 946 × 679 native frames at 96 DPI. No clipping at the right screen edge.
+
+Run the live workspace workflow, Field notes job. [Manifest with SHA-256, frame sizes and checks](win11-arm64/field-notes.json). The input ZIP and all three extracted images match the x64 and Linux hashes. Open Illustrations and select Alpine lake.png. The ARM image uses a generic Shell page icon for PNG files. The Inspector decodes the image. Shift+Down twice shows 3 files, 8,004,321 bytes and a separate compressed size, replacing the focused file preview. The selected rows, column headers, right pane and action buttons fit together. Widening the preview of long paths still requires resizing the Inspector.
+
+| Step | Light | Dark |
+| --- | --- | --- |
+| Open | [Window](win11-arm64/light-open.png) | [Window](win11-arm64/dark-open.png) |
+| Inspect the first image | [Preview](win11-arm64/light-preview.png) | [Preview](win11-arm64/dark-preview.png) |
+| Select three | [Aggregate](win11-arm64/light-three.png) | [Aggregate](win11-arm64/dark-three.png) |
+| Review the actual paths | [Short](win11-arm64/light-output.png) | [Short](win11-arm64/dark-output.png) |
+| More options | [Expanded](win11-arm64/light-options.png) | [Expanded](win11-arm64/dark-options.png) |
+| Escape, destination unchanged | [Cancel](win11-arm64/light-cancel.png) | [Cancel](win11-arm64/dark-cancel.png) |
+
+Then use Ctrl+, for [Settings](win11-arm64/light-settings.png), Escape and Ctrl+F to [filter](win11-arm64/light-search.png) before [Alt+F](win11-arm64/light-menu.png). The query survives. In dark mode [write the files](win11-arm64/dark-complete.png), [repeat into the occupied destination](win11-arm64/conflicts-cancel-plan.png), [choose once](win11-arm64/conflicts-partial.png), cancel, [start again](win11-arm64/conflicts-resolve-plan.png), [Keep both](win11-arm64/conflicts-ready.png) and [finish](win11-arm64/conflicts-complete.png). The driver verifies all six files.
+
+## Keyboard and focus
+
+[Native run 52479177845](https://github.com/stokaro/arcforge/actions/runs/52479177845) at fe5442b60983dca3663ff48a10437172112fc056, Windows Server 2025 x64 24H2 (26100.34034), 1920 × 1080 at 96 DPI, light, desktop debug build with native capture. The main window is 922 × 611 including the caption. [The replay](keyboard/replay.json) records the inputs, UI Automation focus requests, pointer motion for hover assertions, output checks and failures. Reproduce with live workspace and keyboard only, Desktop smoke.zip.
+
+[Startup](keyboard/00-empty-start.png) · [Ctrl+O](keyboard/01-system-open.png) · [Search](keyboard/03-search.png) · [Rename](keyboard/04-rename-staged.png) · [Save As](keyboard/05-system-save-as.png) · [Extract all](keyboard/07-extract-menu.png) · [Browse](keyboard/08-extraction-folder.png) · [Options](keyboard/09-extraction-options.png) · [Confirmation](keyboard/10-extract-confirmation.png) · [Completed](keyboard/11-extraction-complete.png) · [Sort](keyboard/11-sort-by-size-menu.png) · [F10](keyboard/12-menu-bar.png) · [Escape](keyboard/12-menu-closed.png) · [Files menu](keyboard/13-files-item-menu.png) · [Open from Files](keyboard/13-files-opened.png)
+
+The file operations completed, including an independent check of both extracted member bytes. Escape returned to Guide.txt where the old assertion expected the File heading. The later hover check looked for Help with the headings hidden. The replay failed before pinning. In the separate [first 100,000-entry comparison](https://github.com/stokaro/arcforge/actions/runs/52478936972/job/162348428393), the main build exposed the first row in 3,251 ms but did not select the last row on End. The comparison stopped there. Subsequent code adds Windows Home, End and paging, and compares wheel input common to both builds.
