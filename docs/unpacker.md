@@ -47,7 +47,7 @@ window says that ArcForge Unpacker does not open a gzip file alone.
 | --- | --- |
 | RAR, 7z, TAR without gzip, TAR with bzip2, xz, Zstandard or another compression, and a gzip file without a TAR archive in it | The window says which format the file is in and that ArcForge Unpacker does not open it. The same applies to a dropped file, to Open As and to an archive inside another one. |
 | Encrypted ZIP archives | The window says that the archive is encrypted. There is no password prompt, and no password is remembered. |
-| Encrypted PDF files | The preview says that this edition does not open them. Hex shows their bytes. |
+| Encrypted PDF files inside an unencrypted archive | Choose **View in Hex** in the Inspector to read the verified bytes. Extract Selected writes the original encrypted PDF unchanged. |
 | TIFF pictures with LZMA or Zstandard compression | The preview says that it cannot show this kind of TIFF. Hex shows their bytes. Few programs write such files. |
 | New Archive, Add Files, Add Folder, New Folder, Delete, Rename, moving entries, Edit Comment, Save, Save As, Convert Filenames to UTF-8, Portable Cleanup, Repair Archive and Rebuild Volumes | No menu item, toolbar button, shortcut or drop does these. A file dropped on an open archive opens as an archive and is not added. |
 | Rename, Move To and Move to Trash for the archive file | Finder does these. |
@@ -81,7 +81,10 @@ ArcForge Unpacker works without it and points to it in three places only:
 
 - One line at the lower edge of the empty window.
 - The button **View ArcForge in App Store** in the alert about a file that ArcForge
-  opens and Unpacker does not, beside OK. OK is the default.
+  opens and Unpacker does not, beside OK. OK is the default. The alert names
+  the level that reads the detected format. For example, the Free level reads
+  password-protected ZIPs, and Pro and Ultimate read RAR archives even if
+  the filename ends in `.zip`. Unknown formats and damaged ZIPs get no store link.
 - **Create Archives with ArcForge** in the menus File and Help.
 
 Nothing comes up by itself, and nothing counts or remembers how the app is used.

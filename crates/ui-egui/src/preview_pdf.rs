@@ -69,13 +69,16 @@ fn open_message(error: &Error) -> &'static str {
             ..
         } => "This PDF has too many pages to preview.",
         Error::Limit { .. } => "This PDF exceeds the limits of the preview.",
+        Error::PasswordNeeded if !BuildVariant::CURRENT.has(EditionFeature::Passwords) => {
+            "ArcForge Unpacker can’t preview encrypted PDFs."
+        }
         Error::PasswordNeeded => "This PDF requires a password.",
         // The crate has the same kind if it cannot start its thread.
         Error::NotSupported { what } if !what.contains("encryption") => {
             "Could not start the PDF preview."
         }
         Error::NotSupported { .. } if !BuildVariant::CURRENT.has(EditionFeature::Passwords) => {
-            "This edition of ArcForge does not open encrypted PDF files."
+            "ArcForge Unpacker can’t preview encrypted PDFs."
         }
         Error::NotSupported { .. } => "The preview does not know the encryption of this PDF.",
         Error::NoSuchPage { .. } => "The PDF has no pages.",
@@ -207,6 +210,11 @@ impl PdfPreview {
             window_scroll_offset: 0.0,
             pages: VecDeque::new(),
         }))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn failed_to_open(&self) -> bool {
+        matches!(self.layout, Some(Err(_)))
     }
 
     pub fn show(
@@ -909,7 +917,7 @@ mod tests {
             assert_eq!(attachments.unwrap().pixels()[0], egui::Color32::RED);
             assert_eq!(with_password.unwrap_err(), "This PDF requires a password.");
         } else {
-            let message = "This edition of ArcForge does not open encrypted PDF files.";
+            let message = "ArcForge Unpacker can’t preview encrypted PDFs.";
             assert_eq!(open.unwrap_err(), message);
             assert_eq!(attachments.unwrap_err(), message);
             assert_eq!(with_password.unwrap_err(), message);

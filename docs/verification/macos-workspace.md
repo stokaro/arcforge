@@ -772,6 +772,25 @@ approval, registration and actual search results need separate checks.
 
 ## L · Mac App Store, direct builds and Unpacker
 
+The [Unpacker replay](../../scripts/capture_macos_settings_activity.swift)
+opens a real RAR under both `.rar` and `.zip` names. For L18 and L19, check
+the default OK button, the level and the optional store action on the
+sheet, then use Return and find the same document with Route.txt. A KWAJ
+header must produce a format diagnosis without a referral. Dismiss that
+ordinary error with Cancel. Use the existing encrypted 7-Zip ZIP fixture
+and check that the sheet has no credential field. The
+[variant tests](../../crates/core/tests/unpacker.rs) also exercise an
+incomplete ZIP and an unknown file. In the full build, compare each
+advertised reader and its minimum level with the format records.
+
+For L20, open Documents.zip, select Overview.pdf and follow View in Hex.
+Compare the rows at offsets 0 and 32 with the encrypted PDF fixture. When
+the accessibility tree omits the rows, check both visible prefixes in the
+captured pixels. Extract
+Selected must write exactly that member, byte for byte. The inspector link
+uses the existing inline Hex action in the archive content. AppKit still
+owns the Inspector tabs, alert, destination panel and extraction sheets.
+
 | States | At baseline | What to check | Related checks | Earlier evidence |
 | --- | --- | --- | --- | --- |
 | [L01](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/L.md#l01 "Free level in the Mac App Store") [L02](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/L.md#l02 "Recognized format above the current level") [L03](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/L.md#l03 "Compare levels and start a trial") [L04](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/L.md#l04 "A trial with its own deadline") | Package | Store levels, trial and format gates | [check macos store purchases](../../scripts/check_macos_store_purchases.py) | [p1 desktop](../../screenshots/p1-desktop/) |

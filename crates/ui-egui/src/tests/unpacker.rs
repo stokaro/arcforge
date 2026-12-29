@@ -180,6 +180,61 @@ fn only_the_unpackers_empty_window_points_to_arcforge() {
 }
 
 /// A dropped file meets the same two readers as one opened from the menu.
+#[cfg(all(target_os = "macos", arcforge_variant = "unpacker-free"))]
+#[test]
+fn an_encrypted_pdf_in_a_plain_zip_keeps_its_verified_bytes_in_hex() {
+    let pdf = include_bytes!("../../../../tests/fixtures/pdf/aes-256.pdf");
+    let fixture = Fixture::new(b"Overview.pdf");
+    let archive = stored_zip(b"Overview.pdf", pdf);
+    fs::write(&fixture.path, &archive).unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = unpacker(&fixture.path, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let preview = workspace.preview.as_ref().unwrap();
+    assert!(preview.pdf);
+    assert_eq!(preview.preview.bytes.as_slice(), pdf);
+    let first = preview.hex_row(0);
+    let size = egui::vec2(1092.0, 666.0);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    let mut index = 0;
+    let center = loop {
+        index += 1;
+        let frame = native_workspace_frame(&context, &mut workspace, size, index, vec![]);
+        if let Some((button, clip)) = painted_text_rect(&frame, "View in Hex") {
+            assert!(clip.contains_rect(button));
+            assert!(
+                painted_text_rect(&frame, "ArcForge Unpacker can’t preview encrypted PDFs.")
+                    .is_some()
+            );
+            break button.center();
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Missing encrypted PDF fallback"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    };
+    let hex = click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        center,
+        egui::PointerButton::Primary,
+        index + 1,
+    );
+    assert_eq!(workspace.toolbar_state().inspector_tab, 2);
+    assert!(painted_text_rect(&hex, &first).is_some());
+    assert!(workspace.current.is_none());
+    assert!(workspace.toolbar_state().can_extract_selected);
+    assert!(workspace.open_failure_alert().is_none());
+    assert_eq!(workspace.selected, Some(0));
+    assert_eq!(fs::read(&fixture.path).unwrap(), archive);
+}
+
 /// In the edition's own build a RAR named like a ZIP, a gzip file without a
 /// TAR archive in it and an encrypted ZIP are refused with the reason, and
 /// nothing opens (#643). The full build reads RAR, so only that build runs
@@ -209,7 +264,7 @@ fn a_drop_of_what_the_unpacker_does_not_open_is_refused() {
     for (name, bytes, says, inline) in [
         (
             "Field Data.zip",
-            b"Rar!\x1a\x07\x01\x00more".to_vec(),
+            include_bytes!("../../../../tests/fixtures/rars/rar50/multifile.rar").to_vec(),
             "which ArcForge Unpacker does not open",
             SCOPE,
         ),
@@ -239,8 +294,13 @@ fn a_drop_of_what_the_unpacker_does_not_open_is_refused() {
             "{name}: {message}"
         );
         // It names the application that opens the file, and no price.
+        let level = if name == "Sealed.zip" {
+            "Free level of ArcForge"
+        } else {
+            "ArcForge Pro and Ultimate"
+        };
         assert!(
-            message.contains("ArcForge, the full application, "),
+            message.contains(level) && !message.contains('$'),
             "{name}: {message}"
         );
         assert!(workspace.document.is_none(), "{name} opened");

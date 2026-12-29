@@ -376,7 +376,7 @@ func shoot(_ name: String, window: AXUIElement) throws {
     record("captured \(name)-\(look).png", keys: "", ["window_points": [frame.width, frame.height]])
 }
 
-func verifyNewerSettingsNotice(_ notice: String, in name: String, window: AXUIElement) throws {
+func verifyWorkspaceNotice(_ notice: String, in name: String, window: AXUIElement) throws {
     try shoot(name, window: window)
     if texts(window).contains(notice) {
         record("verified \(name)", keys: "", ["notice_observed_by": "Accessibility"])
@@ -385,6 +385,12 @@ func verifyNewerSettingsNotice(_ notice: String, in name: String, window: AXUIEl
 
     // The workspace can paint the notice before its equivalent static text
     // has reached the accessibility tree. Verify the captured pixels directly.
+    let text = try capturedText(name)
+    try require(text.contains(notice), "The capture for \(name) did not show the notice")
+    record("verified \(name)", keys: "", ["notice_observed_by": "Vision"])
+}
+
+func capturedText(_ name: String) throws -> String {
     let file = output.appendingPathComponent("\(name)-\(look).png")
     guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
           let screenshot = CGImageSourceCreateImageAtIndex(source, 0, nil)
@@ -394,9 +400,7 @@ func verifyNewerSettingsNotice(_ notice: String, in name: String, window: AXUIEl
     request.minimumTextHeight = 0.005
     try VNImageRequestHandler(cgImage: screenshot, options: [:]).perform([request])
     let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-    let text = lines.joined(separator: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    try require(text.contains(notice), "The capture for \(name) did not show the notice")
-    record("verified \(name)", keys: "", ["notice_observed_by": "Vision"])
+    return lines.joined(separator: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
 }
 
 /// The controls of a window and those without an accessible name.
@@ -1615,6 +1619,8 @@ func captureEdition() {
 let tarGz = fixtures.appendingPathComponent("Field Notes.tar.gz")
 let sealed = fixtures.appendingPathComponent("Sealed Letters.zip")
 let rar = fixtures.appendingPathComponent("Field Data.rar")
+let pdfArchive = fixtures.appendingPathComponent("Documents.zip")
+let lockedPDF = URL(fileURLWithPath: "tests/fixtures/pdf/aes-256.pdf")
 let unpackerAliases = [
     (file: "Trip Photos.dat", entry: "Captions.txt", scene: "17-renamed-zip"),
     (file: "Station Notes.tgz", entry: "Route.txt", scene: "18-tgz-archive"),
@@ -1626,8 +1632,10 @@ let unpackerRefusals = [
      scene: "21-gzip-stream-refused"),
     (file: "Packed Notes.tar.bz2", reason: "is in the bzip2 format", scene: "22-bzip2-tar-refused"),
     (file: "Packed Data.zip", reason: "is in the 7-Zip format", scene: "23-seven-zip-refused"),
+    (file: "Postcards.zip", reason: "is in the RAR format", scene: "26-renamed-rar"),
+    (file: "Unrecognized.kwj", reason: "is in the KWAJ format", scene: "27-no-referral"),
 ]
-let unpackerInputs = [photos, tarGz, sealed, rar]
+let unpackerInputs = [photos, tarGz, sealed, rar, pdfArchive]
     + (unpackerAliases.map(\.file) + unpackerRefusals.map(\.file)).map { fixtures.appendingPathComponent($0) }
 let unpackerName = "ArcForge Unpacker"
 var digests: [String: String] = [:]
@@ -1672,17 +1680,16 @@ func makeUnpackerArchives() throws {
     (folder / "Compressed Note.tgz").write_bytes(gzip.compress(b"Only text.\\n", mtime=0))
     seven_zip = Path("tests/fixtures/7zip-26.06-stored.hex")
     (folder / "Packed Data.zip").write_bytes(bytes.fromhex(seven_zip.read_text()))
-    sealed = folder / "Sealed Letters.zip"
-    with zipfile.ZipFile(sealed, "x") as archive:
-        archive.writestr(zipfile.ZipInfo("Letter.txt", (2026, 3, 14, 9, 26, 0)), "Private.\\n")
-    data = bytearray(sealed.read_bytes())
-    data[6] |= 1
-    data[data.index(b"PK\\x01\\x02") + 8] |= 1
-    sealed.write_bytes(data)
+    (folder / "Unrecognized.kwj").write_bytes(bytes.fromhex("4b 57 41 4a 88 f0 27 d1"))
+    with zipfile.ZipFile(folder / "Documents.zip", "x") as archive:
+        archive.writestr(zipfile.ZipInfo("Overview.pdf", (2026, 3, 14, 9, 26, 0)), Path(sys.argv[2]).read_bytes())
+    from scripts.update_conformance_manifest import source_bytes
+    (folder / "Sealed Letters.zip").write_bytes(source_bytes('tests/fixtures/zip-method-corpus.hex#7zip-aes256.zip'))
     """
-    let result = run("/usr/bin/python3", ["-I", "-c", source, fixtures.path])
+    let result = run("/usr/bin/python3", ["-B", "-c", source, fixtures.path, lockedPDF.path])
     try require(result.status == 0, "The archives were not made: \(result.output)")
     try FileManager.default.copyItem(at: URL(fileURLWithPath: "tests/fixtures/rars/rar50/multifile.rar"), to: rar)
+    try FileManager.default.copyItem(at: rar, to: fixtures.appendingPathComponent("Postcards.zip"))
     for archive in unpackerInputs { digests[archive.lastPathComponent] = digest(archive) }
     try require(digests.count == unpackerInputs.count && digests.values.allSatisfy { !$0.isEmpty },
                 "A format fixture was not written or could not be hashed")
@@ -2027,6 +2034,11 @@ func captureUnpackerTarSelection(
 /// Open an archive the edition refuses while another one is open, and wait
 /// for the window to say why.
 func captureUnpackerRefusal(_ archive: URL, _ name: String, saying expected: String) throws {
+    let prior = [tarGz.lastPathComponent, "Route Plan.zip"].compactMap { title in
+        recentArchiveListing(title, entry: "Route.txt")
+    }
+    guard prior.count == 1, let document = prior.first, let title = text(document, "AXTitle")
+    else { throw Failure("Expected a single TAR document before the refusal") }
     let before = elements(arcforge, "AXWindows")
     try openInUnpacker(archive)
     func said() -> [String] { elements(arcforge, "AXWindows").flatMap(texts).filter { $0.contains(expected) } }
@@ -2039,16 +2051,81 @@ func captureUnpackerRefusal(_ archive: URL, _ name: String, saying expected: Str
     record("opened \(archive.lastPathComponent)", keys: "open -a", ["texts": found, "windows": windows.compactMap { text($0, "AXTitle") }])
     let area = union([archiveWindow()] + added.map { Optional($0) } + sheets(archiveWindow()).map { Optional($0) })
     try require(shoot(name, area: area), "\(name) was not captured")
-    if let alert = sheets(archiveWindow()).first {
-        // Only for a file that ArcForge opens. OK is the default, and the page
-        // of ArcForge comes only from its own button.
-        try require(buttons(alert).contains("OK"), "The refusal has no OK")
-        try require(buttons(alert).contains("View ArcForge in App Store"), "The refusal does not point to ArcForge")
+    let alert = try awaitState("The refusal did not present its own sheet") {
+        elements(arcforge, "AXWindows").flatMap(sheets).first { sheet in
+            texts(sheet).contains { $0.contains(expected) }
+        }
     }
-    for _ in 0..<3 where !sheets(archiveWindow()).isEmpty || elements(arcforge, "AXWindows").count > before.count {
+    let message = texts(alert).joined(separator: " ")
+    let referral = buttons(alert).filter { $0 == "View ArcForge in App Store" }
+    let offersPage = archive.lastPathComponent != "Unrecognized.kwj"
+    try require(referral.count == (offersPage ? 1 : 0), "The App Store action did not match the detected format")
+    try require(!descendants(alert).contains {
+        role($0) == "AXTextField" || text($0, "AXSubrole") == "AXSecureTextField"
+    }, "Unpacker asked for credentials")
+    if offersPage {
+        try require(element(alert, "AXDefaultButton").flatMap(label) == "OK", "OK is not the default")
+        let free = archive == sealed || archive.lastPathComponent == "Plain Notes.tar.gz"
+        let level = free ? "Free level of ArcForge" : "ArcForge Pro and Ultimate"
+        try require(message.contains(level) && !message.contains("$") && !message.contains("purchase"),
+                    "The refusal did not name the correct level without a price")
         try press(Key.enter)
-        pause(0.6)
+    } else {
+        try pressButton("Cancel", in: alert)
     }
+    _ = try awaitState("Dismissing the alert did not preserve the original listing") {
+        guard elements(arcforge, "AXWindows").flatMap(sheets).isEmpty,
+              let current = recentArchiveListing(title, entry: "Route.txt"), CFEqual(current, document)
+        else { return nil as Bool? }
+        return true
+    }
+    record("dismissed \(archive.lastPathComponent)", keys: offersPage ? "Return" : "AXPress", [
+        "dismissed_with": offersPage ? "default OK" : "Cancel", "previous_document": title, "offered_page": offersPage
+    ])
+}
+
+/// L20. Only the member document needs a password. The ZIP is readable.
+func captureUnpackerLockedPDF() throws {
+    try startUnpacker(pdfArchive)
+    let name = "Overview.pdf"
+    let window = try awaitState("The unencrypted ZIP did not list the PDF") {
+        recentArchiveListing(pdfArchive.lastPathComponent, entry: name)
+    }
+    try press(Key.down)
+    let link = try awaitState("The encrypted PDF did not offer View in Hex") {
+        descendants(window).first { role($0) == "AXLink" && label($0) == "View in Hex" }
+    }
+    try verifyWorkspaceNotice("ArcForge Unpacker can’t preview encrypted PDFs.", in: "28-encrypted-pdf", window: window)
+    try require(sheets(window).isEmpty && AXUIElementPerformAction(link, "AXPress" as CFString) == .success,
+                "Could not switch from the PDF message to Hex")
+    record("chose View in Hex", keys: "Down, AXPress")
+    let original = try Data(contentsOf: lockedPDF)
+    let scene = "29-pdf-hex"
+    try shoot(scene, window: window)
+    func hex(_ start: Int, _ length: Int) -> String {
+        original[start..<(start + length)].map { String(format: "%02x", $0) }.joined(separator: " ")
+    }
+    try require(original.count >= 48, "The fixture has no third row")
+    let lines = texts(window)
+    let offsets = [0, 32]
+    let matched = offsets.allSatisfy { start in
+        let row = String(format: "%08x  ", start) + hex(start, 16)
+        return lines.contains { $0.hasPrefix(row) }
+    }
+    if !matched {
+        // The narrow inspector clips the right half of each row. Read two
+        // different visible prefixes, including bytes beyond the PDF magic.
+        let pixels = try capturedText(scene).lowercased()
+        try require(offsets.allSatisfy { start in
+            pixels.contains(String(format: "%08x ", start) + hex(start, 6))
+        }, "The PDF bytes at offsets 0 and 32 did not match")
+    }
+    record("verified PDF rows", keys: "", ["offsets": offsets, "observed_by": matched ? "Accessibility" : "Vision"])
+    try captureSelectedArchiveMember(
+        pdfArchive, name: name, data: original, destination: output.appendingPathComponent("extracted-pdf"),
+        captureOptions: { _, panel in try shoot("30-pdf-options", window: panel) },
+        captureCompletion: { _, panel in try shoot("31-pdf-extracted", window: panel) })
+    report["encrypted_pdf_hex_and_extraction"] = true
 }
 
 /// Open each content alias through Launch Services and check a known entry.
@@ -2184,6 +2261,8 @@ func captureUnpacker() {
     }
     stage("system appearance") { try setDark(false) }
     captureUnpackerFormatNames()
+    quit()
+    stage("protected PDF in a plain ZIP") { try captureUnpackerLockedPDF() }
     quit()
     stage("files") { try checkUnpackerFiles() }
     write()
@@ -6089,9 +6168,9 @@ if futureSettings {
                 text(window, "AXTitle")?.contains(photos.lastPathComponent) == true ? window : nil
             }
         }
-        try verifyNewerSettingsNotice(notice, in: "01-status-notice", window: archive)
+        try verifyWorkspaceNotice(notice, in: "01-status-notice", window: archive)
         let settingsWindow = try openSettings()
-        try verifyNewerSettingsNotice(notice, in: "02-settings-notice", window: settingsWindow)
+        try verifyWorkspaceNotice(notice, in: "02-settings-notice", window: settingsWindow)
     }
     quit()
     stage("settings preserved") {

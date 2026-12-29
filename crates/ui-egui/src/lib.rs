@@ -14049,6 +14049,19 @@ impl ArchiveWorkspace {
                 }
                 None => preview_pdf::loading(ui),
             }
+            #[cfg(target_os = "macos")]
+            if display == PreviewDisplay::ImageOrText
+                && self
+                    .pdf_preview
+                    .as_ref()
+                    .is_some_and(|result| match result {
+                        Ok(pdf) => pdf.failed_to_open(),
+                        Err(_) => true,
+                    })
+                && ui.link("View in Hex").clicked()
+            {
+                self.inspector_tab = 2;
+            }
             return;
         }
         if show_image

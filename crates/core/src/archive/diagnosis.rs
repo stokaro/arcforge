@@ -23,9 +23,77 @@ const OPENED: &str = if EVERY_FORMAT {
     "ArcForge Unpacker opens ZIP archives and TAR archives compressed with gzip (.tar.gz and .tgz)."
 };
 const EVERY_FORMAT: bool = BuildVariant::CURRENT.has(EditionFeature::EveryFormat);
-/// The formats [`recognize`] names and ArcForge does not read either. The support
-/// records of ArcForge Unpacker do not say it, so a test of ArcForge compares them.
-const NOT_READ_BY_ARCFORGE: [&str; 2] = ["FreeArc", "StuffIt X"];
+
+// Unpacker does not link the other archive readers or their support records.
+// Only offer known formats. The Mac tests in the full build check the minimum
+// level and the actual reader of every entry against the support records.
+#[cfg(any(arcforge_variant = "unpacker-free", all(test, target_os = "macos")))]
+const UNPACKER_REFERRALS: &[(crate::Level, &[&str])] = &[
+    (crate::Level::Free, &["tar"]),
+    (
+        crate::Level::Pro,
+        &[
+            "7-Zip",
+            "RAR",
+            "gzip",
+            "bzip2",
+            "xz",
+            "Zstandard",
+            "Microsoft Cabinet",
+            "Windows Imaging",
+            "XAR",
+            "ar",
+            "Apple Archive",
+            "CPIO",
+            "ARJ",
+            "CHM",
+            "lzip",
+            "LZ4",
+            "lzop",
+            "SZDD",
+            "RPM",
+            "ISO disk image",
+            "ACE",
+            "LHA",
+        ],
+    ),
+    (
+        crate::Level::Ultimate,
+        &[
+            "OLE compound file",
+            "InstallShield Cabinet",
+            "InstallShield 3",
+            "Godot PCK",
+            "Ren'Py RPA",
+            "RPG Maker",
+            "MPQ",
+            "Unity",
+            "Valve VPK",
+            "Source map",
+            "FreeSpace VP",
+            "Homeworld BIG",
+            "Relic SGA",
+            "Outlook",
+            "ASAR",
+        ],
+    ),
+];
+
+#[cfg(any(arcforge_variant = "unpacker-free", all(test, target_os = "macos")))]
+fn unpacker_referral(format: &str) -> Option<&'static str> {
+    let (level, _) = UNPACKER_REFERRALS
+        .iter()
+        .find(|(_, names)| names.contains(&format))?;
+    Some(match level {
+        crate::Level::Free => "The Free level of ArcForge opens TAR archives.",
+        // The reduced build sees the XZ signature but cannot inspect its contents.
+        crate::Level::Pro if format == "xz" => {
+            "The Free level of ArcForge opens TAR.XZ archives. ArcForge Pro and Ultimate also open standalone XZ streams."
+        }
+        crate::Level::Pro => "ArcForge Pro and Ultimate open this format.",
+        crate::Level::Ultimate => "ArcForge Ultimate opens this format.",
+    })
+}
 
 /// The format of a PDF that was opened as the list of its files.
 const PDF_DOCUMENT: &str = "PDF document";
@@ -260,12 +328,17 @@ impl OpenFailure {
     /// Whether ArcForge opens this file and this edition, ArcForge Unpacker,
     /// does not. The alert then points to ArcForge (#1163).
     pub fn opens_in_arcforge(&self) -> bool {
+        #[cfg(arcforge_variant = "unpacker-free")]
+        if let Self::UnsupportedFormat { format } = self {
+            return unpacker_referral(format).is_some();
+        }
         !EVERY_FORMAT
-            && match self {
-                Self::UnsupportedFormat { format } => !NOT_READ_BY_ARCFORGE.contains(format),
-                Self::UnsupportedLayout { layout } => *layout == UnsupportedLayout::EncryptedZip,
-                _ => false,
-            }
+            && matches!(
+                self,
+                Self::UnsupportedLayout {
+                    layout: UnsupportedLayout::EncryptedZip
+                }
+            )
     }
 
     /// What it means and what can be done, below the summary.
@@ -287,14 +360,17 @@ impl OpenFailure {
                 "ArcForge found no archive format it knows in this file.".into()
             }
             Self::Incomplete => "The end of this ZIP archive is missing, which usually means its download or copy did not finish. Download or copy it again, or scan it for the entries that are there.".into(),
-            Self::UnsupportedFormat { .. } if self.opens_in_arcforge() => format!(
-                "{OPENED} ArcForge, the full application, opens this file. Some formats need a purchase there. The file was not changed."
-            ),
-            Self::UnsupportedFormat { format } => match planned_issues(format) {
-                Some(issues) => format!(
-                    "{OPENED} Support for this format is planned ({issues}); another application may open it now."
-                ),
-                None => format!("{OPENED} Another application may open this one."),
+            Self::UnsupportedFormat { format } => {
+                #[cfg(arcforge_variant = "unpacker-free")]
+                if let Some(offer) = unpacker_referral(format) {
+                    return format!("{OPENED} {offer} The file was not changed.");
+                }
+                match planned_issues(format) {
+                    Some(issues) => format!(
+                        "{OPENED} Support for this format is planned ({issues}); another application may open it now."
+                    ),
+                    None => format!("{OPENED} Another application may open this one."),
+                }
             },
             Self::NeedsLevel { label, .. } => {
                 format!("The format of this file is {label}. The file was not changed.")
@@ -308,6 +384,11 @@ impl OpenFailure {
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::EnclosedRarVolume,
             } => "ArcForge opens a volume set only from its own files in a folder, where it finds the other volumes. Extract the volumes into one folder and open the first one there. Nothing was changed.".into(),
+            #[cfg(arcforge_variant = "unpacker-free")]
+            Self::UnsupportedLayout {
+                layout: UnsupportedLayout::EncryptedZip,
+            } => "ArcForge Unpacker opens archives without a password only. The Free level of ArcForge can ask for the password and open encrypted ZIP archives. The file was not changed.".into(),
+            #[cfg(not(arcforge_variant = "unpacker-free"))]
             Self::UnsupportedLayout {
                 layout: UnsupportedLayout::EncryptedZip,
             } => "ArcForge Unpacker opens archives without a password only. ArcForge, the full application, asks for the password and opens this file. The file was not changed.".into(),
@@ -773,6 +854,8 @@ struct Found {
 enum Content {
     Zip,
     Archive(&'static str),
+    #[cfg(arcforge_variant = "unpacker-free")]
+    BrokenHeader(&'static str),
     Other(&'static str),
     Unknown,
 }
@@ -851,6 +934,11 @@ fn classify(found: Found, error: &ArchiveError) -> OpenFailure {
             other => OpenFailure::Other {
                 reason: other.to_string(),
             },
+        },
+        #[cfg(arcforge_variant = "unpacker-free")]
+        Content::BrokenHeader(format) => OpenFailure::BrokenArchive {
+            format,
+            problem: "the header is incomplete or invalid".into(),
         },
         Content::Archive(format) => OpenFailure::UnsupportedFormat { format },
         // Only a document that was opened as the list of its files gets this
@@ -1039,7 +1127,33 @@ fn recognize(head: &[u8]) -> Content {
         (b"_ARCHIVE", "Relic SGA"),
         (b"!BDN", "Outlook"),
     ];
-    if let Some((_, format)) = archive.iter().find(|(signature, _)| starts(signature)) {
+    if let Some(pair) = archive.iter().find(|(signature, _)| starts(signature)) {
+        let format = pair.1;
+        // A signature identifies the family. It cannot establish that the main
+        // app opens a truncated file. Keep these checks independent of the
+        // omitted readers, and do not offer a product for an Outlook PAB.
+        #[cfg(arcforge_variant = "unpacker-free")]
+        if unpacker_referral(format).is_some() {
+            let invalid = match format {
+                // Match the header sizes and supported versions in outlook/database.rs.
+                "Outlook" if head.len() < 12 => true,
+                "Outlook" => match (&head[8..10], u16::from_le_bytes([head[10], head[11]])) {
+                    (b"SM", 14 | 15) => head.len() < 512,
+                    (b"SM" | b"SO", 16..=23 | 36) => head.len() < 564,
+                    _ => return Content::Archive("other Outlook"),
+                },
+                "RAR" => head.len() < 14 || !(head[6] == 0 || head[6..8] == [1, 0]),
+                "7-Zip" => head.len() < 32,
+                "xz" => head.len() < 32 || head[6] != 0,
+                "bzip2" => head.len() < 14 || !matches!(head[3], b'1'..=b'9'),
+                "gzip" => head.len() < 18 || head[2] != 8,
+                "OLE compound file" => head.len() < 512,
+                _ => head.len() <= pair.0.len(),
+            };
+            if invalid {
+                return Content::BrokenHeader(format);
+            }
+        }
         return Content::Archive(format);
     }
     if at(257, b"ustar") {
@@ -1648,10 +1762,32 @@ mod tests {
         assert!(diagnosis.technical.contains("archive I/O failed"));
     }
 
-    /// ArcForge Unpacker says of these that ArcForge does not open them either.
+    #[cfg(all(target_os = "macos", not(arcforge_variant = "unpacker-free")))]
+    #[test]
+    fn every_unpacker_referral_matches_a_reader_and_its_minimum_level() {
+        for &(level, names) in UNPACKER_REFERRALS {
+            for name in names {
+                let record = format_record(name).unwrap_or_else(|| panic!("{name}"));
+                assert!(record.provider.is_some(), "{name}");
+                assert_eq!(record.level, level, "{name}");
+                assert!(unpacker_referral(name).is_some());
+            }
+        }
+        for name in [
+            "KWAJ",
+            "FreeArc",
+            "StuffIt X",
+            "EROFS file system",
+            "QED disk image",
+        ] {
+            assert!(unpacker_referral(name).is_none());
+        }
+    }
+
     #[cfg(not(arcforge_variant = "unpacker-free"))]
     #[test]
     fn the_formats_that_arcforge_does_not_read_are_the_ones_named() {
+        const NOT_READ_BY_ARCFORGE: [&str; 3] = ["FreeArc", "StuffIt X", "KWAJ"];
         for format in NOT_READ_BY_ARCFORGE {
             assert!(!opened_here(format), "{format}");
         }
@@ -1662,6 +1798,7 @@ mod tests {
             b"MSCF",
             b"ArC\x01",
             b"StuffIt!",
+            b"KWAJ\x88\xf0\x27\xd1",
             b"xar!",
             b"\x60\xea",
             b"ITSF",
