@@ -307,11 +307,15 @@ func replay() throws {
     }
     let permissions = try FileManager.default.attributesOfItem(atPath: path.path)[.posixPermissions] as? NSNumber
     guard permissions?.intValue == 0o400 else { throw ReplayFailure("document copy is writable") }
-    let _: Bool = try wait("document rendered inside the ArcForge preview") {
+    // A cold paged preview can still show the system spinner after the
+    // private copy is verified. Measure through the first painted page.
+    let startRendering = Date()
+    let _: Bool = try wait("document rendered inside the ArcForge preview", seconds: large ? 60 : 30) {
         guard let bitmap = capture(id, to: output.appendingPathComponent(renderedFrame)),
               showsDocument(bitmap) else { return nil }
         return true
     }
+    print("First rendered page after verifying the copy in \(Date().timeIntervalSince(startRendering)) s")
     for pass in 1...3 {
         let hex = try wait("Hex representation") {
             focused(desktop).flatMap { elements($0, named: "Hex").compactMap(center).first }

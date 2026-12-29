@@ -609,12 +609,23 @@ func readWorkspaceRange(_ app: AXUIElement) {
     let starter = "/System/Library/CoreServices/VoiceOver.app/Contents/MacOS/VoiceOverStarter"
     let started = run(starter, [], timeout: 15)
     note("VoiceOverStarter", ["status": started.0])
-    pause(4)
-    guard lastPhrase().0 == 0, waitFor({
+    // A successful launch does not mean that VoiceOver can answer an
+    // Apple event yet. Check readiness separately from the archive focus.
+    var status: Int32 = -1
+    let ready = waitFor {
+        status = lastPhrase().0
+        return status == 0
+    }
+    note("VoiceOver readiness", ["status": status])
+    guard ready else {
+        problems.append("VoiceOver did not make its last phrase available.")
+        return
+    }
+    guard waitFor({
         if !active() { NSRunningApplication(processIdentifier: application.processIdentifier)?.activate() }
         return active() && focusIsIn(app, "Archive contents")
     }) else {
-        problems.append("The reader or archive keyboard focus was unavailable.")
+        problems.append("The archive did not regain keyboard focus after VoiceOver started.")
         return
     }
     guard selection(app) == names, let list = outline(app, "Archive contents"),
