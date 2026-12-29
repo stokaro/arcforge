@@ -907,6 +907,11 @@ fn recovery_alert(
         );
     }
     detail.push_str(if count == 0 && saves.len() == 1 {
+        #[cfg(target_os = "macos")]
+        {
+            "Recover saves the archive under a free name in a folder you choose. Discard deletes only the offered copy. Cancel asks again the next time ArcForge starts."
+        }
+        #[cfg(not(target_os = "macos"))]
         "Recover moves it to a folder you choose. Discard deletes it."
     } else {
         "Recover moves them to a folder you choose. Discard deletes them."
@@ -979,8 +984,7 @@ fn recovery_alert(
     }
 }
 
-/// One line per save: the archive it was writing, its folder, and whether
-/// the archive there is as it was.
+/// One line per save, including its intended destination.
 fn save_lines(saves: &[&FoundSave]) -> String {
     const SAVES: usize = 6;
     let mut lines = String::new();
@@ -1009,6 +1013,11 @@ fn save_lines(saves: &[&FoundSave]) -> String {
             let _ = write!(lines, " in “{}”", archive_label(folder));
         }
         lines.push_str(if save.target_present {
+            #[cfg(target_os = "macos")]
+            {
+                ". The existing file stays in place.\n"
+            }
+            #[cfg(not(target_os = "macos"))]
             ", which is unchanged on disk\n"
         } else {
             ", which was not saved under that name\n"

@@ -1997,6 +1997,65 @@ fn unfinished_save(root: &Path, fixture: &Fixture, bytes: &[u8]) -> PathBuf {
     stage
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn an_unfinished_save_offer_never_discards_a_replacement_or_an_extra_file() {
+    for replace in [true, false] {
+        let fixture = Fixture::new(b"notes.txt");
+        let root = fixture.directory.join("sessions");
+        let stage = unfinished_save(&root, &fixture, b"checked new archive");
+        let next = Session::start(&root).unwrap();
+        let mut scan = next.scan(&Default::default(), &CancellationToken::new());
+        let offer = scan.sessions.pop().unwrap();
+        let checked = stage.join("archive.zip");
+        let extra = if replace {
+            fs::rename(&checked, fixture.directory.join("checked.zip")).unwrap();
+            checked.clone()
+        } else {
+            stage.join("new.txt")
+        };
+        fs::write(&extra, b"unrelated").unwrap();
+        assert!(offer.discard().is_err());
+        assert_eq!(fs::read(extra).unwrap(), b"unrelated");
+        if !replace {
+            assert_eq!(fs::read(checked).unwrap(), b"checked new archive");
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn an_unfinished_save_offer_rejects_an_in_place_edit_even_with_the_same_length_and_date() {
+    for recover in [true, false] {
+        let fixture = Fixture::new(b"notes.txt");
+        let original = fs::read(&fixture.path).unwrap();
+        let root = fixture.directory.join("sessions");
+        let stage = unfinished_save(&root, &fixture, b"first");
+        let next = Session::start(&root).unwrap();
+        let mut scan = next.scan(&Default::default(), &CancellationToken::new());
+        let offer = scan.sessions.pop().unwrap();
+        let file = stage.join("archive.zip");
+        let modified = fs::metadata(&file).unwrap().modified().unwrap();
+        fs::write(&file, b"other").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        if recover {
+            let result = offer.recover_into(&fixture.directory);
+            assert!(result.moved.is_empty());
+            assert_eq!(result.failed.len(), 1);
+            assert!(!fixture.directory.join("fixture (recovered).zip").exists());
+        } else {
+            assert!(offer.discard().is_err());
+        }
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+        assert_eq!(fs::read(&file).unwrap(), b"other");
+    }
+}
+
 #[test]
 fn a_save_that_did_not_finish_is_offered_and_recovered_beside_the_original() {
     let fixture = Fixture::new(b"notes.txt");
@@ -2025,6 +2084,14 @@ fn a_save_that_did_not_finish_is_offered_and_recovered_beside_the_original() {
             "Do you want to recover an archive that ArcForge did not finish saving?"
         );
         let folder = archive_label(&fixture.directory);
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            alert.detail,
+            format!(
+                "ArcForge did not finish saving this archive:\n\n“fixture.zip” in “{folder}”. The existing file stays in place.\n\nRecover saves the archive under a free name in a folder you choose. Discard deletes only the offered copy. Cancel asks again the next time ArcForge starts."
+            )
+        );
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(
             alert.detail,
             format!(
