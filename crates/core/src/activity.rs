@@ -400,17 +400,36 @@ pub fn trim(path: &Path, retention: ActivityRetention) -> io::Result<()> {
     trim_locked(path, retention)
 }
 
+/// Whether even a log with no readable entries has files to clear. Check
+/// this on the log writer thread. A permission error must allow a retry.
+#[cfg(target_os = "macos")]
+pub fn has_saved_history(path: &Path) -> bool {
+    history_files(path).next().is_some()
+}
+
+fn history_files(path: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    std::iter::once(path.to_owned())
+        .chain((1..=MAX_SET_ASIDE).map(|number| set_aside_name(path, number)))
+        .filter(|file| file.try_exists().unwrap_or(true))
+}
+
 /// Remove the log at `path` and the damaged logs that were set aside, which
 /// hold older entries. Archives and outputs are not touched.
 pub fn clear(path: &Path) -> io::Result<()> {
-    let files: Vec<_> = std::iter::once(path.to_owned())
-        .chain((1..=MAX_SET_ASIDE).map(|number| set_aside_name(path, number)))
-        .filter(|file| file.try_exists().unwrap_or(true))
-        .collect();
+    clear_with(path, Lock::take)
+}
+
+fn clear_with(path: &Path, lock: impl FnOnce(&Path) -> io::Result<Lock>) -> io::Result<()> {
+    // A Mac window can be setting a damaged log aside while this one
+    // waits. A preliminary check can skip creating a lock file, but only
+    // the names found after acquiring the lock identify what to delete.
+    let files: Vec<_> = history_files(path).collect();
     if files.is_empty() {
         return Ok(());
     }
-    let _lock = Lock::take(path)?;
+    let _lock = lock(path)?;
+    #[cfg(target_os = "macos")]
+    let files: Vec<_> = history_files(path).collect();
     files
         .iter()
         .map(|file| remove(file))
@@ -742,6 +761,19 @@ mod tests {
                 "activity.lock"
             ]
         );
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn clearing_sees_a_log_another_window_set_aside_while_we_waited_for_the_lock() {
+        let folder = Folder::new();
+        fs::write(folder.log(), b"broken report").unwrap();
+        clear_with(&folder.log(), |path| {
+            assert!(load(path)?.set_aside.is_some());
+            Lock::take(path)
+        })
+        .unwrap();
+        assert_eq!(folder.names(), ["activity.lock"]);
     }
 
     #[test]

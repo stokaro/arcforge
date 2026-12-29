@@ -159,6 +159,7 @@ enum Key {
     static let home: CGKeyCode = 115
     static let end: CGKeyCode = 119
     static let comma: CGKeyCode = 43
+    static let zero: CGKeyCode = 29
     static let f: CGKeyCode = 3
     static let g: CGKeyCode = 5
     static let o: CGKeyCode = 31
@@ -1392,6 +1393,71 @@ func pickConflict(_ path: String, _ choice: String, count: String) throws {
     }
 }
 
+// This process has a new portable home. The archive and the extracted
+// files are checked independently after the real Clear Log action.
+func checkWorkspaceHistory() throws {
+    let history = preferences.appendingPathComponent("activity.jsonl")
+    func activity() -> AXUIElement? {
+        children(appElement, "AXWindows").first { text($0, "AXIdentifier") == "ArcForgeActivity" }
+    }
+    func confirmation() -> AXUIElement? {
+        let windows = children(appElement, "AXWindows")
+        return (windows.flatMap { children($0, "AXSheets") } + windows).first {
+            let titles = buttons($0)
+            return titles.contains("Clear Log") && titles.contains("Cancel") &&
+                formText($0).contains { $0.contains("saved copies of damaged logs") }
+        }
+    }
+    try step("E11 copy, cancel and clear the completed extraction") {
+        _ = try awaitState("The extraction did not reach the portable log") {
+            guard let saved = try? Data(contentsOf: history), !saved.isEmpty,
+                  archiveHasKeyboard(), sheets().isEmpty else { return nil as Bool? }
+            return true
+        }
+        try key(Key.zero, [.maskAlternate, .maskCommand], name: "Option-Command-0")
+        let log = try awaitState("Activity omitted the scope of Copy All") {
+            guard let log = activity(), formText(log).contains(where: {
+                $0.contains("Copy All includes every report") && $0.contains("file paths")
+            }) else { return nil as AXUIElement? }
+            return log
+        }
+        func copyReport() throws -> String {
+            NSPasteboard.general.clearContents()
+            try pressFormButton("Copy", on: log)
+            return try awaitState("Copy did not return the selected extraction report") {
+                guard let report = NSPasteboard.general.string(forType: .string),
+                      report.contains("Field notes.zip"), report.contains("Projects"),
+                      report.contains("Extract") else { return nil as String? }
+                return report
+            }
+        }
+        let before = try copyReport()
+        let saved = try Data(contentsOf: history)
+        capture("E11-report", frame: bounds(log))
+        try pressFormButton("Clear Log…", on: log) { confirmation() != nil }
+        capture("E11", frame: display)
+        try key(Key.escape, name: "Escape (keep history)")
+        _ = try awaitState("The confirmation stayed open after Cancel") {
+            confirmation() == nil && activity() != nil ? true : nil
+        }
+        try require(try copyReport() == before, "Cancel changed the selected report")
+        try require(try Data(contentsOf: history) == saved, "Cancel changed saved history")
+        try pressFormButton("Clear Log…", on: log) { confirmation() != nil }
+        let alert = try awaitState("Clear Log did not ask a second time") { confirmation() }
+        try pressFormButton("Clear Log", on: alert) {
+            confirmation() == nil && !FileManager.default.fileExists(atPath: history.path)
+                && formText(log).contains("Nothing has run yet.")
+        }
+        capture("E11-cleared", frame: bounds(log))
+        try key(Key.w, .maskCommand, name: "Command-W (close Activity)")
+        _ = try awaitState("Closing Activity lost the three selected images") {
+            activity() == nil && archiveHasKeyboard() &&
+                ["Alpine lake.png", "Blue hour.png", "First light.png"].allSatisfy(isSelected) ? true : nil
+        }
+        return ["cancel_preserved_report": true, "cleared_portable_history": true]
+    }
+}
+
 func checkWorkspaceExtraction(cancel: Bool) throws {
     let source = try startFieldNotes(range: true)
     let original = try Data(contentsOf: source)
@@ -1466,6 +1532,7 @@ func checkWorkspaceExtraction(cancel: Bool) throws {
         }
         return ["late_conflicts": 1, "canceled": cancel]
     }
+    if !cancel { try checkWorkspaceHistory() }
     try require(try Data(contentsOf: source) == original, "The original archive changed")
     report["untouched"] = true
     report["canceled"] = cancel

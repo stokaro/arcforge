@@ -269,6 +269,12 @@ open destination and the selected source. Back from Activity parks the
 preview and any waiting decoder with the same job. Cancel drops the
 question and stops the job. A fresh destination form starts a new request.
 
+On a preflight space or folder access refusal, the Mac can reopen the
+folder panel for a foreground request. Recheck document identity, target
+and selected entry and folder identities first. Discard the old request,
+including target decisions. Canceling the panel returns to the editable
+draft. A partial write has a report and cannot take this shortcut.
+
 On macOS a path decision retains the entry ID and the target's device,
 inode, kind, length, modification time and change time. The worker samples
 the target without following links. A merged directory can gain children
@@ -431,6 +437,17 @@ Private names stay out of progress, queued titles and Activity. The sheet
 also withholds a folder derived from a decrypted child archive. Only the
 running job with the matching ticket can supply the sheet's transfer rate
 and estimated time during the write phase.
+
+On macOS the Activity writer reads history before it appends new reports
+or clears the log. The window reserves the first 1,000 keys for loaded
+reports. A late read cannot redirect a pending Copy or Show in Finder to
+an older operation. While clearing, the window discards the initial read
+and waits for the writer's reply before reporting success. The writer also
+checks for damaged copies when there are no readable reports. A running
+job keeps its own ID and can still append its result after Clear Log.
+The writer checks the file names again after acquiring the lock because
+another window may have set an unreadable log aside. Without a writer,
+the confirmation covers only reports in this session.
 
 After **Continue in Background**, an extraction keeps its original source,
 destination, choices, and job ID. A new conflict waits in Activity. Review

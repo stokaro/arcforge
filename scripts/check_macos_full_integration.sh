@@ -172,7 +172,9 @@ check_extraction() (
     and .status == "passed" and .failures == []
     and (["D02", "D03", "D06", "D07", "D08", "D09"] - .frames == [])
     and (if $canceled then (.frames | index("D09-canceled") != null)
-         else (["D09-resolved", "extraction-complete"] - .frames == []) end)
+         else (["D09-resolved", "extraction-complete", "E11-report", "E11", "E11-cleared"] - .frames == [])
+            and .steps[-1].detail.cancel_preserved_report == true
+            and .steps[-1].detail.cleared_portable_history == true end)
   ' "$run/replay.json"
   python3 -B scripts/macos_workspace.py "$3" "$REPLAY_FIXTURES"
 )

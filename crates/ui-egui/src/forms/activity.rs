@@ -176,6 +176,9 @@ fn entry_text(entry: &ActivityEntry) -> String {
 pub(crate) fn clear_alert(appearance: Appearance) -> NativeAlert {
     NativeAlert {
         question: "Clear the activity log?".into(),
+        #[cfg(target_os = "macos")]
+        detail: "This removes past reports and saved copies of damaged logs. Running jobs continue. Archives and extracted files stay as they are.".into(),
+        #[cfg(not(target_os = "macos"))]
         detail: "This removes the list of past operations and their reports. Archives and extracted files stay as they are.".into(),
         details: None,
         actions: vec![AlertAction {
@@ -285,6 +288,10 @@ impl ArchiveWorkspace {
         let stops = selected_job
             .is_some_and(|job| !matches!(job.state, JobState::Cancelling | JobState::Finished(_)));
         let any = !self.activity.entries().is_empty();
+        #[cfg(target_os = "macos")]
+        let can_clear = self.activity.can_clear();
+        #[cfg(not(target_os = "macos"))]
+        let can_clear = any;
         let mut buttons = vec![table_button(button::STOP, "Stop", stops)];
         if self.operations.has_extraction_questions() {
             let reviews = can_review
@@ -295,7 +302,7 @@ impl ArchiveWorkspace {
             table_button(button::COPY, "Copy", selected.is_some()),
             table_button(button::COPY_ALL, "Copy All", any),
             table_button(button::REVEAL, open_failure::reveal_label(), reveals),
-            table_button(button::CLEAR, "Clear Log…", any),
+            table_button(button::CLEAR, "Clear Log…", can_clear),
         ]);
         Some(Form {
             title: "Activity".into(),
@@ -305,6 +312,9 @@ impl ArchiveWorkspace {
                 rows: vec![Row {
                     key: 1,
                     label: "Activity".into(),
+                    #[cfg(target_os = "macos")]
+                    detail: self.activity.history_notice(),
+                    #[cfg(not(target_os = "macos"))]
                     detail: String::new(),
                     keywords: &[],
                     icon_choices: None,
@@ -397,6 +407,10 @@ impl ArchiveWorkspace {
                         }
                     }
                     button::CLEAR if self.clear_log.is_none() => {
+                        #[cfg(target_os = "macos")]
+                        if !self.activity.can_clear() {
+                            return;
+                        }
                         self.clear_log = Some(ClearLog::default());
                     }
                     _ => {}
@@ -416,12 +430,18 @@ impl ArchiveWorkspace {
             return;
         };
         if dialog.alert.is_none() {
-            dialog.alert = present_alert(
-                &mut self.native_alerts,
-                clear_alert(self.appearance),
-                parent,
-            )
-            .map(|future| {
+            let alert = clear_alert(self.appearance);
+            #[cfg(target_os = "macos")]
+            let alert = if self.activity.session_only() {
+                NativeAlert {
+                    question: "Clear reports from this session?".into(),
+                    detail: "Only reports from this session will be removed. Saved history is unchanged. Running jobs continue.".into(),
+                    ..alert
+                }
+            } else {
+                alert
+            };
+            dialog.alert = present_alert(&mut self.native_alerts, alert, parent).map(|future| {
                 (
                     future,
                     Waker::from(Arc::new(PickerRepaint(context.clone()))),
@@ -439,7 +459,14 @@ impl ArchiveWorkspace {
             match answer {
                 NativeAlertAnswer::Action(0) => {
                     self.activity.clear();
-                    self.status = "The activity log was cleared.".into();
+                    #[cfg(target_os = "macos")]
+                    {
+                        self.status = self.activity.clear_status().into();
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        self.status = "The activity log was cleared.".into();
+                    }
                 }
                 NativeAlertAnswer::Unavailable(reason) => {
                     self.error = Some(escape_display(&format!(

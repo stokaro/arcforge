@@ -868,6 +868,18 @@ impl TablePane {
     fn over(&self, width: f64) -> Over {
         let bar = self.bar_height();
         let alone = width - 2.0 * INSET;
+        if self.search.is_some() {
+            // A standalone table puts its notice below the shared search
+            // and filter bar. Both the notice and the bar get the full row.
+            let caption = self.caption.height(alone);
+            return Over {
+                stacked: true,
+                apart: false,
+                width: alone,
+                caption,
+                height: bar + if caption > 0.0 { GAP + caption } else { 0.0 },
+            };
+        }
         if let Some(field) = self.own_field() {
             let caption = self.caption.height(alone);
             let search = field.intrinsicContentSize().height;
@@ -946,7 +958,12 @@ impl TablePane {
                     rect(left, top + ((bar - height) / 2.0).round(), width, height),
                 );
             }
-            bar
+            let over = self.over(width);
+            if over.caption > 0.0 {
+                self.caption
+                    .lay_out(left + INSET, top + bar + GAP, over.width);
+            }
+            over.height
         } else {
             let over = self.over(width);
             let caption = over.caption;

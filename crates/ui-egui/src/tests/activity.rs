@@ -9,6 +9,9 @@ use arcforge_core::activity::{
 use super::*;
 use crate::{PasswordAnswer, Zeroizing};
 
+#[cfg(target_os = "macos")]
+mod macos_history;
+
 /// Typed as a wrong password; the log never has it.
 const SENTINEL: &str = "sentinel-147-Пароль";
 
@@ -120,7 +123,11 @@ fn a_save_a_test_and_an_export_add_one_entry_each_with_the_sentence_shown() {
     assert_eq!(entries[2].destination.as_deref(), Some(listing.as_path()));
     assert_eq!(entries[2].summary, workspace.status);
     // The status bar leads to the entry of the sentence it shows.
-    assert_eq!(workspace.activity.linked(&workspace.status), Some(2));
+    let linked = workspace.activity.linked(&workspace.status).unwrap();
+    assert!(Arc::ptr_eq(
+        workspace.activity.entry(linked).unwrap(),
+        &entries[2]
+    ));
     assert_eq!(workspace.activity.linked("Something else"), None);
 }
 

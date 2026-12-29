@@ -141,6 +141,54 @@ pub(super) fn destination_text(target: &std::path::Path) -> String {
 }
 
 impl ArchiveWorkspace {
+    /// Only a refusal before writing can return directly to the folder
+    /// panel. A low-space stop during a write has a retained-output report.
+    #[cfg(target_os = "macos")]
+    fn offer_other_folder(&self, error: &ArchiveError) -> bool {
+        !self.extraction.background_review
+            && self.extraction.request.is_some()
+            && matches!(
+                error,
+                ArchiveError::InsufficientSpace {
+                    needed: Some(_),
+                    ..
+                } | ArchiveError::DestinationNotWritable { .. }
+                    | ArchiveError::FolderNotGranted { .. }
+            )
+    }
+
+    #[cfg(target_os = "macos")]
+    fn choose_other_folder(&mut self) {
+        let scope = self.extraction.scope;
+        // The panel may be canceled. Keep the draft but retire the old
+        // review, including all decisions about the first destination.
+        let current = self.extraction.request.take().is_some_and(|request| {
+            self.document
+                .as_ref()
+                .is_some_and(|owner| Arc::ptr_eq(owner, &request.document))
+                && request.destination == self.extraction.target()
+                && match (&request.selection, scope) {
+                    (super::ExtractionSelection::All, super::ExtractionScope::All) => true,
+                    (
+                        super::ExtractionSelection::Entries(ids),
+                        super::ExtractionScope::Selected,
+                    ) => {
+                        ids.iter().eq(self.selected_entries.iter())
+                            && request.folders == self.selected_folders
+                    }
+                    _ => false,
+                }
+        });
+        self.extraction.state = ExtractionState::Editing;
+        self.extraction_form_serial = self.extraction_form_serial.wrapping_add(1);
+        if current && self.can_open_extraction(scope) {
+            self.request_extraction_parent(scope, true);
+        } else {
+            self.close_extraction_sheet();
+            self.status = "Check the archive and selection before extracting again.".into();
+        }
+    }
+
     pub(super) fn extraction_native_report_pending(&self) -> bool {
         self.extraction.open
             && self.extraction.metadata_review.is_none()
@@ -190,6 +238,25 @@ impl ArchiveWorkspace {
                 }
             }
             ExtractionState::Finished(Err(error)) => {
+                #[cfg(target_os = "macos")]
+                if self.offer_other_folder(error) {
+                    alert.question = if matches!(error, ArchiveError::InsufficientSpace { .. }) {
+                        "Not enough space to extract"
+                    } else {
+                        "Cannot write to this folder"
+                    }
+                    .into();
+                    alert.kind = AlertKind::Warning;
+                    alert.detail = format!(
+                        "{target}\n\n{}\n\nChoose a different folder or cancel extraction.",
+                        native_path::archive_error(error)
+                    );
+                    alert.dismiss = Dismiss::Cancel;
+                    alert
+                        .actions
+                        .push(report_action("Choose Another Folder…", 'F'));
+                    return Some(alert);
+                }
                 let cancelled = matches!(error, ArchiveError::Cancelled);
                 alert.question = if cancelled {
                     "Extraction canceled"
@@ -277,6 +344,12 @@ impl ArchiveWorkspace {
                     ReviewScope::Archive,
                     context,
                 );
+            }
+            #[cfg(target_os = "macos")]
+            (ExtractionState::Finished(Err(error)), NativeAlertAnswer::Action(0))
+                if self.offer_other_folder(error) =>
+            {
+                self.choose_other_folder();
             }
             (ExtractionState::Finished(Err(_)), NativeAlertAnswer::Action(0)) => {
                 self.extraction.state = ExtractionState::Editing;

@@ -276,6 +276,25 @@ the native windows, motion preference and keyboard in both appearances.
   output bytes. Check an encrypted header and a queue of two extractions
   from an encrypted parent. The proposed subfolder and decrypted names
   must not appear in the progress sheet or the copied Activity entry.
+- E10 supplies the worker's preflight error to the Mac form with 254 MiB
+  free, 10.1 MiB needed and a 256 MiB reserve. Cancel must write nothing.
+  Answer the folder panel with a different destination, verify all three
+  selected images and the custom folder, then extract there. A changed
+  document, a different selection or a partial report cannot reuse this
+  action. The [space tests](../../crates/core/src/archive/free_space.rs)
+  cover the small-volume reserve and repeated checks during a write.
+- E11 uses the [Mac history tests](../../crates/ui-egui/src/tests/activity/macos_history.rs).
+  Hold the first history notification while selecting and copying a new
+  report. Repeat with Clear Log and verify that old rows stay gone. Check
+  Copy All with a filter, cancel the question, then clear while Test runs.
+  Reopen a log with only a damaged copy, make one deletion fail and retry.
+  Switching to session history must also remove that copy on disk and keep
+  the preference on relaunch.
+  The packaged extraction replay uses a new portable home. It copies the
+  selected report before and after Cancel, clears the saved log, verifies
+  the empty window and returns to the three images. The separate Python
+  comparison checks the retained files. The [AppKit test](../../crates/platform-macos/tests/form_window/tables.rs)
+  measures both notices between the search field and the list.
 - H22 starts with a preview of the intact second Report.txt. In the
   [archive test](../../crates/ui-egui/src/tests/testing.rs), Select Damaged
   Entries must reveal the first Report.txt and retire the other preview.

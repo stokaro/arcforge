@@ -1104,6 +1104,15 @@ Operations that still run or wait come first, with their progress; **Stop** ends
 
 The log never has a password. For an archive that keeps its file names secret it has the counts only, without the names of its files or the texts of its warnings.
 
+On Mac, **Copy All** includes reports hidden by search or a filter. Use
+**Copy** to share just the selected report. **Clear Log…** also works when
+only damaged copies remain. Cancel keeps the current report selected.
+Clearing the log leaves running operations alone. Their results appear as
+they finish. If ArcForge cannot remove a saved copy, Activity explains
+the problem and lets you try again.
+If ArcForge could not read Settings, clearing affects only this session.
+The confirmation says that saved history will stay on disk.
+
 **Advanced > Keep the activity log** chooses how much stays for the next start: nothing, the last 100 operations or the last 1,000. The log is `activity.jsonl` beside `settings.json`. A damaged file is renamed to `activity.damaged-1.jsonl`, and a new log starts with the operations that can still be read. **Clear Log…** asks first and removes the log with the damaged files that were set aside, never archives or output. The choice to keep nothing removes them too. ArcForge keeps no log on disk while it cannot read `settings.json`.
 
 ### Find a command
@@ -3228,6 +3237,12 @@ Every other way out of an archive uses the same rule: dragging out, Open, Open W
 One product decision (#494, #553) concerns the AppleDouble files that macOS writes into archives: `._name` beside `name`, `__MACOSX/folder/._name` for `folder/name`, and `._.` for the folder it is in. In every format, those that hold only macOS metadata and describe exactly one item follow a setting, **Archive > macOS Metadata in Archives…** in the desktop and `extract --apple-double apply|keep|skip` in the CLI ([macOS metadata in archives](apple-double.md)). **Apply to Files** (`apply`, macOS only and the default there) sets them as the extended attributes, Finder info and resource fork of the file or folder the extraction writes; **Leave Out** (`skip`, the default on Windows and Linux) neither applies nor writes them. With either, they are not outputs, and the trailing dot of `._.` is therefore not refused; its folder part still passes this policy, and a `__MACOSX` folder that held only such files is not created. **Keep as ._ Files** (`keep`, every system) makes each member an ordinary output written with its exact bytes, under this policy, the conflict choices and the placement like any other file; `._.` is then refused on every system, because macOS keeps a folder's own metadata there, and is reported as not written (`trailing_dot`) instead of stopping the extraction. With **Ask**, the desktop asks for one of these [once for each extraction](apple-double.md#ask). Each choice keeps the rule above, because the review and the report name every member and what happened to it: applied, kept as a file or left out, with the reason. Any other name follows the rules above. A member counts as metadata only when it passes the test [portable cleanup](#portable-cleanup) uses, with no data fork, unknown record, overlap or unclaimed bytes; anything else named `._…`, and any member that is ambiguous, has no item or cannot be read, is an ordinary file whatever the setting, so a `._.` that holds more than metadata is written as `.__`.
 
 ### Existing folders and conflicts
+
+On Mac, if the destination has too little space before writing, choose
+**Choose Another Folder…**. The system panel opens again. The selected
+items, folder name, layout and other form choices stay in the draft.
+Check the new destination before extracting. If space runs out after
+writing starts, inspect the report for the files already there.
 
 On macOS, **Show All…** in either extraction form checks the selected
 destination without writing the files. **Review Extraction Paths** lists

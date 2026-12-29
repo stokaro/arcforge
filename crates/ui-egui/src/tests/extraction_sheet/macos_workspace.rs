@@ -394,6 +394,184 @@ fn review_illustrations(
     }
 }
 
+fn low_space() -> ArchiveError {
+    const MIB: u64 = 1 << 20;
+    ArchiveError::InsufficientSpace {
+        needed: Some(101 * MIB / 10),
+        available: 254 * MIB,
+        reserve: 256 * MIB,
+    }
+}
+
+#[test]
+fn macos_shortage_before_writing_reopens_the_folder_panel_with_the_selected_draft() {
+    use crate::tests::temporary_copies::script_alerts;
+    use ExtractionFormAction as Action;
+
+    for cancel in [true, false] {
+        let context = egui::Context::default();
+        let (_fixture, root, mut workspace) = field_notes(&context);
+        workspace.select_row_key(&RowKey::Entry(2), egui::Modifiers::SHIFT, &context);
+        finish_job(&mut workspace);
+        let original = root.join("Projects");
+        let alternative = root.join("Another disk");
+        fs::create_dir(&alternative).unwrap();
+        workspace.set_native_extraction_form_attached(true);
+        workspace.review_extraction_parent(ExtractionScope::Selected, original.clone(), false);
+        let serial = workspace.native_extraction_form().unwrap().serial;
+        for action in [
+            Action::Options(true),
+            Action::NewFolder(true),
+            Action::FolderName("Keep these".into()),
+            Action::Flatten(true),
+        ] {
+            workspace.answer_native_extraction_form(serial, action, &context);
+        }
+        let jobs = hold_jobs(&mut workspace);
+        start_default_extraction(&mut workspace, &context);
+        let write = jobs.try_recv().unwrap();
+        jobs.send(Reply {
+            ticket: write.ticket,
+            result: Err(low_space()),
+        });
+        workspace.poll();
+        let answer = if cancel {
+            NativeAlertAnswer::Cancel
+        } else {
+            NativeAlertAnswer::Action(0)
+        };
+        let asked = script_alerts(&mut workspace, &[answer]);
+        workspace.service_extraction_report(&NoNativeParent, &context);
+        let alert = &asked.lock().unwrap()[0];
+        assert_eq!(alert.actions[0].label, "Choose Another Folder…");
+        assert_eq!(alert.dismiss.label(), "Cancel");
+        for fragment in ["254 MiB", "256 MiB", "10.1 MiB", "Keep these"] {
+            assert!(alert.detail.contains(fragment), "{}", alert.detail);
+        }
+        assert!(!alert.detail.contains("Filename interpretation"));
+        assert_eq!(workspace.selected_entries, BTreeSet::from([0, 1, 2]));
+        assert!(!original.join("Keep these").exists());
+        if cancel {
+            assert!(!workspace.extraction.open && !workspace.native_picker_pending());
+            check(&root, "before");
+            continue;
+        }
+        let purpose = workspace.native_picker_request.take().unwrap();
+        assert!(matches!(
+            purpose,
+            NativePickerPurpose::ExtractionParent {
+                scope: ExtractionScope::Selected,
+                keep_name: true
+            }
+        ));
+        let (mut picker, result) = controlled_picker(workspace.generation, &context);
+        picker.purpose = purpose;
+        workspace.native_picker = Some(picker);
+        result.send(Some(alternative.clone())).unwrap();
+        workspace.poll_native_picker(&context);
+        let view = workspace.native_extraction_form().unwrap();
+        assert_ne!(view.serial, serial);
+        assert!(view.expanded && view.new_folder && !view.all);
+        assert_eq!(view.selected, 3);
+        assert!(workspace.extraction_defaults.flatten);
+        assert_eq!(view.folder_name, "Keep these");
+        let target = alternative.join("Keep these");
+        assert_eq!(workspace.extraction.target(), target);
+        assert!(workspace.extraction.request.is_none());
+        assert!(jobs.try_recv().is_err() && !target.exists());
+        start_default_extraction(&mut workspace, &context);
+        jobs.run(&jobs.try_recv().unwrap(), &context);
+        workspace.poll();
+        assert!(report(&workspace).is_complete());
+        assert_eq!(fs::read_dir(&target).unwrap().count(), 3);
+        for name in ["Alpine lake.png", "Blue hour.png", "First light.png"] {
+            assert!(target.join(name).is_file());
+        }
+        check(&root, "before");
+    }
+}
+
+#[test]
+fn macos_folder_retry_never_redirects_retained_output_or_another_selection() {
+    use crate::tests::temporary_copies::script_alerts;
+    enum Case {
+        Retained,
+        OtherSelection,
+        OtherDocument,
+        PanelCanceled,
+    }
+    for case in [
+        Case::Retained,
+        Case::OtherSelection,
+        Case::OtherDocument,
+        Case::PanelCanceled,
+    ] {
+        let context = egui::Context::default();
+        let fixture = archive(&[(b"one.txt", b"one"), (b"two.txt", b"two")]);
+        let mut workspace = open(&fixture);
+        workspace.selected_entries.insert(0);
+        let destination = folder(&fixture);
+        let scope = if matches!(case, Case::PanelCanceled) {
+            ExtractionScope::All
+        } else {
+            ExtractionScope::Selected
+        };
+        workspace.review_extraction_parent(scope, destination.clone(), false);
+        let jobs = hold_jobs(&mut workspace);
+        start_default_extraction(&mut workspace, &context);
+        let request = jobs.try_recv().unwrap();
+        let result = match case {
+            Case::Retained => {
+                let mut partial = extraction_report(ExtractionStatus::Failed);
+                partial.error = Some(ArchiveError::InsufficientSpace {
+                    needed: None,
+                    available: 12,
+                    reserve: 256 << 20,
+                });
+                Ok(Completed::Extraction(Box::new(partial)))
+            }
+            Case::PanelCanceled => Err(ArchiveError::FolderNotGranted {
+                folder: native_path::display(&destination),
+                native: Box::new(destination.clone()),
+            }),
+            _ => Err(low_space()),
+        };
+        jobs.send(Reply {
+            ticket: request.ticket,
+            result,
+        });
+        workspace.poll();
+        match case {
+            Case::OtherSelection => workspace.selected_entries = BTreeSet::from([1]),
+            Case::OtherDocument => workspace.document = Some(fixture.document()),
+            _ => {}
+        }
+        let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(0)]);
+        workspace.service_extraction_report(&NoNativeParent, &context);
+        let action = &asked.lock().unwrap()[0].actions[0].label;
+        if matches!(case, Case::Retained) {
+            assert_eq!(action, "Copy Destination");
+        } else {
+            assert_eq!(action, "Choose Another Folder…");
+        }
+        if matches!(case, Case::PanelCanceled) {
+            let (mut picker, result) = controlled_picker(workspace.generation, &context);
+            picker.purpose = workspace.native_picker_request.take().unwrap();
+            workspace.native_picker = Some(picker);
+            result.send(None).unwrap();
+            workspace.poll_native_picker(&context);
+            assert!(
+                workspace.extraction.open
+                    && matches!(workspace.extraction.state, ExtractionState::Editing)
+            );
+            assert!(workspace.extraction.request.is_none());
+            assert_eq!(workspace.extraction.parent(), destination);
+        }
+        assert!(jobs.try_recv().is_err() && !workspace.native_picker_pending());
+        assert_eq!(fs::read_dir(destination).unwrap().count(), 0);
+    }
+}
+
 #[test]
 fn macos_extraction_never_puts_encrypted_names_in_progress_or_activity() {
     let context = egui::Context::default();
