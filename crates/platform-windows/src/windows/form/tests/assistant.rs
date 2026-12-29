@@ -716,3 +716,47 @@ fn short_form_starts_with_the_name_and_goes_to_the_steps() {
     assert_eq!((again.right, again.bottom), (compact.right, compact.bottom));
     assert_eq!(text(shown.focused()), "Photos.zip");
 }
+
+#[test]
+fn short_form_reveals_both_protected_edits_without_moving_focus() {
+    let mut short = short_form();
+    let shown = Shown::new(short.clone());
+    let toggle = shown.named("Password");
+    shown.focus(toggle);
+    press(&shown, toggle);
+    assert_eq!(
+        shown.only(),
+        FormEvent::Toggle {
+            row: PASSWORD,
+            on: true
+        }
+    );
+
+    let rows = &mut short.pages[0].rows;
+    rows.last_mut().unwrap().control = Value::Toggle(true);
+    let mut protection = on(3).pages.remove(3).rows;
+    let mut fields = protection.pop().unwrap();
+    fields.key = 68;
+    rows.push(protection.pop().unwrap());
+    rows.push(fields);
+    shown.update(&short);
+    assert_eq!(shown.focused(), shown.named("Password"));
+
+    let pane = shown.pane();
+    let height = super::client(pane).bottom;
+    let masked: Vec<_> = shown
+        .of_class("Edit")
+        .into_iter()
+        .filter(|&field| visible(field) && send(field, EM_GETPASSWORDCHAR, 0, 0) != 0)
+        .collect();
+    assert_eq!(masked.len(), 2);
+    for control in masked.into_iter().chain([shown.focused()]) {
+        let bounds = super::rect(control, pane);
+        assert!(
+            bounds.top >= 0 && bounds.bottom <= height,
+            "control at {}..{} outside 0..{height}",
+            bounds.top,
+            bounds.bottom
+        );
+    }
+}

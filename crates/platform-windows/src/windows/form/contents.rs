@@ -694,6 +694,20 @@ impl Session<'_> {
                     bottom = bottom.max(rect.bottom);
                 }
             }
+            // The short form adds both edits below the focused checkbox.
+            // Keep the checkbox in view too, including on smaller displays.
+            if matches!(row.kind, Kind::Toggle(_))
+                && self.form().brief().is_some()
+                && let Some(last) = rows.controls.iter().find_map(|part| match &part.kind {
+                    Kind::Password(password) => Some(password.fields[1]),
+                    _ => None,
+                })
+            {
+                let end = last.rect(pane).bottom;
+                if end - top <= height {
+                    bottom = bottom.max(end);
+                }
+            }
             if bottom - top > height {
                 (top, bottom) = (own.top, own.bottom);
             }
