@@ -288,6 +288,27 @@ function Test-ViewAndHelpRoutes {
             }
             Start-Sleep -Milliseconds 900
             $report.frames['views-detached'] = [ArcForgeDesktop]::Capture($preview, $app.Id, (Join-Path $Output 'views-detached.png'))
+            $full = Wait-For 'preview full screen control' {
+                $button = Find-Named $preview 'Full Screen'
+                if ($button -and (Test-Shown $button)) { $button.Current.BoundingRectangle }
+            }
+            [ArcForgeDesktop]::ClickAt($preview, ($full.Left + $full.Width / 2), ($full.Top + $full.Height / 2))
+            $null = Wait-For 'entered full screen' { Find-Named $preview 'Exit Full Screen' }
+            foreach ($move in @(@('Right', 'Blue hour.png'), @('Left', 'Alpine lake.png'))) {
+                Send-Chord $app.Id $move[0]
+                $null = Wait-For "full screen preview of $($move[1])" {
+                    [ArcForgeDesktop]::Title($preview) -ceq "$($move[1]) — Preview" -and
+                        (Find-Named $preview 'Exit Full Screen') -and (Find-Named $preview 'Fit')
+                } 30
+                if ($move[0] -eq 'Right') {
+                    Start-Sleep -Milliseconds 900
+                    $report.frames['views-fullscreen'] = [ArcForgeDesktop]::Capture($preview, $app.Id, (Join-Path $Output 'views-fullscreen.png'))
+                }
+            }
+            Send-Chord $app.Id 'Escape'
+            $null = Wait-For 'first Escape left the preview open' {
+                [ArcForgeDesktop]::GetForegroundWindow() -eq $preview -and (Find-Named $preview 'Full Screen')
+            }
             Send-Chord $app.Id 'Escape'
             $null = Wait-For 'back in the same folder' {
                 [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Find-Named $window 'Extract 1 file')
@@ -297,8 +318,16 @@ function Test-ViewAndHelpRoutes {
             $null = Wait-For 'icon view of the same folder and selection' {
                 (Find-NamesContaining $window 'First light.png') -and (Find-Named $window 'Extract 1 file')
             }
-            Start-Sleep -Seconds 2
+            Start-Sleep -Seconds 5
             Save-Scene 'thumbnails'
+            $tile = (Find-Row $window 'Alpine lake.png').Current.BoundingRectangle
+            [ArcForgeDesktop]::ClickAt($window, ($tile.Left + $tile.Width / 2), ($tile.Top + $tile.Height / 2))
+            Send-Chord $app.Id 'Shift+Right'
+            $null = Wait-For 'two adjacent selected image tiles' {
+                (Test-Selected $window 'Alpine lake.png') -and (Test-Selected $window 'Blue hour.png') -and
+                    (Find-Named $window 'Extract 2 files')
+            }
+            Save-Scene 'range'
         }
     }
     if ((Get-FileHash -LiteralPath $views).Hash -cne $report.views_input) { throw 'View commands changed the ZIP.' }
