@@ -648,21 +648,29 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone().filter(|_| !self.rows.is_empty()) else {
             return;
         };
-        let modifiers = ui.input(|input| input.modifiers);
-        if modifiers.command || modifiers.ctrl || modifiers.alt {
+        #[cfg(target_os = "macos")]
+        let Some((key, modifiers)) = ui.input_mut(keys::mac_archive_arrow) else {
             return;
-        }
-        let Some(key) = ui.input_mut(|input| {
-            [
-                Key::ArrowUp,
-                Key::ArrowDown,
-                Key::ArrowLeft,
-                Key::ArrowRight,
-            ]
-            .into_iter()
-            .find(|key| keys::consume(input, modifiers, *key))
-        }) else {
-            return;
+        };
+        #[cfg(not(target_os = "macos"))]
+        let (key, modifiers) = {
+            let modifiers = ui.input(|input| input.modifiers);
+            if modifiers.command || modifiers.ctrl || modifiers.alt {
+                return;
+            }
+            let Some(key) = ui.input_mut(|input| {
+                [
+                    Key::ArrowUp,
+                    Key::ArrowDown,
+                    Key::ArrowLeft,
+                    Key::ArrowRight,
+                ]
+                .into_iter()
+                .find(|key| keys::consume(input, modifiers, *key))
+            }) else {
+                return;
+            };
+            (key, modifiers)
         };
         let start = self.keyboard_row_index(&document);
         let target = if let Some(index) = start {

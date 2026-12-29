@@ -388,6 +388,45 @@ fn an_empty_document_claims_the_renderer_after_the_open_panel() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn arrow_in_the_second_window_uses_the_modifiers_on_the_key_press() {
+    let mut window = Window::new();
+    window.workspace.set_managed_windows();
+    let command = Modifiers {
+        command: true,
+        mac_cmd: true,
+        ..Modifiers::NONE
+    };
+    for modifier in [command, Modifiers::ALT, CONTROL] {
+        window.draw(archive_key(Key::ArrowDown, modifier));
+        assert_eq!(window.workspace.selection_count(), 0);
+    }
+    // The open panel or a native menu can receive the Command release.
+    // The renderer still reports Command but Down carries no modifier.
+    window.draw_with(archive_key(Key::ArrowDown, Modifiers::NONE), command);
+    finish_job(&mut window.workspace);
+    assert!(window.workspace.row_selected(&RowKey::Entry(0)));
+    window.draw(archive_key(Key::ArrowDown, Modifiers::SHIFT));
+    finish_job(&mut window.workspace);
+    assert_eq!(window.workspace.selection_count(), 2);
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn mac_arrow_key_and_range_modifier_come_from_the_same_press() {
+    let mut window = Window::new();
+    window.press(Key::ArrowDown, Modifiers::NONE);
+    let mut events = archive_key(Key::ArrowDown, Modifiers::NONE);
+    events.extend(archive_key(Key::ArrowUp, Modifiers::SHIFT));
+    window.draw_with(events, Modifiers::SHIFT);
+    finish_job(&mut window.workspace);
+    // The first press is Down. It has no Shift even though Shift was
+    // held on the next press when the renderer started its frame.
+    assert!(window.workspace.row_selected(&RowKey::Entry(1)));
+    assert_eq!(window.workspace.selection_count(), 1);
+}
+
+#[test]
 fn readers_are_on_the_list_after_an_archive_opens() {
     let mut window = Window::new();
     for mode in [ViewMode::Outline, ViewMode::List, ViewMode::Icons] {

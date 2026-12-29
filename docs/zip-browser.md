@@ -2583,6 +2583,11 @@ Encrypted headers and inconsistent structural metadata are unsupported. Unsuppor
 
 Select one item and choose **Rename…** from its context menu, Edit on macOS, or Archive on Windows/Linux. **Return** on macOS and **F2** on Windows/Linux start the same inline editor. Enter accepts a basename in the same parent folder. Escape discards the typed name. A click elsewhere in the list keeps the typed name on macOS and Windows, as Finder and Explorer do, and the clicked row is selected once the name is staged; on Linux it discards the name, as GNOME Files does. A right-click on another row while the name is changed only ends the edit, without a menu: the list is busy until the name is staged, and the menu would act on the renamed row. If the archive refuses the name, for example because another item has it, the editor opens again with the typed text and the reason. Switching to another application leaves the editor open. An archive command from the toolbar or menu bar ends the editor the same way and runs once the name is staged. Archive views, lookup, extraction and opening in the default app use staged names.
 
+On macOS a name collision returns focus to the proposed name. The editor
+outlines the field and explains the conflict in the status bar and in its
+accessibility help. Type a different name and press Return to try again.
+Escape keeps the original name without adding an undo step.
+
 **Edit > Undo** and **Edit > Redo** and their shortcuts use the focused Search,
 Rename, or Comment field's text history. Return focus to the archive list to
 undo or redo staged changes, including a staged comment.

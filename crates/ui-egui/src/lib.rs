@@ -4289,7 +4289,7 @@ impl ArchiveWorkspace {
             && std::env::var_os("ARCFORGE_TRACE_WORKSPACE_KEYS").is_some()
         {
             eprintln!(
-                "Single-row Down, focused {}, archive {}, idle {}, native editor {}, editor {}, blocked {}, modifiers {:?}",
+                "Single-row Down, focused {}, archive {}, idle {}, native editor {}, editor {}, blocked {}, modifiers {:?}, event {:?}",
                 ui.input(|input| input.focused),
                 archive_receives_navigation,
                 self.workspace_idle(),
@@ -4297,6 +4297,15 @@ impl ArchiveWorkspace {
                 ui.ctx().text_edit_focused(),
                 self.blocks_selection,
                 ui.input(|input| input.modifiers),
+                ui.input(|input| input.events.iter().find_map(|event| match event {
+                    egui::Event::Key {
+                        key: egui::Key::ArrowDown,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } => Some(*modifiers),
+                    _ => None,
+                })),
             );
         }
         if ui.input(|input| input.pointer.button_released(egui::PointerButton::Extra1)) {
@@ -5480,6 +5489,16 @@ impl ArchiveWorkspace {
                 self.command_after_rename = None;
                 if let Some(rename) = renamed {
                     self.reopen_rename(rename);
+                    #[cfg(target_os = "macos")]
+                    if let Some(editor) = &mut self.inline_rename
+                        && let ArchiveError::PathCollision { path, .. } = &error
+                    {
+                        let name = native_path::bounded_label(&escape_display(path));
+                        let message =
+                            format!("\"{name}\" is already in use. Choose a different name.");
+                        editor.collision = Some(message.clone());
+                        self.error = Some(message);
+                    }
                 }
             }
         }
