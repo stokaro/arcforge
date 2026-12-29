@@ -423,24 +423,22 @@ try {
         if ($dialog -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $dialog) { $dialog }
     }
     Audit-Window '04-extraction-folder-picker' $picker 'System folder picker owned by the workspace'
-    for ($i = 0; $i -lt 16; $i++) {
-        $focused = Get-Focused $app.Id
-        if ($focused -and $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and
-            $focused.Current.Name -in @('Folder:', 'File name:')) { break }
-        Press 'Tab'
-        Start-Sleep -Milliseconds 120
-    }
-    Press 'Ctrl+A'
-    [ArcForgeDesktop]::TypeText($app.Id, $destination)
+    # Verify both the actual edit (not the dialog's search field) and its
+    # value before committing. A dismissed picker alone proves neither.
+    $report.folder_input = Enter-DialogPath $app.Id $destination
     Press 'Enter'
     Start-Sleep -Milliseconds 1500
     if ([ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true) -ne [IntPtr]::Zero) {
         $null = Move-FocusTo $app.Id @('Select Folder')
         Press 'Enter'
     }
-    $null = Wait-For 'simple extraction pane' {
-        [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace -and (Find-Named $workspace 'More options')
+    $reviewed = Join-Path $destination 'Accessibility audit-extracted'
+    $null = Wait-For 'both output paths under the chosen folder' {
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace -and (Find-Named $workspace 'More options') -and
+            (Find-NamesContaining $workspace (Join-Path $reviewed 'Guide.txt')) -and
+            (Find-NamesContaining $workspace (Join-Path $reviewed 'Docs/Notes.txt'))
     } 20
+    if (@(Get-ChildItem -LiteralPath $destination -Force).Count) { throw 'Review changed the destination.' }
     $null = Move-FocusTo $app.Id @('More options') -Maximum 80
     Press 'Space'
     $null = Wait-For 'the advanced extraction pane' {
@@ -482,6 +480,12 @@ try {
     $report.source_unchanged = $true
     $report.extracted = @(Get-ChildItem -LiteralPath $destination -Recurse -File |
         ForEach-Object { [IO.Path]::GetRelativePath($destination, $_.FullName) })
+    if ($report.extracted.Count -ne 2 -or
+        [IO.File]::ReadAllText((Join-Path $reviewed 'Guide.txt')) -cne $guide -or
+        [IO.File]::ReadAllText((Join-Path $reviewed 'Docs/Notes.txt')) -cne "Second entry in a folder.`n" -or
+        @(Get-ChildItem -LiteralPath $work -Recurse -File).Count -ne 3) {
+        throw 'Files on disk differ from the two reviewed paths and fixture bytes.'
+    }
     # #665: the Inspector checksum control is a collapsed pop-up button
     # whose name is its purpose and whose value is the chosen algorithm.
     # Record what it is; list the issue while it is anything else.
