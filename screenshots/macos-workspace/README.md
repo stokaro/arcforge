@@ -6,6 +6,33 @@ checkout used merge `47685b2c53dffc35e6be4fd9f749c3bfb7879711` of
 `943324448` with `2b22194e6`. Use the [state index](../../docs/verification/macos-workspace.md)
 to find the corresponding interaction and the separate outcome tests.
 
+## I18 on Apple silicon
+
+The [Finder replay](https://github.com/stokaro/arcforge/actions/runs/52584098075)
+used the packaged App Store edition at
+`89bfd6e74f446e393d36ad054ce51c71d15ffb5c`. Both disposable Macs used Light
+at 1×. The 1024 × 768 screen captures include the 900 × 440 document
+window, Finder, menu bar and Dock. Run the [workflow](../../.github/workflows/probe-p1-outbound-finder.yml)
+with `app_store=true`. The [driver](../../scripts/probe_macos_archive_outbound_drop.swift)
+uses synthetic ArchiveDrop.zip and LargeDrop.zip.
+
+- [Stop on macOS 15.8.3 (24H241)](finder/01-stop-macos-15.png).
+  Drag Large Payload to the open folder and allow access. Stop left two
+  complete 1 GiB files and 702,352,928 bytes of Part 3. The two status
+  lines name that part and confirm the cancellation. The selected folder
+  and its size remain visible. A second drop delivered Guide.txt. The ZIP
+  and the stopped folder were unchanged by the second drop.
+- [Keep Both on macOS 26.7.3 (25G342)](finder/02-keep-both-macos-26.png).
+  Drop Guide.txt on a folder containing a different Guide.txt. Finder
+  selects the 12-byte Guide 2.txt beside the 27-byte original. The
+  Inspector behind Finder previews the selected member. The narrow
+  sidebar search hint fits beside Refresh in both captures.
+
+On both systems the replay verified the bytes after Keep Both and
+replacement, including the canceled permission and confirmation steps.
+The separate Stop attempt on macOS 26 did not report cancellation in
+this run. The Keep Both image covers only the successful collision case.
+
 ## N09 and G14 on Apple silicon
 
 The [editor handoff replay](https://github.com/stokaro/arcforge/actions/runs/52559621042)
