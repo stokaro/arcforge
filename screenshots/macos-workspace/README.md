@@ -246,3 +246,21 @@ preview run used 1280 × 960 points.
 G13 and G25 include the 944 × 628 window and its native chrome. The
 735 × 384 Finder regions exclude the sidebar and toolbar. These frames
 document individual steps. The job failed the G24 switch described above.
+
+## Saving between documents and reviewing archive commands
+
+These [Apple silicon captures](https://github.com/stokaro/arcforge/actions/runs/52485878866/job/162371623354)
+use [b8512d3df](https://github.com/stokaro/arcforge/commit/b8512d3df0b0bdcdb82d0564063effe7b126af11),
+macOS 26.7.3 (25G342), Light, 1024 × 768 points at 1×. Run the packaged
+workspace job with `workspace=true`. The four groups below passed.
+The same job failed the separate G28 relaunch. The menu and transfer
+captures show the full display. The other frames include the 944 × 628
+window with its native title bar and toolbar.
+
+| Replay with the synthetic archive | Observation |
+| --- | --- |
+| `--workspace-transfer` · Delivery.zip and Field notes.zip | After verifying the destination, the source shows [one pending deletion](G24-staged.png). [Undo](G24-undo.png) brings Instructions.txt back. The two Window menu switches and both file comparisons passed. |
+| `--workspace-tools` · Workshop.zip | Start a 7z conversion. [Neither box](H05.png) and [one box](H05-partial.png) leave Convert disabled. [Both approvals](H05-approved.png) enable it. The two choices stay in view when the explanation scrolls. [Portable Cleanup](H06.png) separates one verified removal from four uncertain entries. |
+| `--workspace-names` · Headings.zip | [Conflicting headers](H24.png) leave Apply disabled. [Choosing the local name](H24-local.png) changes the proposal to South.txt. The header details scroll at this height. The choice and both paths remain visible together. |
+| `--workspace-names` · Postcards.zip | Inspect [CP850](H07.png), [review the UTF-8 headers and comment](H08-review.png) and open [Routes.zip](H08-saved.png). Both names fit. The trailing column is partly outside the compact list beside the inspector. |
+| `--workspace-listing` · Field list.zip | Rename Pairs to Plums and open [Export Listing](H14.png). The format submenu opens next to Selection. Left returns to Selection. Escape closes the menu and retains the edit. The selection CSV had two records, the current view text file two and the full archive CSV four. |
