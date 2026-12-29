@@ -986,9 +986,7 @@ public sealed class ArcForgeMarquee
             var wait = Stopwatch.StartNew();
             bool activationRequested = false, activationClicked = false, centered = false;
             long activationTime = 0;
-            // x64 under ARM64 emulation can take longer to launch. The
-            // transition clocks below start only after the window is ready.
-            while (wait.ElapsedMilliseconds < 30000 && !app.HasExited)
+            while (wait.ElapsedMilliseconds < 7000 && !app.HasExited)
             {
                 app.Refresh();
                 IntPtr window = app.MainWindowHandle;
@@ -1093,6 +1091,13 @@ $Start.WorkingDirectory = $Output
 $Start.Environment['ARCFORGE_PORTABLE_HOME'] = $PortableHome
 $Start.Environment['TMP'] = $PrivateTemp
 $Start.Environment['TEMP'] = $PrivateTemp
+# Match the Field notes capture driver. The default Mesa JIT can emit an
+# unsupported instruction before the emulated x64 window opens on ARM64.
+if ($env:TARGET -eq 'x86_64-pc-windows-msvc' -and
+    [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [Runtime.InteropServices.Architecture]::Arm64) {
+    $Start.Environment['GALLIUM_OVERRIDE_CPU_CAPS'] = 'sse2'
+    $Start.Environment['LP_NATIVE_VECTOR_WIDTH'] = '128'
+}
 $Start.ArgumentList.Add($Fixture)
 $App = [Diagnostics.Process]::Start($Start)
 try {
