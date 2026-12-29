@@ -201,13 +201,26 @@ def main():
 
         # Inspect a byte-identical copy through the real importer. Spotlight
         # normally skips indexing the system temporary directory altogether.
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir="/private/tmp") as folder:
             copy = Path(folder) / "copy.tar.xz"
             shutil.copyfile(archives / "plain.tar.xz", copy)
             plugin, text = test_import(copy)
             if NAME not in plugin or text:
                 raise AssertionError(f"temporary TAR.XZ: expected ArcForge and no names, got {plugin} {text!r}")
-        report.append("temporary copy: no names")
+        # A custom session root can be in an indexed folder even though
+        # the worker itself sees a different TMPDIR.
+        session = work / "scratch" / "arcforge-501" / ("session-" + secrets.token_hex(16))
+        for folder in ("copy-1/entry", "work-2/items", "work-notes/items"):
+            copy = session / folder / "copy.tar.xz"
+            copy.parent.mkdir(parents=True)
+            shutil.copyfile(archives / "plain.tar.xz", copy)
+            plugin, text = test_import(copy)
+            ordinary = folder == "work-notes/items"
+            if NAME not in plugin or bool(text) != ordinary:
+                raise AssertionError(f"{folder}: unexpected temporary copy classification")
+            if ordinary and ("Itinerary.txt" not in text or body in text):
+                raise AssertionError("the ordinary neighbor must expose only entry names")
+        report.append("system temporary, recovery and transfer copies: no names, ordinary neighbor searchable")
         leaked = set(search(archives, body)) - {"plain.zip"}
         if leaked:
             raise AssertionError(f"Spotlight found a file body in {sorted(leaked)}")

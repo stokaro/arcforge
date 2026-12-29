@@ -71,7 +71,8 @@ preview listing ([crate README](../../crates/spotlight-macos/README.md)).
   Recognize the system folder behind this prefix before opening anything.
   Leave the reader's original path intact. A custom `TMPDIR` can differ
   between ArcForge and the importer. Skip the complete ArcForge session
-  directory sequence there as well, including its numbered copy folder.
+  directory sequence there as well. This covers both numbered `copy-`
+  folders for editors and `work-` folders for transfers.
 - **Bounds.** 100,000 entries, 5 seconds and the preview's work limits per
   archive; at most 1 MiB of names. A damaged or unsupported archive, a panic or
   a timeout gives no names and does not stop `mdworker`.

@@ -147,7 +147,7 @@ fn in_session_copy(path: &Path) -> bool {
     let mut session = false;
     for part in path.iter() {
         let name = part.to_str().unwrap_or_default();
-        if session && numbered(name, "copy-") {
+        if session && (numbered(name, "copy-") || numbered(name, "work-")) {
             return true;
         }
         session = root
@@ -300,16 +300,23 @@ mod tests {
     #[test]
     fn sessions_under_a_custom_temporary_root_are_skipped_even_by_a_different_worker() {
         let session = "session-0123456789abcdef0123456789abcdef";
-        let copy = format!("Projects/Scratch/arcforge-501/{session}/copy-1/entry/Itinerary.zip");
         let (_folder, original) = archive(&zip(&[("Itinerary.txt", b"private")], false), ".zip");
-        let path = original.parent().unwrap().join(copy);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::copy(&original, &path).unwrap();
-        assert_eq!(index(&path), Indexed::Nothing(Skipped::Temporary));
+        for folder in ["copy-1/entry", "work-2/items"] {
+            let copy = format!("Projects/Scratch/arcforge-501/{session}/{folder}/Itinerary.zip");
+            let path = original.parent().unwrap().join(copy);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::copy(&original, &path).unwrap();
+            assert_eq!(
+                index(&path),
+                Indexed::Nothing(Skipped::Temporary),
+                "{folder}"
+            );
+        }
         for ordinary in [
             format!("/Users/Example/arcforge-shared/{session}/copy-1/notes.zip"),
             "/Users/Example/arcforge-501/session-notes/copy-1/notes.zip".to_owned(),
             format!("/Users/Example/arcforge-501/{session}/copy-of-a-letter.zip"),
+            format!("/Users/Example/arcforge-501/{session}/work-notes/items/notes.zip"),
         ] {
             assert!(!in_temporary_folder(Path::new(&ordinary)), "{ordinary}");
         }

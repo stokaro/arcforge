@@ -262,8 +262,15 @@ func checkSpotlight(_ result: URL) throws {
         return app
     }
     let owner = AXUIElementCreateApplication(process.processIdentifier)
+    func focusedResult() -> AXUIElement? {
+        guard workspace.frontmostApplication?.processIdentifier == process.processIdentifier,
+              let window = attribute(owner, "AXFocusedWindow") as! AXUIElement?,
+              title(window) == result.lastPathComponent else { return nil }
+        return window
+    }
+    let document = try wait("Spotlight opened the wrong archive", focusedResult)
     func rows() -> [AXUIElement] {
-        guard let window = attribute(owner, "AXFocusedWindow") as! AXUIElement?,
+        guard let window = focusedResult(), CFEqual(document, window),
               let table = tree(window).first(where: {
                   ["AXTable", "AXOutline"].contains(role($0))
                       && [title($0), attribute($0, "AXDescription") as? String].contains("Archive contents")
@@ -271,8 +278,8 @@ func checkSpotlight(_ result: URL) throws {
         return tree(table).filter { role($0) == "AXRow" && point($0) != nil }
     }
     func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
-        guard workspace.frontmostApplication?.processIdentifier == process.processIdentifier else {
-            throw Failure("ArcForge lost focus during Spotlight search")
+        guard let window = focusedResult(), CFEqual(document, window) else {
+            throw Failure("The Spotlight document lost focus before the next key")
         }
         for down in [true, false] {
             guard let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down) else {
@@ -303,14 +310,15 @@ func checkSpotlight(_ result: URL) throws {
         return visible.contains { includesText(query, in: $0) }
             && !visible.contains { includesText("notes.txt", in: $0) } ? true : nil
     }
-    guard let document = attribute(owner, "AXFocusedWindow") as! AXUIElement? else {
-        throw Failure("The result window closed before capture")
-    }
     try captureWindow("I19-result", document, process)
     try key(53) // Escape
     _ = try wait("Escape did not restore the original rows", unfiltered)
     try key(13, .maskCommand) // Command-W
-    _ = try wait("The archive did not close") { rows().isEmpty ? true : nil }
+    _ = try wait("The archive did not close") { () -> Bool? in
+        if process.isTerminated { return true }
+        guard let windows = attribute(owner, "AXWindows") as? [AXUIElement] else { return nil }
+        return windows.contains { CFEqual(document, $0) || title($0) == result.lastPathComponent } ? nil : true
+    }
     guard try Data(contentsOf: result) == original else { throw Failure("Search changed the Spotlight result") }
 }
 
