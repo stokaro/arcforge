@@ -222,3 +222,27 @@ integration script and synthetic inputs as above.
   both names are visible and the footer no longer reports a check in
   progress. This run failed to return to Save after pressing Cancel.
   Neither frame demonstrates the final batch or its Finder action.
+
+## Preview, output selection and two open archives
+
+These captures come from the [Apple silicon replay](https://github.com/stokaro/arcforge/actions/runs/52468550913/job/162314407571)
+at [7591e7bce](https://github.com/stokaro/arcforge/commit/7591e7bce1ae208b6b401b9d0824c0512d2d87df).
+Run `scripts/check_macos_full_integration.sh` on a disposable hosted
+Mac with the full direct download. The host used macOS 26.7.3 (25G342)
+in Light at 1×. The tests use the generated ZIPs, images and batch inputs
+from [macos_workspace.py](../../scripts/macos_workspace.py) in a temporary
+directory. The regular screen measured 1024 × 768 points. The larger
+preview run used 1280 × 960 points.
+
+| Route and frame | Observation |
+| --- | --- |
+| `--workspace-light` · [C11](C11.png) | Enter full screen and advance to Blue hour.png. This is the entire display with chrome hidden. Escape twice returned to the original archive frame and row. The viewer controls still occupy two short rows. |
+| `--workspace-extract` · [E08](E08-finder.png) | Show the completed extraction in Finder. The listing region shows three selected outputs and two unselected preexisting items. |
+| `--workspace-batch` · [F24](F24.png) and [Finder](F24-finder.png) | Create four archives, cancel one conflict and resume with Keep Both. The result sheet wraps two paths. The Finder listing region shows both numbered names and the two other outputs selected. |
+| `--workspace-save` · [G25](G25.png) | Rename Alpine lake.png to Blue hour.png. The field retains the proposed name. The inspector still identifies the original. The refusal appears at the bottom of the window. Escape and correction both passed. |
+| `--workspace-nested` · [G12](G12.png) and [G13](G13.png) | Rename README.txt inside Delivery.zip’s child. The full display shows the separate Save panel. The parent then shows the staged replacement. Its status line truncates at this width. The test checked Undo, Redo and both files after saving the parent. |
+| `--workspace-transfer` · [G24](G24.png) | Cut Instructions.txt and switch to Field notes.zip. Both windows and the Documents destination appear on the full display. This run stopped on the next switch to the edited destination. The frame demonstrates the proposed copy only. |
+
+G13 and G25 include the 944 × 628 window and its native chrome. The
+735 × 384 Finder regions exclude the sidebar and toolbar. These frames
+document individual steps. The job failed the G24 switch described above.
