@@ -151,7 +151,7 @@ check_workspace() (
     }])
     and ([.steps[] | select(.ok and (.name | startswith("B12 "))) | .detail] == [{
       archive: "alpine", files: "maps", before_refresh: ["Maps.zip"],
-      after_refresh: ["Maps.zip", "New maps.zip"], restored: "toolbar search"
+      after_refresh: ["Maps.zip", "New maps.zip"], restored: "toolbar search", inspector: "image"
     }])
     and (.frames | index("B26") != null)
     and ([.steps[] | select(.ok and (.name | startswith("B26 "))) | .detail] | length == 1

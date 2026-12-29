@@ -75,6 +75,162 @@ fn macos_only_the_last_view_can_resume_the_selected_entry() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn macos_search_inspects_the_one_selected_record_left_in_the_results() {
+    let fixture = Fixture::new(b"unused.txt");
+    let bytes = stored_zip_entries(&[
+        (b"Alpine lake.txt", b"first"),
+        (b"Blue hour.txt", b"second"),
+        (b"First light.txt", b"third"),
+    ]);
+    fs::write(&fixture.path, &bytes).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::Outline, &context);
+    finish_job(&mut workspace);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.select_row_key(&RowKey::Entry(2), egui::Modifiers::SHIFT, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.selection_count(), 3);
+    assert_eq!(workspace.selected, Some(2));
+    for query in ["a", "alpine"] {
+        workspace.query = query.into();
+        workspace.filter(&context);
+    }
+    finish_job(&mut workspace);
+    assert_eq!(workspace.selected_entries, BTreeSet::from([0]));
+    assert_eq!(workspace.selected, Some(0));
+    assert_eq!(workspace.keyboard_row_key(), Some(RowKey::Entry(0)));
+    assert_eq!(workspace.preview.as_ref().unwrap().preview.entry_id, 0);
+
+    // Clearing the query cannot resurrect the two hidden rows or reload the file.
+    workspace.query.clear();
+    workspace.filter(&context);
+    let ticket = workspace.request;
+    finish_job(&mut workspace);
+    assert_eq!(workspace.request, ticket);
+    assert_eq!(workspace.selected_entries, BTreeSet::from([0]));
+    assert_eq!(workspace.preview.as_ref().unwrap().preview.entry_id, 0);
+    for query in ["blue", "missing", ""] {
+        workspace.query = query.into();
+        workspace.filter(&context);
+        finish_job(&mut workspace);
+        assert_eq!(workspace.selection_count(), 0);
+        assert!(workspace.selected.is_none());
+        assert!(workspace.preview.is_none());
+    }
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_search_keeps_only_the_matching_physical_entry_during_a_preview() {
+    let context = egui::Context::default();
+    let (_fixture, mut workspace) = selected_child(&context);
+    workspace.query = "notes".into();
+    workspace.filter(&context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.selected_entries, BTreeSet::from([1]));
+    assert_eq!(workspace.selected, Some(1));
+    assert_eq!(workspace.preview.as_ref().unwrap().preview.entry_id, 1);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_search_reanchors_shift_to_a_surviving_lead_or_staged_copy() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    for staged in [false, true] {
+        fs::write(
+            &fixture.path,
+            stored_zip_entries(&[
+                (b"A.txt", b"first"),
+                (b"B.txt", b"second"),
+                (b"Z.txt", b"third"),
+                (b"00-Original/Memo.txt", b"copy"),
+            ]),
+        )
+        .unwrap();
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.set_view(ViewMode::Outline, &context);
+        finish_job(&mut workspace);
+        if staged {
+            workspace.copy_items(vec![RowKey::Entry(3)], String::new(), &context);
+            finish_job(&mut workspace);
+        }
+        workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+        finish_job(&mut workspace);
+        workspace.select_row_key(&RowKey::Entry(2), egui::Modifiers::SHIFT, &context);
+        finish_job(&mut workspace);
+        let key = if staged {
+            RowKey::Staged("Memo.txt".into())
+        } else {
+            RowKey::Entry(2)
+        };
+        assert!(workspace.row_selected(&key));
+        for query in [if staged { "Memo" } else { "Z.txt" }, ""] {
+            workspace.query = query.into();
+            workspace.filter(&context);
+            finish_job(&mut workspace);
+            assert_eq!(workspace.selection_count(), 1);
+            assert_eq!(workspace.selection_anchor.as_ref(), Some(&key));
+            assert_eq!(workspace.keyboard_row_key().as_ref(), Some(&key));
+        }
+        let document = workspace.document.as_ref().unwrap();
+        let listed = workspace
+            .rows
+            .iter()
+            .map(|row| row_key(document, *row))
+            .collect::<Vec<_>>();
+        assert!(
+            listed
+                .windows(2)
+                .any(|pair| pair == [RowKey::Entry(1), key.clone()]),
+            "{listed:?}"
+        );
+        workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::SHIFT, &context);
+        finish_job(&mut workspace);
+        assert_eq!(workspace.selection_count(), 2);
+        assert!(workspace.row_selected(&key));
+        assert!(!workspace.row_selected(&RowKey::Entry(0)));
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_search_distinguishes_stored_and_inferred_surviving_folders() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    for explicit in [true, false] {
+        let mut items = vec![
+            (b"Photos/x.txt".as_slice(), b"x".as_slice()),
+            (b"Z.txt", b"z"),
+        ];
+        if explicit {
+            items.push((b"Photos/", b""));
+        }
+        fs::write(&fixture.path, stored_zip_entries(&items)).unwrap();
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.set_view(ViewMode::Outline, &context);
+        finish_job(&mut workspace);
+        let key = RowKey::Folder("Photos/".into());
+        workspace.select_row_key(&key, egui::Modifiers::NONE, &context);
+        assert_eq!(workspace.selected, explicit.then_some(2));
+        workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::SHIFT, &context);
+        finish_job(&mut workspace);
+        assert_eq!(workspace.selection_count(), 2);
+        workspace.query = "Photos".into();
+        workspace.filter(&context);
+        finish_job(&mut workspace);
+        assert_eq!(workspace.selection_count(), 1);
+        assert_eq!(workspace.selected_folder.as_deref(), Some("Photos/"));
+        assert_eq!(workspace.selected, explicit.then_some(2));
+        assert!(workspace.preview.is_none());
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn macos_search_replacing_a_view_drops_its_interrupted_read() {
     let context = egui::Context::default();
     let (_fixture, mut workspace) = selected_child(&context);

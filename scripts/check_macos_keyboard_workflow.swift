@@ -4710,7 +4710,6 @@ func checkSidebarSearch(_ project: URL) throws -> [String: Any] {
         focusPlace() == "toolbar search" && textFromFocus() == "alpine"
             && filteredArchive() && visibleFiles() == expected ? true : nil
     }
-    capture("B12")
     return ["archive": textFromFocus() ?? "", "files": query, "before_refresh": before,
             "after_refresh": visibleFiles(), "restored": focusPlace()]
 }
@@ -5041,7 +5040,12 @@ func checkWorkspace(_ appearance: String) throws {
         try dismissSystemSharing()
     }
     try step("B12 search in Files while the archive is filtered") {
-        try checkSidebarSearch(project)
+        var detail = try checkSidebarSearch(project)
+        let visible = try scene("B12", "Outline")
+        try require(visible["keyboard"] as? String == "toolbar search" && textFromFocus() == "alpine",
+                    "Refreshing the remaining image took the search focus")
+        detail["inspector"] = visible["inspector"]
+        return detail
     }
     let after = try Data(contentsOf: source)
     try require(original == after, "Browsing modified the archive")

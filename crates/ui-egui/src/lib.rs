@@ -877,6 +877,7 @@ struct PendingLayout {
     ticket: Ticket,
     visit: bool,
     preview: Option<(EntryId, egui::Context)>,
+    search: Option<egui::Context>,
 }
 
 pub struct NativeWorkspaceColors {
@@ -5264,6 +5265,9 @@ impl ArchiveWorkspace {
                         self.history.visit(self.folder.clone());
                         self.levels.visited();
                     }
+                    if let Some(context) = change.search {
+                        self.follow_search_selection(&context);
+                    }
                     if let Some((entry, context)) = change.preview
                         && self.selected == Some(entry)
                         && self.selected_entries.contains(&entry)
@@ -6213,13 +6217,20 @@ impl ArchiveWorkspace {
         // Expanding or collapsing an outline branch, or a view change, changes the
         // visible rows, not the selected archive entry or its already checked
         // preview. The selection stays, so the Inspector stays with it (#701); an
-        // entry the new rows hide leaves both when the rows arrive. Search,
-        // navigation and reinterpretation still reset the Inspector. An input
+        // entry the new rows hide leaves both when the rows arrive. Navigation
+        // and reinterpretation still reset the Inspector. An input
         // method's uncommitted candidate is not part of the query.
         let query = self.search_composition.committed(&self.query).to_owned();
-        let same_location = query == self.applied_query
-            && self.folder == self.applied_folder
-            && self.policy == document.snapshot.policy;
+        let same_folder =
+            self.folder == self.applied_folder && self.policy == document.snapshot.policy;
+        let same_location = query == self.applied_query && same_folder;
+        #[cfg(target_os = "macos")]
+        let searching = same_folder
+            && select.is_none()
+            && (query != self.applied_query
+                || self.pending_layout.as_ref().is_some_and(|change| {
+                    self.current == Some(change.ticket) && change.search.is_some()
+                }));
         // Only Staged Changes narrows this location. On the Mac keep
         // the inspector until the worker tells us which rows survived.
         let layout_only = same_location
@@ -6279,6 +6290,8 @@ impl ArchiveWorkspace {
             Some(parent) => (Some(parent), true),
             None => (folder, false),
         };
+        #[cfg(target_os = "macos")]
+        let layout_only = layout_only || searching;
         let keep_column_folder = self.view_mode == ViewMode::Columns
             && self.applied_view_mode == ViewMode::Columns
             && query.is_empty()
@@ -6319,6 +6332,7 @@ impl ArchiveWorkspace {
                 ticket,
                 visit,
                 preview: interrupted,
+                search: searching.then(|| context.clone()),
             });
         }
     }
@@ -8743,6 +8757,38 @@ impl ArchiveWorkspace {
         self.selected_staged = staged;
         if self.selection_count() == 0 {
             self.clear_selection();
+        }
+    }
+
+    /// A search can remove either end of a range. The Inspector and
+    /// Shift selection follow the same remaining row, never a new match.
+    #[cfg(target_os = "macos")]
+    fn follow_search_selection(&mut self, context: &egui::Context) {
+        if self.selection_count() != 1 {
+            return;
+        }
+        self.keyboard_row = None;
+        if let Some(&id) = self.selected_entries.first() {
+            self.selection_anchor = Some(RowKey::Entry(id));
+            if self.selected != Some(id) {
+                self.selected = Some(id);
+                self.preview_selected(context);
+            }
+        } else if let Some(folder) = self.selected_folders.first() {
+            let key = RowKey::Folder(folder.clone());
+            if let Some(document) = &self.document {
+                self.selected = self
+                    .rows
+                    .iter()
+                    .find(|row| row_is(document, **row, &key))
+                    .and_then(|row| row.entry)
+                    .and_then(|index| document.snapshot.entries.get(index))
+                    .map(|entry| entry.id);
+            }
+            self.selected_folder = Some(folder.clone());
+            self.selection_anchor = Some(key);
+        } else {
+            self.selection_anchor = self.selected_staged.first().cloned().map(RowKey::Staged);
         }
     }
 

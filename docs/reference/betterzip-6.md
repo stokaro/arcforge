@@ -1647,6 +1647,22 @@ and values and reserve the width of Name before allowing horizontal
 scrolling. Keep the full date allowance when the sample is incomplete.
 List keeps the extra width for paths. Manual column widths take priority.
 
+### Narrow a selection in Mac search
+
+The [B12 frame on macOS 26](https://github.com/stokaro/arcforge/actions/runs/52584098075/job/162708351015)
+showed Alpine lake.png highlighted, “1 selected” beside the path and
+“Select an item” in the Inspector. The [Mac replay](../verification/macos-workspace.md)
+now compares the selected row, path and image after both searches and
+a refresh. Follow a remaining selected image even if the last row of
+the range disappeared. A search with no remaining selection leaves
+the Inspector on the archive. Keep focus in the search field.
+
+Large List Icons changes the icon and the space between rows. Leave
+the text at the same size. If the last row was visible before the
+change, the footer must still leave room for the entire row afterward.
+The [B26 layout test](../../crates/ui-egui/src/tests/layout.rs) also
+checks the case where the user has scrolled away from the selection.
+
 ### Partition names
 
 In the [first disk captures](https://github.com/stokaro/arcforge/actions/runs/49919187240),

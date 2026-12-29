@@ -404,7 +404,12 @@ the native windows, motion preference and keyboard in both appearances.
   from Files. Tab out, add New maps.zip to Projects and press Refresh
   Folder. Both matching ZIPs must appear while the archive list still
   shows Alpine lake.png without the other images. Command-F must restore
-  the original archive query. Compare B12 with the narrow Finder window.
+  the original archive query. The remaining selected image must still
+  own the path and the Inspector. Compare the nine color patches in
+  B12 with B02 in both appearances. In the [view tests](../../crates/ui-egui/src/tests/views.rs)
+  narrow a range to either end, a staged copy or a folder and clear
+  the query. Shift must start at the surviving selection. A stored
+  folder keeps its entry identity. New matches remain unselected.
   The [AppKit check](../../crates/platform-macos/tests/form_window/menus.rs)
   also resizes the active field beside Refresh. It checks the full,
   short and icon-only states, the editor, query and accessibility label.

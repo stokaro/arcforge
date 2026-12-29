@@ -358,9 +358,18 @@ worker. The layout request keeps the entry ID and the new filter ticket.
 Only a successful reply for that ticket can visit the parent in Columns
 or Icons and restart a bounded preview for a still-selected record.
 Entering Outline opens the selected file's ancestors. Canceling the
-transition preserves the previous Forward destination. A search, a hidden
-selection or a new document discards the retry. Explicit preview requests
-are never replayed automatically.
+transition preserves the previous Forward destination. Searching within
+the same folder and filename policy keeps a visible selection and its
+preview. A newer query can take over an interrupted automatic read only
+for the same physical record. Hiding that record or changing documents
+discards the retry. Explicit preview requests are never replayed
+automatically.
+
+After search narrows a range to one selected row, the Inspector, arrow
+keys and next Shift selection follow that row. A staged copy retains its
+staged key. A stored folder retains its own entry ID as well as its path.
+Clearing search cannot select hidden rows again. A result list with no
+surviving selection opens without an automatic first selection.
 
 On the Mac, the job that builds the rows receives the visibility flag
 with the list order. It drops hidden matches before building the outline

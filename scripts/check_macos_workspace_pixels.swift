@@ -94,7 +94,7 @@ do {
     let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
     var results = [String: [Int]]()
     results["C20"] = try check(root.appendingPathComponent("C20.png"),inspector: true, blue: false, folder: true)
-    for scene in ["B02", "B04", "B05", "B06", "B07", "B02-return", "B26", "C10", "C11"] {
+    for scene in ["B02", "B04", "B05", "B06", "B07", "B02-return", "B12", "B26", "C10", "C11"] {
         results[scene] = try check(root.appendingPathComponent(scene + ".png"),
                                    inspector: scene.hasPrefix("B"), blue: scene == "C11")
     }
