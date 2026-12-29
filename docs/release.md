@@ -325,7 +325,11 @@ copy to Finder but cannot cut or paste into an open ZIP. It must omit New
 Folder and quit from the Dock with the archive unchanged. The separate
 `macos-full-controls` reports require the eight Full buttons, overflow at
 1,050 and 900 points, the unsaved changes prompt, and a move between two
-archives with independently verified bytes after saving.
+archives with independently verified bytes after saving. Each direct check
+has its own temporary directory so that recovery from an earlier editor
+session cannot interrupt the next check. Both processes in the transfer
+check share one directory. All three editions must still list `kept.txt`
+after a refused paste into a TAR, with the original TAR bytes unchanged.
 
 In a run with `sign_macos`, as for a version tag, the native legs package the
 full variant and sign it. The free edition is not part of that run.

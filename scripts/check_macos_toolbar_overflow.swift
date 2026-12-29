@@ -290,7 +290,13 @@ func start() throws {
     process = Process()
     process.executableURL = app.appendingPathComponent("Contents/MacOS/arcforge")
     process.arguments = [archive.path]
-    process.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": home.path, "TMPDIR": home.path + "/"]) { $1 }
+    // Recovery belongs to the system temporary directory, independent
+    // of preferences. Do not inherit a session from the editor replay.
+    let temporary = output.appendingPathComponent("temporary-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: false)
+    process.environment = environment.merging([
+        "ARCFORGE_PORTABLE_HOME": home.path, "TMPDIR": temporary.path + "/",
+    ]) { $1 }
     process.standardOutput = FileHandle.nullDevice
     process.standardError = FileHandle.nullDevice
     try process.run()
@@ -325,9 +331,14 @@ func quit() {
         RunLoop.current.run(until: Date().addingTimeInterval(0.1))
     }
     if process.isRunning {
+        let windows = (attribute(arcforge, "AXWindows") as? [AXUIElement] ?? []).map { root in
+            let sheets = attribute(root, "AXSheets") as? [AXUIElement] ?? []
+            let buttons = sheets.flatMap(descendants).filter { role($0) == "AXButton" }.map(name)
+            return "\(name(root)) (\(sheets.count) sheets, \(buttons))"
+        }
         process.terminate()
         process.waitUntilExit()
-        failures.append("ArcForge did not quit")
+        failures.append("ArcForge did not quit. Open windows: \(windows)")
     }
 }
 
