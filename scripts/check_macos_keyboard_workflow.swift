@@ -2393,15 +2393,10 @@ func checkWorkspaceListing() throws {
             menuItems(of: menuItems(of: menuBarItem("Archive")).first { text($0, "AXTitle") == "Export Listing" })
         }
         try key(Key.escape, name: "Escape (dismiss)")
-        let afterEscape = try awaitState("Escape left the format menu active or started an export") {
-            guard sheets().isEmpty, isSelected("Plums") else { return nil as String? }
-            if highlighted(menuBarItems()) == nil && archiveHasKeyboard() { return "document" }
-            if highlighted(scopes()) == "Selection",
-               let scope = scopes().first(where: { text($0, "AXTitle") == "Selection" }),
-               highlighted(menuItems(of: scope)) == nil { return "scope" }
-            return nil
+        let afterEscape = try awaitState("Escape did not dismiss all menus and return to the staged folder") {
+            sheets().isEmpty && highlighted(menuBarItems()) == nil &&
+                archiveHasKeyboard() && isSelected("Plums") ? "document" : nil
         }
-        try closeMenus()
         try listingMenu("Selection", "CSV")
         try key(Key.left, name: "Left (return to Selection)")
         _ = try awaitState("Left did not leave Selection highlighted") {

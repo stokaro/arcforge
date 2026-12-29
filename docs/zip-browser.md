@@ -3594,6 +3594,10 @@ The dependency remains pinned to `zip = 9.10.1`. The adapter isolates `zip::unst
 The CP437 table in `crates/core/src/archive/names.rs` is adapted from [`src/cp437.rs`](https://github.com/zip-rs/zip2/blob/37a9a8156893c7bce8ac3bf5c3c7cf264f7242ba/src/cp437.rs), zip-rs/zip2 commit `37a9a8156893c7bce8ac3bf5c3c7cf264f7242ba`, recorded in the published 9.8.2 crate. High-byte match arms become a 128-character lookup table; ASCII bytes retain direct values. Copyright (c) 2014 Mathijs van de Nes, MIT. The complete unchanged notice is in [licenses/zip-rs-MIT.txt](../licenses/zip-rs-MIT.txt). No BetterZip/OpenZip application source or artwork is imported.
 # Metadata properties and listing export
 
+On macOS, in **Archive → Export Listing**, press Left in the format menu
+to return to the list of scopes. Escape closes the entire menu and returns
+to the document with the current selection and staged edits intact.
+
 `info` now exposes the shared current-document/selection property projection,
 including actual provider capabilities and explicit unknown fields. The desktop
 inspector and **Archive → Export Listing…** use the same model. The CLI

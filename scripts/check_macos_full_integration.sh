@@ -318,7 +318,7 @@ check_listing() (
   jq -e --arg sha "$PACKAGE_COMMIT" '
     .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
     and .steps[0].detail.collapsed == true and .steps[0].detail.staged == "Plums"
-    and (.steps[0].detail.after_escape == "document" or .steps[0].detail.after_escape == "scope")
+    and .steps[0].detail.after_escape == "document"
     and .steps[0].detail.after_left == "Selection" and .steps[0].detail.after_up == "Current View"
     and [.steps[1:][].detail.file] == [
       "Field list selection listing.csv", "Field list current view listing.txt",

@@ -391,11 +391,11 @@ the native windows, motion preference and keyboard in both appearances.
   payloads and both original files. The [Mac tests](../../crates/ui-egui/src/tests.rs)
   also check the fields to remove, the choice on reopening and Reset.
 - H14 uses `--workspace-listing` to rename a collapsed folder and open the
-  three menu levels by keyboard. Record whether Escape returns to the
-  document or the scope menu. Neither may change the selection or start
-  an export. On macOS 15 and 26 the native menu closed completely, leaving
-  the design's single-level Escape behavior unverified. Test Left separately.
-  It must return to Selection. Up must then move to Current View.
+  three menu levels by keyboard. Follow the approved native macOS behavior
+  for H14. Escape closes all menus and returns to the document with the
+  renamed folder still selected. Reopen the format menu and press Left to
+  return one level to Selection. Up must then move to Current View.
+  Neither dismissal may start an export.
   The Save panel must describe the scope, count and staged names for each
   export. Read back the selection and archive CSV files and the current
   view text file independently. The selected folder contributes two records
