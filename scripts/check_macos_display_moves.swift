@@ -7,7 +7,7 @@
 //
 //     xcrun swift scripts/check_macos_display_moves.swift APP OUTPUT [--workspace]
 //
-// --workspace also checks M14 and M15 in a fresh disposable guest.
+// --workspace also checks M07, M14 and M15 in a fresh disposable guest.
 // Compile set_hosted_macos_reduce_motion.swift as ./motion for that run.
 //
 // Runs only in a virtual Mac with Accessibility, synthetic event and screen
@@ -687,6 +687,75 @@ func workspaceDisplays(_ window: AXUIElement, original: [String: Any]) throws {
     try setLargeIcons(false)
     _ = try selected(report1, preview: "Entry 1", pitch: 20)
     restoreIcons = false
+
+    stage = "M07 long names in a compact workspace"
+    guard let wide = bounds(window) else { throw Failure("No document bounds before M07") }
+    func resize(_ width: CGFloat) throws {
+        guard let frame = bounds(window) else { throw Failure("No document bounds during M07") }
+        // The real pointer drag in step 6 deliberately tests interactive
+        // resizing. Here a few points of pointer hysteresis change the
+        // elision width, so request the same exact geometry every time.
+        var size = CGSize(width: width, height: frame.height)
+        guard let dimensions = AXValueCreate(.cgSize, &size),
+              AXUIElementSetAttributeValue(window, "AXSize" as CFString, dimensions) == .success else {
+            throw Failure("AppKit rejected the M07 size")
+        }
+        _ = try awaitState("M07 window width \(width)") {
+            guard let actual = bounds(window) else { return nil as CGRect? }
+            return abs(actual.width - width) <= 0.5 ? actual : nil
+        }
+        pause(0.5)
+    }
+    try resize(900)
+    // At 200% UI zoom the native 900-point window has 450 layout points.
+    // The automatic layout can squeeze Files below its ordinary drag stop.
+    for _ in 0..<10 { try key(24, .maskCommand) } // Command-=
+    pause(0.7)
+    let compact = layoutPoints(window)
+    let beforeHover = try capture(window, "M07-compact")
+    _ = try selected(report1, preview: "Entry 1", pitch: 40)
+    guard let width = compact["files_width"] as? Double, width > 0, width / 2 < 100,
+          let list = contentsList().flatMap(bounds),
+          let row = archiveRows().first(where: { label($0) == report1 }),
+          let rect = bounds(row), let help = text(row, "AXHelp"), help.contains(report1) else {
+        throw Failure("M07 missing narrow Files, full selected name or accessible path")
+    }
+    let target = CGPoint(x: list.minX + 130, y: rect.midY)
+    try require(list.contains(target) && rect.contains(target), "M07 missing visible name cell")
+    mouse(.mouseMoved, target)
+    pause(1.2)
+    let hovered = try capture(window, "M07-hover")
+    guard let a = load(output.appendingPathComponent("M07-compact.png")),
+          let b = load(output.appendingPathComponent("M07-hover.png")) else {
+        throw Failure("M07 could not inspect the hover state")
+    }
+    // Measure the strip immediately below the pointer. A change to the
+    // highlighted row or title bar alone must not count as a tooltip.
+    guard let frame = bounds(window), a.width == b.width, a.height == b.height,
+          abs(frame.width - CGFloat(a.width)) < 1 else { throw Failure("M07 expected matching 1× captures") }
+    let x = Int(target.x - frame.minX), y = Int(rect.maxY - frame.minY)
+    let columns = max(0, x - 100)..<min(a.width, x + 550)
+    let lines = max(0, y + 1)..<min(a.height, y + 100)
+    var changed = 0, wideLines = 0
+    for line in lines {
+        let count = columns.filter { col in
+            let i = line * a.width + col
+            return abs(Int(a.luma[i]) - Int(b.luma[i])) > 8
+        }.count
+        changed += count
+        if count >= 160 { wideLines += 1 }
+    }
+    try require(wideLines >= 8, "M07 no visible tooltip below the name (\(changed) changed pixels)")
+    mouse(.mouseMoved, CGPoint(x: wide.minX + 5, y: wide.midY))
+    try key(Key.down)
+    let next = try selected(report2, preview: "Entry 2", pitch: 40)
+    try key(Key.up)
+    _ = try selected(report1, preview: "Entry 1", pitch: 40)
+    try key(29, .maskCommand) // Command-0
+    try resize(wide.width)
+    _ = try selected(report1, preview: "Entry 1", pitch: 20)
+    record(stage, ["layout": compact, "files_layout_points": width / 2, "help": help,
+                   "before": beforeHover, "hovered": hovered, "changed_pixels": changed, "next": next])
 }
 
 do {

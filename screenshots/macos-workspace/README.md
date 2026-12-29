@@ -27,6 +27,25 @@ row pitch while the original selection, preview and ZIP bytes stayed
 intact. The narrower toolbar shows More. The separate VoiceOver runs on
 26 stopped before Appearance in the longer View menu on this revision.
 
+## M07 on macOS 27
+
+[Hover on the first report](M07-hover.png) shows the whole 900 × 800
+window in Light at 1× with 200% UI zoom. The Full debug executable from
+`33671a356982c70d7ac18e10184a3739c7552455` ran in the same kind of
+temporary bundle and VM as M14 below. Run the [two-screen replay](../../scripts/check_macos_display_moves.swift)
+with `--workspace` and the M15 ZIP. After restoring normal icons it
+sets the window width and presses Command-= ten times on the 1× screen.
+
+Files had 60.75 layout points. Disclosure arrows remained without the
+decorative icons or counts. The status path kept the last component.
+The first two rows both read “Report …me.txt”. The tooltip and accessible
+help gave the full path of Report number 1. Down switched the Inspector
+to Entry 2 and Up restored Entry 1. The preview button remained visible.
+The [layout test](../../crates/ui-egui/src/tests/layout.rs) also checks
+the two distinct tooltip strings over identical abbreviated labels.
+All fourteen steps passed, including returning to normal zoom and moving
+the window back to 2×.
+
 ## M14 on macOS 27
 
 [The first report with Increase Contrast and Reduce Transparency](M14-contrast.png)
