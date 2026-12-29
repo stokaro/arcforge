@@ -56,10 +56,18 @@ final class Scene {
     }
 
     func ownedWindow() -> (CGWindowID, CGRect)? {
+        // The bundled app can own additional layer-zero surfaces. Identify
+        // the one main window through both Accessibility and WindowServer.
+        guard let main = attribute(ax, "AXMainWindow"), CFGetTypeID(main) == AXUIElementGetTypeID(),
+              let expected = bounds(main as! AXUIElement),
+              (attribute(main as! AXUIElement, "AXSheets") as? [AXUIElement] ?? []).isEmpty else { return nil }
         let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]] ?? []
         let only = all.filter {
-            ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == app.processIdentifier
+            guard let geometry = $0[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: geometry) else { return false }
+            return rect.integral == expected.integral
+                && ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == app.processIdentifier
                 && ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
                 && (($0[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 0) >= 0.99
         }
@@ -73,8 +81,12 @@ final class Scene {
     func prepare() throws {
         let deadline = Date().addingTimeInterval(10)
         while Date() < deadline && app.isRunning {
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier {
+                _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate()
+            }
             if let candidate = attribute(ax, "AXMainWindow"), CFGetTypeID(candidate) == AXUIElementGetTypeID(),
-               let (_, rect) = ownedWindow(), rect.width >= 900, rect.height >= 440 {
+               let (_, rect) = ownedWindow(), rect.width >= 900, rect.height >= 440,
+               (attribute(candidate as! AXUIElement, "AXTitle") as? String)?.contains("marquee-demo.zip") == true {
                 window = (candidate as! AXUIElement)
                 break
             }

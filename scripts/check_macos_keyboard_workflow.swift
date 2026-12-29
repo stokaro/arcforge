@@ -188,7 +188,7 @@ let original = fixtures.appendingPathComponent(archiveName)
 let saved = fixtures.appendingPathComponent(savedName)
 let destination = fixtures.appendingPathComponent("Extracted", isDirectory: true)
 let preferences = output.appendingPathComponent("settings", isDirectory: true)
-let display = CGDisplayBounds(CGMainDisplayID())
+var display = CGDisplayBounds(CGMainDisplayID())
 var application = Process()
 
 var report: [String: Any] = [
@@ -336,6 +336,8 @@ func archiveWindow() -> AXUIElement? {
     if let known = knownArchiveWindow, windows.contains(where: { CFEqual($0, known) }) { return known }
     knownArchiveWindow = windows.first { window in
         guard let toolbar = children(window).first(where: { text($0, "AXRole") == "AXToolbar" }) else { return false }
+        // Extract can be in AppKit's overflow menu at the compact width.
+        if auditTool.hasPrefix("--workspace-") && text(window, "AXTitle") == "Field notes.zip" { return true }
         return descendants(toolbar).contains { label($0) == "Extract" }
     }
     return knownArchiveWindow
@@ -1259,9 +1261,27 @@ func checkWorkspace(_ appearance: String) throws {
     let source = fixtures.appendingPathComponent("Field notes.zip")
     let original = try Data(contentsOf: source)
     let name = "Alpine lake.png"
-    let width = min(Int(display.width) - 48, appearance == "dark" ? 800 : 1092)
-    let height = min(Int(display.height) - 116, 666)
-    let settings = #"{"appearance":"\#(appearance)","window":{"width":\#(width),"height":\#(height)}}"#
+    // AppKit restores its own frame. Restoring settings.json cannot size
+    // the Mac window, and the hosted Mac can start at 1024 x 768 points.
+    if appearance == "light" && display.width < 1180 {
+        let screen = CGMainDisplayID()
+        let modes = CGDisplayCopyAllDisplayModes(screen, nil) as? [CGDisplayMode] ?? []
+        let wide = modes.filter { $0.isUsableForDesktopGUI() && $0.width >= 1280 && $0.height >= 800 }
+        if let mode = wide.min(by: { $0.width < $1.width }) {
+            var configuration: CGDisplayConfigRef?
+            try require(CGBeginDisplayConfiguration(&configuration) == .success
+                && CGConfigureDisplayWithDisplayMode(configuration, screen, mode, nil) == .success
+                && CGCompleteDisplayConfiguration(configuration, .forAppOnly) == .success,
+                "Could not set a temporary wide display mode")
+            display = try awaitState("The temporary display mode did not settle") {
+                let area = CGDisplayBounds(screen)
+                return area.width >= 1280 && area.height >= 800 ? area : nil
+            }
+        }
+    }
+    report["display_points"] = [display.width, display.height]
+    report["backing_scale"] = NSScreen.main?.backingScaleFactor ?? 1
+    let settings = #"{"appearance":"\#(appearance)"}"#
     try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
     try Data(settings.utf8).write(to: preferences.appendingPathComponent("settings.json"))
     report["input"] = "Quartz keyboard events. View can use AXPress if Control-F2 also fails in TextEdit."
@@ -1291,7 +1311,10 @@ func checkWorkspace(_ appearance: String) throws {
             }) else { return nil }
         } else {
             role = "AXRow"
-            let expected = count == 1 ? [name] : [name, "Blue hour.png", "First light.png"]
+            // List shows complete paths. The Outline and Flat List use
+            // the leaf name. Match the precise label of the active view.
+            let first = mode == "List" ? "Illustrations/\(name)" : name
+            let expected = count == 1 ? [first] : [first, "Blue hour.png", "First light.png"]
             guard expected.allSatisfy(isSelected) else { return nil }
         }
         let controls = appKitControls()
@@ -1334,6 +1357,20 @@ func checkWorkspace(_ appearance: String) throws {
     }
 
     try start(source, showing: ["README.txt"])
+    guard let document = archiveWindow() else { throw Failure("Field notes has no document window") }
+    var size = CGSize(width: appearance == "dark" ? 900 : 1092, height: appearance == "dark" ? 580 : 666)
+    var origin = CGPoint(x: floor(display.midX - size.width / 2), y: floor(display.midY - size.height / 2))
+    guard display.width >= size.width, display.height >= size.height,
+          let dimensions = AXValueCreate(.cgSize, &size), let position = AXValueCreate(.cgPoint, &origin),
+          AXUIElementSetAttributeValue(document, "AXSize" as CFString, dimensions) == .success,
+          AXUIElementSetAttributeValue(document, "AXPosition" as CFString, position) == .success else {
+        throw Failure("Could not place the requested workspace size on this display")
+    }
+    _ = try awaitState("The requested AppKit frame did not settle") {
+        guard let frame = bounds(document), frame.size == size, display.contains(frame) else { return nil as Bool? }
+        return true
+    }
+    report["window_points"] = [size.width, size.height]
     try step("B02 disclose Illustrations and select its first image") {
         for _ in 0..<8 where !isSelected("Illustrations") {
             try key(Key.down, name: "Down")
@@ -1473,6 +1510,12 @@ if auditTool == "--workspace-light" || auditTool == "--workspace-dark" {
         if appElement != nil {
             report["observed_rows"] = rowOrder()
             report["observed_window"] = appKitControls()
+            report["observed_sheets"] = sheets().map { buttons($0) }
+            if let window = archiveWindow() {
+                report["observed_selection"] = descendants(window).filter {
+                    text($0, "AXSelected") == "true" || label($0) == "Alpine lake.png"
+                }.prefix(10).map { describe($0) }
+            }
             capture("workspace-failure")
         }
     }
@@ -2161,6 +2204,10 @@ func start(_ archive: URL, showing names: [String]) throws {
     try application.run()
     appElement = AXUIElementCreateApplication(application.processIdentifier)
     AXUIElementSetMessagingTimeout(appElement, 0.8)
+    // A cold direct launch can leave an inactive Untitled window until
+    // activation. Wait for the toolbar before asking for the document.
+    _ = try awaitState("ArcForge did not create its archive window", timeout: 30) { archiveWindow() }
+    _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
     _ = try awaitState("ArcForge did not list \(archive.lastPathComponent)", timeout: 30) {
         names.allSatisfy(shown) ? true : nil
     }
