@@ -237,7 +237,9 @@ enum Instance {
             let process = Process()
             process.executableURL = app.appendingPathComponent("Contents/MacOS/arcforge")
             process.arguments = [archive.path]
-            process.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { $1 }
+            process.environment = environment.merging([
+                "ARCFORGE_PORTABLE_HOME": home.path, "TMPDIR": temporaryFolder.path + "/",
+            ]) { $1 }
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
             try process.run()
@@ -286,6 +288,16 @@ final class Window {
         AXUIElementSetMessagingTimeout(element, 5)
         windows.append(self)
         do {
+            if storeEdition {
+                // Launch Services can first expose an inactive Untitled
+                // window. Give that process focus before testing the open.
+                _ = try awaitState("ArcForge did not create its document window", timeout: 60) {
+                    (attribute(element, "AXWindows") as? [AXUIElement] ?? []).first {
+                        attribute($0, "AXSubrole") as? String == "AXStandardWindow"
+                    }
+                }
+                try activate()
+            }
             _ = try awaitState("the window of \(archive.lastPathComponent) did not open") { window() }
             // The archive title can precede StoreKit's verified entitlement.
             // Send Cut or Paste only when Add is available in this ZIP.
@@ -337,6 +349,20 @@ final class Window {
         if let edited = attribute(window, "AXEdited") as? NSNumber { return edited.boolValue }
         if name(window).hasSuffix(" – Edited") { return true }
         return descendants(window).contains { name($0) == "Save" && enabled($0) }
+    }
+
+    func showsMember(_ member: String) -> Bool {
+        guard let root = window(), name(root) == archive.lastPathComponent else { return false }
+        return descendants(root).contains {
+            guard role($0) == "AXRow" else { return false }
+            // AppKit and the embedded outline can put the filename on
+            // the row, the first cell, or a static text inside the cell.
+            return descendants($0).contains { part in
+                guard ["AXRow", "AXCell", "AXStaticText"].contains(role(part)) else { return false }
+                let values = [name(part), attribute(part, "AXValue") as? String ?? ""]
+                return values.contains { $0 == member || $0.hasPrefix(member + ", ") }
+            }
+        }
     }
 
     /// Free has no Save button. Check the original window and file too.
@@ -408,13 +434,12 @@ final class Window {
     }
 }
 
-/// A window that had to be stopped leaves its temporary session, and the
-/// next ArcForge would offer to delete it before anything else. Only this
-/// check's ArcForge processes run on the runner, so with none left the
-/// sessions are theirs.
+/// The two direct processes must see the same sessions for the move.
+/// Keep them separate from every other check on this desktop.
 let temporaryFolder = storeEdition
     ? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Containers/com.stokaro.arcforge/Data/tmp")
-    : URL(fileURLWithPath: NSTemporaryDirectory())
+    : output.appendingPathComponent("temporary", isDirectory: true)
+if !storeEdition { try fileManager.createDirectory(at: temporaryFolder, withIntermediateDirectories: false) }
 let temporaryRoot = temporaryFolder.appendingPathComponent("arcforge-\(getuid())")
 
 /// What the sessions in the temporary root hold, two levels down.
@@ -522,11 +547,8 @@ func step(_ title: String, _ body: () throws -> [String: Any]) {
 let running = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle(url: app)?.bundleIdentifier ?? "")
 try expect(!running.contains { !storeEdition || $0.bundleURL?.resolvingSymlinksInPath().path == app.resolvingSymlinksInPath().path },
            "Another ArcForge is running. This check needs the desktop to itself.")
-let staleSessions = try sessionContents().filter { !$0.contains("/") }
-if storeEdition {
-    try expect(!staleSessions.contains { $0.hasPrefix("session-") }, "The Store replay needs a clean container")
-}
-forgetLeftovers()
+let staleSessions = try sessionContents().filter { $0.hasPrefix("session-") && !$0.contains("/") }
+try expect(staleSessions.isEmpty, "The replay needs a clean temporary directory")
 
 step(moves ? "Finder copies a file and ArcForge pastes it as Add" : "Free refuses a Finder paste into a ZIP") {
     let before = try Data(contentsOf: target)
@@ -668,14 +690,20 @@ step("An archive that cannot be changed refuses the paste") {
     let window = try Window(locked)
     defer { window.quit() }
     try window.activate()
+    _ = try awaitState("Locked.tar did not list kept.txt before Paste") {
+        window.showsMember("kept.txt") ? true : nil
+    }
     NSPasteboard.general.clearContents()
-    NSPasteboard.general.writeObjects([outside as NSURL])
+    try require(NSPasteboard.general.writeObjects([outside as NSURL]), "Could not put Outside.txt on the pasteboard")
     key(keyV, .maskCommand)
     pause(2)
-    try require(window.sheet() == nil && !window.staged(), "the TAR took the paste")
+    try require(window.process.isRunning &&
+                NSWorkspace.shared.frontmostApplication?.processIdentifier == window.process.processIdentifier &&
+                window.showsMember("kept.txt") && !window.showsMember("Outside.txt") &&
+                window.sheet() == nil && !window.staged(), "the TAR changed or lost its window after Paste")
     try require(digest(locked) == original, "Locked.tar changed")
     frame("tar-refuses-paste")
-    return [:]
+    return ["verified_unchanged_member": "kept.txt"]
 }
 
 step(moves ? "Quit from outside asks about a minimized window's changes" : "Free quits after refusing Paste") {

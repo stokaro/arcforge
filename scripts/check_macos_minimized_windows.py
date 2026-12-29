@@ -62,6 +62,8 @@ class ArcForge:
         self.app, self.directory = app, directory
         self.home = directory / "home"
         self.home.mkdir()
+        self.temporary = directory / "temporary"
+        self.temporary.mkdir()
         self.tool = directory / "use_macos_app"
         subprocess.run(["swiftc", HERE / "use_macos_app.swift", "-o", self.tool], check=True)
         self.pid = None
@@ -75,7 +77,8 @@ class ArcForge:
         for archive in archives:
             subprocess.run([
                 "open", "-a", self.app, "--stdout", log, "--stderr", log,
-                "--env", f"ARCFORGE_PORTABLE_HOME={self.home}", archive,
+                "--env", f"ARCFORGE_PORTABLE_HOME={self.home}",
+                "--env", f"TMPDIR={self.temporary}/", archive,
             ], check=True)
             self.pid = eventually("ArcForge did not start", self.running)[0]
             eventually(f"{archive.name} did not open", lambda: self.window(archive.name))
