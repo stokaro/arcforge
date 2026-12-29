@@ -2061,13 +2061,20 @@ impl ShellTarget {
             NSToolbarItemGroup::alloc(self.mtm()),
             &NSString::from_str(identifier),
         );
-        group.setLabel(&NSString::from_str(label));
-        group.setPaletteLabel(&NSString::from_str(label));
         let offered: Vec<_> = items
             .iter()
             .filter(|item| !self.ivars().left_out.borrow().contains(&item.tag()))
             .cloned()
             .collect();
+        // AppKit presents the group label as the name of a lone button.
+        // Keep the customization identifier across edition changes, but
+        // name the action that remains (View in the read-only edition).
+        let label = match offered.as_slice() {
+            [only] if identifier == EDIT_GROUP => only.label(),
+            _ => NSString::from_str(label),
+        };
+        group.setLabel(&label);
+        group.setPaletteLabel(&label);
         group.setSubitems(&NSArray::from_retained_slice(&offered));
         group.setControlRepresentation(NSToolbarItemGroupControlRepresentation::Expanded);
         group.setAutovalidates(false);
@@ -2783,7 +2790,7 @@ pub(crate) fn toolbar_items(edition: Edition<'_>) -> Result<Vec<(String, Vec<Str
                 }
             }
         }
-        found.push((identifier, titles));
+        found.push((item.label().to_string(), titles));
     }
     Ok(found)
 }

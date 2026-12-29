@@ -319,7 +319,9 @@ for the variant with the cfg of the free one. The job runs on main and on
 pull requests labeled `ci-screenshots`. Only the evidence is uploaded.
 
 The direct desktop checks read the variant from the bundle. Free has four
-archive and file buttons. Check each whole group that leaves the toolbar
+archive and file buttons. Its single file action must be named View in
+the toolbar and customization palette. Full keeps the Files group.
+Check each whole group that leaves the toolbar
 against the More menu, including its enabled states. Check that Free can
 copy to Finder but cannot cut or paste into an open ZIP. It must omit New
 Folder and quit from the Dock with the archive unchanged. The separate

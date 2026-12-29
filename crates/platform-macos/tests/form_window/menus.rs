@@ -272,6 +272,22 @@ fn left_out_buttons(_: MainThreadMarker) {
         has(&full, &["Add", "View", "Delete", "New Folder"]),
         "{full:?}"
     );
+    // AppKit uses the group label for the only remaining button.
+    let free = toolbar_items(Edition {
+        offers: &|command| {
+            !matches!(
+                command,
+                Command::Save | Command::AddFiles | Command::DeleteSelected | Command::NewFolder
+            )
+        },
+        ..Edition::default()
+    })
+    .unwrap();
+    assert!(
+        free.iter()
+            .any(|(label, items)| label == "View" && items == &["View"]),
+        "{free:?}"
+    );
     let reading = buttons(&|command| {
         !matches!(
             command,

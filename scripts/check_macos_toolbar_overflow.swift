@@ -89,7 +89,7 @@ struct ToolbarLayout {
     let free: Bool
     static let full = [("Archive", ["Extract", "Save", "Test", "Move"]), ("Files", ["Add", "View", "Delete", "New Folder"])]
     var groups: [(String, [String])] {
-        free ? [("Archive", ["Extract", "Test", "Move"]), ("Files", ["View"])] : Self.full
+        free ? [("Archive", ["Extract", "Test", "Move"]), ("View", ["View"])] : Self.full
     }
 
     func hidden(at width: CGFloat, visible: Set<String>) throws -> [(String, [String])] {
@@ -342,6 +342,16 @@ func quit() {
 
 func checkMenu() throws {
     try resize(1180)
+    if let current = window(), let frame = bounds(current) {
+        let shot = Process()
+        shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        let area = [frame.minX, frame.minY, frame.width, 90].map { String(Int($0)) }.joined(separator: ",")
+        shot.arguments = ["-x", "-R" + area, output.appendingPathComponent("wide-toolbar.png").path]
+        try shot.run()
+        shot.waitUntilExit()
+        try require(shot.terminationStatus == 0, "Could not capture the toolbar")
+    }
+    steps.append(["wide_controls": toolbar().map { "\(role($0)) \(name($0))" }])
     let all = try awaitState("the toolbar does not have every button at 1180 points") { () -> [String: Bool]? in
         let now = buttons()
         return Set(now.keys) == Set(layout.groups.flatMap(\.1)) && now["Extract"] == true ? now : nil
@@ -363,7 +373,11 @@ func checkMenu() throws {
         var found: [String: [String: Bool]] = [:]
         for item in elements(menu) {
             let parts = elements(item).first.map(elements) ?? []
-            found[name(item)] = Dictionary(parts.map { (name($0), enabled($0)) }, uniquingKeysWith: { $0 && $1 })
+            if layout.free && name(item) == "View" && parts.isEmpty {
+                found["View"] = ["View": enabled(item)]
+            } else {
+                found[name(item)] = Dictionary(parts.map { (name($0), enabled($0)) }, uniquingKeysWith: { $0 && $1 })
+            }
         }
         try closeMenu()
         let expected = Dictionary(uniqueKeysWithValues: hidden.map { group in
