@@ -168,6 +168,9 @@ jobs:
       - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Review, cancel and write on the isolated desktop
         run: ./scripts/run_windows_native_desktop.ps1 -Check FieldNotes -Output "$env:RUNNER_TEMP/field-notes"
+      - name: Check selection, pane transitions and Open by Path on the Windows 11 desktop
+        if: always() && !cancelled() && inputs.windows11_only && !inputs.accessibility
+        run: ./scripts/run_windows_native_desktop.ps1 -Check Marquee -Output "$env:RUNNER_TEMP/field-notes/selection"
       - name: Follow the keyboard workflow with Windows 11 Narrator in contrast mode
         if: inputs.windows11_only && inputs.accessibility
         env:

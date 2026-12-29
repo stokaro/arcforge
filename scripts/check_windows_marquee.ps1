@@ -565,11 +565,20 @@ public sealed class ArcForgeMarquee
             if (width != previous)
             {
                 if (closing ? width < end || width > previous : width > end || width < previous)
-                    throw new InvalidOperationException($"The divider reversed or passed its endpoint during {label}: {previous} to {width}, target {end}.");
+                {
+                    SaveStrip(pixels, label + "-reversal");
+                    SaveStrip(last, label + "-immediate-repeat");
+                    Capture(label + "-unexpected");
+                    throw new InvalidOperationException($"The divider reversed or passed its endpoint during {label}: {previous} to {width} at {now} ms, target {end}. Samples: {string.Join("; ", transition.Samples.ConvertAll(s => $"{s[0]} ms = {s[1]} px"))}.");
+                }
                 transition.Samples.Add(new[] { now, width });
                 previous = width;
                 if (width == end && endpoint < 0)
+                {
                     endpoint = now;
+                    if (needsIntermediateFrame)
+                        SaveStrip(pixels, label + "-endpoint");
+                }
                 else if (width != start && width != end)
                 {
                     intermediate++;
