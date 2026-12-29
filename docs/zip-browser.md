@@ -3294,8 +3294,14 @@ before it writes, open its question the same way. Cancel leaves it waiting.
 A correct password resumes the same operation. The password stays in the
 original archive session. Some formats check a password during decoding. If
 7z asks for a password here, ArcForge checks a member or compression block
-before it resumes writing. That check needs a recorded checksum. If an
-extraction has already created output, its report lists what was retained.
+before it resumes writing. That check needs a recorded checksum.
+On Mac, Review can try the Keychain password for the original 7z file.
+If that password fails, enter another one or cancel to keep the job
+waiting. Remember starts unchecked in Activity. Only checking it and
+verifying the new password can replace the saved one. A locked Keychain
+still allows one-time entry. Nested archives, sets of volumes and formats
+that cannot verify the password at this stage use session passwords only.
+If an extraction has already created output, its report lists what was retained.
 Closing the workspace or quitting stops its running jobs and waits for them
 to finish.
 

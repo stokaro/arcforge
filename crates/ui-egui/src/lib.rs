@@ -8480,6 +8480,8 @@ impl ArchiveWorkspace {
         };
         let label = nested::chain_label(&document.snapshot);
         let operation = operations::Operation::Extract {
+            #[cfg(target_os = "macos")]
+            keychain: operations::ExtractionKeychain::new(self),
             label: label.clone(),
             request: Box::new(request),
             check,

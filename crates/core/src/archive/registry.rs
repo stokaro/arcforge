@@ -814,6 +814,13 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         ))
     }
 
+    /// Does successful extraction unlock prove this exact candidate before
+    /// any output? A tentative session password does not provide that proof.
+    #[cfg(target_os = "macos")]
+    fn verifies_extraction_password(&self) -> bool {
+        false
+    }
+
     /// Accept a password before a previously suspended extraction tries to
     /// write again. Providers with no password check value can test it with
     /// a read in isolation before putting it in the document session.
@@ -2620,6 +2627,13 @@ impl ArchiveSnapshot {
         cancel.check()?;
         self.session
             .unlock_for_extraction(password, entry, limits, cancel)
+    }
+
+    /// Whether a successful `unlock_for_extraction` proves the supplied
+    /// password without needing a later read from the shared session.
+    #[cfg(target_os = "macos")]
+    pub fn verifies_extraction_password(&self) -> bool {
+        self.session.verifies_extraction_password()
     }
 
     /// What the document's session knows about its password.

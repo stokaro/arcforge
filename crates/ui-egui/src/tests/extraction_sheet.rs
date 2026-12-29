@@ -10,6 +10,8 @@ use super::*;
 
 pub(super) mod mac_metadata;
 #[cfg(target_os = "macos")]
+mod macos_passwords;
+#[cfg(target_os = "macos")]
 mod macos_workspace;
 mod memory;
 
@@ -1544,6 +1546,11 @@ fn a_background_extraction_that_needs_its_password_waits_for_the_original_archiv
 
 #[test]
 fn a_background_7z_extraction_rejects_a_wrong_password_before_opening_outputs() {
+    let (fixture, payload) = encrypted_7z();
+    background_extraction_password(&fixture, |_| payload.to_vec());
+}
+
+fn encrypted_7z() -> (Fixture, &'static [u8]) {
     use super::archive_passwords::CORPUS_PASSWORD;
     use arcforge_core::archive::sevenz::SevenZipWriteOptions;
     use arcforge_core::archive::{
@@ -1574,7 +1581,7 @@ fn a_background_7z_extraction_rejects_a_wrong_password_before_opening_outputs() 
         &mut |_| {},
     )
     .unwrap();
-    background_extraction_password(&fixture, |_| payload.to_vec());
+    (fixture, payload)
 }
 
 fn background_extraction_password(fixture: &Fixture, expected: impl FnOnce(&str) -> Vec<u8>) {
@@ -1642,6 +1649,18 @@ fn background_extraction_password(fixture: &Fixture, expected: impl FnOnce(&str)
     );
     assert!(workspace.operations.has_extraction_question(id));
 
+    // The ZIP provider may accept a tentative password until the next
+    // read. It must keep the session-only prompt even with a Keychain.
+    #[cfg(target_os = "macos")]
+    let keychain = {
+        use arcforge_core::archive::credentials::{MemoryStore, RememberedPasswords, StoreKind};
+        let memory = Arc::new(MemoryStore::new(StoreKind::Keychain));
+        if fixture.path.extension().is_some_and(|ext| ext == "zip") {
+            assert!(!document.snapshot.verifies_extraction_password());
+            workspace.set_credential_store(RememberedPasswords::new(memory.clone()));
+        }
+        memory
+    };
     workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
     let other_test = tasks
         .try_recv()
@@ -1710,6 +1729,8 @@ fn background_extraction_password(fixture: &Fixture, expected: impl FnOnce(&str)
     assert!(shown.iter().all(|request| request.heading == heading));
     assert!(shown[2].retry);
     assert!(shown.iter().all(|request| request.remember.is_none()));
+    #[cfg(target_os = "macos")]
+    assert!(keychain.calls().is_empty());
     assert_eq!(fs::read(out.join(&name)).unwrap(), expected(&name));
     assert_eq!(workspace.activity.entries().len(), 2);
     assert!(

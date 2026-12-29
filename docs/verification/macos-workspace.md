@@ -935,10 +935,25 @@ unlock, the E04 waiting job and the Store sandbox separately.
 
 ## E · Activity, cancellation and results
 
+For E04, [the Mac Activity tests](../../crates/ui-egui/src/tests/extraction_sheet/macos_passwords.rs)
+hold the worker replies and use an in-memory Keychain. Run
+`cargo test --locked -p arcforge-ui-egui --lib -- macos_activity_ a_background_7z_extraction a_background_extraction_that_needs_its_password`.
+The original encrypted 7z must keep its job ID while a second ZIP is
+active. Review tries the saved password once. After a refusal, Cancel
+leaves the job waiting. A second wrong password with Remember checked
+cannot overwrite the item. Correcting it with and without consent must
+produce the same file and different store histories. Stop after the
+worker finishes but before delivery must prevent both writing and saving.
+Changing the original path to point at the other ZIP must leave both
+accounts untouched. The unavailable-store test includes empty input
+and a wrong answer. Neither may restore the Remember choice. These tests
+exercise the real archive reader and the question sent to the native
+presenter. A packaged Activity retry with a real Keychain remains unverified.
+
 | States | At baseline | What to check | Related checks | Earlier evidence |
 | --- | --- | --- | --- | --- |
 | [E01](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/E.md#e01 "Track foreground progress") [E02](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/E.md#e02 "Browse while extraction continues") [E03](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/E.md#e03 "Manage running and waiting jobs") | Review | Verify the Activity owner after document switching | [activity](../../crates/ui-egui/src/tests/activity.rs) | [queued operations](../../screenshots/queued-operations/) |
-| [E04](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/E.md#e04 "Retry a Keychain password") | Package | Distinguish a locked Keychain from rejected credentials | [passwords](../../crates/ui-egui/src/tests/passwords.rs) | [native password input](../../screenshots/native-password-input/) |
+| [E04](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/E.md#e04 "Retry a Keychain password") | Package | Distinguish a locked Keychain from rejected credentials | [Activity retry](../../crates/ui-egui/src/tests/extraction_sheet/macos_passwords.rs) | [native password input](../../screenshots/native-password-input/) |
 | [E05](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/E.md#e05 "Return to a question for a different archive") | Existing | Resume the right background decision | [extraction sheet](../../crates/ui-egui/src/tests/extraction_sheet.rs) | [queued operations](../../screenshots/queued-operations/) |
 | [E06](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/E.md#e06 "Request a stop") [E07](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/E.md#e07 "Inspect retained output") [E08](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/E.md#e08 "Inspect the completed result") [E09](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/E.md#e09 "Describe incomplete results honestly") | Existing | Report completed and retained files at Stop | [extraction sheet](../../crates/ui-egui/src/tests/extraction_sheet.rs) | [late extraction cancellation](../../screenshots/late-extraction-cancellation/) |
 | [E10](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/E.md#e10 "Recover before the first write") [E11](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/E.md#e11 "Clear activity history") [E12](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/E.md#e12 "Show progress without a known total") | Existing | Restart, unknown totals and history | [activity](../../crates/ui-egui/src/tests/activity.rs) | [settings and activity](../../screenshots/settings-and-activity/) |

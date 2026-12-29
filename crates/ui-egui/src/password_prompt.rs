@@ -560,13 +560,17 @@ impl Purpose {
             detail.push(' ');
             detail.push_str(&note.text());
         }
-        // Replacing a wrong remembered password starts checked, and asking
-        // again keeps the user's last choice.
-        let checked = matches!(retry, Some(Retry::Remembered(..))) || (retry.is_some() && checked);
+        // A job can belong to another document. Never inherit consent
+        // from the foreground prompt, even on a Keychain retry.
+        if cfg!(target_os = "macos") && self.background_extraction() {
+            detail.push_str(" Cancel leaves the extraction waiting in Activity.");
+        }
+        let checked = !self.background_extraction()
+            && (matches!(retry, Some(Retry::Remembered(..))) || (retry.is_some() && checked));
         // A password for an archive inside another is never remembered:
         // the store names a file, and it belongs to that layer (#54).
         let remember = store
-            .filter(|_| !self.nested() && !self.background_extraction())
+            .filter(|_| self.can_use_store())
             .map(|kind| remember_choice(kind, checked));
         PasswordRequest {
             heading: format!("Enter the password for “{name}”."),
@@ -610,6 +614,18 @@ impl Purpose {
 
     fn background_extraction(&self) -> bool {
         matches!(self, Self::BackgroundExtraction { .. })
+    }
+
+    fn can_use_store(&self) -> bool {
+        if self.nested() {
+            return false;
+        }
+        #[cfg(target_os = "macos")]
+        if let Self::BackgroundExtraction { document, .. } = self {
+            return document.share_file.is_some()
+                && document.snapshot.verifies_extraction_password();
+        }
+        !self.background_extraction()
     }
 
     fn name(&self) -> String {
@@ -679,11 +695,7 @@ impl ArchiveWorkspace {
         // The first time an action needs the password, a remembered one is
         // tried once before asking. A retry never looks again, so a wrong
         // remembered password costs one attempt.
-        if retry.is_none()
-            && !purpose.nested()
-            && !purpose.background_extraction()
-            && self.credentials.is_some()
-        {
+        if retry.is_none() && purpose.can_use_store() && self.credentials.is_some() {
             self.look_up_password(purpose, None);
             return;
         }
@@ -713,8 +725,28 @@ impl ArchiveWorkspace {
             kind.name()
         );
         let path = refused.is_none().then(|| purpose.path().to_path_buf());
-        let preset = self.extraction_preset_password();
+        #[cfg(target_os = "macos")]
+        let pinned = match &purpose {
+            Purpose::BackgroundExtraction { document, .. } => Some(Arc::clone(document)),
+            _ => None,
+        };
+        // A background job owns a pinned archive, never the active
+        // document's extraction sheet or its preset.
+        let preset = if purpose.background_extraction() {
+            None
+        } else {
+            self.extraction_preset_password()
+        };
         let reply = credentials::spawn(store, self.repaint.as_ref(), move |store| {
+            #[cfg(target_os = "macos")]
+            if let Some(document) = pinned {
+                return Ok(store
+                    .find(&credentials::activity_key(&document)?)?
+                    .map(|password| Found {
+                        password,
+                        of_preset: false,
+                    }));
+            }
             if let Some(path) = path
                 && let Some(password) = store.find(&credentials::key(&path)?)?
             {
@@ -842,10 +874,22 @@ impl ArchiveWorkspace {
         {
             // An unusable store offers no choice to remember, also when a
             // wrong password asks again.
+            #[cfg(target_os = "macos")]
+            let note = if let Purpose::BackgroundExtraction { job, .. } = &purpose {
+                note.or_else(|| self.operations.activity_store_note(*job))
+            } else {
+                note
+            };
             let store = self
                 .credentials
                 .as_ref()
-                .filter(|_| !self.password_store_unusable)
+                .filter(|_| {
+                    if purpose.background_extraction() {
+                        !matches!(note, Some(StoreNote::Unavailable(_)))
+                    } else {
+                        !self.password_store_unusable
+                    }
+                })
                 .map(|store| store.kind());
             let Some(present) = &mut self.native_passwords else {
                 return;
@@ -974,6 +1018,13 @@ impl ArchiveWorkspace {
             return;
         };
         let name = purpose.name();
+        #[cfg(target_os = "macos")]
+        if let Purpose::BackgroundExtraction { job, .. } = &purpose {
+            self.operations.set_activity_store_note(
+                *job,
+                found.as_ref().err().map(|error| StoreNote::of(kind, error)),
+            );
+        }
         match found {
             Ok(Some(found)) => {
                 self.status = format!(
@@ -1002,7 +1053,9 @@ impl ArchiveWorkspace {
                 eprintln!("arcforge: looking for a remembered password: {error}");
                 self.status = format!("Enter the password for “{name}”.");
                 let note = StoreNote::of(kind, &error);
-                self.password_store_unusable = matches!(note, StoreNote::Unavailable(_));
+                if !purpose.background_extraction() {
+                    self.password_store_unusable = matches!(note, StoreNote::Unavailable(_));
+                }
                 self.password_prompt = Some(Pending::Ask {
                     purpose,
                     retry: refused,
@@ -1128,7 +1181,13 @@ impl ArchiveWorkspace {
                 self.submit_nested_open(parent, entry, Some(password), None, context);
             }
             Purpose::BackgroundExtraction { job, document } => {
-                self.check_background_extraction_password(job, document, password);
+                self.check_background_extraction_password(
+                    job,
+                    document,
+                    password,
+                    #[cfg(target_os = "macos")]
+                    source,
+                );
                 context.request_repaint();
             }
             Purpose::Unlock {

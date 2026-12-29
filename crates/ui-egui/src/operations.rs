@@ -19,8 +19,45 @@ use arcforge_core::jobs::{
 use super::extraction_metadata::MacMetadataAnswer;
 use super::jobs::{Completed, PreparedDocument, Reply, Request, Task, Ticket};
 use super::password_prompt::{Purpose, Retry};
+#[cfg(target_os = "macos")]
+use super::password_prompt::{Source, StoreNote};
 use super::queue::JobQueue;
 use super::{ArchiveWorkspace, ExtractionDialog, ExtractionRequest, ExtractionState, format_bytes};
+
+struct PasswordCheck {
+    entry: Option<EntryId>,
+    #[cfg(target_os = "macos")]
+    keychain: KeychainCheck,
+}
+
+/// Keep consent with the candidate submitted to this job. The document
+/// may have another password by the time the window handles the result.
+#[cfg(target_os = "macos")]
+enum KeychainCheck {
+    Saved(arcforge_core::archive::credentials::StoreKind, u64),
+    Remember(ArchivePassword),
+    Session,
+}
+
+#[cfg(target_os = "macos")]
+pub(super) struct ExtractionKeychain {
+    original: Option<Source>,
+    note: Option<StoreNote>,
+}
+
+#[cfg(target_os = "macos")]
+impl ExtractionKeychain {
+    pub(super) fn new(workspace: &ArchiveWorkspace) -> Self {
+        let original = workspace
+            .password_source
+            .filter(|(token, _)| *token == workspace.document_token)
+            .map(|(_, source)| source);
+        Self {
+            original,
+            note: None,
+        }
+    }
+}
 
 enum ExtractionQuestion {
     Recheck,
@@ -35,7 +72,7 @@ enum ExtractionQuestion {
         entry: Option<EntryId>,
         retry: Option<Retry>,
     },
-    CheckingPassword(Option<EntryId>),
+    CheckingPassword(PasswordCheck),
     Review {
         conflicts: Box<super::extract_into::Conflicts>,
         held: Option<super::held_extraction::Held>,
@@ -55,6 +92,8 @@ pub(super) enum Operation {
         label: String,
     },
     Extract {
+        #[cfg(target_os = "macos")]
+        keychain: ExtractionKeychain,
         label: String,
         request: Box<ExtractionRequest>,
         /// A check of the destination, which lists the items in the way
@@ -225,6 +264,21 @@ pub(super) struct Operations {
 }
 
 impl Operations {
+    #[cfg(target_os = "macos")]
+    pub(super) fn activity_store_note(&self, id: JobId) -> Option<StoreNote> {
+        let (_, Operation::Extract { keychain, .. }) = self.started.get(&id)? else {
+            return None;
+        };
+        keychain.note
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn set_activity_store_note(&mut self, id: JobId, note: Option<StoreNote>) {
+        if let Some((_, Operation::Extract { keychain, .. })) = self.started.get_mut(&id) {
+            keychain.note = note;
+        }
+    }
+
     pub fn set_concurrency(&mut self, choice: JobConcurrency) {
         self.concurrency = choice;
         if let Some(queue) = &mut self.queue {
@@ -520,6 +574,7 @@ impl ArchiveWorkspace {
         id: JobId,
         document: Arc<PreparedDocument>,
         password: ArchivePassword,
+        #[cfg(target_os = "macos")] source: Source,
     ) {
         if self.operations.state(id) != Some(JobState::WaitingForInput) {
             return;
@@ -544,6 +599,17 @@ impl ArchiveWorkspace {
             return;
         }
         let entry = *entry;
+        #[cfg(target_os = "macos")]
+        let keychain = match source {
+            Source::Remembered(kind) => KeychainCheck::Saved(kind, self.document_token),
+            Source::Typed { remember: true } => KeychainCheck::Remember(password.share()),
+            _ => KeychainCheck::Session,
+        };
+        #[cfg(target_os = "macos")]
+        let same_session = self
+            .document
+            .as_ref()
+            .is_some_and(|active| Arc::ptr_eq(&active.source, &document.source));
         let request = self.operation_request(
             *ticket,
             Task::Unlock {
@@ -556,9 +622,22 @@ impl ArchiveWorkspace {
         if let Some(queue) = &mut self.operations.queue
             && queue.requeue(id, None, request)
         {
-            self.operations
-                .extraction_questions
-                .insert(id, ExtractionQuestion::CheckingPassword(entry));
+            // A deferred foreground choice belongs to the old candidate.
+            // Clear it before a worker can prove a different password, even
+            // if Stop wins the race with delivery of the reply.
+            #[cfg(target_os = "macos")]
+            if same_session {
+                self.remember_when_checked = None;
+                self.password_source = None;
+            }
+            self.operations.extraction_questions.insert(
+                id,
+                ExtractionQuestion::CheckingPassword(PasswordCheck {
+                    entry,
+                    #[cfg(target_os = "macos")]
+                    keychain,
+                }),
+            );
         }
     }
 
@@ -927,12 +1006,19 @@ impl ArchiveWorkspace {
             }
         );
         let reviewing = self.extraction.background_review && self.presents_extraction(id);
-        if let Some(ExtractionQuestion::CheckingPassword(entry)) = question {
+        if let Some(ExtractionQuestion::CheckingPassword(check)) = question {
             if stopping {
                 reply.result = Err(ArchiveError::Cancelled);
             } else {
                 match &reply.result {
                     Ok(Completed::Unlocked) => {
+                        #[cfg(target_os = "macos")]
+                        if let KeychainCheck::Remember(password) = check.keychain
+                            && let Some(document) = operation.document()
+                            && document.snapshot.verifies_extraction_password()
+                        {
+                            self.remember_activity_password(Arc::clone(document), password);
+                        }
                         self.operations.started.insert(id, (ticket, operation));
                         if let Some(queue) = &mut self.operations.queue {
                             queue.waits(id);
@@ -943,13 +1029,37 @@ impl ArchiveWorkspace {
                         return;
                     }
                     Err(ArchiveError::WrongPassword { evidence, .. }) => {
-                        let retry = Some(Retry::Wrong(*evidence));
+                        let retry = Retry::Wrong(*evidence);
+                        #[cfg(target_os = "macos")]
+                        let (retry, follow_up) = match check.keychain {
+                            KeychainCheck::Saved(kind, token) => {
+                                let owner = operation
+                                    .document()
+                                    .filter(|_| token == self.document_token);
+                                (Retry::Remembered(kind, *evidence), owner.cloned())
+                            }
+                            _ => (retry, None),
+                        };
                         self.park_extraction_question(
                             id,
                             ticket,
                             operation,
-                            ExtractionQuestion::Password { entry, retry },
+                            ExtractionQuestion::Password {
+                                entry: check.entry,
+                                retry: Some(retry),
+                            },
                         );
+                        // Only the automatic check belongs to the Review
+                        // still in progress. Never displace a newer prompt.
+                        #[cfg(target_os = "macos")]
+                        if let Some(document) = follow_up
+                            && self.can_present_background_extraction_review()
+                        {
+                            self.ask_password(
+                                Purpose::BackgroundExtraction { job: id, document },
+                                Some(retry),
+                            );
+                        }
                         return;
                     }
                     _ => {}
@@ -963,6 +1073,15 @@ impl ArchiveWorkspace {
                 && let Err(error) = &reply.result
                 && let Some((entry, retry)) = extraction_password_question(error)
             {
+                #[cfg(target_os = "macos")]
+                let retry = if let Operation::Extract { keychain, .. } = &operation
+                    && let Some(Retry::Wrong(evidence)) = retry
+                    && let Some(Source::Remembered(kind)) = keychain.original
+                {
+                    Some(Retry::Remembered(kind, evidence))
+                } else {
+                    retry
+                };
                 if retry.is_some()
                     && let Some(document) = operation.document()
                 {

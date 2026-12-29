@@ -98,6 +98,24 @@ pub(super) fn key(archive: &Path) -> Result<CredentialKey, StoreError> {
     })
 }
 
+/// Derive a Keychain account for the original, still unchanged disk file.
+/// Both lookup and replacement run this on their own worker. Validate the
+/// resolved path against the identity from open and use that exact path
+/// without resolving the user's spelling again.
+#[cfg(target_os = "macos")]
+pub(super) fn activity_key(
+    document: &super::jobs::PreparedDocument,
+) -> Result<CredentialKey, StoreError> {
+    let changed = || StoreError::Failed("the archive is no longer the file that was opened".into());
+    let file = document.share_file.as_ref().ok_or_else(changed)?;
+    file.bind(|path| {
+        let canonical = std::fs::canonicalize(path).ok()?;
+        Some((CredentialKey::of_canonical(&canonical), canonical))
+    })
+    .map_err(|_| changed())?
+    .ok_or_else(changed)
+}
+
 /// A store call whose answer the workspace reports when it comes.
 pub(super) struct StoreJob {
     pub reply: Reply<Done>,
@@ -208,6 +226,30 @@ impl ArchiveWorkspace {
             reply,
             operation: Operation::Remember,
             name: archive_label(path),
+        });
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn remember_activity_password(
+        &mut self,
+        document: Arc<super::jobs::PreparedDocument>,
+        password: ArchivePassword,
+    ) {
+        if !self.has(arcforge_core::EditionFeature::Passwords) {
+            return;
+        }
+        let Some(store) = &self.credentials else {
+            return;
+        };
+        let name = archive_label(document.snapshot.path());
+        let reply = spawn(store, self.repaint.as_ref(), move |store| {
+            store.remember(&activity_key(&document)?, &password)?;
+            Ok(Done::Remembered)
+        });
+        self.store_jobs.push(StoreJob {
+            reply,
+            operation: Operation::Remember,
+            name,
         });
     }
 

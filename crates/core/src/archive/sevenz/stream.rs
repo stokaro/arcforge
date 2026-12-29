@@ -268,6 +268,11 @@ impl ArchiveSession for Session {
         Ok(())
     }
 
+    #[cfg(target_os = "macos")]
+    fn verifies_extraction_password(&self) -> bool {
+        self.encrypted_blocks
+    }
+
     fn unlock_for_extraction(
         &self,
         password: &ArchivePassword,

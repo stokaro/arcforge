@@ -577,6 +577,19 @@ password against the original archive session before retrying the original
 request. Canceling the prompt leaves the job waiting. A partial extraction
 retains its report and the files it wrote.
 
+On macOS, a waiting extraction can consult Keychain for a single saved
+archive when its provider verifies the submitted password during unlock.
+For 7z the worker checks the encrypted member or its compression block
+against a recorded checksum. A provisional unlock cannot authorize storage.
+The job keeps its own store availability and a reference to the exact
+candidate the user agreed to save. A later selection, another document's
+preset and a previous prompt's Remember choice cannot supply that consent.
+An automatic refusal returns to the same review if its window still owns
+the request. Cancel leaves it in Activity. Stop discards pending consent.
+The store worker binds the canonical account to the original file stamp
+on both lookup and replacement. If that path now resolves to a different
+file, the worker leaves Keychain unchanged.
+
 Operations run in the process. They start no helper processes; programs that run after an operation are [post actions](post-actions.md), with their own cancellation. Pause and resume are not offered: no provider supports them under test. Queued and running operations do not survive a restart. Quitting stops them, and the activity log keeps the outcome of each one that ended.
 
 ### Post-actions
