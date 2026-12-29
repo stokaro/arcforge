@@ -35,7 +35,10 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
         $archive = Join-Path $scene 'Field notes.zip'
         Copy-Item -LiteralPath (Join-Path $fixture 'Field notes.zip') -Destination $archive
         $portable = (New-Item -ItemType Directory -Path (Join-Path $fixture $theme)).FullName
-        @{ appearance = $theme; window = @{ width = 1100; height = 700 } } |
+        $screen = [ArcForgeDesktop]::Screen()
+        $width = [Math]::Min(1100, $screen[0] - 80)
+        $height = [Math]::Min(700, $screen[1] - 90)
+        @{ appearance = $theme; window = @{ width = $width; height = $height } } |
             ConvertTo-Json | Set-Content -LiteralPath (Join-Path $portable 'settings.json')
         $start = [Diagnostics.ProcessStartInfo]::new($Application)
         $start.UseShellExecute = $false
@@ -53,6 +56,10 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
                 }
             } 30
             [ArcForgeDesktop]::MoveIntoView($window)
+            $bounds = [ArcForgeDesktop]::FrameBounds($window)
+            if ($bounds[0] -lt 0 -or $bounds[1] -lt 0 -or $bounds[2] -gt $screen[0] -or $bounds[3] -gt $screen[1]) {
+                throw 'The workspace frame does not fit on the test desktop.'
+            }
             Save-Scene "$theme-open"
             $null = Select-ArchiveRow $process.Id 'Illustrations'
             if (-not (Find-Row $window 'Alpine lake.png')) {
@@ -70,7 +77,10 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
             Send-Chord $process.Id 'Shift+Down'
             $null = Wait-For 'two files selected' { Test-Selected $window 'Blue hour.png' }
             Send-Chord $process.Id 'Shift+Down'
-            $null = Wait-For 'three files selected' { Find-Named $window 'Extract 3 files' }
+            $null = Wait-For 'three files selected and aggregated' {
+                (Find-Named $window 'Extract 3 files') -and (Find-Named $window '3 items selected') -and
+                    (Find-NamesContaining $window '8,004,321 bytes')
+            }
             Save-Scene "$theme-three"
             Press-Control 'Extract 3 files'
             $null = Wait-For 'verified output preview' {

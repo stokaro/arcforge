@@ -617,6 +617,65 @@ impl PreparedDocument {
             .map(|offset| self.staged[offset].name.display.as_str())
     }
 
+    /// Sum visible selections from the document's precomputed folder totals.
+    /// A folder covers all its descendants. Equal file names can still refer
+    /// to different archive records, so individual files stay keyed by ID.
+    pub(super) fn selected_totals(
+        &self,
+        ids: &BTreeSet<EntryId>,
+        folders: &BTreeSet<String>,
+        staged: &BTreeSet<String>,
+    ) -> Option<FolderTotals> {
+        // Keep per-frame work bounded for Select All. The extraction worker
+        // handles large selections and any output-specific transformations.
+        if ids.len() + folders.len() + staged.len() > 256 {
+            return None;
+        }
+        let mut roots = folders.clone();
+        for entry in ids.iter().filter_map(|&id| self.entry(id)) {
+            if entry.is_directory {
+                roots.insert(format!("{}/", entry.name.display.trim_end_matches('/')));
+            }
+        }
+        let mut total = FolderTotals::default();
+        let mut previous: Option<&str> = None;
+        for folder in &roots {
+            if previous.is_some_and(|parent| folder.starts_with(parent)) {
+                continue;
+            }
+            previous = Some(folder);
+            let index = self.folders.binary_search(folder).ok()?;
+            total.add(self.folder_totals[index]).ok()?;
+        }
+        let covered = |path: &str| {
+            !roots.is_empty()
+                && path
+                    .match_indices('/')
+                    .any(|(i, _)| roots.contains(&path[..=i]))
+        };
+        for &id in ids {
+            let entry = self.entry(id)?;
+            if !entry.is_directory && !covered(&entry.name.display) {
+                total
+                    .add(FolderTotals {
+                        entries: 1,
+                        ..displayed_sizes(&self.edits, entry)
+                    })
+                    .ok()?;
+            }
+        }
+        for path in staged {
+            if !covered(path) {
+                let index = self
+                    .staged
+                    .binary_search_by(|entry| entry.name.display.cmp(path))
+                    .ok()?;
+                total.add(staged_totals(&self.staged[index])).ok()?;
+            }
+        }
+        Some(total)
+    }
+
     /// The staged files that a deletion of `ids`, `folders` and the staged
     /// rows `paths` keeps: a staged item inside a deleted folder goes with it.
     pub(super) fn files_outside(

@@ -2794,13 +2794,23 @@ fn the_windows_outline_starts_with_four_columns_and_no_truncated_headings() {
         1,
         vec![],
     );
+    // Size and Modified can also occur in the Inspector, which is painted
+    // before the archive list. Compare only cells on the Name heading row.
+    let header = painted_text_rect(&frame, "Name").expect("Name heading").0;
     let mut right = 0.0;
     for label in ["Name", "Size", "Packed", "Modified"] {
-        let (text, clip) =
-            painted_text_rect(&frame, label).unwrap_or_else(|| panic!("{label} heading"));
+        let (text, clip) = painted_text_rects(&frame, label)
+            .into_iter()
+            .find(|(text, _)| text.y_range().contains(header.center().y))
+            .unwrap_or_else(|| panic!("{label} heading"));
         assert!(
-            text.left() > right && text.left() >= clip.left() && text.right() <= clip.right(),
-            "{label} {text:?} in {clip:?}"
+            text.left() > right,
+            "{label} overlaps the previous heading at {right}"
+        );
+        assert!(
+            text.left() >= clip.left() && text.right() <= clip.right(),
+            "{label} {text:?} in {clip:?}, right overflow {}",
+            text.right() - clip.right()
         );
         right = text.right();
     }
@@ -3231,6 +3241,42 @@ fn files_secondary_click_opens_a_menu_for_the_clicked_row_without_clearing_archi
             workspace.answer_context_menu(None, &context);
         }
     }
+}
+
+#[test]
+fn windows_inspector_counts_unique_files_not_last_focused_or_overlapping_rows() {
+    let fixture = Fixture::new(b"unused");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"A/first.txt", b"first"),
+            (b"A/sub/second.txt", b"xx"),
+            (b"AB/third.txt", b"333"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.show_inspector = true;
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.selected = Some(0);
+    workspace.selected_entries = BTreeSet::from([0, 2]);
+    let size = egui::vec2(1280.0, 800.0);
+    let frame = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    assert!(painted_text_rect(&frame, "2 items selected").is_some());
+    assert!(painted_text_rect(&frame, "8 bytes").is_some());
+    workspace.selected_folders = BTreeSet::from(["A/".into(), "A/sub/".into()]);
+    let frame = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    assert!(painted_text_rect(&frame, "4 items selected").is_some());
+    assert!(painted_text_rect(&frame, "10 bytes").is_some());
+    assert!(painted_text_rect(&frame, "3 files").is_some());
+    workspace.selected_entries.remove(&2);
+    workspace.selected_folders.clear();
+    let frame = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    assert!(painted_text_rect(&frame, "first.txt").is_some());
+    assert!(painted_text_rect(&frame, "4 items selected").is_none());
 }
 
 #[cfg(target_os = "macos")]

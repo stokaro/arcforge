@@ -5994,6 +5994,9 @@ impl ArchiveWorkspace {
     /// Preview the selection without being asked, as on a selection change:
     /// only within the short background budget.
     fn preview_selected(&mut self, context: &egui::Context) {
+        if self.windows_workspace && self.inspector_tab == 0 && self.selection_count() > 1 {
+            return;
+        }
         self.load_preview(PreviewOrigin::Selection, context);
     }
 
@@ -12708,6 +12711,38 @@ impl ArchiveWorkspace {
     }
 
     fn inspector_overview(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
+        if self.windows_workspace && self.selection_count() > 1 {
+            inspector_section_heading(ui, &format!("{} items selected", self.selection_count()));
+            ui.add_space(16.0);
+            if let Some(totals) = document.selected_totals(
+                &self.selected_entries,
+                &self.selected_folders,
+                &self.selected_staged,
+            ) {
+                let mut rows = vec![
+                    ("Contents", counted(totals.entries, "file", "files")),
+                    ("Size", total_size(totals.size, totals.size_unknown)),
+                    ("Compressed", compressed_total(totals)),
+                ];
+                if let (Some(size), Some(packed)) = (totals.known_size(), totals.known_packed())
+                    && size > 0
+                {
+                    rows.push(("Packed ratio", size_ratio(size, packed)));
+                }
+                self.inspector_properties(ui, &rows, MACOS_PROPERTY_ROW_HEIGHT);
+                if !self.selected_folders.is_empty() {
+                    ui.small("Files inside selected folders count once.");
+                }
+            } else {
+                ui.label("Open the extraction preview to calculate output sizes.");
+            }
+            if !self.selected_staged.is_empty() || document.edits.is_dirty() {
+                ui.small(
+                    "These totals include staged changes. Save to include them in extracted files.",
+                );
+            }
+            return;
+        }
         // The richer filename and staged-entry controls remain available for
         // a selection. The archive overview uses Preview's quiet property-card
         // grammar instead of a centered form made of loose label/value pairs.
