@@ -5,23 +5,10 @@
 use std::ptr::null_mut;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CWPRETSTRUCT, CallNextHookEx, DM_SETDEFID, GetDlgItem, HC_ACTION, HHOOK, IDNO, IDYES,
+    CWPRETSTRUCT, CallNextHookEx, DM_SETDEFID, GetDlgItem, HC_ACTION, HHOOK, IDCANCEL, IDNO, IDYES,
     SendMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_CALLWNDPROCRET, WM_INITDIALOG,
-    WM_NEXTDLGCTL, WM_SHOWWINDOW,
+    WM_NEXTDLGCTL,
 };
-
-fn trace(t: String) {
-    use std::io::Write;
-    if let Some(p) = std::env::var_os("AF_TEST_RECYCLE_LOG") {
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .append(true)
-            .create(true)
-            .open(p)
-        {
-            let _ = writeln!(f, "{t}");
-        }
-    }
-}
 
 pub(super) struct RecycleWarning(HHOOK);
 
@@ -29,7 +16,6 @@ impl RecycleWarning {
     pub(super) fn watch() -> Result<Self, String> {
         // SAFETY: this is our own worker thread, never a desktop-wide
         // subscription. The procedure resides in this executable.
-        trace(format!("start {}", unsafe { GetCurrentThreadId() }));
         let handle = unsafe {
             SetWindowsHookExW(
                 WH_CALLWNDPROCRET,
@@ -58,25 +44,19 @@ unsafe extern "system" fn after_dialog_init(code: i32, w: usize, l: isize) -> is
         // SAFETY: the dialog manager provides this return record during
         // WH_CALLWNDPROCRET. Copy before any nested SendMessage calls.
         let record = unsafe { *(l as *const CWPRETSTRUCT) };
-        if matches!(record.message, 0x0110 | 0x0018 | 7 | 0x0401 | 0x28) {
-            trace(format!(
-                "window {} message {:x} wparam {} yes {} no {}",
-                record.hwnd as usize,
-                record.message,
-                record.wParam,
-                unsafe { GetDlgItem(record.hwnd, IDYES) } as usize,
-                unsafe { GetDlgItem(record.hwnd, IDNO) } as usize
-            ));
-        }
-        if record.message == WM_INITDIALOG
-            || (record.message == WM_SHOWWINDOW && record.wParam != 0)
-        {
+        if record.message == WM_INITDIALOG {
             // SAFETY: look up both standard choices in this dialog only.
             // Neither message clicks a button or approves a deletion.
             unsafe {
-                let no = GetDlgItem(record.hwnd, IDNO);
+                // The shell may give its “No” button IDCANCEL so that Esc also declines.
+                let id = if GetDlgItem(record.hwnd, IDCANCEL).is_null() {
+                    IDNO
+                } else {
+                    IDCANCEL
+                };
+                let no = GetDlgItem(record.hwnd, id);
                 if !no.is_null() && !GetDlgItem(record.hwnd, IDYES).is_null() {
-                    SendMessageW(record.hwnd, DM_SETDEFID, IDNO as usize, 0);
+                    SendMessageW(record.hwnd, DM_SETDEFID, id as usize, 0);
                     SendMessageW(record.hwnd, WM_NEXTDLGCTL, no as usize, 1);
                 }
             }
