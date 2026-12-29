@@ -1,0 +1,200 @@
+{
+  "product": {
+    "application_sha256": "63add6855198c29eb986d3ef1609e05a465c8aef97a3f0b4846448be6f5569fe",
+    "driver_commit": "0ae8c9450abacf6dabdf0b2ff33ef4f6a3948f89",
+    "product_commit": "0ae8c9450abacf6dabdf0b2ff33ef4f6a3948f89"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "F0C6011D5BDC02B8C98F88E6BC6D95BE534745E14C81A4996B5C7C0E48AE6EB9",
+  "frames": {
+    "direct-start": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "direct-choice": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "direct-question": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "direct-on": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "direct-edit": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "direct-blocked": {
+      "title": "*Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "direct-after-failure": {
+      "title": "*Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "direct-failed": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    }
+  },
+  "status": "failed",
+  "stage": "retry same edit",
+  "reason": [
+    "Search archive",
+    "Add files",
+    "Extract 1 file",
+    "Extract options",
+    "Save changes",
+    "More commands",
+    "cannot replace D:\\a\\_temp\\25d1a55aef24468888b0b4b6e26511c6\\Field notes.zip: another application has the file open",
+    "ArcForge 0.4.0-dev",
+    "Direct Mode: each change is saved at once",
+    "1 pending rename or move",
+    "1 selected",
+    "Direct Mode did not save the change. The archive on disk is unchanged, and the change is still staged: Save to try again, or Revert to Saved to drop it.",
+    "Direct Mode · Changes save immediately. Undo is unavailable.",
+    "Search Files",
+    "Refresh folder",
+    "Pin Folder to Sidebar",
+    "Unpin Folder",
+    "Rename Pinned Folder",
+    "Move Location Up",
+    "Move Location Down",
+    "No archives",
+    "Recent archives…",
+    "Resize panel",
+    "Open Preview Window (Space)",
+    "11 bytes · Data verified",
+    "Field notes",
+    "Archive root",
+    "Plain text",
+    "11 bytes",
+    "11 bytes",
+    "2025-09-01 10:30:00",
+    "Filename and archive metadata",
+    "Resize panel",
+    "Field notes.zip",
+    "Field notes.zip",
+    "Archive contents",
+    "Revised.txt, Renamed from Notes.txt"
+  ],
+  "locked": "F0C6011D5BDC02B8C98F88E6BC6D95BE534745E14C81A4996B5C7C0E48AE6EB9",
+  "error": "Timed out waiting for retry saved the original path.",
+  "trace": "at Wait-For, D:\\a\\arcforge\\arcforge\\scripts\\windows_desktop_input.ps1: line 1015\r\nat Test-Locked, D:\\a\\arcforge\\arcforge\\scripts\\check_windows_lock_recovery.ps1: line 99\r\nat <ScriptBlock>, D:\\a\\arcforge\\arcforge\\scripts\\check_windows_lock_recovery.ps1: line 182\r\nat <ScriptBlock>, D:\\a\\_temp\\cf2c41f6-9a9d-48c7-91a8-1ec69dc5f6a9.ps1: line 2\r\nat <ScriptBlock>, <No file>: line 1",
+  "focus": {
+    "name": "Archive contents",
+    "control_type": "Tree",
+    "automation_id": "",
+    "value": null,
+    "selected": null,
+    "keyboard_focus": true
+  },
+  "names": [
+    "Search archive",
+    "Files",
+    "Open",
+    "Add files",
+    "Extract all",
+    "Extract options",
+    "Test",
+    "Save changes",
+    "Undo",
+    "View",
+    "Inspector",
+    "More commands",
+    "Saved Field notes.zip · 1 renamed or moved",
+    "ArcForge 0.4.0-dev",
+    "Details…",
+    "Direct Mode: each change is saved at once",
+    "Direct Mode · Changes save immediately. Undo is unavailable.",
+    "Search Files",
+    "Refresh folder",
+    "Pin Folder to Sidebar",
+    "Unpin Folder",
+    "Rename Pinned Folder",
+    "Move Location Up",
+    "Move Location Down",
+    "Files",
+    "Desktop",
+    "Documents",
+    "Downloads",
+    "No archives",
+    "Files",
+    "Recent archives…",
+    "Resize panel",
+    "Inspector",
+    "Preview",
+    "Info",
+    "Hex",
+    "Archive info",
+    "Entries",
+    "1",
+    "Size",
+    "11 bytes",
+    "Compressed",
+    "11 bytes",
+    "Select an item to see its properties and preview.",
+    "Comment",
+    "Comment",
+    "Archive metadata",
+    "Resize panel",
+    "Field notes.zip",
+    "Back",
+    "Forward",
+    "Field notes.zip",
+    "Outline",
+    "Archive contents",
+    "Name",
+    "Size",
+    "Packed",
+    "Modified",
+    "Revised.txt"
+  ],
+  "popup": []
+}
