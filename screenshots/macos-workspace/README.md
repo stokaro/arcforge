@@ -6,6 +6,46 @@ checkout used merge `47685b2c53dffc35e6be4fd9f749c3bfb7879711` of
 `943324448` with `2b22194e6`. Use the [state index](../../docs/verification/macos-workspace.md)
 to find the corresponding interaction and the separate outcome tests.
 
+## M14 on macOS 27
+
+[The first report with Increase Contrast and Reduce Transparency](M14-contrast.png)
+shows the entire 1280 × 800 window in Light at 1×. The selected row has a
+white inset outline. The Inspector shows the full name and Entry 1.
+The [display replay](../../scripts/check_macos_display_moves.swift) ran on
+an Apple silicon VM with macOS 27.3 (26C62), the same ZIP and the two
+displays described below. It used the Full debug executable built by
+`cargo xtask check` at `722bc7f311f58a170a399c1f6f44a9425e963008`
+in a temporary high-resolution app bundle.
+
+The [pixel check](../../scripts/check_macos_workspace_pixels.swift) detected
+the outline only with the settings on. It rejected the ordinary frame,
+both large-row frames and the earlier Free build with both settings on.
+The click and return checks below also passed on this debug build. This
+capture does not establish the packaged result or Dark appearance.
+
+## M15 on two virtual displays
+
+The [direct Free package](https://github.com/stokaro/arcforge/actions/runs/52573318307)
+from clean merge `22c4b17e24d44e50ab090f77ae0e662b917250a8` ran in Light on
+macOS 27.3 (26C62), Apple silicon. The [display replay](../../scripts/check_macos_display_moves.swift)
+used the M15 steps before the subsequent cleanup and menu timeout changes
+in `722bc7f31`. Follow the [two-screen recipe](../../docs/verification/macos-workspace.md#regression-cases)
+with `--workspace`. The ZIP contained eight long report names under Documents
+and 13 desktop picture files from the guest. The full window, including
+the system toolbar and title bar, measured 1280 × 800 points.
+
+| Screen | Rows and panes |
+| --- | --- |
+| [1920 × 1080 at 1×](M15-large-standard.png) | The first report stayed selected when the row pitch changed from 20 to 36 points. The Inspector measured 424 points. |
+| [1512 × 982 at 2×](M15-large-retina.png) | The capture measured 2560 × 1600 pixels. Row pitch stayed at 36 points. The Inspector measured 423.5 points and the toolbar stayed at 52 points. |
+
+On each screen a click four points above the bottom of the second row
+showed Entry 2, then Up returned to Entry 1. The first report stayed
+selected after moving back and restoring the 20-point pitch. The table
+abbreviates the similar names in the middle. The Inspector shows the full
+selected name and the text preview. All ten original display checks passed.
+This run does not cover physical display cadence or the later M14 outline.
+
 ## I06 on Apple silicon
 
 [A program waiting for Late.txt](finder/03-waiting-macos-27.png)

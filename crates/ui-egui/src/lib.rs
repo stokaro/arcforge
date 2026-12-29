@@ -16191,8 +16191,15 @@ fn elide<'a>(ui: &egui::Ui, text: &'a str, width: f32, elision: Elision) -> Cow<
     if measure(text.to_owned()) <= width {
         return Cow::Borrowed(text);
     }
-    let bounds: Vec<usize> = text
-        .char_indices()
+    // Keep both sides of the Mac filename ellipsis on visible character boundaries.
+    #[cfg(target_os = "macos")]
+    let positions = {
+        use unicode_segmentation::UnicodeSegmentation as _;
+        text.grapheme_indices(true)
+    };
+    #[cfg(not(target_os = "macos"))]
+    let positions = text.char_indices();
+    let bounds: Vec<usize> = positions
         .map(|(index, _)| index)
         .chain([text.len()])
         .collect();

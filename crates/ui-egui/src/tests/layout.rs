@@ -827,6 +827,46 @@ fn toggling_side_panes_animates_the_archive_viewport() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn narrow_mac_names_keep_accents_and_joined_characters_with_their_base() {
+    use unicode_segmentation::UnicodeSegmentation as _;
+
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        for name in [
+            "re\u{301}sume\u{301} du voyage a\u{300} Montre\u{301}al.pdf",
+            "集合写真-👩‍👩‍👧‍👦-旅行記-🇯🇵.png",
+            "किताब-2026-報告書-👩🏽‍💻.txt",
+        ] {
+            let boundaries = name
+                .grapheme_indices(true)
+                .map(|(i, _)| i)
+                .chain([name.len()])
+                .collect::<Vec<_>>();
+            let mut shortened = false;
+            for width in (12..=320).step_by(2) {
+                let shown = elide(ui, name, width as f32, NAME_ELISION);
+                if shown == name {
+                    break;
+                }
+                shortened = true;
+                let (left, right) = shown.split_once('…').unwrap();
+                assert!(name.starts_with(left) && name.ends_with(right));
+                assert!(
+                    boundaries.contains(&left.len())
+                        && boundaries.contains(&(name.len() - right.len())),
+                    "{name:?} split at {width} points as {shown:?}"
+                );
+            }
+            assert!(shortened);
+            assert_eq!(elide(ui, name, 2048.0, NAME_ELISION), name);
+        }
+    });
+    output.textures_delta.clear();
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn large_list_icons_keep_the_keyboard_row_above_the_footer() {
     let fixture = Fixture::new(b"unused.txt");
     let names = (0..14)

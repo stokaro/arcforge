@@ -678,6 +678,13 @@ the native windows, motion preference and keyboard in both appearances.
   Archive > Test with the arrow keys. Require the exact highlighted
   command, the integrity alert for Overflow.zip and unchanged ZIP bytes.
   The manual workflow restores the prior keyboard navigation setting.
+- For M07 narrow Files below 100 points and hover a shortened name in
+  the archive. Check the full tooltip and accessible name against the
+  selected entry in the Inspector. Select two entries with the same
+  abbreviated label in turn and check the preview bytes. The [layout
+  test](../../crates/ui-egui/src/tests/layout.rs) varies the available
+  width from 12 to 320 points and checks both sides of the ellipsis for
+  split accents, flags, joined emoji and Devanagari clusters.
 - M14 starts with the archive list active in both appearances. With
   Alpine lake.png selected, the [hosted replay](../../scripts/check_macos_keyboard_workflow.swift)
   turns on Increase Contrast and Reduce Transparency in System Settings.
