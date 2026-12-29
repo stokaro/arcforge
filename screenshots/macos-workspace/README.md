@@ -326,3 +326,21 @@ only the 920 × 404 file area.
 The same job verified [I12](I12.png) with the controller at 2× and
 reported nine visible rows for eleven items. That earlier frame predates
 this hosted run. The controller exercise does not cover Finder activation.
+
+## Folder access in the Mac App Store build
+
+The [extraction job](https://github.com/stokaro/arcforge/actions/runs/52501036807/job/162439213886)
+used merge `08abb36a2` of `cec8c1460` into `7a612e568`. Both the replay
+and the package reported the same commit. The hosted Mac ran macOS
+15.8.3 (24H241) on Apple silicon in Light at 1024 × 768 points and 1×.
+[I10](I10.png) is an 804 × 383 pixel crop of the menu bar and document,
+including the title bar and the native File menu.
+
+Run the `app-store-extraction` scene in
+[`capture_macos_settings_activity.swift`](../../scripts/capture_macos_settings_activity.swift)
+on a disposable Mac. Open the sample ZIP and hover over **Open as Folder
+in Finder**. The command is dimmed. The tooltip fits on three lines and
+explains that browsing and extraction remain available. **Quick Look**
+remains in File and **Archive Folders** is absent. After dismissing the
+menu, Cancel preserved both the source and destination. Confirming
+extraction produced Documents/Readme.txt and Notes.txt.
