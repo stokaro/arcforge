@@ -132,6 +132,16 @@ For the separate sandboxed Finder route, also set `app_store=true`.
 The [direct replay](../../scripts/check_macos_full_integration.sh) checks
 the native windows, motion preference and keyboard in both appearances.
 
+- J01, J12 and J13 use `--workspace-settings`. Select Alpine lake.png
+  and open Settings twice, raising the archive in between. Check for one
+  modeless window with the preview preference. Verify the default operation
+  limit and retention. From Advanced, search for `quarantine`. Down previews
+  Extracting with the query intact. Escape returns to Advanced. Repeat
+  with Return and require keyboard focus on the still-off download mark
+  switch. Command-W must restore the same document and selection. Check
+  the four frames and the source archive independently. This route
+  inspects the concurrency and retention controls without changing them.
+
 - A01, A14, A20, M13 and N02–N03 use `--workspace-documents`. Open a
   second, compact window and verify both native actions. Open a different
   Field notes.zip there. Check that Archive enables Test Archive, close

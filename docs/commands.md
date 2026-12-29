@@ -19,6 +19,13 @@ The tables show ArcForge Ultimate. On macOS the menus have only the commands of 
 
 ## macOS
 
+Use **Command-Comma** to open Settings and **Command-F** to search.
+Try `quarantine` to find **Leave out the download mark**. Up and Down
+show the matching pages while you keep typing. The window subtitle names
+the current match. Escape clears the search
+and returns to the previous page. Return takes you to the matching control
+without changing it. Command-W closes Settings and returns to the document.
+
 **File › Open as Folder in Finder** opens a read-only volume in Finder.
 **File › Archive Folders** lists the open ones, each with **Show in Finder**
 and **Eject**, and with **Stop Reading** while a program waits for a file. See

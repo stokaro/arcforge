@@ -303,7 +303,14 @@ impl Footer {
 
 impl FormHost {
     /// The title, the search hint and the list of pages.
-    pub(super) fn refresh_frame(&self, root: &Root, form: &Form, page: &Page, searching: bool) {
+    pub(super) fn refresh_frame(
+        &self,
+        root: &Root,
+        form: &Form,
+        page: &Page,
+        place: Option<usize>,
+        subtitle: &str,
+    ) {
         let window = self.window();
         // A window with pages is named after its page, as System Settings is.
         let title = match root.kind {
@@ -313,8 +320,8 @@ impl FormHost {
         if window.title().to_string() != *title {
             window.setTitle(&text(title));
         }
-        if window.subtitle().to_string() != form.subtitle {
-            window.setSubtitle(&text(&form.subtitle));
+        if window.subtitle().to_string() != subtitle {
+            window.setSubtitle(&text(subtitle));
         }
         if let Some(field) = &root.search
             && field
@@ -347,13 +354,15 @@ impl FormHost {
         }
         // No page is selected beside the results, so a click on any page
         // goes there.
-        sidebar.table.setAllowsEmptySelection(searching);
-        if searching {
+        sidebar.table.setAllowsEmptySelection(place.is_none());
+        if let Some(index) = place {
+            if sidebar.table.selectedRow() != index as isize {
+                select_row(&sidebar.table, Some(index));
+                sidebar.table.scrollRowToVisible(index as isize);
+            }
+        } else {
             // SAFETY: nil is a valid sender.
             unsafe { sidebar.table.deselectAll(None) };
-        } else if sidebar.table.selectedRow() != form.page as isize {
-            select_row(&sidebar.table, Some(form.page));
-            sidebar.table.scrollRowToVisible(form.page as isize);
         }
     }
 

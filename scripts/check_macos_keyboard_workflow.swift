@@ -16,6 +16,7 @@
 //
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-settings OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-mail|--workspace-listing|--workspace-names|--workspace-tools|--workspace-recovery|--workspace-repair|--workspace-folders OUTPUT_DIR
@@ -2006,6 +2007,107 @@ func replaceField(_ value: String) throws {
     }
 }
 
+// J01, J12 and J13. Use the same portable Settings window throughout.
+func checkWorkspaceSettings() throws {
+    let source = try startFieldNotes(range: false)
+    let before = try Data(contentsOf: source)
+    let selected = "Alpine lake.png"
+    guard let owner = archiveWindow() else { throw Failure("No document before Settings") }
+    let (window, pages) = try openSettings()
+    func node(_ id: String) -> AXUIElement? {
+        descendants(window, limit: 1500).first { text($0, "AXIdentifier") == id }
+    }
+    func choice(_ id: String) -> String? {
+        guard let control = node(id), text(control, "AXRole") == "AXPopUpButton",
+              ["true", "1"].contains(text(control, "AXEnabled") ?? "") else { return nil }
+        return text(control, "AXValue")
+    }
+    func onPage(_ title: String) -> Bool {
+        let list = settingsPages(pages)
+        guard let index = list.selected, list.titles.indices.contains(index) else { return false }
+        return list.titles[index] == title && text(window, "AXTitle") == title
+    }
+    func search() throws {
+        try key(Key.f, .maskCommand, name: "Command-F in Settings")
+        _ = try awaitState("The Settings search field did not take focus") {
+            focused().flatMap { text($0, "AXIdentifier") } == "search" ? true : nil
+        }
+        try type("quarantine", name: "quarantine")
+        _ = try awaitState("The synonym did not find the download mark") {
+            guard text(window, "AXTitle") == "Search results", textFromFocus() == "quarantine",
+                  let mark = node("row.20"), label(mark) == "Leave out the download mark",
+                  ["0", "false"].contains(text(mark, "AXValue") ?? "") else { return nil as Bool? }
+            return true
+        }
+    }
+    try step("J01 activate one modeless Settings window") {
+        try require(onPage("General") && node("row.1") != nil && node("row.7") != nil,
+                    "General is missing the appearance or preview setting")
+        keyLog.append("AXRaise the archive document")
+        try require(AXUIElementPerformAction(owner, kAXRaiseAction as CFString) == .success,
+                    "Could not raise the document with Settings open")
+        _ = try awaitState("Settings blocked its document or closed when it lost focus") {
+            active(owner) && isSelected(selected) && settingsWindow().map { CFEqual($0, window) } == true ? true : nil
+        }
+        try key(Key.comma, .maskCommand, name: "Command-Comma again")
+        _ = try awaitState("Command-Comma did not reactivate the same Settings window") {
+            element(appElement, "AXFocusedWindow").map { CFEqual($0, window) } == true ? true : nil
+        }
+        let windows = children(appElement, "AXWindows").filter { text($0, "AXIdentifier") == "ArcForgeSettings" }
+        try require(windows.count == 1 && CFEqual(windows[0], window) && sheets().isEmpty &&
+                    element(appElement, "AXFocusedWindow").map { CFEqual($0, window) } == true,
+                    "Command-Comma did not keep one active modeless Settings window")
+        capture("J01", frame: bounds(window))
+        return ["windows": windows.count, "reactivated": true, "selected": selected]
+    }
+    try step("J12 inspect operation limits and retention") {
+        guard let advanced = settingsPages(pages).titles.firstIndex(of: "Advanced") else {
+            throw Failure("No Advanced page")
+        }
+        try showSettingsPage(advanced, in: pages)
+        guard onPage("Advanced"), let concurrency = choice("row.83"), let retention = choice("row.80"),
+              buttons(window).contains("Show Activity"), buttons(window).contains("Reset Settings…") else {
+            throw Failure("Advanced is missing concurrency, retention, activity or reset")
+        }
+        try require(concurrency == "Automatic" && retention == "The last 1,000 operations",
+                    "The settings window did not show the fresh profile defaults")
+        capture("J12", frame: bounds(window))
+        return ["page": "Advanced", "concurrency": concurrency, "retention": retention]
+    }
+    try step("J13 preview a match and cancel the search") {
+        try search()
+        try key(Key.down, name: "Down to the match")
+        _ = try awaitState("Down did not preview Extracting with search still active") {
+            onPage("Extracting") && textFromFocus() == "quarantine" && node("row.20") != nil ? true : nil
+        }
+        capture("J13", frame: bounds(window))
+        try key(Key.escape, name: "Escape clears only the search")
+        _ = try awaitState("Escape did not restore Advanced") {
+            guard onPage("Advanced"), let field = node("search"),
+                  text(field, "AXValue") == nil else { return nil as Bool? }
+            return true
+        }
+        return ["query": "quarantine", "preview": "Extracting", "restored": "Advanced"]
+    }
+    try step("J13 reveal the download mark without changing it") {
+        try search()
+        try key(Key.returnKey, name: "Return to reveal the setting")
+        _ = try awaitState("Return did not focus the unchanged download mark") {
+            guard onPage("Extracting"), let field = node("search"), text(field, "AXValue") == nil,
+                  let mark = node("row.20"), focused().map({ CFEqual($0, mark) }) == true,
+                  ["0", "false"].contains(text(mark, "AXValue") ?? "") else { return nil as Bool? }
+            return true
+        }
+        capture("J13-focus", frame: bounds(window))
+        try closeSettings(showing: selected)
+        try require(active(owner) && isSelected(selected), "Command-W lost the previous selection")
+        return ["focused": "row.20", "toggled": false, "owner_selection": selected]
+    }
+    let after = try Data(contentsOf: source)
+    try require(before == after, "Settings changed the archive")
+    report["untouched"] = true
+}
+
 // H07, H08 and H24. The path's spelling and its on-disk representation
 // change separately. The saved ZIP is decoded independently in Python.
 func checkWorkspaceNames() throws {
@@ -3944,13 +4046,15 @@ func checkWorkspace(_ appearance: String) throws {
     report["untouched"] = true
 }
 
-if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel",
+if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
     "--workspace-names", "--workspace-tools", "--workspace-recovery", "--workspace-repair", "--workspace-folders"].contains(auditTool) {
     do {
         if auditTool == "--workspace-recovery" {
             try checkWorkspaceRecovery()
+        } else if auditTool == "--workspace-settings" {
+            try checkWorkspaceSettings()
         } else if auditTool == "--workspace-folders" {
             try checkWorkspaceFolders()
         } else if auditTool == "--workspace-repair" {

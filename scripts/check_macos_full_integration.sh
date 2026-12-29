@@ -318,6 +318,26 @@ check_tools() (
   python3 -B scripts/macos_workspace.py tools "$REPLAY_FIXTURES"
 )
 
+check_settings() (
+  set -e
+  local run="$output/workspace-settings"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-settings "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and [.steps[].detail] == [
+      {"windows":1, "reactivated":true, "selected":"Alpine lake.png"},
+      {"page":"Advanced", "concurrency":"Automatic", "retention":"The last 1,000 operations"},
+      {"query":"quarantine", "preview":"Extracting", "restored":"Advanced"},
+      {"focused":"row.20", "toggled":false, "owner_selection":"Alpine lake.png"}
+    ]
+    and (["J01", "J12", "J13", "J13-focus"] - .frames == [])
+  ' "$run/replay.json"
+  python3 -B scripts/macos_workspace.py before "$REPLAY_FIXTURES"
+)
+
 check_names() (
   set -e
   local run="$output/workspace-names"
@@ -466,6 +486,8 @@ check_nested
 check_result "$?" "Save a separate child copy and publish its parent"
 check_names
 check_result "$?" "Resolve header conflicts and convert one filename and comment"
+check_settings
+check_result "$?" "Reveal a setting by synonym without changing it"
 check_repair
 check_result "$?" "Repair a RAR and rebuild its missing volume"
 check_tools

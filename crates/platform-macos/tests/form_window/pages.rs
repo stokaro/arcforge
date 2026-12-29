@@ -37,6 +37,12 @@ pub(crate) const TESTS: &[Test] = &[
         the_subtitle_stays_on_every_page,
     ),
     ("results_are_live_settings", results_are_live_settings),
+    (
+        "return_reveals_a_setting_without_changing_it",
+        reveal_setting,
+    ),
+    ("arrow_keys_follow_available_settings", available_settings),
+    ("same_page_matches_have_distinct_cues", setting_cues),
     ("a_page_in_the_list_opens_it", a_page_in_the_list_opens_it),
     (
         "an_update_keeps_an_unfinished_edit",
@@ -283,6 +289,99 @@ fn a_search_shows_results(_: MainThreadMarker) {
     assert_eq!(driven.value("search"), "", "Escape clears the search");
     assert_eq!(driven.window.title().to_string(), "General");
     assert_eq!(driven.events(), [], "the workspace does not hear of it");
+}
+
+fn reveal_setting(_: MainThreadMarker) {
+    let mut form = forms::settings();
+    change(&mut form, forms::MARKS, |row| {
+        row.keywords = &["quarantine"]
+    });
+    let driven = Driven::new(form.clone());
+    driven.focus("search");
+    driven.search("quarantine");
+    driven.command(sel!(moveDown:));
+    assert_eq!(driven.window.title().to_string(), "Extracting");
+    assert_eq!(driven.value("search"), "quarantine");
+    assert_eq!(driven.view::<NSTableView>("pages").selectedRow(), 1);
+    assert!(
+        driven
+            .view::<NSSearchField>("search")
+            .currentEditor()
+            .is_some()
+    );
+    assert_eq!(driven.events(), []);
+    driven.command(sel!(cancelOperation:));
+    assert_eq!(driven.window.title().to_string(), "General");
+    assert_eq!(driven.view::<NSTableView>("pages").selectedRow(), 0);
+    assert_eq!(driven.events(), []);
+    driven.focus("search");
+    driven.search("quarantine");
+    driven.command(sel!(insertNewline:));
+    assert_eq!(driven.window.title().to_string(), "Extracting");
+    assert_eq!(driven.value("search"), "");
+    assert_eq!(driven.events(), [FormEvent::Page(1)]);
+    form.page = 1;
+    driven.update(form);
+    let mark = driven.view::<NSSwitch>(&name(forms::MARKS));
+    assert_eq!(
+        address(&driven.window.firstResponder().unwrap()),
+        address(&mark)
+    );
+    assert_eq!(mark.state(), NSControlStateValueOn);
+    assert_eq!(driven.events(), []);
+    assert!(driven.shortcut("f"));
+    driven.search("no such setting");
+    driven.command(sel!(insertNewline:));
+    assert_eq!(driven.value("search"), "no such setting");
+    assert_eq!(driven.events(), []);
+}
+
+fn setting_cues(_: MainThreadMarker) {
+    let mut form = forms::settings();
+    form.subtitle = "Your preferences".into();
+    for key in [HIDDEN, FOLDER] {
+        change(&mut form, key, |row| row.keywords = &["related"]);
+    }
+    let driven = Driven::new(form);
+    driven.focus("search");
+    driven.search("related");
+    driven.command(sel!(moveDown:));
+    assert_eq!(driven.window.subtitle().to_string(), "Show hidden files");
+    driven.command(sel!(moveDown:));
+    assert_eq!(driven.window.subtitle().to_string(), "Save in");
+    driven.command(sel!(cancelOperation:));
+    assert_eq!(driven.window.subtitle().to_string(), "Your preferences");
+    assert_eq!(driven.events(), []);
+}
+
+fn available_settings(_: MainThreadMarker) {
+    let mut form = forms::settings();
+    for key in [HIDDEN, forms::MARKS, 11] {
+        change(&mut form, key, |row| row.keywords = &["related"]);
+    }
+    let driven = Driven::new(form.clone());
+    driven.focus("search");
+    driven.search("related");
+    driven.command(sel!(moveUp:));
+    assert_eq!(driven.window.title().to_string(), "Extracting");
+    driven.command(sel!(moveDown:));
+    assert_eq!(driven.window.title().to_string(), "General");
+    driven.command(sel!(moveDown:));
+    assert_eq!(driven.window.title().to_string(), "Extracting");
+    driven.update(form.clone());
+    assert_eq!(driven.window.title().to_string(), "Extracting");
+    change(&mut form, forms::MARKS, |row| row.enabled = false);
+    driven.update(form);
+    assert_eq!(driven.window.title().to_string(), "Search results");
+    driven.command(sel!(moveUp:));
+    driven.command(sel!(insertNewline:));
+    assert_eq!(driven.window.title().to_string(), "General");
+    assert_eq!(driven.value("search"), "");
+    assert_eq!(
+        address(&driven.window.firstResponder().unwrap()),
+        address(&driven.view::<NSSwitch>(&name(HIDDEN)))
+    );
+    assert_eq!(driven.events(), [], "same page, no toggles");
 }
 
 fn results_are_live_settings(_: MainThreadMarker) {
