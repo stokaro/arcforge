@@ -233,17 +233,20 @@ either empty history or one failed, unrefunded attempt for the same
 product, as observed on macOS 15. A live confirmation sheet still
 needs a sandbox tester. The toolbar follows the trial without a restart.
 
-Restore the direct Ultimate purchase before buying Pro on the test Mac.
-Xcode can reuse a transaction ID across resets. On macOS 15 the package
-and test host both saw Ultimate before sync and neither saw it afterward,
-even though the ledger still showed the purchase. Two consistent reads
-before sync did not prevent this failure. The replay now tests Ultimate
-and the empty account first, then cancels and retries Pro in the same
-window. It checks all four products twice before and after the Ultimate
-restore, before the empty restore and after the Pro retry.
-The host also checks the purchase ledger separately. An unexpected first
-launch or restore still fails the replay. It never repeats a purchase or
-restore to get a passing result.
+The replay buys Ultimate directly on a fresh test account before any Pro
+attempt. The host checks that the app finished delivery, with exactly one
+unrefunded purchase and two matching verified snapshots. It checks again
+in the new process before Restore Purchases and after a single sync. All
+three checks require the same product, transaction ID and purchase time.
+The app must show both paid cards as bought on each side of the restore.
+The replay checks an empty account separately, then cancels and retries
+Pro in the same window and verifies that transaction independently.
+
+On macOS 15 the local store has sometimes kept Ultimate in its ledger
+without a current grant after sync, even on a fresh account. This fails
+the replay. The host reports the verification state of the most recent
+transaction for diagnosis only. A transaction in history cannot satisfy
+the grant check. The test never repeats the purchase or sync.
 
 Other scenes that require Ultimate use the local store’s purchase date.
 The host checks the ledger and waits for two identical verified snapshots

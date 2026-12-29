@@ -4769,8 +4769,8 @@ func captureAppStorePurchases() throws {
     func store(_ command: String) throws {
         number += 1
         try Data(command.utf8).write(to: folder.appendingPathComponent("\(number)"), options: .atomic)
-        let answer = try awaitState("The test store did not answer \(command)",
-                                    timeout: command == "grants" || command.hasPrefix("grants ") ? 40 : 20) {
+        let waitsForGrants = command == "grants" || command.hasPrefix("grants ") || command.hasPrefix("delivered ")
+        let answer = try awaitState("The test store did not answer \(command)", timeout: waitsForGrants ? 40 : 20) {
             try? String(contentsOf: folder.appendingPathComponent("\(number).answer"), encoding: .utf8)
         }
         try require(answer == "done", "The test store: \(command) \(answer)")
@@ -4819,8 +4819,11 @@ func captureAppStorePurchases() throws {
         _ = try awaitState("The window of the levels did not open", levels)
     }
     func restart() throws {
+        let previous = launched
         quit()
+        try require(previous?.isTerminated != false, "The previous ArcForge process did not terminate")
         try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+        try require(launched?.processIdentifier != previous?.processIdentifier, "ArcForge reused the previous process")
         try openLevels()
     }
     report["package_source_commit"] = environment["PACKAGE_COMMIT"]
@@ -4854,10 +4857,15 @@ func captureAppStorePurchases() throws {
 
     let emptyAccount = "The App Store has no purchase of ArcForge for this Apple Account."
     let upgradeButton = "Upgrade to ArcForge Ultimate"
+    func ownsBothCards() -> Bool {
+        // Pro alone can display one Bought label with no upgrade price.
+        let bought = levels().map(texts)?.filter { $0.contains("Bought") }.count
+        return bought == 2 && button("Buy ArcForge") == nil && button(upgradeButton) == nil
+            && button("Start 14-day Trial") == nil
+    }
 
-    // Start with a fresh store. On macOS 15 a sync after earlier Pro
-    // attempts left Ultimate in the ledger but without a verified grant.
-    // Check both the ledger and the grants on either side of one sync.
+    // Start with a fresh store. Before quitting, require the app to finish
+    // delivery. Check the same grant and the ledger after launch and sync.
     try store("only")
     try store("grants")
     try restart()
@@ -4866,9 +4874,13 @@ func captureAppStorePurchases() throws {
     try choose("Buy ArcForge Ultimate")
     try shows("Thank you. You have ArcForge Ultimate.")
     try store("only com.stokaro.arcforge.ultimate")
-    try store("grants com.stokaro.arcforge.ultimate")
+    try store("delivered com.stokaro.arcforge.ultimate")
     try restart()
-    try shows("Bought")
+    _ = try awaitState("The new process did not show ownership of Pro and Ultimate") {
+        ownsBothCards() ? true : nil
+    }
+    try store("delivered com.stokaro.arcforge.ultimate")
+    report["direct_ultimate_finished_before_restore"] = true
     try choose("Restore Purchases")
     // Query the independent XCTest host even if the packaged app lost the
     // entitlement. A successful sync must not create another transaction.
@@ -4877,11 +4889,9 @@ func captureAppStorePurchases() throws {
             || said("The App Store has no purchase") ? true : nil
     }
     try store("only com.stokaro.arcforge.ultimate")
-    try store("grants com.stokaro.arcforge.ultimate")
+    try store("delivered com.stokaro.arcforge.ultimate")
     try shows("Your purchases are restored.")
-    try shows("Bought")
-    try require(button("Buy ArcForge") == nil && button("Upgrade to ArcForge Ultimate") == nil
-                && button("Start 14-day Trial") == nil, "A purchase was offered to the Ultimate owner")
+    try require(ownsBothCards(), "Restore did not retain both owned cards")
     try shoot("04-ultimate-restored", window: levels()!)
     report["restored_direct_ultimate"] = true
 
@@ -5147,11 +5157,7 @@ func captureAppStorePurchases() throws {
     try store("approve \(upgrade)")
     do {
         _ = try awaitState("The approval did not arrive", timeout: 30) {
-            // The Pro and Ultimate cards must both be owned. Missing prices can
-            // also hide the upgrade button without granting Ultimate.
-            let bought = levels().map(texts)?.filter { $0.contains("Bought") }.count
-            return bought == 2 && !said(submitted) && button(upgradeButton) == nil
-                && button("Start 14-day Trial") == nil ? true : nil
+            ownsBothCards() && !said(submitted) ? true : nil
         }
     } catch {
         try store("current \(upgrade)")
