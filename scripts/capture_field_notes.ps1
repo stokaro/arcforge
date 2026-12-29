@@ -643,34 +643,28 @@ print(json.dumps(expected, ensure_ascii=True))
                     }
                 } finally { $zip.Dispose() }
                 if ((Get-FileHash -LiteralPath $archive).Hash -cne $hash) { throw 'Input ZIP changed.' }
-                # Repeat the same selection over the three just-written outputs.
-                # Exercise a partial decision, cancel, then retry from scratch.
+                # Both reviews start with exactly two occupied paths. The
+                # third file arrives only after the second review is complete.
                 $null = Move-FocusTo $process.Id @('Done') -Maximum 10
                 Send-Chord $process.Id 'Enter'
+                $last = Join-Path $written 'First light.png'
+                $parked = Join-Path $scene 'Arriving.png'
+                Move-Item -LiteralPath $last -Destination $parked
                 foreach ($attempt in @('cancel', 'resolve')) {
                     $null = Wait-For 'three photos still selected after review' {
                         [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and
                             (Test-Selected $window 'First light.png') -and (Find-Named $window 'Extract 3 files')
                     }
-                    $count = 3
-                    if ($attempt -eq 'resolve') {
-                        # Model a third file arriving from another application
-                        # after the two existing outputs have been reviewed.
-                        $last = Join-Path $written 'First light.png'
-                        $parked = Join-Path $scene 'Arriving.png'
-                        Move-Item -LiteralPath $last -Destination $parked
-                        $count = 2
-                    }
                     Press-Control 'Extract 3 files'
-                    $null = Wait-For "$count existing files in the plan" {
-                        Find-NamesContaining $window "$count conflicts"
+                    $null = Wait-For 'two existing files in the plan' {
+                        Find-NamesContaining $window '2 conflicts'
                     } 30
                     Save-Scene "conflicts-$attempt-plan"
                     Press-Control 'Review conflicts…'
                     $review = Wait-For 'the owned conflict dialog with no decisions' {
                         $front = [ArcForgeDesktop]::GetForegroundWindow()
                         if ($front -ne $window -and [ArcForgeDesktop]::ProcessOf($front) -eq $process.Id -and
-                            (Find-NamesContaining $front "0 of $count chosen")) { $front }
+                            (Find-NamesContaining $front '0 of 2 chosen')) { $front }
                     } 30
                     if ($attempt -eq 'cancel') {
                         Focus-ConflictChoice 'Alt+I' '106'
@@ -678,16 +672,17 @@ print(json.dumps(expected, ensure_ascii=True))
                         $null = Wait-For 'one choice, extraction disabled' {
                             $action = Find-Named $review 'Extract'
                             $action -and -not $action.Current.IsEnabled -and
-                                (Find-NamesContaining $review '1 of 3 chosen')
+                                (Find-NamesContaining $review '1 of 2 chosen')
                         }
                         Save-Scene 'conflicts-partial'
                         Send-Chord $process.Id 'Escape'
                         $null = Wait-For 'dismissed conflict sheet' {
                             [ArcForgeDesktop]::GetForegroundWindow() -eq $window
                         }
-                        if (@(Get-ChildItem -LiteralPath $written -Recurse -File).Count -ne 3) {
-                            throw 'Cancel during review changed the output count.'
+                        if ((Test-Path -LiteralPath $last) -or @(Get-ChildItem -LiteralPath $written -Recurse -File).Count -ne 2) {
+                            throw 'Cancel during review changed the output files.'
                         }
+                        $manifest.partial_conflict = '1 of 2 chosen, extraction disabled, third path still absent after cancel'
                     } else {
                         foreach ($remaining in @(2, 1)) {
                             Focus-ConflictChoice 'Alt+A' '108'
@@ -733,6 +728,7 @@ print(json.dumps(expected, ensure_ascii=True))
                     }
                     foreach ($name in $manifest.written.Keys) {
                         $path = Join-Path $written $name
+                        if ($attempt -eq 'cancel' -and $path -eq $last) { $path = $parked }
                         if ((Get-FileHash -LiteralPath $path).Hash -cne $manifest.written[$name]) {
                             throw "Conflict review modified $name."
                         }

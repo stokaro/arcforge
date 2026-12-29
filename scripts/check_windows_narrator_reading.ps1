@@ -183,7 +183,7 @@ try {
             'dark-three' = 'First light\.png, 4 of 5 level 2, selected'
             'dark-options' = 'Extract 3 files, button'
             'dark-complete' = 'Extracted 3 files · 7\.6 MiB · Source archive unchanged'
-            'conflicts-partial' = '3 items already exist'
+            'conflicts-partial' = '2 items already exist'
             'conflicts-late' = 'First light\.png, 1 of 1, selected'
             'conflicts-complete' = 'Extracted 3 files · 7\.6 MiB · Source archive unchanged'
             'keys-sorted' = 'Braies\.png, Renamed from Alpine lake\.png, 4 of 5 level 2, selected'
