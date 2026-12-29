@@ -1,0 +1,154 @@
+{
+  "product": {
+    "application_sha256": "89fbc1de2ed2007bc64027b9ecef8861a9f2f8bc27403cfab009b61e5bdf2d6e",
+    "driver_commit": "f604547b1350df77bb7d1a4620147a9bfe358913",
+    "product_commit": "f604547b1350df77bb7d1a4620147a9bfe358913"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.10251",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261213.244.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "original": "F0C6011D5BDC02B8C98F88E6BC6D95BE534745E14C81A4996B5C7C0E48AE6EB9",
+  "messages": {
+    "program": [
+      "Imported “Print handoff”, “Review copies” from “Studio presets.json”. Allow their programs on the Afterward page before you use them.",
+      "Import…"
+    ]
+  },
+  "pages": {
+    "program": [
+      "Cancel",
+      "Import 2 presets",
+      "Review presets",
+      "Studio presets.json",
+      "Your existing presets stay as they are. ArcForge adds a number to matching names.",
+      "Imported programs cannot run without your approval on this computer.",
+      "Name in file",
+      "Type",
+      "Saved as",
+      "Print handoff",
+      "Create",
+      "Print handoff",
+      "Review copies",
+      "Extract",
+      "Review copies"
+    ],
+    "afterward": [
+      "Programs from another computer",
+      "Allow these programs",
+      "ArcForge does not run them until you allow them. Look at each path and its arguments first.",
+      "Programs to run",
+      "Programs to run",
+      "Add…",
+      "Remove",
+      "Move up",
+      "Move down",
+      "They run one after another once the result is complete. After one fails, the next do not run.",
+      "Arguments",
+      "Separate them with spaces and put one with a space in quotation marks. ArcForge replaces {archive}, {result} and {operation}.",
+      "Time limit",
+      "10 minutes",
+      "The program and everything it started end after this time.",
+      "Source files",
+      "Stay where they are",
+      "Only files that are in the archive unchanged are moved, after the archive was written and checked.",
+      "Show the result in File Explorer",
+      "Opens its folder with the result selected.",
+      "Show a notification",
+      "A system notification when everything is finished.",
+      "Close"
+    ]
+  },
+  "frames": {
+    "empty": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        993,
+        701
+      ]
+    },
+    "program-picker": {
+      "title": "Import presets",
+      "dpi": 96,
+      "pixels": [
+        993,
+        701
+      ]
+    },
+    "program-review": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        993,
+        701
+      ]
+    },
+    "program-result": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        993,
+        701
+      ]
+    },
+    "unapproved": {
+      "title": "Preset “Print handoff”",
+      "dpi": 96,
+      "pixels": [
+        993,
+        701
+      ]
+    },
+    "after-return": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        993,
+        701
+      ]
+    },
+    "passwords": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        993,
+        701
+      ]
+    },
+    "forget-all": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        993,
+        701
+      ]
+    },
+    "forget-cancel": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        993,
+        701
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "password page",
+  "noApproval": true,
+  "focus": "Cancel",
+  "afterCancel": [
+    "Passwords",
+    "Passwords",
+    "Remembered passwords",
+    "ArcForge keeps a password in Credential Manager only when you ask it to."
+  ]
+}

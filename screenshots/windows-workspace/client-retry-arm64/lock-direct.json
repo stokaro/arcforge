@@ -1,0 +1,130 @@
+{
+  "product": {
+    "application_sha256": "89fbc1de2ed2007bc64027b9ecef8861a9f2f8bc27403cfab009b61e5bdf2d6e",
+    "driver_commit": "f604547b1350df77bb7d1a4620147a9bfe358913",
+    "product_commit": "f604547b1350df77bb7d1a4620147a9bfe358913"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.10251",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261213.244.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "original": "F0C6011D5BDC02B8C98F88E6BC6D95BE534745E14C81A4996B5C7C0E48AE6EB9",
+  "frames": {
+    "direct-start": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        993,
+        716
+      ]
+    },
+    "direct-choice": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        993,
+        716
+      ]
+    },
+    "direct-question": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        993,
+        716
+      ]
+    },
+    "direct-on": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        993,
+        716
+      ]
+    },
+    "direct-edit": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        993,
+        716
+      ]
+    },
+    "direct-blocked": {
+      "title": "*Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        993,
+        716
+      ]
+    },
+    "direct-after-failure": {
+      "title": "*Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        993,
+        716
+      ]
+    },
+    "direct-retried": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        993,
+        716
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "retry same edit",
+  "reason": [
+    "Search archive",
+    "Add files",
+    "Extract 1 file",
+    "Extract options",
+    "Save changes",
+    "More commands",
+    "cannot replace D:\\a\\_temp\\00342e1c8ab84f6f9e79eba3d1004009\\Field notes.zip: another application has the file open",
+    "ArcForge 0.4.0-dev",
+    "Direct Mode: each change is saved at once",
+    "1 pending rename or move",
+    "1 selected",
+    "Direct Mode did not save the change. The archive on disk is unchanged, and the change is still staged: Save to try again, or Revert to Saved to drop it.",
+    "Direct Mode · Changes save immediately. Undo is unavailable.",
+    "Search Files",
+    "Refresh folder",
+    "Pin Folder to Sidebar",
+    "Unpin Folder",
+    "Rename Pinned Folder",
+    "Move Location Up",
+    "Move Location Down",
+    "No archives",
+    "Recent archives…",
+    "Resize panel",
+    "Open Preview Window (Space)",
+    "11 bytes · Data verified",
+    "Field notes",
+    "Archive root",
+    "Plain text",
+    "11 bytes",
+    "11 bytes",
+    "2025-09-01 10:30:00",
+    "Filename and archive metadata",
+    "Resize panel",
+    "Field notes.zip",
+    "Field notes.zip",
+    "Archive contents",
+    "Revised.txt, Renamed from Notes.txt"
+  ],
+  "locked": "F0C6011D5BDC02B8C98F88E6BC6D95BE534745E14C81A4996B5C7C0E48AE6EB9",
+  "saved": "A29AB48DA8A01EC82B3219C8A4E92CA8E27C8C3B457B2A954AA959A78355191E",
+  "verified": "10894d52cb90a9c04ac5436d55b712a9891b2edd5cbb365f1815c1be8a4df366"
+}
