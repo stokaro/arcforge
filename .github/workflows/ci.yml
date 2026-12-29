@@ -135,6 +135,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release-tools
+      - name: Verify the Mac and Windows command inventory
+        run: python3 -B scripts/check_windows_workspace_inventory.py
       - name: Test signing failure handling and payload evidence
         run: python3 -B -m unittest discover -s scripts -p test_macos_sign.py -v
       - name: Test the Quick Look check's log and provider parsing
