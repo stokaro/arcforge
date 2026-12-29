@@ -1470,20 +1470,29 @@ function Test-TabCycle([object[]]$Stops, [string]$ArchiveName) {
 }
 
 # The File name or Folder box of a system file dialog, when it has the focus.
-function Get-FileNameBox {
-    $focus = Get-NativeFocus ([ArcForgeDesktop]::GetForegroundWindow())
+function Get-FileNameBox($focus = (Get-NativeFocus ([ArcForgeDesktop]::GetForegroundWindow()))) {
     if ($focus -and $focus.class -ceq 'Edit' -and $focus.Contains('name') -and $focus.name -in @('File name:', 'Folder:')) { $focus }
 }
 
 # Put the path in the dialog's File name or Folder box with the keyboard.
 function Enter-DialogPath([int]$AppId, [string]$Path) {
     $trail = [Collections.Generic.List[object]]::new()
-    for ($i = 0; $i -lt 16 -and -not (Get-FileNameBox); $i++) {
-        $trail.Add((Get-NativeFocus ([ArcForgeDesktop]::GetForegroundWindow())))
+    # A newly shown picker already moves focus to File name. Do not Tab
+    # past it between two different focus reads while the dialog settles.
+    $field = $null
+    for ($i = 0; $i -le 16; $i++) {
+        $focus = Get-NativeFocus ([ArcForgeDesktop]::GetForegroundWindow())
+        $field = Get-FileNameBox $focus
+        if ($field) { break }
+        $trail.Add($focus)
+        if ($i -eq 16) { break }
+        if ($i -eq 0) {
+            Start-Sleep -Milliseconds 400
+            continue
+        }
         Send-Chord $AppId 'Tab'
         Start-Sleep -Milliseconds 120
     }
-    $field = Get-FileNameBox
     if (-not $field) { throw "The dialog name box never took focus. Trail: $($trail | ConvertTo-Json -Compress)" }
     Send-Chord $AppId 'Ctrl+A'
     [ArcForgeDesktop]::TypeText($AppId, $Path)

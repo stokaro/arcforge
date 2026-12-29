@@ -986,7 +986,9 @@ public sealed class ArcForgeMarquee
             var wait = Stopwatch.StartNew();
             bool activationRequested = false, activationClicked = false, centered = false;
             long activationTime = 0;
-            while (wait.ElapsedMilliseconds < 7000 && !app.HasExited)
+            // x64 under ARM64 emulation can take longer to launch. The
+            // transition clocks below start only after the window is ready.
+            while (wait.ElapsedMilliseconds < 30000 && !app.HasExited)
             {
                 app.Refresh();
                 IntPtr window = app.MainWindowHandle;
@@ -1057,7 +1059,9 @@ public sealed class ArcForgeMarquee
             }
             if (activationRequested && !app.HasExited)
                 return new Report { Status = "blocked", Reason = "The named ArcForge window did not gain a usable foreground frame." };
-            throw new InvalidOperationException("The app did not open the synthetic archive in an ordinary ArcForge window.");
+            throw new InvalidOperationException(app.HasExited
+                ? $"ArcForge exited with code {app.ExitCode} before opening the synthetic archive."
+                : $"No ordinary ArcForge window for the synthetic archive after {wait.ElapsedMilliseconds} ms. Title: {app.MainWindowTitle}");
         }
         catch (Exception error)
         {
