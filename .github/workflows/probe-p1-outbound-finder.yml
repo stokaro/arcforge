@@ -212,6 +212,28 @@ jobs:
             and .range_after == .range_before
           ' "$evidence"
           python3 -B scripts/macos_workspace.py before "$root/fixtures"
+      - name: Invoke Test from the compact toolbar with the keyboard
+        if: ${{ !cancelled() && steps.desktop.outputs.program != '' }}
+        env:
+          PROGRAM: ${{ steps.desktop.outputs.program }}
+          ARCFORGE_WORKSPACE_MENU: "1"
+        run: |
+          output="$RUNNER_TEMP/arcforge-direct-replay/overflow"
+          swiftc -warnings-as-errors scripts/check_macos_toolbar_overflow.swift -o "$RUNNER_TEMP/overflow-check"
+          before=$(defaults read -g AppleKeyboardUIMode 2>/dev/null || true)
+          restore_keyboard() {
+            if [[ -n "$before" ]]; then
+              defaults write -g AppleKeyboardUIMode -int "$before"
+            else
+              defaults delete -g AppleKeyboardUIMode 2>/dev/null || true
+            fi
+          }
+          trap restore_keyboard EXIT
+          "$RUNNER_TEMP/overflow-check" "${PROGRAM%/Contents/MacOS/arcforge}" "$output"
+          jq -e --arg sha "$GITHUB_SHA" '
+            .source_commit == $sha and .result == "passed" and .failures == []
+            and any(.steps[]; .keyboard_command == "Archive > Test" and .verified and .source_unchanged)
+          ' "$output/report.json"
       # No app, scratch directory, settings, editor copy or fixture archive.
       - name: Retain the reports and synthetic scenes
         if: always() && !cancelled()
@@ -229,6 +251,7 @@ jobs:
             ${{ runner.temp }}/arcforge-direct-replay/dividers-*/sidebar.json
             ${{ runner.temp }}/arcforge-direct-replay/dividers-*/*.png
             ${{ runner.temp }}/arcforge-direct-replay/documents/*/result.json
+            ${{ runner.temp }}/arcforge-direct-replay/overflow/report.json
             ${{ runner.temp }}/arcforge-direct-replay/documents/*/*.png
           retention-days: 7
           if-no-files-found: warn

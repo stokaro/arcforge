@@ -322,16 +322,79 @@ func checkMenu() throws {
     }
 }
 
+/// M06. Navigate the real AppKit menu from Search. Never send Return
+/// until AX confirms the exact enabled command and its parent group.
+func checkKeyboardMenu() throws {
+    let original = try Data(contentsOf: archive)
+    func press(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
+        try require(process.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == process.processIdentifier,
+                    "ArcForge lost focus in the overflow menu")
+        key(code, flags)
+    }
+    func expect(_ place: String) throws {
+        _ = try awaitState("Keyboard focus did not reach \(place)", timeout: 4) {
+            focusPlace() == place ? true : nil
+        }
+    }
+    func highlight(_ title: String, in menu: AXUIElement) throws -> AXUIElement {
+        for attempt in 0...8 {
+            let selected = elements(menu).first { (attribute($0, "AXSelected") as? NSNumber)?.boolValue == true }
+            if let selected, name(selected) == title && enabled(selected) { return selected }
+            if attempt < 8 { try press(125) }
+        }
+        throw Failure("Down did not highlight \(title)")
+    }
+    try resize(900)
+    try press(3, .maskCommand)
+    try expect("toolbar search")
+    try press(48)
+    try expect("overflow button")
+    try press(49)
+    _ = try awaitState("Space did not open More") { overflowMenu() }
+    try press(53)
+    _ = try awaitState("Escape did not dismiss More") { overflowMenu() == nil ? true : nil }
+    try expect("overflow button")
+    try press(48)
+    try expect("archive list")
+    try press(125)
+    try expect("archive list")
+    try press(48, .maskShift)
+    try expect("overflow button")
+    try press(49)
+    let root = try awaitState("Space did not reopen More") { overflowMenu() }
+    let group = try highlight("Archive", in: root)
+    try press(124)
+    let submenu = try awaitState("Right did not expose the archive commands") {
+        elements(group).first { role($0) == "AXMenu" && bounds($0) != nil }
+    }
+    _ = try highlight("Test", in: submenu)
+    try press(36)
+    _ = try awaitState("The overflow command did not verify Overflow.zip") { () -> Bool? in
+        guard let document = window(), overflowMenu() == nil else { return nil }
+        let sheets = attribute(document, "AXSheets") as? [AXUIElement] ?? elements(document).filter { role($0) == "AXSheet" }
+        return sheets.flatMap(descendants).contains { node in
+            [name(node), attribute(node, "AXValue") as? String ?? ""].contains("The entry in “Overflow.zip” is intact.")
+        } ? true : nil
+    }
+    try press(36)
+    let after = try Data(contentsOf: archive)
+    try require(after == original, "Test modified Overflow.zip")
+    steps.append(["width": 900, "keyboard_command": "Archive > Test", "verified": true,
+                  "escape_focus": "overflow button", "source_unchanged": true])
+}
+
 for navigation in [true, false] {
     do {
         try setKeyboardNavigation(navigation)
         try start()
         if navigation { try checkMenu() }
         try checkTab(navigation: navigation)
+        if navigation && environment["ARCFORGE_WORKSPACE_MENU"] == "1" { try checkKeyboardMenu() }
     } catch { failures.append("\(error)") }
     quit()
 }
 let report: [String: Any] = [
+    "source_commit": environment["GITHUB_SHA"] ?? "unknown",
     "check": "The toolbar's overflow menu, the buttons that are not in the toolbar, and Tab through the toolbar's end",
     "macos": ProcessInfo.processInfo.operatingSystemVersionString,
     "steps": steps,

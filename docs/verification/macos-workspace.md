@@ -213,6 +213,12 @@ the native windows, motion preference and keyboard in both appearances.
   selection afterward. The keyboard trace samples the native path control
   and selection label during a reversal. Accessibility may skip frames.
   Measure display cadence separately on physical hardware for #693.
+- For M06 the [overflow replay](../../scripts/check_macos_toolbar_overflow.swift)
+  opens More with Space, dismisses it with Escape, tabs to the list,
+  moves down and returns with Shift-Tab. At 900 points, navigate to
+  Archive > Test with the arrow keys. Require the exact highlighted
+  command, the integrity alert for Overflow.zip and unchanged ZIP bytes.
+  The manual workflow restores the prior keyboard navigation setting.
 
 
 ## A · Launch and open archives
