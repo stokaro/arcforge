@@ -102,6 +102,17 @@ jobs:
       - name: Check both protected fields on the short New archive form
         if: always() && !cancelled() && inputs.live_workspace && !inputs.accessibility
         run: ./scripts/check_windows_creation_fields.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/new-form"
+      - name: Move a ZIP on disk, keep the occupied file and check the new name
+        if: always() && !cancelled() && inputs.live_workspace && inputs.keyboard_only && !inputs.accessibility
+        run: ./scripts/capture_windows_settings_activity.ps1 -CheckArchiveMoves -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/move-archive"
+      - name: Retain damaged settings, retry after repair and check both Reset outcomes
+        if: always() && !cancelled() && inputs.live_workspace && inputs.keyboard_only && !inputs.accessibility
+        run: ./scripts/capture_windows_settings_activity.ps1 -CheckSettingsRecovery -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/recovery"
+      - name: Leave a newer profile untouched in the workspace Settings page
+        if: always() && !cancelled() && inputs.live_workspace && inputs.keyboard_only && !inputs.accessibility
+        env:
+          ARCFORGE_CAPTURE_FUTURE_SETTINGS: "1"
+        run: ./scripts/capture_windows_settings_activity.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/newer"
       - name: Keep the last renamed row visible and check both Revert decisions
         if: always() && !cancelled() && inputs.live_workspace && !inputs.accessibility
         run: ./scripts/capture_windows_filters_presets.ps1 -CheckWorkspace -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/selection-filter"

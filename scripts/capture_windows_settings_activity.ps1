@@ -9,11 +9,15 @@
 # to edit a saved 7z preset and verify the saved thread count.
 #
 # ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 captures only the newer-schema notice.
+# -CheckArchiveMoves exercises the workspace Places page and moves the fixture.
+# -CheckSettingsRecovery checks Retry, external repair and both Reset decisions.
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
     [ValidateSet('light', 'dark')][string]$Appearance = 'light',
-    [switch]$DefaultApps
+    [switch]$DefaultApps,
+    [switch]$CheckArchiveMoves,
+    [switch]$CheckSettingsRecovery
 )
 
 . "$PSScriptRoot/windows_desktop_input.ps1"
@@ -353,7 +357,182 @@ function Capture-RunningTest([string]$Archive) {
     $report.status = 'captured'
 }
 
+function Test-ArchiveMoves {
+    $report.stage = 'Move archive to'
+    Open-MoveMenu
+    Move-MenuTo $app.Id 'Edit places'
+    Press 'Enter'
+    $null = Wait-For 'Places in workspace Settings' {
+        (Find-Named $workspace 'Back to archive') -and (Find-NamesContaining $workspace 'Folders in Files') -and
+            (Find-NamesContaining $workspace 'R&D archives')
+    }
+    $focus = Get-WorkspaceFocus
+    Save-Frame $workspace '09-places'
+    Press 'Escape'
+    $null = Wait-For 'the original list after leaving Places' {
+        (Find-Row $workspace 'Notes.txt') -and -not (Find-Named $workspace 'Back to archive')
+    }
+    Add-Step 'edit the places' @('Alt+F', 'Move archive to', 'Edit places…', 'Enter', 'Escape') (Get-WorkspaceFocus) @($focus)
+
+    Open-MoveMenu
+    Move-MenuTo $app.Id 'R&D archives'
+    Start-Sleep -Milliseconds 300
+    Add-Step 'go to R&D archives in File > Move archive to' @('Alt+F', 'Down until Move archive to', 'Right', 'Down until R&D archives') `
+        $null @([ArcForgeDesktop]::Popups($app.Id))
+    Save-Frame $workspace '09-move-archive-to'
+    Press 'Enter'
+    $moved = Join-Path $shelf 'Field report.zip'
+    $null = Wait-For 'the archive in R&D archives' { (Test-Path -LiteralPath $moved) -and -not (Test-Path -LiteralPath $good) }
+    $hash = (Get-FileHash -LiteralPath $moved).Hash.ToLowerInvariant()
+    if ($hash -cne $report.fixture_sha256['Field report.zip']) { throw 'The moved archive has other bytes.' }
+    $null = Wait-For 'the moved archive in its window' { Find-Row $workspace 'Notes.txt' }
+    Start-Sleep -Milliseconds 800
+    Wait-Workspace 'the move'
+    Add-Step 'move the archive to R&D archives' @('Enter') (Get-WorkspaceFocus) @('the file is in the folder with the same bytes')
+    Save-Frame $workspace '10-archive-moved'
+    $report.moved_sha256 = $hash
+
+    Open-MoveMenu
+    Move-MenuTo $app.Id "Archive ($($sameName[0]))"
+    $popups = @([ArcForgeDesktop]::Popups($app.Id))
+    Press 'Enter'
+    # PowerShell reads a curly quote in the code as the end of a string.
+    $dialog = Wait-Dialog "Rename $([char]0x201C)Field report.zip$([char]0x201D)"
+    $status = @(Find-NamesContaining $workspace 'already has')
+    if (-not $status.Count) { throw 'The status bar does not say that the name is taken.' }
+    Start-Sleep -Milliseconds 1200
+    Add-Step 'move the archive to a folder with a file of the same name' `
+        @('Alt+F', 'Move archive to', 'Down until the first Archive', 'Enter') (Get-NativeFocus $dialog) ($popups + $status)
+    Save-Frame $dialog '11-name-taken'
+    # Explorer hides the suffix unless the user wants to see it, and then the
+    # panel does too. The archive keeps it.
+    $renamed = Join-Path $sameName[0] 'Field report 2.zip'
+    $null = Enter-DialogPath $app.Id 'Field report 2'
+    Press 'Enter'
+    $null = Wait-For 'the archive with its new name' { (Test-Path -LiteralPath $renamed) -and -not (Test-Path -LiteralPath $moved) }
+    if ([IO.File]::ReadAllText($taken) -cne 'Another report') { throw 'The move changed the file that was there.' }
+    $null = Wait-For 'the renamed archive in its window' {
+        [ArcForgeDesktop]::Title($workspace) -ceq 'Field report 2.zip - ArcForge' -and (Find-Row $workspace 'Notes.txt')
+    }
+    Wait-Workspace 'the move'
+    $report.renamed_sha256 = (Get-FileHash -LiteralPath $renamed).Hash.ToLowerInvariant()
+    if ($report.renamed_sha256 -cne $hash) { throw 'Rename changed the archive bytes.' }
+    Save-Frame $workspace '12-archive-renamed'
+    Add-Step 'give it another name' @('type Field report 2', 'Enter') (Get-WorkspaceFocus) `
+        @('the archive is in the folder with the new name, and the file that was there is the same')
+
+    Open-MoveMenu
+    Move-MenuTo $app.Id 'Move to Recycle Bin'
+    Press 'Enter'
+    $null = Wait-For 'the archive to leave its folder' { -not (Test-Path -LiteralPath $renamed) }
+    $from = Wait-For 'the archive in the Recycle Bin' { Get-RecycledFrom 'Field report 2.zip' | Where-Object { $_ -eq $sameName[0] } }
+    $null = Wait-For 'the empty window' { [ArcForgeDesktop]::Title($workspace) -ceq 'ArcForge' }
+    Wait-Workspace 'the move to the Recycle Bin'
+    Add-Step 'move the archive to the Recycle Bin' @('Alt+F', 'Move archive to', 'Move to Recycle Bin', 'Enter') `
+        (Get-WorkspaceFocus) @("the Recycle Bin has the file from $from")
+    $report.status = 'captured'
+    $report.stage = 'done'
+}
+
+function Test-SettingsRecovery {
+    $report.stage = 'damaged preferences'
+    [IO.File]::WriteAllText($settingsFile, '{"appearance":')
+    $report.damaged_sha256 = (Get-FileHash -LiteralPath $settingsFile).Hash
+    Start-Workspace $good
+    Press 'Ctrl+Comma'
+    $null = Wait-For 'Retry and the file location on the Settings page' {
+        (Find-Named $workspace 'Back to archive') -and (Find-Named $workspace 'Retry') -and
+            (Find-Named $workspace 'Open settings file location')
+    }
+    Save-Frame $workspace '01-unreadable'
+    $report.stage = 'retry before repairing the file'
+    $null = Move-FocusTo $app.Id @('Retry')
+    Press 'Space'
+    $null = Wait-For 'the read error after Retry' { Find-NamesContaining $workspace 'still cannot read' }
+    Save-Frame $workspace '02-unrepaired'
+    if ((Get-FileHash -LiteralPath $settingsFile).Hash -cne $report.damaged_sha256 -or
+        (Test-Path -LiteralPath (Join-Path $settings 'activity.jsonl'))) {
+        throw 'Retry modified the unreadable file or wrote the activity log.'
+    }
+    $report.failed_retry_unchanged = $true
+    $report.stage = 'repair on disk and retry on Advanced'
+    Press 'Ctrl+F'
+    $null = Wait-For 'settings search after failed retry' { (Get-Focused $app.Id).Current.Name -eq 'Find a setting' }
+    foreach ($page in 'General', 'Toolbar', 'Columns', 'Extracting', 'Creating and saving', 'Opening files',
+            'Formats', 'Places', 'Filters', 'Presets', 'Passwords', 'Advanced') {
+        if ($page -eq 'Passwords' -and -not (Find-Named $workspace $page)) { continue }
+        Press 'Down'
+        $null = Wait-For "active Settings tab $page" { (Get-Focused $app.Id).Current.Name -eq $page }
+    }
+    Save-Frame $workspace '03-before-repair'
+    [IO.File]::WriteAllText($settingsFile, '{"appearance":"dark"}')
+    $report.repaired_sha256 = (Get-FileHash -LiteralPath $settingsFile).Hash
+    $null = Move-FocusTo $app.Id @('Retry')
+    Press 'Space'
+    $null = Wait-For 'Advanced with no read error' {
+        -not (Find-Named $workspace 'Retry') -and (Find-NamesContaining $workspace 'Keep the activity log')
+    }
+    Start-Sleep -Milliseconds 600
+    Save-Frame $workspace '04-reloaded'
+    foreach ($decision in 'cancel','reset') {
+        $report.stage = "$decision at the Reset confirmation"
+        $keys = Move-FocusTo $app.Id @('Reset settings')
+        Add-Step $report.stage $keys (Get-WorkspaceFocus)
+        Press 'Enter'
+        $dialog = Wait-For 'the native confirmation with focus on Cancel' {
+            $front = [ArcForgeDesktop]::GetForegroundWindow()
+            if ($front -ne $workspace -and [ArcForgeDesktop]::ProcessOf($front) -eq $app.Id -and
+                (Find-NamesContaining $front 'Reset ArcForge settings') -and
+                ((Get-Focused $app.Id).Current.Name -replace '&','') -eq 'Cancel') { $front }
+        }
+        Start-Sleep -Milliseconds 500
+        Save-Frame $dialog "05-$decision"
+        if ($decision -eq 'cancel') {
+            Press 'Escape'
+            $null = Wait-For 'Advanced after canceling the reset' {
+                (Find-Named $workspace 'Back to archive') -and (Find-NamesContaining $workspace 'Keep the activity log')
+            }
+            if ((Get-FileHash -LiteralPath $settingsFile).Hash -cne $report.repaired_sha256) {
+                throw 'Cancel changed the repaired preferences.'
+            }
+            $report.cancel_unchanged = $true
+            Save-Frame $workspace '06-canceled'
+        } else {
+            Press 'Alt+R'
+            $null = Wait-For 'General after Reset' {
+                (Find-Named $workspace 'Back to archive') -and (Find-NamesContaining $workspace 'Use relative dates')
+            }
+        }
+    }
+    $null = Wait-For 'the settings to return to defaults' {
+        $json = [IO.File]::ReadAllText($settingsFile) | ConvertFrom-Json
+        $json -and $json.appearance -ne 'dark'
+    }
+    Save-Frame $workspace '07-defaults'
+    Press 'Escape'
+    $null = Wait-For 'unchanged archive after resetting preferences' { Find-Row $workspace 'Notes.txt' }
+    Save-Frame $workspace '08-return'
+    Press 'Alt+F4'
+    if (-not $app.WaitForExit(10000) -or $app.ExitCode -ne 0) { throw 'The settings run failed to close.' }
+    $report.reset_sha256 = (Get-FileHash -LiteralPath $settingsFile).Hash
+    $null = [IO.File]::ReadAllText($settingsFile) | ConvertFrom-Json -ErrorAction Stop
+    if ((Get-FileHash -LiteralPath $good).Hash.ToLowerInvariant() -cne $report.fixture_sha256['Field report.zip']) {
+        throw 'Resetting preferences changed the input ZIP.'
+    }
+    $report.status = 'captured'
+    $report.stage = 'done'
+}
+
 try {
+    if ($CheckArchiveMoves) {
+        Start-Workspace $good
+        Test-ArchiveMoves
+        return
+    }
+    if ($CheckSettingsRecovery) {
+        Test-SettingsRecovery
+        return
+    }
     if ($env:ARCFORGE_CAPTURE_RUNNING_ACTIVITY) {
         Capture-RunningTest $env:ARCFORGE_CAPTURE_RUNNING_ACTIVITY
         return
@@ -456,9 +635,10 @@ try {
         $null = Wait-For 'the startup notice' { @(Find-NamesContaining $workspace $notice).Count }
         Save-Frame $workspace '01-status-notice'
         Press 'Ctrl+Comma'
-        $window = Wait-Window 'ArcForge Settings'
-        $null = Wait-For 'the Settings notice' { @(Find-NamesContaining $window $notice).Count }
-        Save-Frame $window '02-settings-notice'
+        $null = Wait-For 'the Settings notice' {
+            (Find-Named $workspace 'Back to archive') -and @(Find-NamesContaining $workspace $notice).Count
+        }
+        Save-Frame $workspace '02-settings-notice'
         Press 'Escape'
         Wait-Workspace 'Settings closed'
         Press 'Alt+F4'
@@ -637,71 +817,7 @@ try {
     Wait-Workspace 'Escape in Activity'
     Add-Step 'close Activity' @('Escape') (Get-WorkspaceFocus)
 
-    $report.stage = 'Move archive to'
-    Open-MoveMenu
-    Move-MenuTo $app.Id 'Edit places'
-    Press 'Enter'
-    $window = Wait-Window 'ArcForge Settings'
-    $focus = Move-NativeFocus $window 'Tab' { param($focus) $focus.Contains('name') -and $focus.name -ceq 'Pages' }
-    if (-not (Test-Item $focus '^Places$')) { throw "Edit places opened another page: $($focus | ConvertTo-Json -Compress)" }
-    Press 'Escape'
-    Wait-Workspace 'Escape in Settings'
-    Add-Step 'edit the places' @('Alt+F', 'Move archive to', 'Edit places…', 'Enter', 'Escape') (Get-WorkspaceFocus) @($focus)
-
-    Open-MoveMenu
-    Move-MenuTo $app.Id 'R&D archives'
-    Start-Sleep -Milliseconds 300
-    Add-Step 'go to R&D archives in File > Move archive to' @('Alt+F', 'Down until Move archive to', 'Right', 'Down until R&D archives') `
-        $null @([ArcForgeDesktop]::Popups($app.Id))
-    Save-Frame $workspace '09-move-archive-to'
-    Press 'Enter'
-    $moved = Join-Path $shelf 'Field report.zip'
-    $null = Wait-For 'the archive in R&D archives' { (Test-Path -LiteralPath $moved) -and -not (Test-Path -LiteralPath $good) }
-    $hash = (Get-FileHash -LiteralPath $moved).Hash.ToLowerInvariant()
-    if ($hash -cne $report.fixture_sha256['Field report.zip']) { throw 'The moved archive has other bytes.' }
-    $null = Wait-For 'the moved archive in its window' { Find-Row $workspace 'Notes.txt' }
-    Start-Sleep -Milliseconds 800
-    Wait-Workspace 'the move'
-    Add-Step 'move the archive to R&D archives' @('Enter') (Get-WorkspaceFocus) @('the file is in the folder with the same bytes')
-    Save-Frame $workspace '10-archive-moved'
-
-    Open-MoveMenu
-    Move-MenuTo $app.Id "Archive ($($sameName[0]))"
-    $popups = @([ArcForgeDesktop]::Popups($app.Id))
-    Press 'Enter'
-    # PowerShell reads a curly quote in the code as the end of a string.
-    $dialog = Wait-Dialog "Rename $([char]0x201C)Field report.zip$([char]0x201D)"
-    $status = @(Find-NamesContaining $workspace 'already has')
-    if (-not $status.Count) { throw 'The status bar does not say that the name is taken.' }
-    Start-Sleep -Milliseconds 1200
-    Add-Step 'move the archive to a folder with a file of the same name' `
-        @('Alt+F', 'Move archive to', 'Down until the first Archive', 'Enter') (Get-NativeFocus $dialog) ($popups + $status)
-    Save-Frame $dialog '11-name-taken'
-    # Explorer hides the suffix unless the user wants to see it, and then the
-    # panel does too. The archive keeps it.
-    $renamed = Join-Path $sameName[0] 'Field report 2.zip'
-    $null = Enter-DialogPath $app.Id 'Field report 2'
-    Press 'Enter'
-    $null = Wait-For 'the archive with its new name' { (Test-Path -LiteralPath $renamed) -and -not (Test-Path -LiteralPath $moved) }
-    if ([IO.File]::ReadAllText($taken) -cne 'Another report') { throw 'The move changed the file that was there.' }
-    $null = Wait-For 'the renamed archive in its window' {
-        [ArcForgeDesktop]::Title($workspace) -ceq 'Field report 2.zip - ArcForge' -and (Find-Row $workspace 'Notes.txt')
-    }
-    Wait-Workspace 'the move'
-    Add-Step 'give it another name' @('type Field report 2', 'Enter') (Get-WorkspaceFocus) `
-        @('the archive is in the folder with the new name, and the file that was there is the same')
-
-    Open-MoveMenu
-    Move-MenuTo $app.Id 'Move to Recycle Bin'
-    Press 'Enter'
-    $null = Wait-For 'the archive to leave its folder' { -not (Test-Path -LiteralPath $renamed) }
-    $from = Wait-For 'the archive in the Recycle Bin' { Get-RecycledFrom 'Field report 2.zip' | Where-Object { $_ -eq $sameName[0] } }
-    $null = Wait-For 'the empty window' { [ArcForgeDesktop]::Title($workspace) -ceq 'ArcForge' }
-    Wait-Workspace 'the move to the Recycle Bin'
-    Add-Step 'move the archive to the Recycle Bin' @('Alt+F', 'Move archive to', 'Move to Recycle Bin', 'Enter') `
-        (Get-WorkspaceFocus) @("the Recycle Bin has the file from $from")
-    $report.status = 'captured'
-    $report.stage = 'done'
+    Test-ArchiveMoves
 } catch {
     $report.reason = $_.Exception.GetBaseException().Message
     $report.position = $_.InvocationInfo.PositionMessage
