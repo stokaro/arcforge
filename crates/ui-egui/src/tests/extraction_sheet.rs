@@ -3421,6 +3421,29 @@ fn windows_plan(workspace: &mut ArchiveWorkspace) -> String {
 }
 
 #[test]
+fn windows_review_explains_output_limits_and_keeps_a_download_mark_warning_when_folded() {
+    let fixture = archive(&[(b"notes.txt", b"alpha")]);
+    let parent = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    workspace.present_extraction(ExtractionScope::All, parent.clone(), false);
+    workspace.extraction.expanded = true;
+    let screen = windows_plan(&mut workspace);
+    assert!(
+        screen.contains("Keep the download mark when present"),
+        "{screen}"
+    );
+    assert!(screen.contains("Output limits"), "{screen}");
+    workspace.leave_out_download_mark = true;
+    workspace.extraction.expanded = false;
+    let screen = windows_plan(&mut workspace);
+    assert!(screen.contains("Leave out the download mark"), "{screen}");
+    assert!(!screen.contains("Keep the download mark when present"));
+    assert!(!screen.contains("Output limits"));
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
+}
+
+#[test]
 fn windows_pane_preview_matches_bytes_for_each_placement_and_layout() {
     for placement in [Placement::NewDirectory, Placement::ExistingDirectory] {
         for flatten in [true, false] {

@@ -114,6 +114,20 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
         Press-Control 'More options'
         $null = Wait-For 'expanded plan' { Find-Named $window 'Fewer options' }
         Confirm-Plan 'more' $wrapped
+        if ($height -ge 950) {
+            $limits = Wait-For 'effective download policy and output limits' {
+                $item = Find-Named $window 'Output limits'
+                if ((Test-Shown $item) -and (Find-NamesContaining $window 'Keep the download mark')) {
+                    $item.Current.BoundingRectangle
+                }
+            }
+            [ArcForgeDesktop]::ClickAt($window, ($limits.Left + 8), ($limits.Top + $limits.Height / 2))
+            $null = Wait-For 'disk reserve and path limits' {
+                (Find-NamesContaining $window '256.0 MiB') -and (Find-NamesContaining $window '4096')
+            }
+            Assert-Originals 3
+            Save-Scene 'projects-limits'
+        }
         Press-Control 'Fewer options'
         $null = Wait-For 'short plan' { Find-Named $window 'More options' }
         Confirm-Plan 'short' $wrapped
@@ -360,7 +374,10 @@ print(json.dumps(expected, ensure_ascii=True))
         $portable = (New-Item -ItemType Directory -Path (Join-Path $fixture $theme)).FullName
         $screen = [ArcForgeDesktop]::Screen()
         $width = [Math]::Min(1100, $screen[0] - 80)
+        # Keep a short window and, when space permits, also check the
+        # lower policy controls in the expanded Inspector without scrolling.
         $height = [Math]::Min(700, $screen[1] - 90)
+        if ($theme -eq 'light' -and $screen[1] -ge 1050) { $height = 950 }
         $settings = @{ appearance = $theme; window = @{ width = $width; height = $height } }
         if ($theme -eq 'light') {
             $projects = Join-Path $fixture 'Projects'

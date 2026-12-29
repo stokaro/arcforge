@@ -670,6 +670,12 @@ impl ArchiveWorkspace {
                     {
                         self.extraction.expanded = !expanded;
                     }
+                    // A preset can override Settings. Report the effective policy
+                    // before confirmation, even when the options are folded.
+                    let options = self.effective_extraction_options();
+                    if options.leave_out_download_mark {
+                        ui.label("Leave out the download mark. Windows may open these files without a warning.");
+                    }
                     if !self.selected_staged.is_empty()
                         || self
                             .document
@@ -760,6 +766,18 @@ impl ArchiveWorkspace {
                     // Let the first output remain visible while editing the
                     // policies, even in a short Inspector.
                     if self.extraction.expanded {
+                        if !options.leave_out_download_mark {
+                            ui.label("Keep the download mark when present");
+                        }
+                        if pane.scope.document.snapshot.has_apple_double() {
+                            ui.label(super::preferences::mac_metadata_line(
+                                self.extraction_apple_double(),
+                            ));
+                        }
+                        ui.collapsing("Output limits", |ui| {
+                            let limits = jobs::document_limits(&pane.scope.document);
+                            ui.label(super::extraction_form::limit_summary(&limits));
+                        });
                         for policy in [
                             ExtractionPolicy::ExistingFile,
                             ExtractionPolicy::ExistingFolder,
@@ -785,6 +803,11 @@ impl ArchiveWorkspace {
                                 "Skip empty folders",
                             );
                         }
+                        ui.small(if wrapper {
+                            "Stopping keeps completed files and partial output in the new folder."
+                        } else {
+                            "Stopping keeps files already written to the destination."
+                        });
                         if self
                             .extraction
                             .preset

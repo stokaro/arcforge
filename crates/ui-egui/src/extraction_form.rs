@@ -64,6 +64,16 @@ fn options_height(ui: &egui::Ui) -> f32 {
     (ui.ctx().content_rect().bottom() - ui.cursor().top() - buttons - frame).max(80.0)
 }
 
+/// The desktop extraction worker uses user-started stream limits on every platform.
+pub(super) fn limit_summary(limits: &ExtractionLimits) -> String {
+    format!(
+        "Entries, file size, and time: No limit\nKept free on disk: Up to {}\nPath depth: {}   Path bytes: {}",
+        format_bytes(arcforge_core::archive::FREE_SPACE_RESERVE),
+        limits.max_path_depth,
+        limits.max_path_bytes
+    )
+}
+
 #[derive(Default)]
 pub(super) struct FormActions {
     pub change_parent: bool,
@@ -204,12 +214,7 @@ impl ArchiveWorkspace {
             note: notes.join(" "),
             folder_error: (new_folder && !valid_new_folder_name(&form.name_input))
                 .then_some("Enter one folder name without / or \\, other than . or .."),
-            limits: format!(
-                "Entries, file size, and time: No limit\nKept free on disk: Up to {}\nPath depth: {}   Path bytes: {}",
-                format_bytes(arcforge_core::archive::FREE_SPACE_RESERVE),
-                limits.max_path_depth,
-                limits.max_path_bytes
-            ),
+            limits: limit_summary(&limits),
             action: if !form.expanded || form.metadata_review_unavailable {
                 "Extract"
             } else {
