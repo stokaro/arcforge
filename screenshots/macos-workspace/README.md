@@ -6,6 +6,35 @@ checkout used merge `47685b2c53dffc35e6be4fd9f749c3bfb7879711` of
 `943324448` with `2b22194e6`. Use the [state index](../../docs/verification/macos-workspace.md)
 to find the corresponding interaction and the separate outcome tests.
 
+## N09 and G14 on Apple silicon
+
+The [editor handoff replay](https://github.com/stokaro/arcforge/actions/runs/52559621042)
+used `21248eec2987a9199ebaf91bb0a39ae944f946f2`. Both disposable Macs
+ran the direct debug build with `native-capture`, in Light at 1×. The
+1024 × 768 screen captures include the menu bar and native window chrome.
+The first archive window measures 900 × 440 points. Recovery opens
+the archive across the available desktop.
+
+| [macOS 15.8.3 (24H241)](https://github.com/stokaro/arcforge/actions/runs/52559621042/job/162623094160) | [macOS 26.7.3 (25G342)](https://github.com/stokaro/arcforge/actions/runs/52559621042/job/162623093568) |
+| --- | --- |
+| ![Busy Notes.txt before Cancel](recovery/15-n09-busy-cancel.png) | ![Busy Notes.txt before Quit Anyway](recovery/26-n09-quit-anyway.png) |
+| ![Recovery offered again after Cancel](recovery/15-g14-after-cancel.png) | ![First launch after Quit Anyway](recovery/26-g14-after-quit-anyway.png) |
+
+Run [Archive drops onto apps](../../.github/workflows/probe-arcforge-app-drop.yml)
+with `finder_app_icon=true`. The [driver](../../scripts/probe_macos_archive_app_drop.swift)
+opens Notes.txt from App Drop.zip in TextEdit and holds a writer on
+the working copy. Cancel leaves the document open. After Try Again,
+Update in Archive keeps the second edit. On the next quit, choose
+Quit Anyway, reopen and write the last line after the recovery prompt
+appears. Cancel and reopen once more. Both systems kept that final
+line in the private copy and the expected bytes in both ZIP members.
+
+Both alerts name the file. The primary button and both alternatives
+fit on separate lines, including the longer temporary storage warning.
+The archive remains dimmed, with both rows visible. A separate drop
+on the receiver's icon in a Finder folder left Notes.txt beside the
+receiver. This failed both overall jobs, as recorded in their logs.
+
 ## Selection, edits and recovery
 
 [Native capture](https://github.com/stokaro/arcforge/actions/runs/52413464317/artifacts/18100298455)
