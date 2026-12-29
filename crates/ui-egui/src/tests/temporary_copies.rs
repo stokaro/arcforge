@@ -1445,6 +1445,49 @@ fn quitting_rechecks_a_busy_drag_edit_and_cancel_resumes_tracking_it() {
     assert_eq!(fs::read(&fixture.path).unwrap(), original);
 }
 
+// A transiently busy file can produce Try Again before the delete
+// question. Action 1 on that alert would mean Quit Anyway, not Delete.
+#[cfg(target_os = "macos")]
+fn change_during_delete_question(
+    workspace: &mut ArchiveWorkspace,
+    context: &egui::Context,
+    mut initial_editor: Option<fs::File>,
+    change: impl Fn() + 'static,
+) -> NativeAlert {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let recorded = asked.clone();
+    let mut retries = 0;
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        let mut questions = recorded.lock().unwrap();
+        let labels = action_labels(&alert);
+        if questions.is_empty() && labels == ["Try Again", "Quit Anyway"] {
+            assert!(retries < 3, "Still blocked before Delete: {}", alert.detail);
+            retries += 1;
+            drop(initial_editor.take());
+            return Box::pin(std::future::ready(NativeAlertAnswer::Action(0)));
+        }
+        let answer = if questions.is_empty() {
+            assert!(initial_editor.is_none(), "Delete offered while locked");
+            assert!(labels.starts_with(&["Keep…", "Delete"]), "{labels:?}");
+            assert_eq!(alert.destructive, Some(1));
+            change();
+            NativeAlertAnswer::Action(1)
+        } else {
+            assert_eq!(labels, ["Try Again", "Quit Anyway"]);
+            NativeAlertAnswer::Cancel
+        };
+        questions.push(alert);
+        Box::pin(std::future::ready(answer))
+    }));
+    assert!(workspace.hold_window_close());
+    settle(workspace, context);
+    let mut alerts = asked.lock().unwrap();
+    assert_eq!(alerts.len(), 2, "{alerts:?}");
+    assert!(workspace.window_close_canceled);
+    assert!(!workspace.temporary.exit_done());
+    alerts.pop().unwrap()
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn an_editor_can_reopen_a_busy_drag_edit_while_the_delete_question_is_visible() {
@@ -1454,26 +1497,9 @@ fn an_editor_can_reopen_a_busy_drag_edit_while_the_delete_question_is_visible() 
     let path = hand_off_dragged_file(&mut workspace, 0);
     fs::write(&path, b"still being edited").unwrap();
     let editor = fs::File::open(&path).unwrap();
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let recorded = asked.clone();
-    workspace.set_native_alerts(Box::new(move |alert, _| {
-        let mut questions = recorded.lock().unwrap();
-        questions.push(alert);
-        let answer = if questions.len() == 1 {
-            editor.try_lock().unwrap();
-            NativeAlertAnswer::Action(1)
-        } else {
-            NativeAlertAnswer::Cancel
-        };
-        Box::pin(std::future::ready(answer))
-    }));
-    assert!(workspace.hold_window_close());
-    settle(&mut workspace, &context);
-    let alerts = asked.lock().unwrap();
-    assert_eq!(alerts.len(), 2);
-    assert_eq!(alerts[0].actions[1].label, "Delete");
-    assert_eq!(action_labels(&alerts[1]), ["Try Again", "Quit Anyway"]);
-    assert!(workspace.window_close_canceled);
+    change_during_delete_question(&mut workspace, &context, None, move || {
+        editor.try_lock().unwrap();
+    });
     assert_eq!(fs::read(path).unwrap(), b"still being edited");
 }
 
@@ -1486,28 +1512,16 @@ fn a_replacement_during_the_quit_question_needs_a_new_decision() {
     let path = hand_off_dragged_file(&mut workspace, 0);
     fs::write(&path, b"first").unwrap();
     let edit = path.clone();
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let recorded = asked.clone();
-    workspace.set_native_alerts(Box::new(move |alert, _| {
-        let mut questions = recorded.lock().unwrap();
-        questions.push(alert);
-        let answer = if questions.len() == 1 {
+    // Require a real Try Again before racing the later Delete.
+    let initial_editor = fs::File::open(&path).unwrap();
+    initial_editor.try_lock().unwrap();
+    let blocked =
+        change_during_delete_question(&mut workspace, &context, Some(initial_editor), move || {
             let temp = edit.with_extension("tmp");
             fs::write(&temp, b"newer").unwrap();
             fs::rename(&temp, &edit).unwrap();
-            NativeAlertAnswer::Action(1)
-        } else {
-            NativeAlertAnswer::Cancel
-        };
-        Box::pin(std::future::ready(answer))
-    }));
-    assert!(workspace.hold_window_close());
-    settle(&mut workspace, &context);
-    let alerts = asked.lock().unwrap();
-    assert_eq!(alerts.len(), 2);
-    assert_eq!(alerts[0].actions[1].label, "Delete");
-    assert!(alerts[1].detail.contains("file changed"));
-    assert!(workspace.window_close_canceled);
+        });
+    assert!(blocked.detail.contains("file changed"));
     assert_eq!(fs::read(path).unwrap(), b"newer");
 }
 
