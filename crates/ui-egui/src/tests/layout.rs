@@ -884,6 +884,12 @@ fn large_list_icons_keep_the_keyboard_row_above_the_footer() {
                 .0;
             assert_eq!(*font_height.get_or_insert(label.height()), label.height());
         }
+        // After scrolling away from the lead, changing the size must
+        // neither bring that row back nor discard the current viewport.
+        workspace.visible_rows = 0..5;
+        workspace.set_large_list_icons(true, &context);
+        assert_eq!(workspace.visible_rows, 0..5);
+        assert_eq!(workspace.reveal_keyboard_row, None);
     }
     assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
 }

@@ -2809,8 +2809,12 @@ impl ArchiveWorkspace {
                     || !self.applied_query.is_empty()
                     || self.applied_show_changes)
                 && let Some(document) = &self.document
-                && let Some(index) = self.keyboard_row_index(document)
-                && self.visible_rows.contains(&index)
+                && let Some(key) = self.keyboard_row_key()
+                && let Some(index) = self.visible_rows.clone().find(|&index| {
+                    self.rows
+                        .get(index)
+                        .is_some_and(|&row| row_is(document, row, &key))
+                })
             {
                 // The old visible range used the previous row height. Let
                 // the table reveal the lead again, even at the last row.
