@@ -39,6 +39,16 @@ function Owned-Prompt([string]$Name) {
 }
 
 
+function Set-Name([string]$Value) {
+    $rect = Wait-For 'folder name' {
+        $el = Find-Typed $window 'Folder name' ([System.Windows.Automation.ControlType]::Edit)
+        if (Test-Shown $el) { $el.Current.BoundingRectangle }
+    } 10
+    [ArcForgeDesktop]::ClickAt($window, ($rect.Left + 18), ($rect.Top + $rect.Height / 2))
+    Press 'Ctrl+A'
+    [ArcForgeDesktop]::TypeText($app.Id, $Value)
+    $null = Wait-For "edit $Value" { (Get-ElementValue (Get-Focused $app.Id)) -ceq $Value }
+}
 $profileDir = [IO.Directory]::CreateDirectory((Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString()))).FullName
 @{ appearance = 'light'; window = @{ width = 1260; height = 965 } } |
     ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $profileDir 'settings.json')
@@ -142,25 +152,36 @@ try {
     $report.stage = 'inspect small volume'
     Start-Plan
     Choose-Output $tiny
+    Set-Name 'Field notes test'
+    Start-Sleep -Milliseconds 600
     Record-State 'small-plan'
     if (!(Find-NamesContaining $window $tiny)) { throw 'Small volume was not selected.' }
     $report.startedSmall = Start-Extract
     Record-State 'small-result'
     $report.smallOutput = @(Get-ChildItem -LiteralPath $tiny -Recurse -Force).Count
     if ($report.smallOutput) {throw 'Output on undersized volume.'}
-    if ([ArcForgeDesktop]::GetForegroundWindow() -ne $window) {
-        Press 'Escape'
-        Start-Sleep -Milliseconds 600
-    }
-    $report.stage = 'inspect FAT16 destination'
-    $report.sameDraft = [bool](Find-Named $window 'Browse…')
-    if (!$report.sameDraft) {Start-Plan}
+    $dialog = [ArcForgeDesktop]::GetForegroundWindow()
+    Click-Control $dialog 'Edit destination'
+    $report.stage = 'restore the plan'
+    $null = Wait-For 'original plan' {Find-Named $window 'Browse…'}
+    $edit = Find-Typed $window 'Folder name' ([System.Windows.Automation.ControlType]::Edit)
+    $report.sameDraft = (Get-ElementValue $edit) -ceq 'Field notes test' -and [bool](Find-NamesContaining $window $tiny)
+    Record-State 'restored'
+    if (!$report.sameDraft) {throw 'Draft changed.'}
+    $report.stage = 'recheck the new destination'
+    $collision = New-Item -ItemType Directory -Path (Join-Path $large 'Field notes test')
+    [IO.File]::WriteAllText((Join-Path $collision.FullName 'North.txt'),'from before')
     Choose-Output $large
+    Record-State 'rechecked'
+    $report.occupiedIntact = [IO.File]::ReadAllText((Join-Path $collision.FullName 'North.txt')) -ceq 'from before'
+    if (!$report.occupiedIntact) {throw 'Changed file during review.'}
+    Set-Name 'Final notes'
+    Start-Sleep -Milliseconds 700
     Record-State 'other-plan'
     if (!(Find-NamesContaining $window $large)) {throw 'Larger volume was not selected.'}
     if (!(Start-Extract)) {throw 'Extract was unavailable.'}
     Record-State 'other-result'
-    $report.files=@(Get-ChildItem -LiteralPath $large -File -Recurse|ForEach-Object {
+    $report.files=@(Get-ChildItem -LiteralPath (Join-Path $large 'Final notes') -File -Recurse|ForEach-Object {
         [ordered]@{name=$_.Name;length=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName).Hash}
     })
     if ($report.files.Count -ne 3) {throw 'Expected all three outputs.'}
