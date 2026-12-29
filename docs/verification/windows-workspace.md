@@ -96,6 +96,20 @@ The application code and Rust tests below are at 5d8d16dfbe1fd8cb5fa8fbbe3a6a334
 | `cargo tree --locked -p arcforge --target x86_64-pc-windows-msvc --edges normal --prefix none` | No WinUI, XAML or Windows App SDK package. The Cargo manifests, lockfile and installer manifests are unchanged from 1106d2c. |
 | `python3 -B scripts/check_workspace_outputs.py --cli target/debug/afc` | The [recorded digests](../../screenshots/windows-workspace/linux/outputs.json) matched after the final build. Covers clean extraction, cancellation, retry, a late collision and Keep both, Skip and Replace. |
 
+### Further verification
+
+[CI 52489899252](https://github.com/stokaro/arcforge/actions/runs/52489899252) ran the shared automation contract on the merge of 41145d2441f32f959671c5cdab1e4c955d58e7f1 and 1106d2c. All six native jobs passed that step, including the independent CLI output comparison. The inputs and expected digests are in [check_workspace_outputs.py](../../scripts/check_workspace_outputs.py). The table records individual steps, not overall job conclusions.
+
+| Platform | x64 | ARM64 |
+| --- | --- | --- |
+| Windows | [Server 2025](https://github.com/stokaro/arcforge/actions/runs/52489899252/job/162390126035) | [Windows 11](https://github.com/stokaro/arcforge/actions/runs/52489899252/job/162390125912) |
+| macOS | [Intel](https://github.com/stokaro/arcforge/actions/runs/52489899252/job/162390125951) | [Apple silicon](https://github.com/stokaro/arcforge/actions/runs/52489899252/job/162390126097) |
+| Linux | [x86-64](https://github.com/stokaro/arcforge/actions/runs/52489899252/job/162390126005) | [AArch64](https://github.com/stokaro/arcforge/actions/runs/52489899252/job/162390126026) |
+
+Two later steps failed. The Windows ARM64 gallery waited for an open Files pane at 450 points even though it had folded. The observer now requires a folded pane at that width on Windows, checks the list and Inspector widths, and checks restoration. In the Linux x64 speech artifact both New Archive controls were spoken and the replay JSON reported success, but cleanup raced the document portal. The script now waits for the private mount to disappear and fails on timeout. Neither failed job counts as a full pass.
+
+On Debian 13 x64 with Rust 1.100.1, the next full run covering system text size passed 6,909 tests with 38 ignored. After the Files adjustment, `cargo test --locked -p arcforge-ui-egui --all-features --lib -- windows_ favorites` passed 38 tests. The folded pane test failed at 450 points before the fix and passed afterwards. The Settings and zoom observers passed seven tests with `cargo test --locked -p xtask --bin xtask -- gui_capture::choices zoomed_workspace`. Both `cargo clippy --locked -p xtask --all-targets -- -D warnings` and the x64 MSVC target Clippy check for the app, UI and Windows platform tests passed.
+
 ## Reproduction and follow-up
 
 Create a new fixture directory with `python3 scripts/windows_workspace_fixtures.py /tmp/field-notes --large`. Keep the existing workspace-demo.zip control. The new scene includes four 2400 × 1800 PNGs, a PDF, text and two already occupied names under Projects. Nested.zip contains an editable child. Collisions.zip puts two basenames in distinct folders. Duplicates.zip repeats the same name with different bytes. Names.zip and Protected.7z use the repository's name evidence and AES header fixtures. Large.zip has 100,000 numbered entries.
