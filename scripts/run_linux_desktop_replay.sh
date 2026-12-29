@@ -47,7 +47,20 @@ if [[ ${6:-} != inner ]]; then
     fi
     cleanup_display() {
         if [[ -n ${xvfb:-} ]]; then kill "$xvfb" 2>/dev/null || true; fi
-        if [[ -n $speech_runtime ]]; then rm -rf -- "$speech_runtime"; fi
+        if [[ -n $speech_runtime ]]; then
+            # The document portal can outlive dbus-run-session briefly.
+            # Only remove the private runtime once its FUSE mount is gone.
+            local attempt
+            for ((attempt = 0; attempt < 100; attempt++)); do
+                if ! mountpoint -q -- "$speech_runtime/doc"; then
+                    rm -rf --one-file-system -- "$speech_runtime"
+                    return
+                fi
+                sleep .1
+            done
+            echo "Document portal still mounted at $speech_runtime/doc" >&2
+            return 1
+        fi
     }
     xvfb=
     trap cleanup_display EXIT
