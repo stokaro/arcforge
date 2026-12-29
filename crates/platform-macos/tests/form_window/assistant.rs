@@ -8,6 +8,7 @@ use objc2_app_kit::{
     NSAccessibility, NSButton, NSControlStateValueOff, NSControlStateValueOn, NSSecureTextField,
     NSSlider, NSTableView, NSTextField,
 };
+use objc2_foundation::NSSize;
 
 use super::Test;
 use super::drive::{Driven, labels, send, wait};
@@ -18,6 +19,7 @@ use super::pages::nothing_overlaps_in;
 
 pub(crate) const TESTS: &[Test] = &[
     ("a_short_form_starts_on_its_name", short_form),
+    ("the_batch_check_fits_after_more_options", batch_footer),
     ("an_assistant_has_steps", an_assistant_has_steps),
     ("return_goes_on_and_creates_at_the_end", return_goes_on),
     ("the_steps_and_buttons_open_pages", steps_and_buttons),
@@ -338,6 +340,71 @@ fn escape(_: MainThreadMarker) {
     driven.command(sel!(cancelOperation:));
     wait();
     assert_eq!(driven.events(), [FormEvent::Closed]);
+}
+
+fn batch_footer(_: MainThreadMarker) {
+    let mut brief = on(0);
+    brief.pages = vec![brief.pages.remove(4)];
+    brief.assistant.as_mut().unwrap().brief = Some(arcforge_form::Brief {
+        shown: true,
+        focus: NAME,
+        more: "More Options".into(),
+        fewer: "Fewer Options".into(),
+        ..Default::default()
+    });
+    for compact in [false, true] {
+        let driven = Driven::new(brief.clone());
+        if compact {
+            driven.window.setContentSize(driven.window.contentMinSize());
+        }
+        let mut full = on(4);
+        let assistant = full.assistant.as_mut().unwrap();
+        assistant.status = "Checking the new archive…".into();
+        assistant.locked = true;
+        assistant.can_finish = false;
+        driven.update(full.clone());
+        driven.window.layoutIfNeeded();
+        let size = driven
+            .window
+            .contentRectForFrameRect(driven.window.frame())
+            .size;
+        let minimum = driven.window.contentMinSize();
+        assert!(
+            size.width >= minimum.width && size.height >= minimum.height,
+            "{size:?} below {minimum:?}"
+        );
+        for width in [size.width, 840.0, 1100.0, minimum.width] {
+            driven
+                .window
+                .setContentSize(NSSize::new(width, size.height));
+            driven.window.layoutIfNeeded();
+            let note = driven.view::<NSTextField>("status");
+            let bounds = note.frame();
+            assert!(!note.isHidden());
+            assert_eq!(note.stringValue().to_string(), "Checking the new archive…");
+            assert!(
+                bounds.size.width >= note.intrinsicContentSize().width,
+                "clipped at {width}: {bounds:?}"
+            );
+            let cancel = button(&driven, "cancel").frame();
+            let back = button(&driven, "back").frame();
+            assert!(cancel.origin.x + cancel.size.width <= back.origin.x);
+            assert!(
+                bounds.origin.y + bounds.size.height <= cancel.origin.y
+                    || (bounds.origin.x >= cancel.origin.x + cancel.size.width
+                        && bounds.origin.x + bounds.size.width <= back.origin.x)
+            );
+        }
+        full.assistant.as_mut().unwrap().status.clear();
+        driven.update(full);
+        driven.window.layoutIfNeeded();
+        assert!(
+            driven
+                .view::<NSTextField>("status")
+                .stringValue()
+                .is_empty()
+        );
+    }
 }
 
 fn short_form(_: MainThreadMarker) {

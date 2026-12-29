@@ -268,8 +268,6 @@ impl Footer {
     fn lay_out(&self, width: f64, height: f64) -> f64 {
         let tall = self.finish.intrinsicContentSize().height;
         let top = height - FOOTER_MARGIN - tall;
-        let edge = top - FOOTER_MARGIN + 4.0;
-        self.line.setFrame(rect(0.0, edge, width, 1.0));
         let mut right = width - FOOTER_MARGIN;
         for button in [&self.finish, &self.forward, &self.back] {
             if button.isHidden() {
@@ -283,9 +281,22 @@ impl Footer {
         place(&self.cancel, rect(FOOTER_MARGIN, top, cancel, tall));
         let left = FOOTER_MARGIN + cancel + BETWEEN_BUTTONS;
         let room = (right - left).max(0.0);
-        let text = text_size(&self.status, room).height.min(30.0);
-        let middle = top + ((tall - text) / 2.0).round();
-        place(&self.status, rect(left, middle, room, text));
+        // A narrow assistant can leave only a few letters between
+        // Cancel and Back. Keep the buttons still and give longer
+        // messages the full width of the page above them.
+        let edge = if self.status.intrinsicContentSize().width > room {
+            let across = (width - 2.0 * FOOTER_MARGIN).max(0.0);
+            let text = text_size(&self.status, across).height;
+            let y = top - BETWEEN_BUTTONS - text;
+            place(&self.status, rect(FOOTER_MARGIN, y, across, text));
+            y - BETWEEN_BUTTONS
+        } else {
+            let text = text_size(&self.status, room).height;
+            let middle = top + ((tall - text) / 2.0).round();
+            place(&self.status, rect(left, middle, room, text));
+            top - FOOTER_MARGIN + 4.0
+        };
+        self.line.setFrame(rect(0.0, edge, width, 1.0));
         edge
     }
 }
@@ -414,7 +425,13 @@ impl FormHost {
         let kind = Kind::of(&self.form());
         let (first, least) = kind.sizes();
         let size = if self.root().is_some() {
-            window.contentRectForFrameRect(window.frame()).size
+            // More Options adds a sidebar and another button. AppKit
+            // accepts a programmatic size below the new content minimum.
+            let current = window.contentRectForFrameRect(window.frame()).size;
+            NSSize::new(
+                current.width.max(least.width),
+                current.height.max(least.height),
+            )
         } else {
             first
         };

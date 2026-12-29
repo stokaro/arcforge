@@ -218,7 +218,10 @@ fn present_input_review(
 
     if !review.entries.is_empty() {
         let width = 460.0;
-        let height = (review.entries.lines().count() as f64 * 21.0 + 14.0).clamp(64.0, 250.0);
+        // Start with room for each explicit line, even when TextKit
+        // defers laying out the rest of a long list.
+        let lines = review.entries.lines().take(12).count();
+        let height = (lines as f64 * 21.0 + 14.0).clamp(64.0, 250.0);
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height));
         let (scroll, text) = alert::review_views(mtm, frame);
         extraction_form::accessibility_label(&text, "Details");
@@ -227,6 +230,13 @@ fn present_input_review(
         text.setFont(Some(&NSFont::systemFontOfSize(13.0)));
         text.setString(&NSString::from_str(review.entries));
         show_scrolled_text(&scroll, &text);
+        // A single destination can occupy several lines. Measure it
+        // at the actual width, including any space taken by a scroller.
+        if height < 250.0 {
+            text.layoutSubtreeIfNeeded();
+            let needed = text.frame().size.height.ceil().clamp(height, 250.0);
+            scroll.setFrameSize(NSSize::new(width, needed));
+        }
         alert.setAccessoryView(Some(&scroll));
     }
 

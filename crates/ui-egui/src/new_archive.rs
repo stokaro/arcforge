@@ -1093,7 +1093,11 @@ impl NewArchive {
                     } else {
                         AlertKind::Question
                     },
-                    Dismiss::Ok,
+                    if cfg!(target_os = "macos") && !result.paths.is_empty() {
+                        Dismiss::Done
+                    } else {
+                        Dismiss::Ok
+                    },
                     appearance,
                 ))
             }

@@ -329,6 +329,8 @@ impl NewArchive {
     /// The line beside the buttons.
     fn footer(&self) -> String {
         match self.stage {
+            // The attached Mac alert now asks about the checked names.
+            Stage::Taken if cfg!(target_os = "macos") => return String::new(),
             Stage::Checking | Stage::Taken | Stage::Checked | Stage::Starting => {
                 return "Checking the new archive…".into();
             }

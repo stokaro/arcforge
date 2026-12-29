@@ -182,9 +182,20 @@ the native windows, motion preference and keyboard in both appearances.
   numbered file in a batch and the outstanding inputs of a stopped
   batch. Paging must never change the request to Finder. The packaged
   [batch replay](../../scripts/check_macos_full_integration.sh) uses
-  `--workspace-batch` to create two archives beside two occupied names.
-  Check that Finder selects exactly Rain.txt (1).zip and Route.csv (1).zip
-  and that the original document retains all three selected rows on return.
+  `--workspace-batch` with four inputs and two occupied names. Rain.txt
+  and Route.csv start in Field exports. Lake.tsv and Wind.log start in
+  Field readings so their names stay distinct from their ZIPs when
+  Finder hides extensions. Cancel the collision alert and compare all
+  files with the original contents of both folders.
+  The Save page must retain the separate outputs switch. Try again with
+  Use Free Names. Check that the report and Finder selection contain
+  exactly Lake.tsv.zip, Rain.txt (1).zip, Route.csv (1).zip and Wind.log.zip.
+  The original document must retain all three selected rows on return.
+  The [assistant tests](../../crates/platform-macos/tests/form_window/assistant.rs)
+  open More Options from both compact sizes. The status needs a separate
+  line when it does not fit between buttons. The [sheet tests](../../crates/platform-macos/tests/form_window/alerts.rs)
+  measure the wrapped paths and check that Return chooses Done without
+  opening Finder. Longer lists must scroll.
   Python verifies the original bytes, ZIP members, checksums and output set.
 - G03–G07, G15 and H01 use a separate temporary directory. Replace the
   selected stem with Braies. Check the extension, row, Inspector title

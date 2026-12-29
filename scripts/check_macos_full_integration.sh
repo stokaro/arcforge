@@ -236,9 +236,12 @@ check_batch() (
   REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-batch "$run"
   jq -e --arg sha "$PACKAGE_COMMIT" '
     .source_commit == $sha and .status == "passed" and .failures == []
-    and .finder_selected == ["Rain.txt (1).zip", "Route.csv (1).zip"]
+    and .steps[0].detail.inputs == ["Rain.txt", "Route.csv", "Lake.tsv", "Wind.log"]
+    and .steps[1].detail.cancel_unchanged and .steps[1].detail.kept == ["Rain.txt.zip", "Route.csv.zip"]
+    and .finder_selected == ["Lake.tsv.zip", "Rain.txt (1).zip", "Route.csv (1).zip", "Wind.log.zip"]
+    and .steps[-1].detail.reported == .finder_selected
     and .steps[-1].detail.selection_retained
-    and (["F01", "F20", "F21", "F24", "F24-finder", "F24-return"] - .frames == [])
+    and (["F01", "F20", "F21", "F21-cancel", "F24", "F24-finder", "F24-return"] - .frames == [])
   ' "$run/replay.json"
   python3 -B scripts/macos_workspace.py batch "$REPLAY_FIXTURES"
 )

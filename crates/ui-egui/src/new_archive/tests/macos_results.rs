@@ -161,6 +161,66 @@ fn a_mismatched_list_of_parts_cannot_offer_a_finder_selection() {
 }
 
 #[test]
+fn done_dismisses_one_report_for_four_outputs_without_revealing_them() {
+    let desktop = Arc::new(Shows::default());
+    let names = [
+        "Field exports/Rain.txt",
+        "Field exports/Route.csv",
+        "Field readings/Lake.tsv",
+        "Field readings/Wind.log",
+    ];
+    let mut window = Window::open(&names);
+    window.workspace.set_desktop(desktop.clone());
+    let exports = window.path("Field exports");
+    let occupied = ["Field exports/Rain.txt.zip", "Field exports/Route.csv.zip"];
+    for taken in occupied {
+        window.write(taken, b"keep");
+    }
+    window.toggle(Step::Save, key::EACH, true);
+    window.create();
+    assert_eq!(
+        window.status(),
+        "",
+        "the name check is over while the question is open"
+    );
+    window.answer("");
+    assert!(window.can_create());
+    assert_eq!(window.form().page, window.page_of(Step::Save));
+    assert_eq!(std::fs::read_dir(&exports).unwrap().count(), 4);
+    assert_eq!(
+        std::fs::read_dir(window.path("Field readings"))
+            .unwrap()
+            .count(),
+        2
+    );
+    window.create();
+    window.answer("Use Free Names");
+    let report = window
+        .creation()
+        .offer(window.workspace.appearance, true)
+        .unwrap();
+    assert_eq!(report.default_label(), "Done");
+    let rows = report.details.unwrap();
+    assert_eq!(rows.lines().count(), 4);
+    for path in [
+        "Rain.txt (1).zip",
+        "Route.csv (1).zip",
+        "Lake.tsv.zip",
+        "Wind.log.zip",
+    ] {
+        let output = exports.join(path);
+        assert!(rows.lines().any(|row| Path::new(row) == output), "{rows}");
+        assert!(output.is_file());
+    }
+    window.answer("");
+    assert!(window.workspace.new_archive.is_none());
+    assert!(desktop.0.lock().unwrap().is_empty());
+    for taken in occupied {
+        assert_eq!(std::fs::read(window.path(taken)).unwrap(), b"keep");
+    }
+}
+
+#[test]
 fn paging_the_report_does_not_limit_the_selection_or_launch_finder() {
     let desktop = Arc::new(Shows::default());
     let names = ["a", "b", "c", "d", "e", "f", "g"];

@@ -14,11 +14,70 @@ use super::{Test, drive, pictures};
 pub(crate) const TESTS: &[Test] = &[
     ("return_in_the_review_preserves_the_sheet_default", lists),
     ("return_in_disclosed_details_preserves_cancel", details),
+    (
+        "the_batch_report_fits_wrapped_paths_and_bounds_long_lists",
+        batch_paths,
+    ),
 ];
+
+fn batch_paths(mtm: MainThreadMarker) {
+    let folder = "/private/tmp/ArcForge.XXXXXX/Archive fixtures/Field exports";
+    let pair = format!("{folder}/Rain.txt (1).zip\n{folder}/Route.csv (1).zip");
+    for (entries, fits) in [
+        ("Rain.zip".to_owned(), true),
+        (pair.clone(), true),
+        (
+            format!("{pair}\n{folder}/Lake.tsv.zip\n{folder}/Wind.log.zip"),
+            true,
+        ),
+        (format!("{pair}\n").repeat(80), false),
+    ] {
+        // SAFETY: AppKit provides this immutable name on the main thread.
+        let window = pictures::owner(mtm, unsafe { NSAppearanceNameAqua });
+        review_inputs(
+            pictures::handle(&window),
+            InputReview {
+                heading: "New ZIP Archives",
+                summary: "Created ZIP archives.",
+                entries: &entries,
+                actions: &["Show in Finder"],
+                dismiss: "Done",
+                dismiss_is_default: true,
+                warning: false,
+                close_requested: None,
+            },
+            |_| {},
+        )
+        .unwrap();
+        drive::wait();
+        let sheet = drive::sheet(mtm, &window);
+        let text = find(&sheet.contentView().unwrap(), &|view| {
+            view.downcast_ref::<NSTextView>()
+                .is_some_and(|text| text.string().to_string() == entries)
+        })
+        .unwrap()
+        .downcast::<NSTextView>()
+        .unwrap();
+        let visible = text.enclosingScrollView().unwrap().contentSize().height;
+        let total = text.frame().size.height;
+        window.endSheet(&sheet);
+        drive::wait();
+        assert!((64.0..=250.0).contains(&visible), "{visible}");
+        if !fits {
+            assert_eq!(visible, 250.0);
+        }
+        assert_eq!(
+            total <= visible + 1.0,
+            fits,
+            "{total} points of paths in {visible}"
+        );
+    }
+}
 
 fn lists(mtm: MainThreadMarker) {
     check(mtm, false, "Delete", "Cancel", true);
     check(mtm, false, "Next Page", "OK", true);
+    check(mtm, false, "Show in Finder", "Done", true);
     check(mtm, false, "Choose Destination…", "Cancel", false);
 }
 

@@ -2037,6 +2037,14 @@ func observedBatchFiles(_ selected: [FinderItem], in folder: URL, contents: [Str
     return files.sorted()
 }
 
+// Compare the actual report rows, including their parent paths and any
+// duplicates. Retain the observed filenames for the Finder comparison.
+func reportedBatchFiles(_ value: String, outputs: [URL]) -> [String]? {
+    let rows = value.components(separatedBy: "\n")
+    guard rows.sorted() == outputs.map(\.path).sorted() else { return nil }
+    return rows.map { URL(fileURLWithPath: $0).lastPathComponent }.sorted()
+}
+
 // Read Finder's native selection without asking Finder to change it.
 func finderBatchSelection(_ folder: URL, outputs: [URL]) -> (CGRect, [String])? {
     guard let front = NSWorkspace.shared.frontmostApplication, front.bundleIdentifier == "com.apple.finder"
@@ -2070,8 +2078,26 @@ func checkWorkspaceBatch() throws {
     let source = try startFieldNotes(range: true)
     let original = try Data(contentsOf: source)
     let folder = fixtures.appendingPathComponent("Field exports", isDirectory: true)
-    let names = ["Rain.txt", "Route.csv"]
-    let outputs = names.map { folder.appendingPathComponent($0 + " (1).zip") }
+    let readings = fixtures.appendingPathComponent("Field readings", isDirectory: true)
+    let taken = ["Rain.txt", "Route.csv"]
+    let names = taken + ["Lake.tsv", "Wind.log"]
+    let outputs = names.map { folder.appendingPathComponent($0 + (taken.contains($0) ? " (1).zip" : ".zip")) }
+    func input(_ name: String) -> URL {
+        (taken.contains(name) ? folder : readings).appendingPathComponent(name)
+    }
+    func snapshot() throws -> [URL: Data] {
+        var files: [URL: Data] = [:]
+        for directory in [folder, readings] {
+            for name in try FileManager.default.contentsOfDirectory(atPath: directory.path) where name != ".DS_Store" {
+                let url = directory.appendingPathComponent(name)
+                files[url] = try Data(contentsOf: url)
+            }
+        }
+        return files
+    }
+    let initial = try snapshot()
+    let originals = names.map(input) + taken.map { folder.appendingPathComponent($0 + ".zip") }
+    try require(Set(initial.keys) == Set(originals), "Unexpected initial batch files")
     func panel(_ titles: Set<String>) -> AXUIElement? {
         let stack = sheets()
         let nested = stack.flatMap { children($0, "AXSheets") }
@@ -2090,16 +2116,16 @@ func checkWorkspaceBatch() throws {
         }
         return matches.count == 1 ? matches.first : nil
     }
-    try step("F20 choose two inputs and one archive for each") {
+    try step("F20 choose four inputs and one archive for each") {
         try key(45, .maskCommand, name: "Command-N")
         for (index, name) in names.enumerated() {
             let form = try awaitState("New Archive did not offer Add Files") { panel(["Add Files…"]) }
             try pressFormButton("Add Files…", on: form)
             _ = try awaitState("Missing the system file panel") { panel(["Choose", "Open"]) }
             pause(0.4)
-            _ = try goTo(folder.appendingPathComponent(name).path, name: name, then: "select \(name)")
+            _ = try goTo(input(name).path, name: name, then: "select \(name)")
             try key(Key.returnKey, name: "Return (add \(name))")
-            let expected = index == 0 ? "1 file, " : "2 files, "
+            let expected = index == 0 ? "1 file, " : "\(index + 1) files, "
             _ = try awaitState("New Archive did not accept \(name)") {
                 guard let form = panel(["Create"]), descendants(form).contains(where: { item in
                     ["AXDescription", "AXTitle", "AXValue"].contains { text(item, $0)?.contains(expected) == true }
@@ -2133,25 +2159,42 @@ func checkWorkspaceBatch() throws {
         try pressFormButton("Create", on: ready) { panel(["Use Free Names"]) != nil }
         return ["inputs": names]
     }
-    try step("F21 use both free names without replacing the existing files") {
-        let alert = try awaitState("Missing the two taken names") { panel(["Use Free Names"]) }
-        let rows = formText(alert).joined(separator: "\n")
-        try require(names.allSatisfy { rows.contains($0 + ".zip") }, "The alert omitted a taken name")
-        try require(outputs.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) }, "Output appeared before consent")
+    try step("F21 cancel both collisions, then take both free names at once") {
+        func collisions() throws -> AXUIElement {
+            let alert = try awaitState("Missing the two taken names") { panel(["Use Free Names"]) }
+            let rows = formText(alert).joined(separator: "\n")
+            try require(rows.contains("2 names are taken.") && taken.allSatisfy { rows.contains($0 + ".zip") },
+                        "The alert omitted a taken name")
+            try require(try snapshot() == initial, "Files changed before consent")
+            return alert
+        }
+        let alert = try collisions()
         capture("F21", frame: bounds(alert))
-        try pressFormButton("Use Free Names", on: alert)
-        return ["kept": names.map { $0 + ".zip" }]
-    }
-    try step("F24 show both completed ZIP files in Finder and retain the selection") {
-        let result = try awaitState("The batch did not report both created files", timeout: 40) {
-            guard let form = panel(["Show in Finder"]), outputs.allSatisfy({ file in
-                formText(form).contains { $0.contains(file.lastPathComponent) }
-            }) else { return nil as AXUIElement? }
+        try pressFormButton("Cancel", on: alert) { panel(["Use Free Names"]) == nil }
+        let save = try awaitState("Cancel did not return to Save with separate archives selected") {
+            guard let form = panel(["Create"]), formText(form).contains("Where does it go?"),
+                  let box = each(form), (attribute(box, "AXValue") as? NSNumber)?.boolValue == true
+            else { return nil as AXUIElement? }
             return form
+        }
+        try require(try snapshot() == initial, "Cancel changed the batch directory")
+        capture("F21-cancel", frame: bounds(save))
+        try pressFormButton("Create", on: save) { panel(["Use Free Names"]) != nil }
+        try pressFormButton("Use Free Names", on: try collisions()) { panel(["Use Free Names"]) == nil }
+        return ["kept": taken.map { $0 + ".zip" }, "cancel_unchanged": true]
+    }
+    try step("F24 show all four completed ZIP files in Finder and retain the selection") {
+        let (result, reported) = try awaitState("The batch did not report all four created files", timeout: 40) {
+            () -> (AXUIElement, [String])? in
+            guard let form = panel(["Show in Finder"]), buttons(form).contains("Done") else { return nil }
+            let areas = descendants(form).filter { text($0, "AXRole") == "AXTextArea" }
+            guard areas.count == 1, let value = text(areas[0], "AXValue"),
+                  let files = reportedBatchFiles(value, outputs: outputs) else { return nil }
+            return (form, files)
         }
         capture("F24", frame: bounds(result))
         try pressFormButton("Show in Finder", on: result)
-        let (rect, observed) = try awaitState("Finder did not select exactly the two batch outputs") {
+        let (rect, observed) = try awaitState("Finder did not select exactly the four batch outputs") {
             finderBatchSelection(folder, outputs: outputs)
         }
         capture("F24-finder", frame: rect)
@@ -2165,7 +2208,7 @@ func checkWorkspaceBatch() throws {
         }
         try require(try Data(contentsOf: source) == original, "Creating the batch changed the original ZIP")
         capture("F24-return")
-        return ["selection_retained": true]
+        return ["selection_retained": true, "reported": reported]
     }
 }
 

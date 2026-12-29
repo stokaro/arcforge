@@ -66,16 +66,28 @@ def documents(root):
             archive.write(member, member.name)
 
 
-BATCH = {"Rain.txt": b"Brief showers.\n", "Route.csv": b"day,distance\n1,14\n"}
+BATCH = {
+    "Rain.txt": b"Brief showers.\n",
+    "Route.csv": b"day,distance\n1,14\n",
+    "Lake.tsv": b"shore\tcount\nnorth\t3\n",
+    "Wind.log": b"Light breeze at noon.\n",
+}
+TAKEN = {"Rain.txt", "Route.csv"}
 
 
 def prepare(root):
     root.mkdir()
     exports = root / "Field exports"
     exports.mkdir()
+    # Keep unnumbered outputs away from the inputs whose Finder names
+    # would otherwise match when the .zip extension is hidden.
+    readings = root / "Field readings"
+    readings.mkdir()
     for name, data in BATCH.items():
-        (exports / name).write_bytes(data)
-        (exports / f"{name}.zip").write_bytes(b"Keep this file.\n" + data)
+        source = exports if name in TAKEN else readings
+        (source / name).write_bytes(data)
+        if name in TAKEN:
+            (exports / f"{name}.zip").write_bytes(b"Keep this file.\n" + data)
     original = notes()
     (root / SOURCE).write_bytes(original)
     with ZipFile(root / "Delivery.zip", "x") as archive:
@@ -160,15 +172,25 @@ def check_save(root):
 
 def check_batch(root):
     directory = root / "Field exports"
-    expected = {name + suffix for name in BATCH for suffix in ("", ".zip", " (1).zip")}
-    if {file.name for file in directory.iterdir() if file.name != ".DS_Store"} != expected:
-        raise ValueError("Unexpected batch output names or temporary files")
+    readings = root / "Field readings"
+    expected = TAKEN | {f"{name}.zip" for name in BATCH} | {f"{name} (1).zip" for name in TAKEN}
+    for folder, names in [(directory, expected), (readings, BATCH.keys() - TAKEN)]:
+        if folder.is_symlink() or not folder.is_dir():
+            raise ValueError("Missing or redirected batch directory")
+        if {file.name for file in folder.iterdir() if file.name != ".DS_Store"} != names:
+            raise ValueError("Unexpected batch output names or temporary files")
+        if any((folder / name).is_symlink() or not (folder / name).is_file() for name in names):
+            raise ValueError("Batch inputs and outputs must be regular files")
     if (root / SOURCE).read_bytes() != notes():
         raise ValueError("New Archive changed the open document")
     for name, data in BATCH.items():
-        if (directory / name).read_bytes() != data or (directory / f"{name}.zip").read_bytes() != b"Keep this file.\n" + data:
-            raise ValueError(f"Creating a batch changed {name} or an existing file")
-        if members(directory / f"{name} (1).zip") != {name: data}:
+        source = directory if name in TAKEN else readings
+        if (source / name).read_bytes() != data:
+            raise ValueError(f"Creating a batch changed {name}")
+        if name in TAKEN and (directory / f"{name}.zip").read_bytes() != b"Keep this file.\n" + data:
+            raise ValueError(f"Creating a batch changed the existing {name}.zip")
+        output = f"{name} (1).zip" if name in TAKEN else f"{name}.zip"
+        if members(directory / output) != {name: data}:
             raise ValueError(f"The new ZIP has the wrong contents for {name}")
 
 

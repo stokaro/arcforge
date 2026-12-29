@@ -1498,8 +1498,13 @@ archive is checked and published. It opens then with a clean edit history.
 One archive for each item leaves the open document as it is and lists the
 archives it saved.
 
-On macOS, **Show in Finder** in this report selects all the saved files
-together, including parts on other pages. If the batch stops, the report
+On macOS, **More Options** makes room for the list of steps. A status
+message that cannot fit between buttons appears above them. Canceling a
+name conflict returns to the same choices without writing any files.
+The report makes room for wrapped paths and scrolls through longer lists.
+**Done** closes the list and keeps the original selection. **Show in Finder**
+selects all the saved files together, including parts on other pages.
+If the batch stops, the report
 also names the inputs that still need attention. If ArcForge could no
 longer verify the destination folder when it stopped, the report shows
 the paths used at the time and offers no Finder action.

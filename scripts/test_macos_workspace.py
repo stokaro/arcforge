@@ -16,12 +16,38 @@ class WorkspaceTest(unittest.TestCase):
         self.root = Path(directory.name) / "run"
         workspace.prepare(self.root)
 
-    def test_batch_checks_the_two_new_archives_and_the_files_already_there(self):
+    def test_batch_checks_all_four_archives_and_the_two_taken_names(self):
         directory = self.root / "Field exports"
+        readings = self.root / "Field readings"
+        self.assertEqual({p.name for p in directory.iterdir()}, {
+            "Rain.txt", "Route.csv", "Rain.txt.zip", "Route.csv.zip",
+        })
+        self.assertEqual({p.name for p in readings.iterdir()}, {"Lake.tsv", "Wind.log"})
         for name in ["Rain.txt", "Route.csv"]:
             with ZipFile(directory / f"{name} (1).zip", "x") as archive:
                 archive.write(directory / name, name)
+        with self.assertRaises(ValueError):
+            workspace.check_batch(self.root)
+        for name in ["Lake.tsv", "Wind.log"]:
+            with ZipFile(directory / f"{name}.zip", "x") as archive:
+                archive.write(readings / name, name)
         workspace.check_batch(self.root)
+        misplaced = readings / "Lake.tsv.zip"
+        (directory / "Lake.tsv.zip").rename(misplaced)
+        with self.assertRaises(ValueError):
+            workspace.check_batch(self.root)
+        misplaced.rename(directory / "Lake.tsv.zip")
+        extra = directory / "Wind.log (1).zip"
+        extra.write_bytes(b"unexpected")
+        with self.assertRaises(ValueError):
+            workspace.check_batch(self.root)
+        extra.unlink()
+        with ZipFile(directory / "Lake.tsv.zip", "w") as archive:
+            archive.write(readings / "Wind.log", "Lake.tsv")
+        with self.assertRaises(ValueError):
+            workspace.check_batch(self.root)
+        with ZipFile(directory / "Lake.tsv.zip", "w") as archive:
+            archive.write(readings / "Lake.tsv", "Lake.tsv")
         with ZipFile(directory / "Rain.txt (1).zip", "w") as archive:
             archive.writestr("Rain.txt", b"wrong bytes")
         with self.assertRaises(ValueError):
