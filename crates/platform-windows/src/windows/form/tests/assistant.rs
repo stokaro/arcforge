@@ -9,7 +9,7 @@ use windows_sys::Win32::UI::Controls::{
     BST_CHECKED, EM_GETPASSWORDCHAR, TBM_GETRANGEMAX, TBM_SETPOS,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    VK_CONTROL, VK_DELETE, VK_ESCAPE, VK_RETURN,
+    VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_RETURN, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_CLICK, BM_GETCHECK, DM_GETDEFID, WM_HSCROLL, WM_NEXTDLGCTL, WM_SETTEXT, WM_USER,
@@ -444,6 +444,26 @@ fn form_assistant_creates_from_every_page() {
     assert!(!enabled(shown.item(ACCEPT)));
     with_key(shown.dialog, VK_CONTROL, || shown.key(VK_RETURN));
     shown.nothing();
+}
+
+#[test]
+fn form_arrows_enter_the_next_enabled_radio_choice_and_report_it_once() {
+    let shown = Shown::new(on(1));
+    let first = shown.named("Send it to anyone");
+    let small = shown.named("As small as possible");
+    shown.focus(first);
+    for (key, button, option) in [(VK_DOWN, small, 1), (VK_UP, first, 0)] {
+        shown.key(key);
+        assert_eq!(shown.focused(), button);
+        assert_eq!(send(button, BM_GETCHECK, 0, 0), BST_CHECKED as isize);
+        assert_eq!(
+            shown.only(),
+            FormEvent::Choose {
+                row: PURPOSE,
+                option
+            }
+        );
+    }
 }
 
 #[test]

@@ -93,8 +93,13 @@ try {
         Choose 'Next'
         if ($step -eq 'parts') { Save-Form 'one' }
     }
-    $split = (Find-Named $form 'Several parts').Current.BoundingRectangle
-    [ArcForgeDesktop]::ClickAt($form, ($split.Left+9),($split.Top+$split.Height/2),$true)
+    Go-To 'One file'
+    Start-Sleep -Milliseconds 600
+    $report.initial = Get-NativeFocus $form
+    Send-Chord $app.Id 'Down'
+    Start-Sleep -Milliseconds 900
+    $report.destination = Get-NativeFocus $form
+    Save-Form 'down'
     $null = Wait-For 'part size' { Find-NamesContaining $form 'Size of a part' } 5
     Save-Form 'parts'
     Choose 'Next'
