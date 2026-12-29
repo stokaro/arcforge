@@ -2,7 +2,7 @@
 
 [Run](https://github.com/stokaro/arcforge/actions/runs/52599151254) · [Observer sources](https://github.com/stokaro/arcforge/tree/f604547b1350df77bb7d1a4620147a9bfe358913/scripts) · [SHA-256](SHA256SUMS)
 
-Native ARM64 on the ARM64 runner. The Windows 11 client reports 25H2, build 26200.10251, 1024 × 768. Its legacy ProductName field reads Windows 10 Enterprise. These are Windows 11 results. The debug application uses the Rust sources and lockfile of c82ad48. The observer prefixes the original filename with the group to avoid collisions. JSON and PNG bytes are unchanged.
+Native ARM64 on the ARM64 runner. The Windows 11 client reports 25H2, build 26200.10251, 1024 × 768. Its legacy ProductName field reads Windows 10 Enterprise. These are Windows 11 results. The debug application uses the Rust sources and lockfile of c82ad48. The observer prefixes the original filename with the group to avoid collisions. The PNG bytes are unchanged. Git stores the JSON with LF line endings.
 
 The read handle blocked the first rename. Ctrl+S after release retained the selection and Python verified the name and eleven decoded bytes. Undo left the protected fixture unchanged. The draft revealed the chosen extraction action after folding. The transfer checks covered whole-file validation, both cancellation controls, duplicate names and the example filename. The program was left unapproved. Escape from the password question restored the Passwords controls. No passwords were removed.
 
