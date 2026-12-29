@@ -296,3 +296,32 @@ I verified each downloaded archive against created_sha256 in its bundle-evidence
 ## When a three-file plan lost its visible names
 
 [Run 52509919747](https://github.com/stokaro/arcforge/actions/runs/52509919747/job/162452836233), d8e3e1cb729b4cf782cb8aa8786cc113d1a8d3b2, native Windows 11 ARM64 25H2, 1024 × 768, light debug window at 96 DPI, Field notes.zip. [Before expanding](path-before/projects-sample.png) the Projects drop includes a Merge row and two conflicts. After Show all, enabling a wrapper and flattening left three [indistinguishable paths](path-before/projects-wrapped.png). The [UI Automation records](path-before/field-notes.json) still include all three full names. This is a failed observation. The harness also expected Extract when the expanded form required Continue for the metadata review. No confirmation was sent.
+
+## Complete Windows gallery replay
+
+[175 completed repository scenes](https://github.com/stokaro/arcforge/actions/runs/52509759391/job/162452282395) at f017d5bb52082634f91040e746c292729c5d23ca on Windows Server 2025 x64 build 26100.34034, debug native-capture, 96 DPI, light and dark. Use the same native scenes input and fixtures as the [zoom run](#native-zoom-progress-creation-and-error-windows). I verified the recorded hashes of the 175 metadata files, the available client images and 109 native window images. The remaining 66 scenes have no native-window capture. This sequence is distinct from the 191 designs linked from #1200.
+
+The first resize attempt changed the initial test height to 680, which affected the short Inspector check in scene 75. This run keeps 640, increases it to 680 only for scene 79, and returns to 640 before the next scene. All 14 rows from Agenda.txt.xz through locked.rar fitted. The [measured rows](secondary/frames.json) come from the client metadata. Both Settings scenes were verified in the owning workspace, including the native frame.
+
+| Original native captures | Examples |
+| --- | --- |
+| [Additional operations](secondary/frames.json) | [Staged child](secondary/130-nested-child-staged-native-window.png), [saved parent](secondary/131-nested-parent-saved-native-window.png), [Direct Mode](secondary/151-direct-mode-alert-native-window.png), [Formats](secondary/166-sorted-formats-native-window.png), [macOS metadata](secondary/170-macos-metadata-setting-native-window.png), [recovery](secondary/84-recovery-alert-native-window.png) |
+| [Reports](reports/frames.json) | [Activity](reports/162-extract-new-names-native-window.png), [damaged extraction](reports/168-extract-damaged-report-native-window.png), [repair result](reports/92-repair-result-native-window.png), [export](reports/165-message-export-report-native-window.png) |
+| [New archive in dark mode](creation-dark/frames.json) | [Files](creation-dark/182-dark-new-archive-files-native-window.png), [protection](creation-dark/185-dark-new-archive-protection-native-window.png), [save](creation-dark/187-dark-new-archive-save-native-window.png) |
+
+## Three files by keyboard and a drop into Projects
+
+[Windows 11 ARM64, both application architectures](https://github.com/stokaro/arcforge/actions/runs/52511844748) at 9a1b011966acae7147293a132bee2736e84b12c3. Windows 11 Enterprise 25H2 build 26200.10251, 1024 × 768, 946 × 679 frames with chrome at 96 DPI. The legacy registry product string in the manifest says Windows 10. The build, release and runner identity establish Windows 11. Use the [Field notes driver](../../scripts/capture_field_notes.ps1) with windows11_only.
+
+| Scene | Evidence |
+| --- | --- |
+| Keyboard only after launch, dark | [Search for .png](keyboard-zip/keys-search.png), [select three](keyboard-zip/dark-three.png), [review](keyboard-zip/dark-output.png), [partial choice](keyboard-zip/conflicts-partial.png), [third collision](keyboard-zip/conflicts-late.png), [completion](keyboard-zip/conflicts-complete.png) |
+| Same session, keyboard only | [Info](keyboard-zip/keys-Info.png), [Hex](keyboard-zip/keys-Hex.png), [Preview](keyboard-zip/keys-Preview.png), [sort](keyboard-zip/keys-sorted.png), [Undo](keyboard-zip/keys-undo.png), [Redo](keyboard-zip/keys-redo.png), [reopened ZIP](keyboard-zip/keys-reopened.png) |
+| Light theme, real pointer drop onto Projects | [Sample](projects/projects-sample.png), [all four rows](projects/projects-drop.png), [wrapper and structure](projects/projects-nested.png), [wrapper only](projects/projects-wrapped.png), [more](projects/projects-more.png), [fewer](projects/projects-short.png), [direct](projects/projects-flat.png), [three written](projects/projects-done.png) |
+| x64 under emulation | [Expanded form](projects-emu/projects-more.png), [completed write](projects-emu/projects-done.png), [keyboard Save As](projects-emu/keys-reopened.png) |
+
+The [ARM64](projects/field-notes.json) and [x64](projects-emu/field-notes.json) manifests record the button focus trails. Dark uses keyboard events and reads UI Automation without moving the pointer or assigning focus to controls. Light also uses the mouse. The two routes produced identical Braies.zip digests on both architectures. All 12 decoded members, the original ZIP and all three extracted images matched the independently generated Linux fixture after accounting for the renamed path.
+
+The drop opened the plan without writing. The two existing files and directory count were checked after each change. The three paths are unchanged across More and Fewer. [Before](path-before/projects-wrapped.png) and [after](projects/projects-wrapped.png) show how removing the Merge row now restores wrapped names. Confirmation wrote exactly three extra files under Projects. Both older files stayed unchanged.
+
+Both runs later stopped when the nested test expected Save ZIP As. The application showed Save Edited Child Copy. This run verifies the preceding keyboard and drop steps only.
