@@ -639,13 +639,29 @@ func readWorkspaceRange(_ app: AXUIElement) {
     spoken.start()
     var status: Int32 = -1
     var announced = false
+    let routeAfter = Date().addingTimeInterval(4)
+    var routed = false
     let ready = waitFor {
         if !active() { NSRunningApplication(processIdentifier: application.processIdentifier)?.activate() }
-        if status != 0 { status = lastPhrase().0 }
+        if status != 0 {
+            let first = lastPhrase()
+            status = first.0
+            announced = announced || (status == 0 && announcesWorkspace(first.1))
+        }
         announced = announced || spoken.take().contains { announcesWorkspace($0.phrase) }
-        return status == 0 && announced && active() && focusIsIn(app, "Archive contents")
+        guard status == 0, active(), let current = mainWindow(app), CFEqual(current, window),
+              focusIsIn(app, "Archive contents"), selection(app) == names else { return false }
+        // The welcome message can leave the reader outside the archive.
+        // Route only its cursor to the existing keyboard focus, once.
+        if !announced && !routed && Date() >= routeAfter {
+            routed = true
+            send(118, [.maskControl, .maskAlternate, .maskShift], extra: .maskSecondaryFn)
+        }
+        return announced
     }
-    note("VoiceOver readiness", ["status": status, "announced_workspace": announced])
+    note("VoiceOver readiness", ["status": status, "announced_workspace": announced,
+          "routed_to_focus": routed, "active": active(), "archive_focus": focusIsIn(app, "Archive contents"),
+          "range_intact": selection(app) == names])
     guard ready else {
         problems.append(status == 0 ? "VoiceOver did not reach the focused archive during startup."
                                     : "VoiceOver did not make its last phrase available.")

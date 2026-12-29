@@ -335,8 +335,11 @@ the native windows, motion preference and keyboard in both appearances.
   document. Each directory has a separate exit code.
 - M08 and M16 run [VoiceOver](../../scripts/check_macos_voiceover_row.swift)
   on the same package in a fresh process. Expand Illustrations, extend
-  the selection through First light.png and move the VoiceOver cursor to
-  Blue hour.png. Require the name and selection in speech, all three accessible
+  the selection through First light.png and start VoiceOver. If the reader
+  has yet to announce the workspace after four seconds, use VO-Shift-F4
+  once with the same window, outline focus and range. Require speech about
+  the archive before discarding startup phrases and moving the VoiceOver
+  cursor to Blue hour.png. Require the name and selection in speech, all three accessible
   identities and keyboard focus in Archive contents afterward. Keep the
   reader on and press Shift-Command-R. Read the Cancel button in the
   attached system panel, press Escape and require the original window,
