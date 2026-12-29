@@ -74,7 +74,7 @@ class ReplayTests(unittest.TestCase):
 
     def test_only_the_fixture_is_locked_and_removed(self):
         keys.replay("app", "driver", "out")
-        self.assertEqual(self.phases, ["remember", "locked", "forget"])
+        self.assertEqual(self.phases, ["remember", "locked", "forget", "replace"])
         self.assertEqual([op for op in self.calls if op in ("lock-keychain", "unlock-keychain")],
                          ["unlock-keychain", "lock-keychain", "unlock-keychain"])
         self.assert_restored()

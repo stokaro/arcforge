@@ -5377,7 +5377,7 @@ func keychainFixture() throws {
                         "Expected only the dedicated fixture keychain")
         }
     }
-    try require(["remember", "locked", "forget"].contains(phase), "Unknown phase")
+    try require(["remember", "locked", "forget", "replace"].contains(phase), "Unknown phase")
     let first = fixtures.appendingPathComponent("Encrypted ZIP Fixture.zip")
     let second = fixtures.appendingPathComponent("Second.zip")
     let moved = fixtures.appendingPathComponent("Moved.zip")
@@ -5388,7 +5388,7 @@ func keychainFixture() throws {
 
     func startFixture() throws {
         try checkStore()
-        try start(source, showing: ["copy.txt"])
+        try start(source, showing: [phase == "replace" ? "Previous.txt" : "copy.txt"])
         try require(windowTitle() == name && processes.insert(application.processIdentifier).inserted,
                     "Expected the fixture in a new process")
     }
@@ -5426,15 +5426,16 @@ func keychainFixture() throws {
         pause(0.75)
         print("Verified all seven entries in the test ZIP")
     }
-    func prompt(locked: Bool) throws -> AXUIElement {
+    func prompt(locked: Bool, title: String? = nil, rejected: Bool = false) throws -> AXUIElement {
         try awaitState("Expected a focused secure opt-in prompt with locked=\(locked)") {
             guard foreground(), let question = sheet(withButton: ["OK"]),
                   let field = focused(), text(field, "AXSubrole") == "AXSecureTextField",
                   descendants(question).contains(where: { CFEqual(field, $0) }),
                   let choice = control(question, "Remember this password in my keychain", role: "AXCheckBox"),
-                  text(choice, "AXValue") == "0" else { return nil }
+                  text(choice, "AXValue") == (rejected ? "1" : "0") else { return nil }
             let words = descendants(question).filter { text($0, "AXRole") == "AXStaticText" }.compactMap(label)
-            guard words.contains("Enter the password for “\(name)”."),
+            guard words.contains("Enter the password for “\(title ?? name)”."),
+                  words.contains(where: { $0.contains("The password remembered in the keychain does not open") }) == rejected,
                   words.contains(where: { $0.contains("The keychain is locked") }) == locked else { return nil }
             return choice
         }
@@ -5483,6 +5484,93 @@ func keychainFixture() throws {
             try confirmed("Forgot 2 archive passwords remembered in the keychain.")
         }
         pause(0.5)
+    }
+
+    // Each replacement is a different synthetic archive at the same path.
+    // The title of the previous ZIP and its physical selection must survive
+    // canceling the remembered-password sheet.
+    func checkReplacements() throws {
+        let previous = fixtures.appendingPathComponent("Previous.zip")
+        let prior = try Data(contentsOf: previous)
+        let target = fixtures.appendingPathComponent("Revised.7z")
+        let a = try Data(contentsOf: fixtures.appendingPathComponent("Apricot.7z"))
+        let b = try Data(contentsOf: fixtures.appendingPathComponent("Plum.7z"))
+        try a.write(to: target, options: .withoutOverwriting)
+        func open() throws {
+            source = previous
+            try startFixture()
+            if !isSelected("Previous.txt") { try key(Key.down, name: "Down") }
+            _ = try awaitState("The previous ZIP needs a selected row") {
+                isSelected("Previous.txt") ? true : nil
+            }
+            try ready()
+            guard let item = menuItems(of: menuBarItem("File")).first(where: {
+                text($0, "AXTitle") == "Open by Path…"
+            }) else { throw Failure("Expected Open by Path") }
+            _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+            _ = try awaitState("Expected the Open by Path field") {
+                sheet(withButton: ["Open"]) != nil && foreground() && focusIsTextField() ? true : nil
+            }
+            try paste(target.path, name: target.lastPathComponent)
+            _ = try awaitState("The path did not reach Open by Path") {
+                focused().flatMap { text($0, "AXValue") } == target.path ? true : nil
+            }
+            try checkStore()
+            try key(Key.returnKey, name: "Return (Open)")
+        }
+        func accepted(_ recipe: String) throws {
+            _ = try awaitState("The verified 7z did not replace the original ZIP", timeout: 25) {
+                guard windowTitle() == target.lastPathComponent, sheets().isEmpty, shown(recipe + ".txt"),
+                      archiveHasKeyboard() else { return nil as Bool? }
+                return true
+            }
+            source = target
+            pause(1)
+            try quitFixture()
+            try require(Data(contentsOf: target) == (recipe == "Apricot" ? a : b), "The revised archive changed")
+        }
+        func submit(_ recipe: String, replacing: Bool, save: Bool) throws {
+            let choice = try prompt(locked: false, title: target.lastPathComponent, rejected: replacing)
+            try type(recipe, name: "synthetic header fixture")
+            if replacing != save { try press(choice) }
+            try require(text(choice, "AXValue") == (save ? "1" : "0"), "Unexpected replacement choice")
+            try checkStore()
+            try key(Key.returnKey, name: "Return")
+            try accepted(recipe)
+        }
+
+        try open()
+        try submit("Apricot", replacing: false, save: true)
+        try b.write(to: target, options: .atomic)
+        try open()
+        guard let owner = archiveWindow() else { throw Failure("Expected the previous archive") }
+        _ = try prompt(locked: false, title: target.lastPathComponent, rejected: true)
+        try key(Key.escape, name: "Escape")
+        try ready()
+        try require(archiveWindow().map { CFEqual($0, owner) } == true && isSelected("Previous.txt"),
+                    "Cancel lost the previous selection")
+        try quitFixture()
+        // The rejected item was discarded even though the user canceled.
+        try open()
+        try submit("Plum", replacing: false, save: true)
+        try a.write(to: target, options: .atomic)
+        try open()
+        try submit("Apricot", replacing: true, save: true)
+        try open()
+        try accepted("Apricot")
+        try b.write(to: target, options: .atomic)
+        try open()
+        try submit("Plum", replacing: true, save: false)
+        try open()
+        _ = try prompt(locked: false, title: target.lastPathComponent)
+        try key(Key.escape, name: "Escape")
+        try quitFixture()
+        try require(Data(contentsOf: previous) == prior && Data(contentsOf: target) == b, "Revised input changed")
+    }
+
+    if phase == "replace" {
+        try checkReplacements()
+        return
     }
 
     try startFixture()

@@ -10,6 +10,27 @@ import subprocess
 import sys
 import tempfile
 import time
+from zipfile import ZipFile
+
+
+def prepare(folder):
+    """Make public, synthetic fixtures on the build Mac before cloning the VM."""
+    from update_conformance_manifest import source_bytes
+
+    folder.mkdir()
+    data = source_bytes("tests/fixtures/zip-method-corpus.hex#7zip-aes256.zip")
+    (folder / "Encrypted ZIP Fixture.zip").write_bytes(data)
+    with ZipFile(folder / "Previous.zip", "x") as archive:
+        archive.writestr("Previous.txt", b"Keep this selection.")
+    with tempfile.TemporaryDirectory() as work:
+        for recipe in ("Apricot", "Plum"):
+            # The public recipe names are also the fixture passwords.
+            entry = Path(work) / f"{recipe}.txt"
+            entry.write_bytes(b"Synthetic test file.\n")
+            target = (folder / f"{recipe}.7z").resolve()
+            subprocess.run(["7zz", "a", "-t7z", "-mhe=on", f"-p{recipe}", target, entry.name],
+                           cwd=work, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["7zz", "t", f"-p{recipe}", target], cwd=work, check=True, stdout=subprocess.DEVNULL)
 
 
 def sysctl(key):
@@ -146,6 +167,7 @@ def replay(binary, keyboard, output):
                 run("locked")
                 security("unlock-keychain", "-p", key, chain)
                 run("forget")
+                run("replace")
         finally:
             if configuration() != (default, search):
                 raise RuntimeError("Could not restore the guest keychain configuration")
@@ -153,6 +175,9 @@ def replay(binary, keyboard, output):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "prepare":
+        prepare(Path(sys.argv[2]))
+        sys.exit(0)
     try:
         replay(*sys.argv[1:])
     except Exception:

@@ -780,24 +780,19 @@ Run the [Keychain driver](../../scripts/check_macos_workspace_keychain.py)
 only in a newly cloned test Mac without a signed-in account. Use a clean
 Full direct ZIP, set `package` to its absolute path and set `host` to
 the [VM host](../development.md#macos-test-vms). From the repository
-root, start with an empty temporary folder. Only the public conformance
-fixture and the compiled driver are sent to the guest with the package
-and the Python script.
+root, with 7-Zip (`7zz`) on the build Mac, prepare the public ZIP
+fixture, a second archive with one selectable entry, and two synthetic
+7z archives with encrypted headers. Their public recipe names are
+the test passwords. Only these files, the application package, the
+compiled driver and the runner go to the guest.
 
 ```sh
 work=$(mktemp -d)
 xcrun swiftc -warnings-as-errors scripts/check_macos_keyboard_workflow.swift -o "$work/keyboard"
-python3 -B - "$work" <<'PY'
-from pathlib import Path
-import sys
-from scripts.update_conformance_manifest import source_bytes
-
-fixture = source_bytes("tests/fixtures/zip-method-corpus.hex#7zip-aes256.zip")
-(Path(sys.argv[1]) / "Encrypted ZIP Fixture.zip").write_bytes(fixture)
-PY
+python3 -B scripts/check_macos_workspace_keychain.py prepare "$work/Archive fixtures"
 python3 -B scripts/macos_test_vm.py --host "$host" run 27 \
   --put "$package" --put "$work/keyboard" --put scripts/check_macos_workspace_keychain.py \
-  --put "$work/Encrypted ZIP Fixture.zip:out/Archive fixtures" --get out --results "$work/results" -- '
+  --put "$work/Archive fixtures:out" --get out --results "$work/results" -- '
   set -e
   ditto -xk arcforge-0*.zip extracted
   ARCFORGE_DISPOSABLE_MAC=1 python3 -B -u check_macos_workspace_keychain.py \
@@ -831,6 +826,15 @@ On macOS 27.3 (26C62), Apple silicon, the Full package from
   after restart. Explicit confirmation reported two removals. The open
   document still verified. After moving the second ZIP back and reopening
   each path, both requested passwords. Both ZIPs matched the input bytes.
+- **H25** switched between two header-protected 7z archives at the same
+  `Revised.7z` path. File › Open by Path opened the revision over
+  `Previous.zip`. After the saved password failed, the secure field had
+  focus and Remember was checked. Escape kept the same window and
+  `Previous.txt` selection. The next launch asked for a password without
+  retrying the rejected one. A verified replacement with consent worked
+  automatically after restart. Clearing Remember on the next replacement
+  brought the prompt back after restart. Both inputs kept their original
+  bytes.
 
 This run covers the Archive menu and an isolated file keychain. Check
 the Passwords settings route, interactive login keychain unlock, the
@@ -987,7 +991,7 @@ E04 waiting job and the Store sandbox separately.
 | [H22](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/H.md#h22 "Find the damaged member") | Existing | Select the damaged physical member | [testing](../../crates/ui-egui/src/tests/testing.rs) | [archive test](../../screenshots/archive-test/) |
 | [H23](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/H.md#h23 "Inspect a Mac resource fork") | Existing | Resource fork and data fork | [apple double](../../crates/ui-egui/src/tests/apple_double.rs) | [mac files](../../screenshots/mac-files/) |
 | [H24](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/H.md#h24 "Resolve conflicting name evidence") | Existing | Inspect conflicting headers | [tests](../../crates/ui-egui/src/tests.rs) | [zip name evidence](../../screenshots/zip-name-evidence/) |
-| [H25](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/H.md#h25 "Replace a rejected remembered password") | Package | Replace only after verification | [passwords](../../crates/ui-egui/src/tests/passwords.rs) | [native password input](../../screenshots/native-password-input/) |
+| [H25](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/H.md#h25 "Replace a rejected remembered password") | Package | Replace only after verification | [Keychain replay](#disposable-keychain-replay), [passwords](../../crates/ui-egui/src/tests/passwords.rs) | [native password input](../../screenshots/native-password-input/) |
 | [H26](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/H.md#h26 "Move across volumes with a retained original") | Package | Confirm both paths after a cross-volume failure | [relocation](../../crates/ui-egui/src/tests/relocation.rs) | [archive file relocation](../../screenshots/archive-file-relocation/) |
 | [H27](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/H.md#h27 "Report an incomplete message attachment") | Existing | Record incomplete attachments separately | [message export](../../crates/ui-egui/src/tests/message_export.rs) | [message export](../../screenshots/message-export/) |
 
