@@ -90,6 +90,17 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
         }
         [ArcForgeDesktop]::DragWithin($window, ($from.Left + 108), ($from.Top + $from.Height / 2),
             ($to.Left + 70), ($to.Top + $to.Height / 2), $false)
+        # The existing Illustrations directory has its own Merge row.
+        # The short sample fits only two of the three file paths.
+        $all = Wait-For 'two conflicts and the merge row' {
+            $link = Find-Named $window 'Show all'
+            if ((Test-Shown $link) -and (Find-NamesContaining $window 'Illustrations · Merge') -and
+                (Find-Named $window '2 conflicts')) { $link.Current.BoundingRectangle }
+        } 30
+        Assert-Originals 3
+        Save-Scene 'projects-sample'
+        [ArcForgeDesktop]::ClickAt($window, ($all.Left + 12), ($all.Top + $all.Height / 2))
+        $null = Wait-For 'full list of changes' { Find-Named $window 'Show fewer' }
         Confirm-Plan 'drop' (Join-Path $projects 'Illustrations') -Conflicts
         Toggle-Option 'Create a subfolder'
         $wrapper = Wait-For 'suggested subfolder name' {
@@ -144,7 +155,12 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
         }
         Send-Chord $process.Id 'Ctrl+O'
         Enter-ArchivePath 'Open archive' $outer
-        $null = Wait-For 'Child.zip in the parent window' { Find-Row $window 'Child.zip' }
+        $window = Wait-For 'Child.zip in the parent window' {
+            $front = [ArcForgeDesktop]::GetForegroundWindow()
+            if ([ArcForgeDesktop]::ProcessOf($front) -eq $process.Id -and
+                [ArcForgeDesktop]::Title($front) -ceq 'Nested.zip - ArcForge' -and (Find-Row $front 'Child.zip')) { $front }
+        } 30
+        [ArcForgeDesktop]::MoveIntoView($window)
         $null = Select-ArchiveRow $process.Id 'Child.zip'
         Send-Chord $process.Id 'Enter'
         $null = Wait-For 'the editable child in its parent' {
