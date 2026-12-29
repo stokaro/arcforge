@@ -1,0 +1,120 @@
+{
+  "revision": "d4a63dcdc53396cbeaf3046569af813d6001f57f",
+  "run": "52619645686",
+  "host": "aarch64-pc-windows-msvc",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "aarch64-pc-windows-msvc",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "image": "win11-vs2026-arm64",
+  "version": "20261213.244.1",
+  "os": "Microsoft Windows [Version 10.0.26200.10251]",
+  "application_sha256": "5a6eca112ec14a33f224f5b32e493365b3c3337a9e0a307c06aab3db44cafd7a",
+  "galleryStatus": "completed",
+  "verifiedMetadata": 175,
+  "verifiedClients": 129,
+  "verifiedWindows": 109,
+  "captureReportSha256": "f3a6e3f46997d38bc120bc67c9c1f31f70a50989df0a49a7a61d1d5070265999",
+  "motionReportSha256": "98bbd4d84f9f57d25587bcff5c938faf83bfe3374e31e5f2ac5f8a4746f6782c",
+  "inspector": {
+    "Phase": "enabled",
+    "Pane": "Inspector",
+    "Direction": "close",
+    "AnimationsEnabled": true,
+    "EndpointMilliseconds": 335,
+    "LargestSampleGapMilliseconds": 79,
+    "TornReads": 0,
+    "Samples": [
+      [
+        0,
+        280
+      ],
+      [
+        144,
+        254
+      ],
+      [
+        223,
+        77
+      ],
+      [
+        272,
+        41
+      ],
+      [
+        335,
+        0
+      ]
+    ]
+  },
+  "dpi": 96,
+  "scenes": {
+    "74-encrypted-open-alert": {
+      "archive_name": "locked.rar",
+      "password_prompt": {
+        "buttons": [
+          "OK",
+          "Cancel"
+        ],
+        "confirm": null,
+        "detail": "Its list of files is encrypted. ArcForge keeps the password only while the archive is open.",
+        "field": "Password",
+        "heading": "Enter the password for “locked.rar”.",
+        "retry": false
+      },
+      "pixels_per_point": 1.0,
+      "theme": "light",
+      "ui_zoom": 1.0,
+      "workspace_status": "Enter the password for “locked.rar”."
+    },
+    "81-wrong-password-retry": {
+      "archive_name": "locked.rar",
+      "password_prompt": {
+        "buttons": [
+          "OK",
+          "Cancel"
+        ],
+        "confirm": null,
+        "detail": "The password is not correct. Try again.",
+        "field": "Password",
+        "heading": "Enter the password for “locked.rar”.",
+        "retry": true
+      },
+      "pixels_per_point": 1.0,
+      "theme": "light",
+      "ui_zoom": 1.0,
+      "workspace_status": "Enter the password for “locked.rar”."
+    },
+    "75-rar-staged-edit": {
+      "archive_name": "Field Notes.rar",
+      "pixels_per_point": 1.0,
+      "theme": "light",
+      "ui_zoom": 1.0,
+      "workspace_status": "Previewed 368 bytes · Data verified"
+    },
+    "106-list-preparation": {
+      "list_preparation": {
+        "first_visible_row": "d0000/f0000000.txt",
+        "prepared": 1024,
+        "total": 40000
+      },
+      "opening_archive": "Large listing.zip",
+      "pixels_per_point": 1.0,
+      "theme": "light",
+      "ui_zoom": 1.0,
+      "workspace_status": "Preparing the list… 1024 of 40000 entries (2%)"
+    }
+  }
+}
