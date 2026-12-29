@@ -47,7 +47,8 @@ developer Mac. The script
 8. with --corpus, previews every archive of the shared corpus
    (tests/fixtures/native-preview-corpus.json, #99) and compares the state
    and the number of rows that the extension logged with what the corpus
-   says. With --automation it also passes all of them to one panel and
+   says. For Free, a recognized format above the level must instead have
+   an explicit matching decline. With --automation it also passes all of them to one panel and
    presses the right arrow through them faster than they load;
 9. compares the SHA-256 of every fixture with the one before the previews;
 10. writes report.json next to the PNG files;
@@ -57,7 +58,7 @@ A capture that macOS refuses (a locked screen, no screen-recording
 permission) is recorded as unavailable with the reason, not as a pass. The
 exit status is nonzero when the extension is not registered exactly once
 from the installed copy, the warm-up preview did not show, a fixture was
-not served by ArcForge (the failure names any other enabled provider of
+neither shown nor explicitly declined as required by the package (the failure names any other enabled provider of
 its type, such as another archive app's extension), a fixture did not
 show its expected state, a log names another version, the outline did
 not take the keyboard focus, the second preview of the reselect check
@@ -121,6 +122,9 @@ OPEN_LABEL = "Open in ArcForge"
 PASSWORD = "fixture-password"
 SHOWING = re.compile(r"showing request (\d+): state (\S+), (\d+) rows, (\d+) ms, focus (.+)$")
 DECLINED = re.compile(r"declining request \d+: excluded by settings$")
+LEVEL_DECLINE = re.compile(r"declining request (\d+): above the level$")
+DECLINED_STATE = "Declined(Level)"
+EXTENSION_PID = re.compile(r"arcforge-quicklook\[(\d+):")
 PREPARING = re.compile(r"preparing request (\d+), version (.+)$")
 # What the system logged around a preview that did not show: qlmanage,
 # the extension and the services that launch, check and scan it.
@@ -172,6 +176,27 @@ SCENES = [
 ]
 
 STAMP = (2024, 1, 2, 3, 4, 6)
+
+
+def package_variant(app: Path) -> str:
+    """Use the verified app's manifest. A Store purchase needs its own check."""
+    variant = json.loads((app / "Contents/Resources/BUILD-INFO.json").read_text())["variant"]
+    if variant not in ("free", "full"):
+        raise ValueError(f"Expected a direct or Free package, got {variant!r}")
+    return variant
+
+
+def package_scenes(variant: str) -> list:
+    # These are known sample contents. In particular, Readme.txt.gz is a
+    # single stream and Sample.tar.gz is a compressed TAR.
+    included = {
+        "Trip Photos.zip", "Encrypted Entries.zip", "Truncated.zip", "Empty.zip",
+        "Partial.zip", "Too Many.zip", "Sample.tar", "Sample.tgz", "Sample.tar.gz", "Sample.tar.xz",
+    }
+    return [
+        (name, DECLINED_STATE if variant == "free" and name not in included else expected)
+        for name, expected in SCENES
+    ]
 
 
 def run(*arguments, check=True, timeout=120, stdin=None):
@@ -498,7 +523,65 @@ def logged_versions(lines: list) -> list:
     return sorted({match.group(2).strip() for match in map(PREPARING.search, lines) if match})
 
 
-def wait_for_shown(since: str, count: int, timeout: float, *, allow_declined: bool = False) -> list:
+def preview_responses(lines: list, *, panel: bool = False) -> list:
+    """Match a preparation and response in the same process, in order.
+    A panel can prefetch neighbors and cancel outstanding requests. A
+    single file needs a response to every preparation."""
+    pending = set()
+    responses = []
+    for line in lines:
+        process = EXTENSION_PID.search(line)
+        if not process:
+            continue
+        pid = process.group(1)
+        if line.endswith("preview closed"):
+            for response in reversed(responses):
+                if response["pid"] == pid:
+                    response["closed"] = True
+                    break
+            continue
+        prepared = PREPARING.search(line)
+        refused = LEVEL_DECLINE.search(line)
+        shown = SHOWING.search(line)
+        event = prepared or refused or shown
+        if not event:
+            if not panel and ("showing request " in line or "declining request " in line):
+                return []
+            continue
+        key = (pid, event.group(1))
+        if prepared:
+            if key in pending and not panel:
+                return []
+            pending.add(key)
+        elif key in pending:
+            pending.remove(key)
+            responses.append({
+                "pid": pid, "closed": False,
+                "state": shown.group(2) if shown else DECLINED_STATE,
+                "rows": int(shown.group(3)) if shown else 0,
+                "focus": shown.group(5).strip() if shown else None,
+            })
+        elif not panel:
+            return []
+    return [] if pending and not panel else responses
+
+
+def declined_by_level(lines: list) -> bool:
+    responses = preview_responses(lines)
+    return bool(responses) and all(item["state"] == DECLINED_STATE for item in responses)
+
+
+def shows_outline(lines: list, version: str, rows: int) -> bool:
+    # Quick Look prefetches adjacent files, sometimes *after* the selected
+    # file. The panel title and a distinct row count identify the target.
+    return logged_versions(lines) == [version] and any(
+        item["state"] == "Complete" and item["focus"] == "outline" and item["rows"] == rows
+        for item in preview_responses(lines, panel=True)
+    )
+
+
+def wait_for_shown(since: str, count: int, timeout: float, *, allow_declined: bool = False,
+                   expect_level_decline: bool = False) -> list:
     """The extension's log lines since `since`, once `count` requests were
     shown or `timeout` seconds passed."""
     deadline = time.monotonic() + timeout
@@ -506,6 +589,7 @@ def wait_for_shown(since: str, count: int, timeout: float, *, allow_declined: bo
         lines = log_lines(since)
         if (
             len(shown_requests(lines)) >= count
+            or (expect_level_decline and declined_by_level(lines))
             or (allow_declined and any(DECLINED.search(line) for line in lines))
             or time.monotonic() >= deadline
         ):
@@ -579,6 +663,7 @@ def stop(process: subprocess.Popen) -> None:
 
 def quick_look(
     paths: list, png: Path, helper: Path | None, options, keys: bool = False, keep_log: bool = False,
+    expect_level_decline: bool = False,
 ) -> dict:
     """Preview `paths` in one qlmanage panel. With `keys`, press the right
     arrow once the first is shown, which moves the panel to the next file.
@@ -594,8 +679,8 @@ def quick_look(
     launched = time.time()
     result = {"since": since}
     try:
-        lines = wait_for_shown(since, 1, options.timeout)
-        if not shown_requests(lines):
+        lines = wait_for_shown(since, 1, options.timeout, expect_level_decline=expect_level_decline)
+        if not shown_requests(lines) and not (expect_level_decline and declined_by_level(lines)):
             # The state when the wait ended, before qlmanage is stopped.
             result["diagnosis"] = {
                 "qlmanage_running": viewer.poll() is None,
@@ -682,7 +767,7 @@ def previewed(paths: list, png: Path, helper: Path | None, options, **kwargs) ->
     return second
 
 
-def finder_quick_look(path: Path, png: Path, options) -> dict:
+def finder_quick_look(path: Path, png: Path, options, *, expect_level_decline: bool = False) -> dict:
     since = now_for_log()
     script = f'''
         tell application "Finder"
@@ -697,7 +782,7 @@ def finder_quick_look(path: Path, png: Path, options) -> dict:
     pressed = time.time()
     if result.returncode != 0:
         return {"since": since, "status": "unavailable", "reason": result.stderr.strip()}
-    wait_for_shown(since, 1, options.timeout)
+    wait_for_shown(since, 1, options.timeout, expect_level_decline=expect_level_decline)
     time.sleep(options.settle)
     shot = capture(png, None, None)
     run("osascript", "-e", 'tell application "System Events" to key code 53', check=False)
@@ -1204,22 +1289,31 @@ def build_helper(directory: Path) -> Path | None:
 def evaluate(scene: dict, lines: list, expected: str, version: str) -> None:
     shown = shown_requests(lines)
     scene["shown"] = shown
-    scene["matches_expected"] = bool(shown) and shown[-1]["state"] == expected
+    responses = preview_responses(lines)
+    scene["matches_expected"] = bool(responses) and all(item["state"] == expected for item in responses)
     scene["versions"] = logged_versions(lines)
     scene["version_matches"] = scene["versions"] == [version]
-    scene["closed_logged"] = any("preview closed" in line for line in lines)
+    scene["closed_logged"] = bool(responses) and responses[-1]["closed"]
     # The outline takes the keyboard when it is shown, as Finder's list does.
     outline = expected.startswith(("Complete", "Partial"))
     scene["focus"] = shown[-1]["focus"] if shown else None
     scene["focus_ok"] = (scene["focus"] == "outline") if outline else True
 
 
+def finder_failures(scenes: list, requested: bool) -> list:
+    if not requested:
+        return []
+    return [scene["fixture"] for scene in scenes if scene.get("finder", {}).get("passed") is not True]
+
+
 def reselect(fixtures: Path, output: Path, helper: Path | None, options, version: str) -> dict:
     """Close a preview and open another, as selecting the next file does;
     with --automation, also move to the next file inside one panel."""
-    first, second = fixtures / "Trip Photos.zip", fixtures / "Sample.7z"
+    first = fixtures / "Trip Photos.zip"
+    second = fixtures / ("Sample.tar.gz" if options.variant == "free" else "Sample.7z")
     closed = previewed([first], output / "reselect-1-trip-photos-zip.png", helper, options)
-    reopened = previewed([second], output / "reselect-2-sample-7z.png", helper, options)
+    stem = second.name.lower().replace(".", "-")
+    reopened = previewed([second], output / f"reselect-2-{stem}.png", helper, options)
     result = {"first": {"fixture": first.name}, "second": {"fixture": second.name}}
     evaluate(result["first"], closed["log"], "Complete", version)
     evaluate(result["second"], reopened["log"], "Complete", version)
@@ -1245,6 +1339,21 @@ def reselect(fixtures: Path, output: Path, helper: Path | None, options, version
             "capture": panel["capture"],
             "moved": moved(before, titles, first.name),
         }
+        first_rows = result["first"]["shown"]
+        second_rows = result["second"]["shown"]
+        observed = (
+            bool(first_rows and second_rows)
+            and first_rows[-1]["rows"] != second_rows[-1]["rows"]
+            and shows_outline(panel["log"], version, first_rows[-1]["rows"])
+            and shows_outline(panel["log"], version, second_rows[-1]["rows"])
+            and not any("declining request " in line for line in panel["log"])
+            and not panel.get("held_open")
+        )
+        result["in_panel"]["both_outlines"] = observed
+        result["passed"] = (
+            result["passed"] and observed and result["in_panel"]["moved"] is True
+            and panel.get("next_key", {}).get("status") == "pressed"
+        )
         if "stalled_attempt" in panel:
             result["in_panel"]["stalled_attempt"] = panel["stalled_attempt"]
     return result
@@ -1285,21 +1394,28 @@ def open_with_problems(before: dict, after: dict, installed: Path) -> list:
 def corpus_scenes(fixtures: Path, output: Path, helper: Path | None, options, version: str) -> list:
     """One qlmanage preview of each archive of the shared corpus."""
     scenes = []
+    declined = free_corpus_declines() if options.variant == "free" else set()
     for case in corpus.cases():
         name = case["file"]
         stem = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
-        preview = previewed([fixtures / name], output / f"corpus-{stem}.png", helper, options)
+        preview = previewed([fixtures / name], output / f"corpus-{stem}.png", helper, options,
+                            expect_level_decline=name in declined)
         scene = {"fixture": name, "covers": case["covers"], "qlmanage": preview}
-        scene["expected_state"] = logged_state(case["preview"]["state"])
-        scene["expected_rows"] = len(case["preview"].get("rows", []))
+        scene["expected_state"] = DECLINED_STATE if name in declined else logged_state(case["preview"]["state"])
+        scene["expected_rows"] = 0 if name in declined else len(case["preview"].get("rows", []))
         evaluate(scene, preview["log"], scene["expected_state"], version)
         shown = scene["shown"]
         scene["passed"] = (
-            scene["matches_expected"] and shown[-1]["rows"] == scene["expected_rows"]
+            scene["matches_expected"] and (name in declined or shown[-1]["rows"] == scene["expected_rows"])
             and scene["version_matches"] and scene["focus_ok"] and not preview.get("held_open")
         )
         scenes.append(scene)
     return scenes
+
+
+def free_corpus_declines() -> set:
+    # The Rust test checks this list against the actual byte detector.
+    return set((ROOT / "tests/fixtures/quicklook-free-declines.txt").read_text().splitlines())
 
 
 MAX_LOST_PRESSES = 2
@@ -1316,13 +1432,19 @@ def presses_short(title: dict, files: list) -> int | None:
     return None
 
 
-def rapid_selection(fixtures: Path, output: Path, helper: Path | None, options) -> dict:
-    """Every archive of the corpus in one panel, and the right arrow key
-    pressed through them 80 ms apart, as a held key does. The panel must end
-    at the last archive, with its rows and no file left open. When the
-    panel stops at most MAX_LOST_PRESSES files short, qlmanage lost those
-    presses; they are recorded and pressed again one at a time."""
+def selection_cases() -> list:
+    # Both ends must show an outline on Free. The only complete 11-row
+    # fixture comes last, so a preceding response cannot pass for it.
     cases = corpus.cases()
+    end = next(case for case in cases if case["file"] == "Trip Photos.zip")
+    start = next(case for case in cases if case["file"] == "Compressed.tar.gz")
+    return [start, *(case for case in cases if case not in (start, end)), end]
+
+
+def rapid_selection(fixtures: Path, output: Path, helper: Path | None, options, version: str) -> dict:
+    """Press through the whole corpus 80 ms apart. Record and repeat up
+    to MAX_LOST_PRESSES if the panel stops just short of the last file."""
+    cases = selection_cases()
     last = cases[-1]
     png = output / "corpus-quick-selection.png"
     since = now_for_log()
@@ -1376,7 +1498,7 @@ def rapid_selection(fixtures: Path, output: Path, helper: Path | None, options) 
                 check=False, timeout=60,
             )
             result["title"] = wait_for_title(helper, viewer.pid, png, last["file"], options.timeout)
-        if result["title"].get("status") == "observed" and not result["title"]["shows"]:
+        if result["title"].get("status") != "observed" or not result["title"].get("shows"):
             problems.append(f"the panel did not end at {last['file']}")
         time.sleep(options.settle)
         result["capture"] = capture(png, helper, viewer.pid)
@@ -1392,8 +1514,8 @@ def rapid_selection(fixtures: Path, output: Path, helper: Path | None, options) 
     lines = log_lines(since)
     result["shown"] = shown_requests(lines)
     result["dropped"] = sum("dropped request" in line for line in lines)
-    expected = (logged_state(last["preview"]["state"]), len(last["preview"]["rows"]))
-    if expected not in [(shown["state"], shown["rows"]) for shown in result["shown"]]:
+    result["log"] = lines
+    if not shows_outline(lines, version, len(last["preview"]["rows"])):
         problems.append(f"the extension did not show {last['file']}")
     result["system"] = system_log(since, png.with_suffix(".system.log"), launched)
     if result["system"]["crash_reports"]:
@@ -1407,10 +1529,8 @@ def moved(before: dict, after: dict, first: str) -> bool | None:
     file before the key and names the next one after it. When the title
     could not be read, or never named the first file, the move is
     unverified (None) rather than failed."""
-    if after.get("shows"):
-        return True
     if names(before, first) and after.get("status") == "observed":
-        return False
+        return bool(after.get("shows"))
     return None
 
 
@@ -1442,6 +1562,7 @@ def check(options, source: Path, output: Path) -> dict:
         raise SystemExit(f"{installed} exists; remove it first so the check does not replace it")
 
     report = {
+        "variant": options.variant,
         "host": {
             "os": "macOS",
             "os_version": platform.mac_ver()[0],
@@ -1510,7 +1631,7 @@ def check(options, source: Path, output: Path) -> dict:
             shutil.copyfile(fixtures / "Trip Photos.zip", warm / "Warm Up.zip")
             report["warm_up"] = warm_up(warm / "Warm Up.zip", output, helper, options)
             blocked = None
-            for name, expected in SCENES:
+            for name, expected in package_scenes(options.variant):
                 path = fixtures / name
                 stem = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
                 kind = content_type(path)
@@ -1520,9 +1641,12 @@ def check(options, source: Path, output: Path) -> dict:
                     "declared": kind in types,
                     "expected_state": expected,
                 }
-                scene["qlmanage"] = previewed([path], output / f"qlmanage-{stem}.png", helper, options)
+                decline = expected == DECLINED_STATE
+                scene["qlmanage"] = previewed([path], output / f"qlmanage-{stem}.png", helper, options,
+                                              expect_level_decline=decline)
                 if options.automation and blocked is None:
-                    scene["finder"] = finder_quick_look(path, output / f"finder-{stem}.png", options)
+                    scene["finder"] = finder_quick_look(path, output / f"finder-{stem}.png", options,
+                                                       expect_level_decline=decline)
                     if scene["finder"]["status"] == "unavailable":
                         # A refused or unanswered automation prompt would
                         # cost a timeout per fixture.
@@ -1531,9 +1655,12 @@ def check(options, source: Path, output: Path) -> dict:
                     scene["finder"] = {"status": "unavailable", "reason": blocked}
                 finder = scene.get("finder", {})
                 if finder.get("status") in ("ran", "not-shown"):
-                    finder_shown = finder.get("shown") or []
-                    finder["matches_expected"] = bool(finder_shown) and finder_shown[-1]["state"] == expected
-                    finder["passed"] = finder["matches_expected"] and finder["closed_logged"]
+                    evaluate(finder, finder["log"], expected, report["extension"]["version"])
+                    finder["passed"] = finder["matches_expected"] and finder["closed_logged"] and finder["version_matches"]
+                    if decline and finder["passed"]:
+                        finder["status"] = "declined-by-level"
+                elif options.automation:
+                    finder["passed"] = False
                 evaluate(scene, scene["qlmanage"]["log"], expected, report["extension"]["version"])
                 # ArcForge served the file only if its own log shows it.
                 scene["competing_providers"] = competitors(report["extension"]["providers_by_type"], kind)
@@ -1544,7 +1671,7 @@ def check(options, source: Path, output: Path) -> dict:
                 version = report["extension"]["version"]
                 report["corpus"] = corpus_scenes(shared, output, helper, options, version)
                 if options.automation:
-                    report["quick_selection"] = rapid_selection(shared, output, helper, options)
+                    report["quick_selection"] = rapid_selection(shared, output, helper, options, version)
             after = corpus.digests(fixtures)
             report["fixtures"] = {
                 "files": len(before),
@@ -1617,6 +1744,9 @@ def main() -> int:
     if options.fixtures_only:
         write_fixtures(options.fixtures_only, source / CLI)
         return 0
+    options.variant = package_variant(source)
+    if options.not_archives and options.variant != "full":
+        parser.error("--not-archives requires the full Developer ID package")
     if not options.output:
         parser.error("--output is required")
     output = options.output.resolve()
@@ -1631,6 +1761,7 @@ def main() -> int:
         {"fixture": scene["fixture"], "content_type": scene["content_type"],
          "competing_providers": scene["competing_providers"]}
         for scene in report["scenes"] if not scene["served_by_arcforge"]
+        and not (scene["expected_state"] == DECLINED_STATE and scene["matches_expected"] and scene["version_matches"])
     ]
     for scene in not_served:
         if scene["competing_providers"]:
@@ -1669,10 +1800,7 @@ def main() -> int:
         for scene in report["scenes"] for host in ("qlmanage", "finder") if host in scene
     ]
     measured = [seconds for seconds in measured if seconds is not None]
-    finder_failed = [
-        scene["fixture"] for scene in report["scenes"]
-        if "passed" in scene.get("finder", {}) and not scene["finder"]["passed"]
-    ]
+    finder_failed = finder_failures(report["scenes"], options.automation)
     differing = [scene["fixture"] for scene in report.get("corpus", []) if not scene["passed"]]
     handler_problems = report.get("open_with", {}).get("problems", [])
     for problem in handler_problems:
@@ -1718,6 +1846,11 @@ def main() -> int:
         print(f"ArcForge's URL types could not be read: {clicked['url_types_error']}.", file=sys.stderr)
     print(json.dumps({
         "registered_once_from_installed_copy": registered,
+        "variant": report["variant"],
+        "declined_by_level": [
+            scene["fixture"] for scene in report["scenes"]
+            if scene["expected_state"] == DECLINED_STATE and scene["matches_expected"] and scene["version_matches"]
+        ],
         "sdk": report["extension"].get("sdk"),
         "not_served_by_arcforge": not_served,
         "scenes": len(report["scenes"]),
@@ -1747,7 +1880,8 @@ def main() -> int:
         ),
         "report": str(output / "report.json"),
     }))
-    passed = registered and reselected and bool(warm.get("shown")) and moved_in_panel is not False and not (
+    selection_ok = not (options.corpus and options.automation) or selection.get("status") == "passed"
+    passed = registered and reselected and selection_ok and bool(warm.get("shown")) and not (
         not_served or unexpected or versions or focus or finder_failed
         or differing or handler_problems or selection.get("problems") or changed or held
     ) and (not options.open_in_app or bool(report.get("open_in_app", {}).get("passed"))) and (

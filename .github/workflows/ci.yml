@@ -1859,7 +1859,8 @@ jobs:
     if: ${{ !inputs.macos_signing_smoke && !inputs.sign_macos && (github.ref == 'refs/heads/main' || contains(github.event.pull_request.labels.*.name, 'ci-screenshots')) }}
     name: Full edition macOS ARM64
     runs-on: macos-15
-    timeout-minutes: 60
+    # Include the full Quick Look corpus as well as the desktop replay.
+    timeout-minutes: 80
     defaults:
       run:
         shell: bash
@@ -1888,7 +1889,29 @@ jobs:
         run: |
           cargo xtask verify-package --target "$TARGET"
           cargo xtask verify-dmg --target "$TARGET"
-      - name: Exercise direct path entry, TextEdit, the Midnight Commander helper and five archive views
+      - name: Check the full edition's Quick Look formats and Finder handoff
+        id: full-quicklook
+        run: |
+          bundle="$(mktemp -d "$RUNNER_TEMP/full-quicklook.XXXXXX")"
+          ditto -x -k dist/arcforge-[0-9]*-"$TARGET".zip "$bundle"
+          apps=("$bundle"/*/ArcForge.app)
+          test "${#apps[@]}" -eq 1
+          jq -e --arg sha "$GITHUB_SHA" '.source_commit == $sha and .variant == "full"' \
+            "${apps[0]}/Contents/Resources/BUILD-INFO.json"
+          python3 -B scripts/check_macos_quicklook.py --app "${apps[0]}" \
+            --output "$RUNNER_TEMP/full-quicklook-evidence" --automation --open-in-app --corpus
+      - name: Upload the full edition's Quick Look report and synthetic scenes
+        if: always() && !cancelled() && steps.full-quicklook.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quicklook-evidence-full-aarch64-apple-darwin
+          path: |
+            ${{ runner.temp }}/full-quicklook-evidence/report.json
+            ${{ runner.temp }}/full-quicklook-evidence/*.png
+          if-no-files-found: error
+          retention-days: 7
+      - name: Exercise direct path entry, TextEdit, the Midnight Commander helper and archive workflows
+        if: ${{ !cancelled() && steps.full-quicklook.outcome != 'skipped' }}
         run: bash scripts/check_macos_full_integration.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
