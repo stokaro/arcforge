@@ -379,6 +379,16 @@ the native windows, motion preference and keyboard in both appearances.
   The [view tests](../../crates/ui-egui/src/tests/views.rs) interrupt an
   automatic read, hide a selected child and cancel a change of lane with a
   different folder waiting in Forward history.
+- B12 runs in both appearances after D01. The [packaged replay](../../scripts/check_macos_keyboard_workflow.swift)
+  opens only the private Projects favorite. Type `alpine` in Find, then
+  Option-Command-F and `maps` in Search Files. Letters.zip disappears
+  from Files. Tab out, add New maps.zip to Projects and press Refresh
+  Folder. Both matching ZIPs must appear while the archive list still
+  shows Alpine lake.png without the other images. Command-F must restore
+  the original archive query. Compare B12 with the narrow Finder window.
+  The [AppKit check](../../crates/platform-macos/tests/form_window/menus.rs)
+  also resizes the active field beside Refresh. It checks the full,
+  short and icon-only states, the editor, query and accessibility label.
 - B17 and D01 show a bounded sample of the selection. The
   [layout tests](../../crates/ui-egui/src/tests/layout.rs) check three
   images in one folder, a mixed selection and a return to the archive.

@@ -4554,6 +4554,66 @@ func checkWorkspaceBatch() throws {
     }
 }
 
+// B12. Keep the two search fields populated while refreshing only a
+// disposable pinned directory. No part of the home directory is expanded.
+func checkSidebarSearch(_ project: URL) throws -> [String: Any] {
+    func visibleFiles() -> [String] {
+        filesRows().compactMap { row -> String? in
+            guard let label = row["label"] as? String else { return nil }
+            return ["Letters.zip", "Maps.zip", "New maps.zip"].first { label.hasPrefix($0) }
+        }.sorted()
+    }
+    func filteredArchive() -> Bool {
+        let names = rows().keys
+        return names.contains { $0.contains("Alpine lake.png") }
+            && !names.contains { $0.contains("Blue hour.png") || $0.contains("First light.png") }
+    }
+    for _ in 0..<12 where focusPlace() != "Files tree" { try key(Key.tab, name: "Tab") }
+    try require(focusPlace() == "Files tree", "Tab did not enter Files")
+    let roots = filesRows().compactMap { $0["label"] as? String }
+    guard let index = roots.firstIndex(where: { $0.hasPrefix("Projects") }) else {
+        throw Failure("No pinned Projects folder")
+    }
+    try key(Key.home, name: "Home")
+    for _ in 0..<index { try key(Key.down, name: "Down") }
+    try require(focused().flatMap(label)?.hasPrefix("Projects") == true, "Wrong folder before Right")
+    try key(Key.right, name: "Right")
+    _ = try awaitState("The two project archives did not appear") {
+        visibleFiles() == ["Letters.zip", "Maps.zip"] ? true : nil
+    }
+    try key(Key.f, .maskCommand, name: "Command-F")
+    _ = try awaitState("Find did not focus the archive query") { focusPlace() == "toolbar search" ? true : nil }
+    try type("alpine", name: "archive query")
+    _ = try awaitState("The archive filter changed the Files rows or showed extra images") {
+        filteredArchive() && visibleFiles() == ["Letters.zip", "Maps.zip"] ? true : nil
+    }
+    try key(Key.f, [.maskAlternate, .maskCommand], name: "Option-Command-F")
+    _ = try awaitState("Search in Files did not take focus") { focusPlace() == "Search Files" ? true : nil }
+    try type("maps", name: "Files query")
+    let before = try awaitState("The sidebar filter was not independent") {
+        visibleFiles() == ["Maps.zip"] && filteredArchive() ? visibleFiles() : nil
+    }
+    guard let query = textFromFocus(), query == "maps", let window = archiveWindow() else {
+        throw Failure("The Files field did not keep its query")
+    }
+    try key(Key.tab, name: "Tab")
+    _ = try awaitState("Tab did not leave Search Files") {
+        ["Search Files", "none"].contains(focusPlace()) ? nil : true
+    }
+    let extra = project.appendingPathComponent("New maps.zip")
+    try FileManager.default.copyItem(at: fixtures.appendingPathComponent("Delivery.zip"), to: extra)
+    let expected = ["Maps.zip", "New maps.zip"]
+    try pressFormButton("Refresh Folder", on: window) { visibleFiles() == expected }
+    try key(Key.f, .maskCommand, name: "Command-F (return)")
+    _ = try awaitState("Find lost the archive query or the filtered directory") {
+        focusPlace() == "toolbar search" && textFromFocus() == "alpine"
+            && filteredArchive() && visibleFiles() == expected ? true : nil
+    }
+    capture("B12")
+    return ["archive": textFromFocus() ?? "", "files": query, "before_refresh": before,
+            "after_refresh": visibleFiles(), "restored": focusPlace()]
+}
+
 func checkWorkspace(_ appearance: String) throws {
     let source = fixtures.appendingPathComponent("Field notes.zip")
     let original = try Data(contentsOf: source)
@@ -4578,7 +4638,14 @@ func checkWorkspace(_ appearance: String) throws {
     }
     report["display_points"] = [display.width, display.height]
     report["backing_scale"] = NSScreen.main?.backingScaleFactor ?? 1
-    let settings = #"{"appearance":"\#(appearance)"}"#
+    let project = output.appendingPathComponent("Projects", isDirectory: true)
+    try FileManager.default.createDirectory(at: project, withIntermediateDirectories: false)
+    for (archive, title) in [("Delivery.zip", "Letters.zip"), ("Duplicates.zip", "Maps.zip")] {
+        try FileManager.default.copyItem(at: fixtures.appendingPathComponent(archive),
+                                         to: project.appendingPathComponent(title))
+    }
+    let path = project.path.utf8.map { String(format: "%02x", $0) }.joined()
+    let settings = #"{"appearance":"\#(appearance)","favorite_places":[{"label":"Projects","path":{"encoding":"unix-bytes-hex","value":"\#(path)"}}]}"#
     try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
     try Data(settings.utf8).write(to: preferences.appendingPathComponent("settings.json"))
     report["input"] = "Quartz keyboard events. View can use AXPress if Control-F2 also fails in TextEdit."
@@ -4829,6 +4896,9 @@ func checkWorkspace(_ appearance: String) throws {
             [name, "Blue hour.png", "First light.png"].allSatisfy(isSelected) && summary(3) != nil ? true : nil
         }
         return try scene("D01-selection", "Outline", 3)
+    }
+    try step("B12 search in Files while the archive is filtered") {
+        try checkSidebarSearch(project)
     }
     let after = try Data(contentsOf: source)
     try require(original == after, "Browsing modified the archive")
