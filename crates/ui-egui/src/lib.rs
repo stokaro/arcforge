@@ -9960,7 +9960,14 @@ impl ArchiveWorkspace {
             .map(|document| document.snapshot.path().to_path_buf());
         let can_open = self.workspace_idle();
         let sidebar = side_pane::SidePane::Favorites;
-        let prioritize_names = limits.width(self.sidebar_width) < 100.0;
+        // Larger system text can leave less room for a folder name than a
+        // narrow pane at normal size. Keep the disclosure and name first.
+        let decorated_width = if self.windows_workspace {
+            (7.0 * ui.text_style_height(&egui::TextStyle::Body)).max(100.0)
+        } else {
+            100.0
+        };
+        let prioritize_names = limits.width(self.sidebar_width) < decorated_width;
         let changed_density = self.favorites_names_only != prioritize_names;
         if changed_density {
             self.favorites_content_width = 0.0;
@@ -10497,16 +10504,15 @@ impl ArchiveWorkspace {
                                             color,
                                         );
                                     }
-                                    let badge_size = egui::vec2(
-                                        METRICS.small * 2.6,
-                                        (METRICS.small + 5.0).round(),
-                                    );
                                     if self.show_file_archive_counts
                                         && !prioritize_names
                                         && row.status.is_none()
-                                        && let Some(count) = count
-                                        && icon_left + icon_size + LABEL_GAP
-                                            < row_right - badge_size.x
+                                        && let Some((count, badge_size)) = count
+                                            .map(|n| (n, favorites_badge_size(ui, n)))
+                                            .filter(|(_, size)| {
+                                                icon_left + icon_size + LABEL_GAP
+                                                    < row_right - size.x
+                                            })
                                     {
                                         let badge = egui::Rect::from_min_size(
                                             egui::pos2(
@@ -15732,6 +15738,16 @@ fn favorites_indent(depth: usize, compact: bool) -> f32 {
     if compact { indent.min(4.0) } else { indent }
 }
 
+fn favorites_badge_size(ui: &egui::Ui, count: usize) -> egui::Vec2 {
+    let minimum = egui::vec2(METRICS.small * 2.6, (METRICS.small + 5.0).round());
+    let text = ui.painter().layout_no_wrap(
+        count.to_string(),
+        typography::semibold(METRICS.small),
+        ui.visuals().text_color(),
+    );
+    minimum.max(text.size().ceil() + egui::vec2(8.0, 2.0))
+}
+
 fn favorites_row_width(ui: &egui::Ui, row: &FavoritesRow, compact: bool, open_here: bool) -> f32 {
     if matches!(row.kind, FavoritesRowKind::LoadMore) {
         return 0.0;
@@ -15748,14 +15764,17 @@ fn favorites_row_width(ui: &egui::Ui, row: &FavoritesRow, compact: bool, open_he
     let decorations = if compact {
         DISCLOSURE_WIDTH + 4.0
     } else {
-        let trailing = match &row.status {
-            Some(status) => {
+        let trailing = match (&row.status, &row.kind) {
+            (Some(status), _) => {
                 measure(bounded_display(status), typography::regular(METRICS.small)) + 5.0
             }
-            None if matches!(row.kind, FavoritesRowKind::Directory { count: Some(_), .. }) => {
-                METRICS.small * 2.6 + 3.0
-            }
-            None => 0.0,
+            (
+                None,
+                FavoritesRowKind::Directory {
+                    count: Some(count), ..
+                },
+            ) => favorites_badge_size(ui, *count).x + 3.0,
+            _ => 0.0,
         };
         DISCLOSURE_WIDTH + METRICS.sidebar_icon + CELL_HORIZONTAL_INSET * 2.0 + 6.0 + trailing
     };

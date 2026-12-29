@@ -11133,6 +11133,42 @@ fn repeated_pane_focus_command_does_not_restart_from_the_menu_bar() {
 }
 
 #[test]
+fn windows_text_size_reserves_the_files_pane_for_folder_names() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace {
+        windows_workspace: true,
+        sidebar_width: 180.0,
+        favorites_rows: vec![FavoritesRow {
+            root_id: egui::Id::NULL,
+            path: PathBuf::from("Downloads"),
+            label: "Downloads".into(),
+            depth: 0,
+            kind: FavoritesRowKind::Directory {
+                expanded: true,
+                count: Some(512),
+            },
+            status: None,
+        }],
+        ..Default::default()
+    };
+    workspace.set_native_toolbar_attached(true);
+    let size = egui::vec2(1002., 641.);
+    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let normal = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    assert!(painted_text_rect(&normal, "512").is_some());
+    context.all_styles_mut(|s| {
+        s.text_styles
+            .insert(egui::TextStyle::Body, typography::regular(28.));
+    });
+    native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let enlarged = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    assert!(painted_text_rect(&enlarged, "512").is_none());
+    let (label, clip) = painted_text_rect(&enlarged, "Downloads").unwrap();
+    assert!(clip.contains_rect(label));
+}
+
+#[test]
 fn narrow_favorites_keeps_count_badges_inside_the_visible_right_gutter() {
     for width in [900.0, 1024.0] {
         let context = egui::Context::default();
