@@ -365,3 +365,26 @@ The first two frames include the menu bar, title bar and modal sheet.
 The last pair includes the document title bar and toolbar. The screenshots
 use synthetic archives. The run compared all source archives before and
 after the 121 recorded steps.
+
+## Settings, Help and installation
+
+These are native windows, menus and alerts from the
+[packaged workspace run](https://github.com/stokaro/arcforge/actions/runs/52532814489/job/162530399174)
+at `ac1e89d49` on macOS 26.7.3 (25G342), Apple silicon, 1024 × 768 points,
+1×, light. Run [the integration script](../../scripts/check_macos_full_integration.sh)
+on a disposable hosted Mac with the Full direct package and Field notes.zip.
+It uses the keyboard driver’s `--workspace-settings`, `--workspace-help` and
+`--workspace-installers` routes. Captures use the bounds of the named
+window or menu. The installer checks use a private home folder.
+
+| Frame | What to check |
+| --- | --- |
+| [J13](J13.png) and [J13 with focus](J13-focus.png) | Down previews Extracting for the query “quarantine” while focus stays in Search. Return moves the focus ring to Leave out the download mark. The switch stays off. |
+| [K01](K01.png) and [K04](K04.png) | The Help menu contains the macOS search field and the local support commands. About identifies the direct download, level and version. Command-W closed just About and preserved the selection. |
+| [N01](N01.png) | The application menu starts with one install command for each missing component. The checks also inspect the menu after installation and removal. |
+| [K06](K06.png), [K07](K07.png) and [K08](K08.png) | Choose the current account, move the application, repair the link and remove it. Confirm the displayed destination at each step. The destructive action leaves Cancel as the default. |
+| [K09](K09.png) and [K10](K10.png) | The importer prompts describe the current account, coverage and delayed reindexing. The checks compare the installed files and verify that removal preserves an unrelated file in the same folder. |
+
+This run passed the Settings and installer groups. K01–K04 passed before
+the K05 search result check failed. The frames do not establish live
+Spotlight indexing or an administrator installation.

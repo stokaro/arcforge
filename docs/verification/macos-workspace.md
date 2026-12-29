@@ -761,8 +761,11 @@ frames, the actual build revision in copied diagnostics, visible copy receipts,
 the Desktop Setup checks and a matching version and distribution in About.
 Command-W with About focused must close just that panel, leaving every
 previous window, the document title and the selection intact. Repeat from
-Untitled in N02 with Close Archive disabled for that window. Check for an
-unchanged selection and archive after Help search and cancellation. The replay
+Untitled in N02 with Close Archive disabled for that window. In K05 enter
+`extract` in the system Help menu and read the matching command below the
+query. Dismiss the menu with Escape, narrow the search to `extract selected`,
+verify the matching row again and invoke it with Down and Return. Cancel the
+destination panel and compare the selection, both queries and archive. The replay
 does not submit issues or open external links.
 
 The [link tests](../../crates/platform-macos/src/macos/cli_tool/link/tests.rs)

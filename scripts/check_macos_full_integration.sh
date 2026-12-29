@@ -365,7 +365,7 @@ check_help() (
       {"bundle_version_matches":true, "edition":"Direct download · Ultimate", "selected":"Alpine lake.png"},
       {"found":"Extract Selected", "destination_canceled":true, "queries_unchanged":true, "selected":"Alpine lake.png"}
     ]
-    and (["K01", "K02", "K03", "K04", "K05"] - .frames == [])
+    and (["K01", "K02", "K03", "K04", "K05", "K05-selected"] - .frames == [])
   ' "$run/replay.json"
   python3 -B scripts/macos_workspace.py before "$REPLAY_FIXTURES"
 )

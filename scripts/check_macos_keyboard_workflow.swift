@@ -27,6 +27,7 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
+import Vision
 
 struct Failure: Error, CustomStringConvertible {
     let description: String
@@ -2227,6 +2228,25 @@ func openAbout() throws -> AXUIElement {
     }
 }
 
+// The system can draw the Help results without adding them to the Help
+// menu's AXChildren. Examine only the open menu below the search field.
+// The query itself must never count as a matching command.
+func helpResultVisible(_ file: URL, height: CGFloat) throws -> Bool {
+    guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+          let screenshot = CGImageSourceCreateImageAtIndex(source, 0, nil)
+    else { throw Failure("Could not read the Help menu capture") }
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.minimumTextHeight = 0.005
+    try VNImageRequestHandler(cgImage: screenshot, options: [:]).perform([request])
+    return (request.results ?? []).contains { observation in
+        guard (1 - observation.boundingBox.midY) * height > 40,
+              let line = observation.topCandidates(1).first?.string else { return false }
+        return line.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .contains("extract selected")
+    }
+}
+
 func checkWorkspaceHelp() throws {
     let source = try startFieldNotes(range: false)
     let before = try Data(contentsOf: source)
@@ -2325,21 +2345,29 @@ func checkWorkspaceHelp() throws {
             }.map { (label($0) ?? "") + "=" + (text($0, "AXValue") ?? "") }.sorted()
         }
         let previous = queries()
-        func findExtract() throws -> CGRect {
+        func findExtract(_ query: String, frame: String) throws {
             try operation("Help")
+            pause(0.5)
             try key(0, .maskCommand, name: "Select previous Help search")
-            try type("extract selected", name: "Extract Selected in Help")
-            return try awaitState("Help did not find Extract Selected") {
-                guard let help = menuBarItem("Help"), let menu = children(help).first,
-                      formText(menu).contains(where: { $0.contains("Extract Selected") }) else { return nil as CGRect? }
-                return bounds(menu)
+            try type(query, name: "\(query) in Help")
+            for delay in [0.6, 1.0, 2.0, 3.0] {
+                pause(delay)
+                guard highlighted(menuBarItems()) == "Help", let help = menuBarItem("Help"),
+                      let menu = children(help).first, let area = bounds(menu), area.height > 40 else { continue }
+                let count = frames.count
+                capture(frame, frame: area)
+                try require(frames.count == count + 1, "Could not capture the Help menu")
+                if try helpResultVisible(output.appendingPathComponent(frame + ".png"), height: area.height) {
+                    return
+                }
+                frames.removeLast()
             }
+            throw Failure("No Extract Selected result below the Help search field for \(query)")
         }
-        let area = try findExtract()
-        capture("K05", frame: area)
+        try findExtract("extract", frame: "K05")
         try closeMenus()
         try require(unchanged() && queries() == previous, "Escape changed a query or the selection")
-        _ = try findExtract()
+        try findExtract("extract selected", frame: "K05-selected")
         try key(Key.down, name: "Down to the matching command")
         try key(Key.returnKey, name: "Return (Extract Selected)")
         _ = try awaitState("The search result did not ask for a destination") {
