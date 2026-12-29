@@ -2760,6 +2760,52 @@ fn an_undated_table_uses_the_spare_date_space_for_the_partition_names() {
     }
 }
 
+// These interactions require Modified next to Name, then Size, Kind and
+// Ratio. Windows starts with a shorter set and supports the same layout.
+fn extended_outline(workspace: &mut ArchiveWorkspace) {
+    workspace.column_order = columns::ColumnOrder::from_saved(&[Column::Modified as u8]);
+    workspace.column_mask = Column::DEFAULT_MASK;
+}
+
+#[test]
+fn the_windows_outline_starts_with_four_columns_and_no_truncated_headings() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    if !cfg!(windows) {
+        workspace.column_order = columns::ColumnOrder::windows();
+        workspace.column_mask = Column::WINDOWS_MASK;
+    }
+    let columns = [Column::Name, Column::Size, Column::Packed, Column::Modified];
+    assert_eq!(
+        workspace
+            .column_order
+            .shown(workspace.column_mask)
+            .collect::<Vec<_>>(),
+        columns
+    );
+    workspace.show_sidebar = true;
+    workspace.show_inspector = true;
+    let frame = native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(1280.0, 840.0),
+        1,
+        vec![],
+    );
+    let mut right = 0.0;
+    for label in ["Name", "Size", "Packed", "Modified"] {
+        let (text, clip) =
+            painted_text_rect(&frame, label).unwrap_or_else(|| panic!("{label} heading"));
+        assert!(
+            text.left() > right && text.left() >= clip.left() && text.right() <= clip.right(),
+            "{label} {text:?} in {clip:?}"
+        );
+        right = text.right();
+    }
+}
+
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn the_automatic_outline_can_shrink_an_empty_date_column_before_scrolling() {
@@ -2771,6 +2817,7 @@ fn the_automatic_outline_can_shrink_an_empty_date_column_before_scrolling() {
     .unwrap();
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
+    extended_outline(&mut workspace);
     workspace.expanded_folders.insert("Documents/".to_owned());
     workspace.filter(&context);
     finish_job(&mut workspace);
@@ -2831,10 +2878,11 @@ fn the_automatic_outline_can_shrink_an_empty_date_column_before_scrolling() {
 
 #[cfg(not(target_os = "macos"))]
 #[test]
-fn automatic_outline_fits_default_columns_with_both_panes_open() {
+fn automatic_outline_fits_extended_columns_with_both_panes_open() {
     let fixture = Fixture::new(b"entry-064.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
+    extended_outline(&mut workspace);
     workspace.show_sidebar = true;
     workspace.show_inspector = true;
     workspace.sort_archive_rows(Column::Ratio, &context);
@@ -2893,6 +2941,7 @@ fn compact_metadata_keeps_a_kind_label_beyond_the_first_64_rows_readable() {
     fs::write(&fixture.path, stored_zip_entries(&entries)).unwrap();
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
+    extended_outline(&mut workspace);
     workspace.show_sidebar = true;
     workspace.show_inspector = true;
     let size = egui::vec2(900.0, 620.0);
@@ -2929,6 +2978,7 @@ fn dragging_the_name_divider_sets_a_manual_width_without_sorting() {
     let fixture = Fixture::new(b"guide.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
+    extended_outline(&mut workspace);
     workspace.show_sidebar = false;
     workspace.show_inspector = false;
     let size = egui::vec2(1280.0, 620.0);
@@ -2987,6 +3037,7 @@ fn a_heading_can_be_dragged_to_another_place() {
     let fixture = Fixture::new(b"guide.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
+    extended_outline(&mut workspace);
     workspace.show_sidebar = false;
     workspace.show_inspector = false;
     let size = egui::vec2(1280.0, 620.0);
@@ -3527,6 +3578,7 @@ fn desktop_history_shortcuts_share_menu_state_and_leave_text_editing_alone() {
 fn columns_menu_keeps_name_and_switches_packed_column() {
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
+    let before = workspace.column_mask;
     workspace.set_native_context_menus(true);
     workspace.open_context_menu(
         columns::menu(
@@ -3567,7 +3619,7 @@ fn columns_menu_keeps_name_and_switches_packed_column() {
         )
     });
     workspace.answer_context_menu(packed, &context);
-    assert_ne!(workspace.column_mask & Column::Packed.bit(), 0);
+    assert_eq!(workspace.column_mask, before ^ Column::Packed.bit());
     assert_ne!(workspace.column_mask & Column::Name.bit(), 0);
 }
 
@@ -9758,7 +9810,11 @@ fn edit_menu_undo_and_redo_act_on_search_before_archive_history() {
         render(&mut workspace, open);
         render(&mut workspace, vec![]);
         let menu = render(&mut workspace, vec![]);
-        let (button, _) = painted_text_rect(&menu, label).expect("the painted Edit command");
+        // The Windows toolbar also has an Undo button. The popup is
+        // painted in the foreground, after the toolbar.
+        let (button, _) = painted_text_rects(&menu, label)
+            .pop()
+            .expect("the painted Edit command");
         let position = button.center();
         render(&mut workspace, vec![Event::PointerMoved(position)]);
         for pressed in [true, false] {

@@ -581,8 +581,15 @@ fn the_columns_page_orders_hides_and_restores_the_columns() {
         item: Some(packed),
     };
     workspace.apply_form_event(SETTINGS, select, &context);
-    // Past Kind, Size and Modified, and no farther.
-    for _ in 0..3 {
+    // Packed follows Size on Windows and Kind on the other desktops.
+    // Move it as far as the first position after the fixed Name column.
+    let index = table(&columns)
+        .rows
+        .iter()
+        .position(|row| row.key == packed)
+        .unwrap();
+    assert_eq!(index, if cfg!(windows) { 2 } else { 4 });
+    for _ in 1..index {
         let columns = row(&mut workspace, label, &context);
         press_button(&mut workspace, SETTINGS, &columns, "Move Up", &context);
     }

@@ -1,6 +1,6 @@
 # Run an existing native GUI check on an isolated hosted Win32 desktop.
 param(
-    [Parameter(Mandatory)][ValidateSet('Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'FilesAccess', 'ArchiveMove', 'InternalArchiveEdits', 'ArchiveAvailability', 'RasterFormats', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider', 'WinUI')][string]$Check,
+    [Parameter(Mandatory)][ValidateSet('FieldNotes', 'Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'FilesAccess', 'ArchiveMove', 'InternalArchiveEdits', 'ArchiveAvailability', 'RasterFormats', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider', 'WinUI')][string]$Check,
     [Parameter(Mandatory)][string]$Output,
     [string]$ChildDesktop,
     [string]$RunDirectory
@@ -187,6 +187,12 @@ if ($ChildDesktop) {
         $expectedStatus = 'captured'
         $global:LASTEXITCODE = 0
         switch ($Check) {
+            'FieldNotes' {
+                . "$PSScriptRoot/windows_desktop_input.ps1"
+                . "$PSScriptRoot/capture_field_notes.ps1"
+                $null = New-Item -ItemType Directory -Path $Output
+                Save-FieldNotesWorkspace ([IO.Path]::GetFullPath($application)) $Output *> $commandLog
+            }
             'Capture' {
                 & cargo xtask gui-capture --target $env:TARGET --directory $Output *> $commandLog
             }

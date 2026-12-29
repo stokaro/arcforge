@@ -444,6 +444,7 @@ jobs:
             --probe "target/$TARGET/debug/examples/automation_probe$extension" \
             --cli "target/$TARGET/debug/afc$extension" \
             --directory "$RUNNER_TEMP/arcforge-automation" --repeat 3
+          "$runner_python" -B scripts/check_workspace_outputs.py --cli "target/$TARGET/debug/afc$extension"
       - name: Check file and folder metadata against independent TAR, TAR.GZ and ZIP inputs
         run: |
           if [[ "$RUNNER_OS" == "Windows" ]]; then

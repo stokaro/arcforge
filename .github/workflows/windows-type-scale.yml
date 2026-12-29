@@ -43,7 +43,9 @@ jobs:
       - name: Compare the list text at 200%
         if: ${{ !inputs.live_workspace }}
         run: |
-          ./scripts/run_scaled_windows_session.ps1 -Scale 200 -Client $env:RDP_CLIENT -Output "$env:RUNNER_TEMP/evidence/session" -Command "cargo xtask type-capture --target $env:TARGET --directory '$env:RUNNER_TEMP/evidence/type-capture'"
+          # A row tooltip can cast its shadow on the next row's first letter.
+          # Park the pointer away from the table in the measured session.
+          ./scripts/run_scaled_windows_session.ps1 -Scale 200 -Client $env:RDP_CLIENT -Output "$env:RUNNER_TEMP/evidence/session" -Command ". ./scripts/windows_desktop_input.ps1; [ArcForgeDesktop]::MovePointer(5, 5); cargo xtask type-capture --target $env:TARGET --directory '$env:RUNNER_TEMP/evidence/type-capture'"
       - name: Select a display mode large enough for the scaled workspace
         if: inputs.live_workspace
         shell: powershell
@@ -75,3 +77,37 @@ jobs:
           name: ${{ inputs.live_workspace && 'windows-live-workspace-scale' || 'windows-192-dpi' }}
           path: ${{ runner.temp }}/evidence
           retention-days: 14
+
+  field-notes-arm:
+    if: inputs.live_workspace
+    name: Field notes on Windows 11 ARM64
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+    env:
+      TARGET: aarch64-pc-windows-msvc
+      ARCFORGE_PRODUCT_COMMIT: ${{ github.sha }}
+      CARGO_PROFILE_DEV_DEBUG: 0
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --target $env:TARGET
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ env.TARGET }}-field-notes
+      - run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+      - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Review, cancel and write on the isolated desktop
+        run: ./scripts/run_windows_native_desktop.ps1 -Check FieldNotes -Output "$env:RUNNER_TEMP/field-notes"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: windows-11-arm-field-notes
+          path: ${{ runner.temp }}/field-notes
+          retention-days: 14
+      - name: Exercise Windows command routing and layout
+        if: success() || failure()
+        run: cargo test --locked --target $env:TARGET -p arcforge-ui-egui --all-features --lib

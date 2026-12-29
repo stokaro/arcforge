@@ -158,11 +158,7 @@ pub(super) struct ColumnOrder([Column; Column::ALL.len()]);
 impl Default for ColumnOrder {
     fn default() -> Self {
         if cfg!(windows) {
-            Self::from_saved(&[
-                Column::Size as u8,
-                Column::Packed as u8,
-                Column::Modified as u8,
-            ])
+            Self::windows()
         } else {
             Self(Column::ALL)
         }
@@ -170,6 +166,14 @@ impl Default for ColumnOrder {
 }
 
 impl ColumnOrder {
+    pub(super) fn windows() -> Self {
+        Self::from_saved(&[
+            Column::Size as u8,
+            Column::Packed as u8,
+            Column::Modified as u8,
+        ])
+    }
+
     /// A column the settings do not name, such as one of a newer version's
     /// default order, follows those they do.
     pub fn from_saved(saved: &[u8]) -> Self {
