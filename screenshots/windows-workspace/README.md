@@ -459,3 +459,18 @@ The [matching x64 Server 2025 job](https://github.com/stokaro/arcforge/actions/r
 
 - [Two-document replay](server-final/documents.json), [standalone Narrator reading](server-final/reading.json) and [nine fresh speech intervals](speech-final/narrator.json) completed. The [keyboard record](speech-final/field-notes.json) shows [one choice](speech-final/conflicts-partial.png), [two choices after retry](speech-final/conflicts-ready-2.png), [third arrival](speech-final/conflicts-late.png), [second extraction](speech-final/conflicts-complete.png) and [reopened copy](speech-final/keys-reopened.png).
 - The [12-scene UI Automation audit](server-final/accessibility.json) had an empty problems list. It reported 61 observations, 48 for Windows and 13 for ArcForge. The latter are seven repeats of the archive breadcrumb and six of Expand Docs without individual Tab stops. These duplicate the navigation and row arrow actions. The audit includes the target directory and the two files actually extracted.
+
+## Matching pane checks with the x64 capture driver configured
+
+[Windows 11 native ARM64](https://github.com/stokaro/arcforge/actions/runs/52528030442/job/162514002463) and [x64 under emulation](https://github.com/stokaro/arcforge/actions/runs/52528030442/job/162514002074) at 7aba603ae090d08edeaeb2623e42231483192253. Same 25H2 desktop, 96 DPI, 902 × 541 marquee-demo.zip window, debug application and inputs as the preceding pane check. After applying the emulation settings to the test process, both opened under the original seven-second limit. Each recorded twelve transitions and restored the original Windows animation preference.
+
+| Application | Inspector closing, pixels in capture order | Other observations |
+| --- | --- | --- |
+| [ARM64 record](panes-a/marquee.json) | [280 → 268 → 182 → 80 → 1 → 0](panes-a/enabled-inspector-close-intermediate.png) | [Open by Path](panes-a/open-by-path-confirmed.png), [palette](panes-a/find-a-command-windows.png), [archive workflow](panes-a/field-notes.json) |
+| [x64 record](panes-x/marquee.json) | [280 → 267 → 199 → 76 → 0](panes-x/enabled-inspector-close-intermediate.png) | [Open by Path](panes-x/open-by-path-confirmed.png), [palette](panes-x/find-a-command-windows.png), [archive workflow](panes-x/field-notes.json) |
+
+I verified both archive workflow records against the independent Field notes.zip reader again. The three output hashes, both saved ZIP digests, all twelve members, nested cancellation and undo matched.
+
+## Repeating the speech checks on the client
+
+In [the native ARM64 run](https://github.com/stokaro/arcforge/actions/runs/52527587875/job/162512507501) at 02fe81e, all archive operations completed and the driver collected nine speech samples. The initial result was announced as “Extraction complete” and “Done, button”. Its interval did not include the expected count and bytes. The other eight speech checks passed. The [x64 replay](https://github.com/stokaro/arcforge/actions/runs/52527587875/job/162512508125) reached the correct focused combo but K left Choose an action unchanged. A subsequent driver allows the result announcement to finish before asking Narrator to repeat focus. It uses End, checks Skip and uses Up to choose Keep both before applying the answer. The required result text and the checks before writing are unchanged.
