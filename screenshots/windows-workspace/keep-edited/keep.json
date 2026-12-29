@@ -1,0 +1,82 @@
+{
+  "product": {
+    "application_sha256": "f9f1e975ea19696cc20a3cb51c4222096ee57e0f28a0b701aeb38e5d1b368ee1",
+    "driver_commit": "fad2c626047f96e895dd42b6480518439291d88a",
+    "product_commit": "fad2c626047f96e895dd42b6480518439291d88a"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "7DF75900B8269C7291C5DBAFB55FA4E4448D17E90120930D298CA60EC9D7F2CB",
+  "replacement": "6B6E72E9E193EC46D8CC7BE4C3AD6CF7248FA3EAAA4C19AB96E4C2EE3B95853B",
+  "frames": {
+    "selected": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "update": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "keep": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "save-as": {
+      "title": "Keep “Guide.txt”",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "saved": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "save to separate file",
+  "editor": {
+    "status": "saved",
+    "application": "Notepad",
+    "native_document_title_and_text_matched": true,
+    "saved_copy_path_verified": true,
+    "saved_bytes": 81,
+    "document_reader": "Win32 Edit"
+  },
+  "reason": [
+    "Do you want to keep the changes to “Guide.txt”?",
+    "“Field notes.zip” cannot be updated. The original archive has changed. Keep saves the edited file to a place you choose and leaves the archive as it is. Not Now keeps the copy and asks again after the next change.",
+    "Stop Watching",
+    "Not Now"
+  ],
+  "working": "475FCF9CAFE89A20619496666B6C7A69BDF78F49FF43BFA304525EE49D198491",
+  "kept": "475FCF9CAFE89A20619496666B6C7A69BDF78F49FF43BFA304525EE49D198491",
+  "final": "6B6E72E9E193EC46D8CC7BE4C3AD6CF7248FA3EAAA4C19AB96E4C2EE3B95853B"
+}
