@@ -233,11 +233,14 @@ either empty history or one failed, unrefunded attempt for the same
 product, as observed on macOS 15. A live confirmation sheet still
 needs a sandbox tester. The toolbar follows the trial without a restart.
 
-The retry buys Pro in the same window. After that purchase, Xcode can
-reuse its transaction ID for a direct purchase of Ultimate on a reset
-account. The replay checks all four products twice against the expected
-account state after Pro, after clearing the account, before relaunching
-Ultimate, after restoring it and before testing an empty account again.
+Restore the direct Ultimate purchase before buying Pro on the test Mac.
+Xcode can reuse a transaction ID across resets. On macOS 15 the package
+and test host both saw Ultimate before sync and neither saw it afterward,
+even though the ledger still showed the purchase. Two consistent reads
+before sync did not prevent this failure. The replay now tests Ultimate
+and the empty account first, then cancels and retries Pro in the same
+window. It checks all four products twice at each account boundary,
+before and after the Ultimate restore and after the Pro retry.
 The host also checks the purchase ledger separately. An unexpected first
 launch or restore still fails the replay. It never repeats a purchase or
 restore to get a passing result.
