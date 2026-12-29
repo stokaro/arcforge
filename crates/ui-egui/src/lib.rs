@@ -1991,6 +1991,19 @@ impl ArchiveWorkspace {
         self.poll_transfers(context);
         self.poll_post_actions(context);
         self.poll_closed_icon_change(context);
+        // The native viewer may outlive the last frame of a minimized
+        // document. Retire its bytes as soon as a worker detects a change.
+        #[cfg(target_os = "macos")]
+        if self.source_changed {
+            self.thumbnails = None;
+            if self.preview_window.is_some()
+                || self.preview.is_some()
+                || self.range_preview.is_some()
+                || self.preview_request.is_some()
+            {
+                self.clear_preview();
+            }
+        }
     }
 
     /// The window title for Windows and Linux, where the title bar is the
@@ -6014,7 +6027,12 @@ impl ArchiveWorkspace {
             if let Some(change) = &mut self.pending_layout {
                 change.preview = None;
             }
-            self.release_embedded_quick_look();
+            if self.source_changed && self.preview_window.is_some() {
+                self.cancel_preview_request();
+                self.close_preview_window();
+            } else {
+                self.release_embedded_quick_look();
+            }
             self.quick_look_phase = if self.preview_system_requested {
                 quick_look::Phase::Deciding
             } else {
@@ -12602,6 +12620,11 @@ impl ArchiveWorkspace {
         document: &PreparedDocument,
         display: PreviewDisplay,
     ) {
+        #[cfg(target_os = "macos")]
+        if self.source_changed {
+            ui.weak("Reopen the archive to preview this file.");
+            return;
+        }
         let Some(entry) = self.selected_preview_entry(document) else {
             ui.weak("Select a file.");
             return;
@@ -13130,6 +13153,11 @@ impl ArchiveWorkspace {
     }
 
     fn checksum_bar(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
+        #[cfg(target_os = "macos")]
+        if self.source_changed {
+            ui.weak("The archive changed on disk.");
+            return;
+        }
         let compact = ui.available_width() < 190.0;
         let entry = self.selected_preview_entry(document);
         let hash_entry = self.hashable_selection();

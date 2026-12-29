@@ -13114,6 +13114,8 @@ mod inline_rename;
 mod keyboard;
 mod large_open;
 mod layout;
+#[cfg(target_os = "macos")]
+mod macos_preview;
 mod message_export;
 mod native_paths;
 mod nested_archives;
@@ -13930,23 +13932,7 @@ fn embedded_quick_look_hides_for_hex_and_releases_when_the_selection_changes() {
             latest.get() == "show"
         }
     });
-    let document = workspace.document.clone().unwrap();
-    workspace.open_preview_window(&context);
-    let entry = document.entry(0).unwrap();
-    assert!(workspace.prepare_quick_look(&context, &document, entry));
-    let quick_look::Phase::Preparing(preparation) = &workspace.quick_look_phase else {
-        panic!("system Image mode starts a bounded projection");
-    };
-    let file = preparation
-        .result
-        .recv_timeout(std::time::Duration::from_secs(5))
-        .unwrap()
-        .expect("generated Quick Look PNG");
-    workspace.quick_look_phase = quick_look::Phase::Ready {
-        file: Arc::new(file),
-        focus: false,
-        pdf: false,
-    };
+    macos_preview::prepare_image(&context, &mut workspace);
     let draw = |workspace: &mut ArchiveWorkspace| {
         context
             .run_ui(Default::default(), |ui| {

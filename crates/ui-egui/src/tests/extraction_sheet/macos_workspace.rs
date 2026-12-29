@@ -41,30 +41,38 @@ fn field_notes(context: &egui::Context) -> (Fixture, PathBuf, ArchiveWorkspace) 
     (fixture, root, workspace)
 }
 
+fn review_illustrations(
+    workspace: &mut ArchiveWorkspace,
+    out: &std::path::Path,
+    context: &egui::Context,
+) {
+    workspace.select_row_key(&RowKey::Entry(2), egui::Modifiers::SHIFT, context);
+    finish_job(workspace);
+    assert_eq!(workspace.selected_entries, BTreeSet::from([0, 1, 2]));
+    workspace.set_native_extraction_progress_attached(true);
+    workspace.set_native_extraction_conflicts_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::Selected, out.to_path_buf(), false);
+    extract(workspace, context);
+    let list = conflicts(workspace);
+    assert_eq!(list.rows.len(), 2);
+    for row in 0..2 {
+        let choice = match list.item(row).path.as_str() {
+            "Illustrations/Alpine lake.png" => ConflictChoice::KeepBoth,
+            "Illustrations/Blue hour.png" => ConflictChoice::KeepNewer,
+            path => panic!("Unexpected conflict {path}"),
+        };
+        list.set(row, choice);
+    }
+}
+
 #[test]
 fn macos_field_notes_background_decision_preserves_the_foreground_document() {
     use arcforge_core::jobs::JobState;
     for cancel in [true, false] {
         let context = egui::Context::default();
         let (_fixture, root, mut workspace) = field_notes(&context);
-        workspace.select_row_key(&RowKey::Entry(2), egui::Modifiers::SHIFT, &context);
-        finish_job(&mut workspace);
-        assert_eq!(workspace.selected_entries, BTreeSet::from([0, 1, 2]));
-        workspace.set_native_extraction_progress_attached(true);
-        workspace.set_native_extraction_conflicts_attached(true);
         let out = root.join("Projects");
-        workspace.review_extraction_parent(ExtractionScope::Selected, out.clone(), false);
-        extract(&mut workspace, &context);
-        let list = conflicts(&mut workspace);
-        assert_eq!(list.rows.len(), 2);
-        for row in 0..2 {
-            let choice = match list.item(row).path.as_str() {
-                "Illustrations/Alpine lake.png" => ConflictChoice::KeepBoth,
-                "Illustrations/Blue hour.png" => ConflictChoice::KeepNewer,
-                path => panic!("Unexpected conflict {path}"),
-            };
-            list.set(row, choice);
-        }
+        review_illustrations(&mut workspace, &out, &context);
         check(&root, "before");
         let jobs = hold_jobs(&mut workspace);
         workspace.apply_conflict_step(ConflictStep::Extract, &context);
@@ -200,4 +208,64 @@ fn macos_field_notes_changed_source_and_reviewed_save_as() {
         Some(arcforge_core::archive::EntryVerdict::Verified { .. })
     ));
     check(&root, "saved");
+}
+
+/// D09, E06 and E08. Hold the job between the reviewed choices and the first write.
+/// When Stop and completion cross, only the worker knows what survived.
+#[test]
+fn macos_field_notes_access_loss_and_stop_after_the_last_write() {
+    use arcforge_core::activity::ActivityOutcome;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    enum Change {
+        Moved,
+        Denied,
+        LateStop,
+    }
+
+    for change in [Change::Moved, Change::Denied, Change::LateStop] {
+        let context = egui::Context::default();
+        let (_fixture, root, mut workspace) = field_notes(&context);
+        let out = root.join("Projects");
+        let moved = root.join("Former Projects");
+        review_illustrations(&mut workspace, &out, &context);
+        let jobs = hold_jobs(&mut workspace);
+        workspace.apply_conflict_step(ConflictStep::Extract, &context);
+        let write = jobs.try_recv().unwrap();
+        let id = jobs.job(write.ticket);
+        let serial = workspace.native_extraction_progress().unwrap().serial;
+        workspace.background_native_extraction_progress(serial, &context);
+        let original_mode = out.metadata().unwrap().permissions();
+        match change {
+            Change::Moved => fs::rename(&out, &moved).unwrap(),
+            Change::Denied => fs::set_permissions(&out, fs::Permissions::from_mode(0o000)).unwrap(),
+            Change::LateStop => {}
+        }
+        jobs.run(&write, &context);
+        // Restore the test directory before asserting anything about the result.
+        match change {
+            Change::Moved => {
+                assert!(!out.exists());
+                fs::rename(&moved, &out).unwrap();
+            }
+            Change::Denied => fs::set_permissions(&out, original_mode).unwrap(),
+            Change::LateStop => workspace.cancel_operation(id),
+        }
+        workspace.poll();
+        assert!(workspace.operations.is_idle(), "{}", workspace.status);
+        let entries = workspace.activity.entries();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(workspace.selected_entries, BTreeSet::from([0, 1, 2]));
+        match change {
+            Change::LateStop => {
+                assert_eq!(entries[0].1.outcome, ActivityOutcome::Completed);
+                check(&root, "written");
+            }
+            Change::Denied | Change::Moved => {
+                assert_eq!(entries[0].1.outcome, ActivityOutcome::Failed);
+                assert!(workspace.error.is_some());
+                check(&root, "before");
+            }
+        }
+    }
 }

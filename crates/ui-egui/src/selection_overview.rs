@@ -118,7 +118,7 @@ impl ArchiveWorkspace {
         // The icon grid owns the same worker while visible. Use only its
         // cached images there, leaving its pending requests in order.
         let grid = self.applied_view_mode == ViewMode::Icons;
-        let queue = !grid && examples.iter().any(|item| item.3.is_some());
+        let queue = !self.source_changed && !grid && examples.iter().any(|item| item.3.is_some());
         if queue {
             if self.thumbnails.is_none() {
                 self.thumbnails = thumbnails::Thumbnails::start(ui.ctx());

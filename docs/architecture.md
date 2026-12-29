@@ -297,6 +297,13 @@ starting. Standalone compressed streams open a checked input cursor per
 decode. A canceled read can keep its own cursor until it returns.
 [Stream source checks](streams.md#reading-and-its-results).
 
+On macOS, a worker that detects a changed source invalidates the displayed
+preview even when the document is minimized. The background poll releases
+the embedded viewer, drops the old thumbnail worker and cancels outstanding
+preview reads. Neither the icon grid nor the selection summary starts a new
+worker for that revision. Reopen validates the source and still asks about
+staged changes. A renderer failure alone leaves verified bytes available.
+
 Maintain a distinct document identity and a monotonically increasing generation. Advance the generation when staged contents change, including undo/redo, when the backing source changes or is replaced, and when provider selection or settings change the interpretation of the document. Never reuse a generation for the same document identity; handle counter exhaustion explicitly. Keep one document-wide generation until measurements justify finer invalidation.
 
 Start each indexing, search, preview, metadata, or validation job against a defined snapshot. Capture the document identity, generation, backing-source identity, provider/configuration revision, and job/request identity. A snapshot may own immutable metadata and a bounded source reader; it does not imply copying the entire archive into memory. Describe the source's consistency guarantees, including how external writes, truncation, or replacement are detected. A pathname or timestamp alone is not proof that the bytes are unchanged.

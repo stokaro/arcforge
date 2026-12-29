@@ -233,7 +233,8 @@ impl ArchiveWorkspace {
         } else {
             scroll
         };
-        if self.thumbnails.is_none() {
+        let can_request = !cfg!(target_os = "macos") || !self.source_changed;
+        if can_request && self.thumbnails.is_none() {
             self.thumbnails = super::thumbnails::Thumbnails::start(ui.ctx());
         }
         if let Some(thumbnails) = &mut self.thumbnails {

@@ -2407,6 +2407,11 @@ to ArcForge's renderer. Turn off the setting to use the built-in renderer by
 default. The setting applies the next time a preview opens. The File menu
 offers **Command+Y** on macOS.
 
+When ArcForge detects that the archive has changed on disk, it closes
+the separate Mac preview and clears old thumbnails and checksums from
+the Inspector. The selection stays in place. Choose **Reopen** to read
+the current archive. If you have edits, you can cancel the reopen.
+
 For `.rtf` files, **Formatted** uses the original verified bytes in a private,
 read-only file. The worker checks for an RTF header and a closing group before
 offering the formatted representation. The same window offers the original
