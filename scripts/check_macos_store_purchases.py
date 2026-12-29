@@ -13,6 +13,7 @@ products of App Store Connect shows only with a sandbox account and TestFlight.
 import argparse
 import os
 from pathlib import Path
+import plistlib
 import subprocess
 import tempfile
 import time
@@ -20,6 +21,27 @@ import time
 
 ROOT = Path(__file__).resolve().parent.parent
 PROJECT = ROOT / "crates/store-macos/test-store/StoreSession.xcodeproj"
+
+
+def build_control(folder: Path) -> None:
+    """Build the independent StoreKit client outside both product bundles."""
+    app = folder / "StoreControl.app"
+    binary = app / "Contents/MacOS/StoreControl"
+    binary.parent.mkdir(parents=True)
+    (app / "Contents/Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleIdentifier": "com.stokaro.arcforge",
+        "CFBundleExecutable": binary.name,
+        "CFBundleName": "StoreControl",
+        "CFBundlePackageType": "APPL",
+        "CFBundleShortVersionString": "1.0",
+        "CFBundleVersion": "1",
+    }))
+    entitlements = folder / "Control.plist"
+    entitlements.write_bytes(plistlib.dumps({"com.apple.security.app-sandbox": True}))
+    subprocess.run(["xcrun", "swiftc", "-parse-as-library", str(PROJECT.parent / "CancellationControl.swift"),
+                    "-o", str(binary)], check=True)
+    subprocess.run(["codesign", "--force", "--sign", "-", "--entitlements", str(entitlements), str(app)], check=True)
+    subprocess.run(["codesign", "--verify", "--strict", str(app)], check=True)
 
 
 def main() -> int:
@@ -38,6 +60,8 @@ def main() -> int:
         folder = Path(name)
         commands = folder / "commands"
         commands.mkdir()
+        if purchases:
+            build_control(commands)
         # Only the XCTest host reads this file. No product binary sees an
         # environment switch or a settings file that could grant a level.
         if not purchases:
