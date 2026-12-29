@@ -445,6 +445,12 @@ with zipfile.ZipFile(sys.argv[1]) as outer, zipfile.ZipFile(sys.argv[2]) as copy
             [ArcForgeDesktop]::Title($window) -ceq 'Braies.zip - ArcForge' -and
                 (Find-Row $window 'Illustrations') -and -not (Find-NamesContaining $window 'pending change')
         } 60
+        # Expanding Illustrations replaces the save announcement with a new
+        # row count. Let Narrator finish speaking before navigating the list.
+        if ($ObserveSpeech) {
+            Save-Scene "$Prefix-saved"
+            Start-Sleep -Seconds 8
+        }
         if (-not (Find-Row $window 'Braies.png')) {
             $null = Select-ArchiveRow $process.Id 'Illustrations'
             Send-Chord $process.Id 'Right'
@@ -690,6 +696,23 @@ print(json.dumps(expected, ensure_ascii=True))
                             # navigation. Use the same End route as the first
                             # review and check both labels before applying.
                             Send-Chord $process.Id 'End'
+                            if ($ObserveSpeech) {
+                                # End is idempotent. Only repeat the navigation
+                                # key if the same untouched combo still owns focus.
+                                Start-Sleep -Milliseconds 1400
+                                # UIA may expose a Win32 combo as a Pane with
+                                # its current choice in Name and no ValuePattern.
+                                $choice = Describe-Element (Get-Focused $process.Id)
+                                $manifest["after-end-$remaining"] = $choice
+                                if ($choice -and $choice.automation_id -eq '108' -and $choice.keyboard_focus -and
+                                    ($choice.value -eq 'Choose an action' -or
+                                        (-not $choice.value -and $choice.name -eq 'Choose an action')) -and
+                                    [ArcForgeDesktop]::GetForegroundWindow() -eq $review -and
+                                    [ArcForgeNativeFocus]::FocusedCombo($review, 108)) {
+                                    $manifest["repeat-end-$remaining"] = $true
+                                    Send-Chord $process.Id 'End'
+                                }
+                            }
                             $null = Wait-For 'Skip at the end of the bulk choices' {
                                 [ArcForgeNativeFocus]::FocusedCombo($review, 108) -and (Find-Named $review 'Skip')
                             }
