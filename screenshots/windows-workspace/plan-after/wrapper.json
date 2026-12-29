@@ -1,0 +1,58 @@
+{
+  "product": {
+    "application_sha256": "4438237a9e4ad15d5b93286119cdfa0bb951c29ef6e39cfdf78adbeab00e45b2",
+    "driver_commit": "d369b7563cbd9ff108610f38ad1a1f472fdd74f3",
+    "product_commit": "d369b7563cbd9ff108610f38ad1a1f472fdd74f3"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "507073354DFE2338DD5C3C7994356BDC2E5E707416CC54C1B20E78AC4ADA0695",
+  "frames": {
+    "wrapper-start": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        981
+      ]
+    },
+    "wrapper-invalid": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        981
+      ]
+    },
+    "wrapper-valid": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        981
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "corrected wrapper",
+  "warning": "Enter a name for the new folder.",
+  "invalid_focus": {
+    "name": "Folder name",
+    "control_type": "Edit",
+    "automation_id": "",
+    "value": "Field/notes",
+    "selected": null,
+    "keyboard_focus": true
+  },
+  "sample": "D:\\a\\_temp\\db86197221b849378e74d382a31a8097\\Field notes\\Keep.txt"
+}

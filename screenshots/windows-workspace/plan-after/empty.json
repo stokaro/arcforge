@@ -1,0 +1,59 @@
+{
+  "product": {
+    "application_sha256": "4438237a9e4ad15d5b93286119cdfa0bb951c29ef6e39cfdf78adbeab00e45b2",
+    "driver_commit": "d369b7563cbd9ff108610f38ad1a1f472fdd74f3",
+    "product_commit": "d369b7563cbd9ff108610f38ad1a1f472fdd74f3"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "507073354DFE2338DD5C3C7994356BDC2E5E707416CC54C1B20E78AC4ADA0695",
+  "frames": {
+    "empty-start": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        981
+      ]
+    },
+    "empty-before": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        981
+      ]
+    },
+    "empty-excluded": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        981
+      ]
+    },
+    "empty-restored": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        981
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "one empty folder",
+  "folder": "1 folder",
+  "warning": "The current layout and filters produce no output.",
+  "sample": "D:\\a\\_temp\\0fd2c71bac314a89b623a98df96caa5e\\Exports"
+}

@@ -1,0 +1,66 @@
+{
+  "product": {
+    "application_sha256": "4438237a9e4ad15d5b93286119cdfa0bb951c29ef6e39cfdf78adbeab00e45b2",
+    "driver_commit": "d369b7563cbd9ff108610f38ad1a1f472fdd74f3",
+    "product_commit": "d369b7563cbd9ff108610f38ad1a1f472fdd74f3"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "507073354DFE2338DD5C3C7994356BDC2E5E707416CC54C1B20E78AC4ADA0695",
+  "frames": {
+    "scope-start": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        981
+      ]
+    },
+    "scope-before": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        981
+      ]
+    },
+    "scope-lost": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        981
+      ]
+    },
+    "scope-reselected": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        981
+      ]
+    },
+    "scope-restored": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        981
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "reselect and confirm scope",
+  "warning": "The scope changed. Choose what to extract.",
+  "sample": "D:\\a\\_temp\\8ce7c41db85d40258f7826b740c34810\\Travels\\Keep.txt"
+}

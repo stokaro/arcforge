@@ -601,3 +601,17 @@ The [same run](https://github.com/stokaro/arcforge/actions/runs/52563519666/job/
 ## Release ZIPs after the settings change
 
 [Both package jobs](https://github.com/stokaro/arcforge/actions/runs/52560093825) passed at f5caa2655574e12e8707a2a1ffc5247dfa68d787 with the 04fec0e application code, before the file manager picker change. The same unsigned full 0.4.0-dev packaging procedure and fixture as [above](#repeat-on-the-release-executables) ran on [Windows 11 ARM64](profile-arm64/field-notes.json) and [Server x64](profile-x64/field-notes.json). The [client build](profile-arm64/BUILD-INFO.json) and [server build](profile-x64/BUILD-INFO.json) both recorded clean sources. In each report I verified the three extracted images and all 12 decoded members against the Linux fixture. The [client](profile-arm64/keys-reopened.png) and [server](profile-x64/keys-reopened.png) had identical saved ZIP digests. The [scale replay](profile-x64/replay.json) also passed. This time [Activity](profile-x64/09-terminal.png) reported 39,525 complete files and a zero-byte partial Note-39526.txt. The [observer](profile-x64/check.json) verified the entire set of 39,528 paths including the two original files.
+
+## Failed opens and plans with no output
+
+[Four failed replacements before the fix](open-before/README.md) · [The same files after the fix](open-after/README.md) · [PDF and extraction checks](plan-after/README.md) · [Same-name members, narrow review and 100,000 paths](supplement/README.md)
+
+[Windows Server x64 run 52574363095](https://github.com/stokaro/arcforge/actions/runs/52574363095) repeated ten checks with the Rust sources at 4a614b7. All ten passed. Each linked directory includes original screenshots, SHA-256 values, JSON observations, and a link to the input driver at its actual build revision.
+
+| Action | Before | After |
+| --- | --- | --- |
+| Cancel an incomplete ZIP after selecting Keep.txt | [Empty window](open-before/damaged-failed.png) | [Current.zip, selection and preview retained](open-after/damaged-return.png) |
+| Try a locked file with a duplicate recent name | [Only location and cancellation](open-before/locked-prompt.png) | [Retry and file picker](open-after/locked-prompt.png) and [the correct entry after unlocking](open-after/locked-restored.png) |
+| Skip the only empty folder | [Continue enabled](empty-before/empty-failed.png) | [Disabled with an explanation](plan-after/empty-excluded.png) and [ready after restoring it](plan-after/empty-restored.png) |
+
+These hosted Server checks cover the indicated windows and controls. Windows 10 and a native Windows 11 x64 desktop remain outstanding.
