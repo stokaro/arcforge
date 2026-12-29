@@ -22,8 +22,8 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output, [script
             for ($tick = 0; $tick -lt 15; $tick++) {
                 Start-Sleep -Milliseconds 100
                 $focused = Get-Focused $process.Id
-                if ($focused -and $focused.Current.AutomationId -eq $ControlId -and
-                    $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::ComboBox) {
+                if ($focused -and $focused.Current.HasKeyboardFocus -and
+                    [ArcForgeNativeFocus]::FocusedCombo($review, [int]$ControlId)) {
                     $manifest["focus-$attempt-$ControlId-$($manifest.frames.Count)"] = Describe-Element $focused
                     return
                 }

@@ -832,6 +832,19 @@ public static class ArcForgeNativeFocus
         return AccessibleObjectFromWindow(hwnd, 0xFFFFFFFC, ref dispatch, out object accessible) == 0 ? accessible : null;
     }
 
+    [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+
+    // The Windows UI Automation proxy may report a native combo as a Pane.
+    // Check the actual focus HWND against the child of this dialog.
+    public static bool FocusedCombo(IntPtr dialog, int id)
+    {
+        var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
+        uint thread = GetWindowThreadProcessId(dialog, out _);
+        return thread != 0 && GetGUIThreadInfo(thread, ref info) && info.Active == dialog &&
+            info.Focus != IntPtr.Zero && info.Focus == GetDlgItem(dialog, id) &&
+            IsWindowVisible(info.Focus) && string.Equals(ClassOf(info.Focus), "ComboBox", StringComparison.OrdinalIgnoreCase);
+    }
+
     // Classic Notepad's edit control is a child HWND even when UI Automation
     // does not expose a document provider on the isolated desktop.
     public static IntPtr FocusedEdit(IntPtr window)
