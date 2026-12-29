@@ -92,11 +92,10 @@ try {
     Start-Sleep -Milliseconds 750
     Shot 'unlock'
     $report.title = [ArcForgeDesktop]::Title($prompt)
-    $protected = (Get-Root $prompt).FindFirst([System.Windows.Automation.TreeScope]::Descendants,
-        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::IsPasswordProperty,$true))
-    if (!$protected) {throw 'Expected a protected edit.'}
-    $protected.SetFocus()
-    $null = Wait-For 'protected edit in this process' { (Get-Focused $app.Id).Current.IsPassword }
+    $null = Wait-For 'native protected edit on this prompt' {
+        $control = [ArcForgeNativeFocus]::FocusedEdit($prompt)
+        $control -ne [IntPtr]::Zero -and [ArcForgeDesktop]::HasPasswordStyle($control)
+    }
     if ([ArcForgeDesktop]::GetForegroundWindow() -ne $prompt) {throw 'Lost password owner.'}
     [ArcForgeDesktop]::TypeText($app.Id,$fixtureKey)
     Press 'Enter'

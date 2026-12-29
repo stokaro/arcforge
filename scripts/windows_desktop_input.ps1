@@ -522,6 +522,12 @@ public static class ArcForgeDesktop
         return new[] { bounds.Left, bounds.Top, bounds.Right, bounds.Bottom };
     }
 
+    public static bool HasPasswordStyle(IntPtr hwnd)
+    {
+        const int styleIndex = -16, password = 0x20;
+        return (GetWindowLongPtr(hwnd, styleIndex).ToInt64() & password) != 0;
+    }
+
     public static bool HasFrameStyle(IntPtr hwnd)
     {
         const int styleIndex = -16; // GWL_STYLE
