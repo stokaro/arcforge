@@ -79,8 +79,6 @@ try {
     $start = [Diagnostics.ProcessStartInfo]::new($Application)
     $start.UseShellExecute = $false
     $start.Environment['ARCFORGE_PORTABLE_HOME'] = $profileDir
-    $log=Join-Path $work 'trace.log'
-    $start.Environment['AF_TEST_RECYCLE_LOG'] = $log
     $start.ArgumentList.Add($archive)
     $app = [Diagnostics.Process]::Start($start)
     $window = Wait-For 'opened test archive' {
@@ -112,24 +110,10 @@ try {
     if ($fg -ne $window) {
         $report.labels = @(Find-NamesContaining $fg ' ')
         $report.default = (Get-Focused $app.Id).Current.Name
-        Add-Type @'
-using System;
-using System.Runtime.InteropServices;
-public static class RecycleInspect {
- [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr owner, out uint pid);
- [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr hwnd);
-}
-'@
-        [uint32]$ownerid=0
-        $report.worker=[RecycleInspect]::GetWindowThreadProcessId($fg,[ref]$ownerid)
-        $report.window=[long]$fg
-        $report.controls=@(foreach($b in 'Yes','No') {
-            $c=(Find-Named $fg $b).Current
-            @{id=$c.AutomationId; hwnd=$c.NativeWindowHandle; name=$b; ctrlid=[RecycleInspect]::GetDlgCtrlID([intptr]$c.NativeWindowHandle)}
-        })
-        if (Test-Path $log) {$report.events=@(Get-Content $log |Select-Object -First 50)}
         Shot 'system'
-        Press 'Escape'
+        if ($report.default -cne 'No' -or [ArcForgeDesktop]::GetForegroundWindow() -ne $fg -or
+            (Get-Focused $app.Id).Current.Name -cne 'No') {Press 'Escape'; throw 'Expected initial focus on No.'}
+        Press 'Enter'
         $null = Wait-For 'back to the original archive' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window }
         Start-Sleep -Milliseconds 900
         $report.kept = (Test-Selected $window 'North.txt') -and (Get-FileHash -LiteralPath $archive).Hash -ceq $report.original
@@ -138,8 +122,49 @@ public static class RecycleInspect {
     } else {
         $report.kept = (Test-Path -LiteralPath $archive)
         Shot 'automatic'
+        throw 'Missing warning'
     }
-    $report.status = 'observed'
+    $report.stage='ordinary recycle'
+    $small = Join-Path $tiny 'Check bin.zip'
+    python -I -c "import sys,zipfile;z=zipfile.ZipFile(sys.argv[1],'x');z.writestr('North.txt',b'Keep in the bin');z.close()" $small
+    if ($LASTEXITCODE) {throw 'No small ZIP.'}
+    $report.small=(Get-FileHash -LiteralPath $small).Hash
+    Press 'Ctrl+O'
+    $null=Wait-For 'open archive picker' {
+        $front = [ArcForgeDesktop]::GetForegroundWindow()
+        [ArcForgeDesktop]::Owner($front) -eq $window -and [ArcForgeDesktop]::Title($front) -eq 'Open archive'
+    }
+    $null = Enter-DialogPath $app.Id $small
+    Press 'Enter'
+    $null=Wait-For 'small new archive' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and [ArcForgeDesktop]::Title($window) -like '*Check bin.zip*' -and (Find-Row $window 'North.txt') }
+    Start-Sleep -Milliseconds 700
+    Shot 'small'
+    Press 'Alt+F'
+    $null = Wait-For 'File menu' { [ArcForgeDesktop]::PopupContains($app.Id,'Open archive') }
+    Move-MenuTo $app.Id 'Move archive to'
+    Press 'Right'
+    $null = Wait-For 'move options' { [ArcForgeDesktop]::PopupContains($app.Id,'Move to Recycle Bin') }
+    Move-MenuTo $app.Id 'Move to Recycle Bin'
+    Shot 'recycle'
+    if (![ArcForgeDesktop]::PopupHighlighted($app.Id,'Move to Recycle Bin') -or
+        [ArcForgeDesktop]::Title($window) -notlike '*Check bin.zip*' -or
+        (Get-FileHash -LiteralPath $small).Hash -cne $report.small) {throw 'Wrong target.'}
+    Press 'Enter'
+    $null=Wait-For 'the source path to leave the workspace' {
+        !(Test-Path -LiteralPath $small) -and [ArcForgeDesktop]::Title($window) -notlike '*Check bin.zip*'
+    } 12
+    Start-Sleep -Seconds 1
+    Shot 'closed'
+    $shell=New-Object -ComObject Shell.Application
+    $report.recycled=$false
+    foreach($item in $shell.Namespace(10).Items()) {
+        if ($item.Name -like 'Check bin*' -and $item.Path.StartsWith($tiny.Substring(0,2)) -and
+            (Test-Path -LiteralPath $item.Path -PathType Leaf) -and
+            (Get-FileHash -LiteralPath $item.Path).Hash -ceq $report.small) { $report.recycled=$true }
+    }
+    $report.sourceUnchanged=(Get-FileHash -LiteralPath $archive).Hash -ceq $report.original
+    if (!$report.recycled -or !$report.sourceUnchanged) {throw 'Missing a retained file.'}
+    $report.status = 'passed'
 } catch {
     $report.error = $_.Exception.Message
     $report.trace = $_.ScriptStackTrace
