@@ -19,6 +19,7 @@ final class Session: XCTestCase {
             // A recorded purchase alone does not establish that the account
             // already owns it when a new document samples its capabilities.
             try await run("buy \(product) 60", in: session)
+            try await run("only \(product)", in: session)
             try await run("current \(product)", in: session)
         }
         try Data().write(to: folder.appendingPathComponent("ready"))
@@ -71,16 +72,28 @@ final class Session: XCTestCase {
             // with a current entitlement.
             let expected = try XCTUnwrap(words.last)
             var unverified = false
-            // StoreKit can publish a verified entitlement slightly after
-            // StoreKitTest reports a successful purchase or approval.
-            for _ in 0..<50 {
-                for await result in Transaction.currentEntitlements {
-                    switch result {
-                    case .verified(let transaction):
-                        if transaction.productID == expected && transaction.revocationDate == nil { return }
-                    case .unverified(let transaction, _):
-                        if transaction.productID == expected { unverified = true }
+            func granted(_ result: VerificationResult<Transaction>) -> Bool {
+                switch result {
+                case .verified(let transaction):
+                    return transaction.productID == expected
+                        && transaction.productType == .nonConsumable
+                        && transaction.revocationDate == nil
+                case .unverified(let transaction, _):
+                    if transaction.productID == expected { unverified = true }
+                    return false
+                }
+            }
+            // The aggregate sequence can stay empty in the test host
+            // after a purchase. Ask for this product just as a newly
+            // launched app would. A ledger entry alone is insufficient.
+            for _ in 0..<150 {
+                if #available(macOS 15.4, *) {
+                    for await result in Transaction.currentEntitlements(for: expected) {
+                        if granted(result) { return }
                     }
+                } else if let result = await Transaction.currentEntitlement(for: expected),
+                          granted(result) {
+                    return
                 }
                 try await Task.sleep(nanoseconds: 100_000_000)
             }
@@ -120,9 +133,12 @@ final class Session: XCTestCase {
                     guard let record = session.allTransactions().first(where: {
                         $0.identifier == request.identifier && $0.productIdentifier == words[1]
                     }) else { return }
-                    if record.state == .failed && !record.pendingAskToBuyConfirmation {
-                        // Xcode 27.2 can expose a failed request as a verified,
-                        // unrevoked entitlement. The app is closed for this step.
+                    // macOS 15 leaves the declined request in .deferred
+                    // with its confirmation flag cleared. macOS 27 reports
+                    // .failed but can also emit a synthetic verified update.
+                    // The app is closed for this step on both systems.
+                    if !record.pendingAskToBuyConfirmation,
+                       record.state == .failed || record.state == .deferred {
                         try session.deleteTransaction(identifier: record.identifier)
                         return
                     }
@@ -133,8 +149,8 @@ final class Session: XCTestCase {
                     NSLocalizedDescriptionKey: "The test store did not decline \(words[1]) (\(observed))"
                 ])
             }
-        case "cancel-purchase":
-            try await session.setSimulatedError(.generic(.userCancelled), forAPI: .purchase)
+        case "confirm-purchase":
+            session.disableDialogs = false
         case "network":
             let error: StoreKitError? = words[1] == "off" ? .networkError(URLError(.notConnectedToInternet)) : nil
             try await session.setSimulatedError(error.map { .generic($0) }, forAPI: .loadProducts)
