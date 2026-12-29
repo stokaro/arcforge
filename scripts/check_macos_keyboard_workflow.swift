@@ -4624,30 +4624,33 @@ func dismissSystemSharing() throws -> [String: Any] {
                   && ["Share", "Share the saved archive"].contains(label($0) ?? "")
                   && ["true", "1"].contains(text($0, "AXEnabled") ?? "")
           }),
-          names.allSatisfy(isSelected), selectedPage(appKitControls()) == "Overview" else {
+          let button = bounds(share), names.allSatisfy(isSelected), selectedPage(appKitControls()) == "Overview" else {
         throw Failure("No enabled Share item above the selected range")
     }
     let before = screenWindows()
     keyLog.append("AXPress (toolbar Share)")
     let result = AXUIElementPerformAction(share, "AXPress" as CFString)
     try require([.success, .cannotComplete].contains(result), "Share rejected AXPress (\(result.rawValue))")
-    let (picker, frame): (Int, CGRect) = try awaitState("Share did not present a system picker") {
-        for (number, window) in screenWindows() where before[number] == nil {
-            guard window["pid"] as? Int == Int(application.processIdentifier),
-                  let spec = window["bounds"] as? [String: Any],
-                  let frame = CGRect(dictionaryRepresentation: spec as CFDictionary),
-                  frame.width >= 160, frame.height >= 80, area.intersects(frame) else { continue }
-            return (number, frame)
-        }
-        return nil
+    func pickerFrame(_ window: [String: Any]?) -> CGRect? {
+        guard let window, window["pid"] as? Int == Int(application.processIdentifier),
+              let spec = window["bounds"] as? [String: Any],
+              let frame = CGRect(dictionaryRepresentation: spec as CFDictionary),
+              frame.width >= 160, frame.height >= 80, area.intersects(frame),
+              frame.minX <= button.midX, frame.maxX >= button.midX,
+              frame.minY >= button.midY - 12, frame.minY <= button.maxY + 28 else { return nil }
+        return frame
+    }
+    let picker = try awaitState("Share did not present a picker below its toolbar button") {
+        screenWindows().first { before[$0.key] == nil && pickerFrame($0.value) != nil }?.key
     }
     pause(0.5)
-    try require(foreground() && sheets().isEmpty && screenWindows()[picker] != nil,
-                "The sharing picker went away or a sheet opened")
-    capture("I25", frame: area.union(frame))
+    guard foreground(), sheets().isEmpty, let frame = pickerFrame(screenWindows()[picker]) else {
+        throw Failure("The sharing picker went away or a sheet opened")
+    }
     let offered = try sharingServicesVisible(frame)
-    try require(foreground() && sheets().isEmpty && screenWindows()[picker] != nil,
+    try require(foreground() && sheets().isEmpty && pickerFrame(screenWindows()[picker]) == frame,
                 "The sharing picker lost focus")
+    capture("I25", frame: area.union(frame))
     try key(Key.escape, name: "Escape (dismiss Share)")
     _ = try awaitState("Dismissing Share changed the window, pane or selection") {
         guard screenWindows()[picker] == nil, let current = archiveWindow(), CFEqual(owner, current),

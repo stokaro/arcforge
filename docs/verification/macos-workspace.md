@@ -389,8 +389,12 @@ the native windows, motion preference and keyboard in both appearances.
   ArcForge stayed closed. Record the package and OS separately from
   any signed distribution or editor inspection.
 - I25 uses the selection from D01. Press the Share segment beside
-  Inspector, require two recognizable system services in the new picker
-  and reject any attached sheet. Dismiss with Escape without selecting
+  Inspector. Require a picker under the actual Share button, including
+  when the toolbar group has no custom view. AppKit supplies the segment
+  bounds in screen coordinates. Convert them using the toolbar's own
+  window. A hidden or overflow item can use the document fallback.
+  Require two recognizable system services in the new picker and
+  reject any attached sheet. Dismiss with Escape without selecting
   a service. Require the same document, Overview,
   all three rows and unchanged source bytes. The [AppKit check](../../crates/platform-macos/tests/form_window/menus.rs)
   also exercises the disabled, unsaved and saved states. The [workspace tests](../../crates/ui-egui/src/tests/sharing.rs)

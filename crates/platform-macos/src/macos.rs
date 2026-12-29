@@ -3021,6 +3021,63 @@ fn is_overflow_button(toolbar: &NSToolbar, view: &NSView) -> bool {
     })
 }
 
+/// AppKit can draw a standard toolbar group without exposing an item view.
+/// Limit the search to that window's toolbar, excluding document content
+/// such as an archive member named Share.
+fn share_segment(window: &NSWindow) -> Option<(Retained<NSView>, NSRect)> {
+    use objc2_app_kit::NSAccessibility;
+
+    fn find(node: &NSObject, depth: u8) -> Option<NSRect> {
+        if node.respondsToSelector(sel!(accessibilityLabel))
+            && node.respondsToSelector(sel!(accessibilityFrame))
+        {
+            // SAFETY: AppKit's accessibility children include non-view
+            // segments. These public getters return NSString? and NSRect
+            // respectively, on the owning window's main thread.
+            let label: Option<Retained<NSString>> = unsafe { msg_send![node, accessibilityLabel] };
+            if label.is_some_and(|label| {
+                matches!(
+                    label.to_string().as_str(),
+                    "Share" | "Share the saved archive"
+                )
+            }) {
+                let frame: NSRect = unsafe { msg_send![node, accessibilityFrame] };
+                if frame.size.width > 0. && frame.size.height > 0. {
+                    return Some(frame);
+                }
+            }
+        }
+        if depth == 0 || !node.respondsToSelector(sel!(accessibilityChildren)) {
+            return None;
+        }
+        // SAFETY: This is the documented nullable array of child objects
+        // on the same AppKit accessibility element.
+        let children: Option<Retained<NSArray>> = unsafe { msg_send![node, accessibilityChildren] };
+        children?
+            .into_iter()
+            .find_map(|child| find(child.downcast_ref::<NSObject>()?, depth - 1))
+    }
+
+    let toolbar = window
+        .accessibilityChildren()?
+        .into_iter()
+        .find_map(|child| {
+            child.downcast::<NSView>().ok().filter(|view| {
+                view.accessibilityRole()
+                    .is_some_and(|role| role.to_string() == "AXToolbar")
+            })
+        })?;
+    // A full-screen toolbar can belong to a separate window. A stale
+    // segment during a layout change must use the document fallback.
+    let frame = toolbar.window()?.convertRectFromScreen(find(&toolbar, 6)?);
+    let local = toolbar.convertRect_fromView(frame, None);
+    let bounds = toolbar.bounds();
+    let center = local.mid();
+    ((bounds.min().x..bounds.max().x).contains(&center.x)
+        && (bounds.min().y..bounds.max().y).contains(&center.y))
+    .then_some((toolbar, local))
+}
+
 /// The visible overflow button in the window of `near`, a view of the toolbar.
 /// In full screen the toolbar is in a window of its own.
 fn overflow_button(toolbar: &NSToolbar, near: &NSView) -> Option<Retained<NSView>> {
@@ -5051,19 +5108,22 @@ impl NativeShell {
             NSSharingServicePicker::initWithItems(NSSharingServicePicker::alloc(), &items)
         };
         let anchor = self.toolbar.visibleItems().and_then(|items| {
-            items.into_iter().find_map(|item| {
+            let item = items.into_iter().find(|item| {
                 matches!(
                     item.itemIdentifier().to_string().as_str(),
                     SHARE | INSPECTOR_GROUP
                 )
-                .then(|| item.view())
-                .flatten()
+            })?;
+            share_segment(&self.window).or_else(|| {
+                let view = item.view()?;
+                let bounds = view.bounds();
+                Some((view, bounds))
             })
         });
         // An overflow menu has already closed by the time the check
         // returns. Anchor its picker to the top of the owning document.
-        let (view, rect) = if let Some(view) = &anchor {
-            (&**view, view.bounds())
+        let (view, rect) = if let Some((view, rect)) = &anchor {
+            (&**view, *rect)
         } else {
             let bounds = self.render_view.bounds();
             let top = if self.render_view.isFlipped() {
