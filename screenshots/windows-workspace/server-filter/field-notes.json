@@ -1,0 +1,672 @@
+{
+  "product": {
+    "application_sha256": "3bc7cc68d1fb5264ac53d2296f80652197b179fdf7fae226743bf95679620d54",
+    "driver_commit": "3ecff64828866ea31992d4071dc6a3b5b6fccbbc",
+    "product_commit": "3ecff64828866ea31992d4071dc6a3b5b6fccbbc",
+    "target": "x86_64-pc-windows-msvc"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+  "frames": {
+    "dark-open": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "keys-search": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "dark-preview": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "dark-three": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "dark-output": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "dark-options": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "dark-cancel": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "dark-complete": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "conflicts-cancel-plan": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "conflicts-partial": {
+      "dpi": 96,
+      "pixels": [
+        1275,
+        751
+      ]
+    },
+    "conflicts-resolve-plan": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "conflicts-ready-2": {
+      "dpi": 96,
+      "pixels": [
+        1275,
+        751
+      ]
+    },
+    "conflicts-late": {
+      "dpi": 96,
+      "pixels": [
+        1275,
+        751
+      ]
+    },
+    "conflicts-ready-1": {
+      "dpi": 96,
+      "pixels": [
+        1275,
+        751
+      ]
+    },
+    "conflicts-complete": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "keys-Info": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "keys-Hex": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "keys-Preview": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "keys-sorted": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "keys-undo": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "keys-redo": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "keys-reopened": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "light-open": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "light-preview": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "light-three": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "light-output": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "light-options": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "light-cancel": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "projects-sample": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "projects-drop": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "projects-nested": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "projects-wrapped": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "projects-more": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "filter-draft": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "filter-applied": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "projects-limits": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "projects-short": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "projects-flat": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "projects-done": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "light-settings": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "light-search": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "light-menu": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "search-selected": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "search-cleared-selection": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "collapsed-delete": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "expanded-after-delete": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "image-Info": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "image-Hex": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "image-Preview": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "image-sorted": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "image-undo": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "image-redo": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "image-reopened": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "nested-child": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "nested-parent": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "nested-confirm": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "nested-cancelled": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    },
+    "nested-undo": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        951
+      ]
+    }
+  },
+  "dark-launch-ms": 1037,
+  "dark_keys": [
+    {
+      "button": "Extract 3 files",
+      "focus": [
+        "First light.png",
+        "Search archive",
+        "Clear search",
+        "Files",
+        "Open",
+        "Add files",
+        "Extract 3 files"
+      ]
+    },
+    {
+      "button": "More options",
+      "focus": [
+        "Extract 3 files",
+        "Extract options",
+        "Test",
+        "View",
+        "Inspector",
+        "More commands",
+        "Search Files",
+        "Refresh folder",
+        "Pin Folder to Sidebar",
+        "Downloads",
+        "Resize panel",
+        "Browse",
+        "Copy path",
+        "Create a subfolder",
+        "Keep folder structure",
+        "More options"
+      ]
+    },
+    {
+      "button": "Extract 3 files",
+      "focus": [
+        "Field notes.zip - ArcForge",
+        "Search archive",
+        "Clear search",
+        "Files",
+        "Open",
+        "Add files",
+        "Extract 3 files"
+      ]
+    },
+    {
+      "button": "Extract",
+      "focus": [
+        "Extract 3 files",
+        "Extract options",
+        "Test",
+        "View",
+        "Inspector",
+        "More commands",
+        "Search Files",
+        "Refresh folder",
+        "Pin Folder to Sidebar",
+        "Downloads",
+        "Resize panel",
+        "Browse",
+        "Copy path",
+        "Create a subfolder",
+        "Keep folder structure",
+        "More options",
+        "Extract"
+      ]
+    },
+    {
+      "button": "Extract 3 files",
+      "focus": [
+        "Inspector",
+        "Preview",
+        "Info",
+        "Hex",
+        "Resize panel",
+        "Field notes.zip",
+        "First light.png",
+        "Search archive",
+        "Clear search",
+        "Files",
+        "Open",
+        "Add files",
+        "Extract 3 files"
+      ]
+    },
+    {
+      "button": "Review conflicts…",
+      "focus": [
+        "Extract 3 files",
+        "Extract options",
+        "Test",
+        "View",
+        "Inspector",
+        "More commands",
+        "Details",
+        "Search Files",
+        "Refresh folder",
+        "Pin Folder to Sidebar",
+        "Downloads",
+        "Resize panel",
+        "Browse",
+        "Copy path",
+        "Create a subfolder",
+        "Keep folder structure",
+        "More options",
+        "Show all",
+        "Review conflicts"
+      ]
+    },
+    {
+      "button": "Extract 3 files",
+      "focus": [
+        "Inspector",
+        "Preview",
+        "Info",
+        "Hex",
+        "Resize panel",
+        "Field notes.zip",
+        "First light.png",
+        "Search archive",
+        "Clear search",
+        "Files",
+        "Open",
+        "Add files",
+        "Extract 3 files"
+      ]
+    },
+    {
+      "button": "Review conflicts…",
+      "focus": [
+        "Extract 3 files",
+        "Extract options",
+        "Test",
+        "View",
+        "Inspector",
+        "More commands",
+        "Search Files",
+        "Refresh folder",
+        "Pin Folder to Sidebar",
+        "Downloads",
+        "Resize panel",
+        "Browse",
+        "Copy path",
+        "Create a subfolder",
+        "Keep folder structure",
+        "More options",
+        "Show all",
+        "Review conflicts"
+      ]
+    }
+  ],
+  "dark-cancel": "unchanged",
+  "written": {
+    "Alpine lake.png": "25C3E67F6302D037785A5E09632DFC60CFD51F07813FBCA366C1292E9BFBB6ED",
+    "Blue hour.png": "86B4832AEAAD326A3117EEC29F253F4413F84BE819717AC112977143D1441CFE",
+    "First light.png": "8C9A95467F168FAC41072A005867E124CE42435AF6F5BB7614D9A540C3FE99E4"
+  },
+  "conflicts-cancel": "verified",
+  "late_conflict": "First light.png, 0 of 1 chosen, three unchanged files",
+  "conflicts-resolve": "verified",
+  "keyboard_sha256": "757C54B644EBB31D40FA5AFBF9A4FF0C516C6FE8EB24A585594B4C210DFB7107",
+  "light-launch-ms": 714,
+  "light-cancel": "unchanged",
+  "projects": {
+    "drop": [
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects",
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\Illustrations · Merge",
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\Illustrations\\Alpine lake.png · Needs a decision",
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\Illustrations\\Blue hour.png · Needs a decision",
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\Illustrations\\First light.png"
+    ],
+    "nested": [
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects",
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\Field notes-extracted\\Illustrations\\Alpine lake.png",
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\Field notes-extracted\\Illustrations\\Blue hour.png",
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\Field notes-extracted\\Illustrations\\First light.png"
+    ],
+    "wrapped": [
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects",
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\Field notes-extracted\\Alpine lake.png",
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\Field notes-extracted\\Blue hour.png",
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\Field notes-extracted\\First light.png"
+    ],
+    "more": [
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects",
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\Field notes-extracted\\Alpine lake.png",
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\Field notes-extracted\\Blue hour.png",
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\Field notes-extracted\\First light.png"
+    ],
+    "filtered": [
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\Field notes-extracted\\Alpine lake.png",
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\Field notes-extracted\\Blue hour.png"
+    ],
+    "short": [
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects",
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\Field notes-extracted\\Alpine lake.png",
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\Field notes-extracted\\Blue hour.png",
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\Field notes-extracted\\First light.png"
+    ],
+    "flat": [
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects",
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\Alpine lake.png",
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\Blue hour.png",
+      "D:\\a\\_temp\\notes-813bde49-2bfb-4e42-9b9c-e1b8aa583cf5\\Projects\\First light.png"
+    ],
+    "written": {
+      "Alpine lake.png": "25C3E67F6302D037785A5E09632DFC60CFD51F07813FBCA366C1292E9BFBB6ED",
+      "Blue hour.png": "86B4832AEAAD326A3117EEC29F253F4413F84BE819717AC112977143D1441CFE",
+      "First light.png": "8C9A95467F168FAC41072A005867E124CE42435AF6F5BB7614D9A540C3FE99E4"
+    }
+  },
+  "after_collapse": {
+    "name": "Illustrations",
+    "control_type": "TreeItem",
+    "automation_id": "",
+    "value": null,
+    "selected": false,
+    "keyboard_focus": true
+  },
+  "saved_members": {
+    "Documents/Itinerary.txt": "61cec470287596d11e045088e8be399bbc1b1457997219f477bb77db15c0a0b5",
+    "Illustrations/Blue hour.png": "86b4832aeaad326a3117eec29f253f4413f84be819717ac112977143d1441cfe",
+    "Illustrations/First light.png": "8c9a95467f168fac41072a005867e124ce42435af6f5bb7614d9a540c3fe99e4",
+    "Illustrations/Pine valley.png": "8b441533816c515eb8a07e271055dd6c0bcae7a25c7dbc9dd3eddb563fa7a1a1",
+    "Maps/Trail.csv": "7b157b2ab4052664cbcf9bbb2479159571ac3a80ac755b8d27825973a67ef988",
+    "Photos/Captions.txt": "7ef573f538415e6e6be2ff351c193aa5ef7007628c8e9cc39d4317046728d688",
+    "Research/雲.txt": "cd96f5b943cc6a11ca3fa002853846d046a373f6732e6008cc32b6fafe43cfd8",
+    "Locations.csv": "b50c89d5bf5a6c52f91a6e80c48563d062edc1beb221e0860b7c3a61cbb8362d",
+    "Notes.txt": "28f6e040825defd24bed54064fb094e6ffb0fc4adbcdd968b67577b2cd17b8be",
+    "Overview.pdf": "664991bb56f4fbe35879681cf70361616377cd5a18112aeecf9d10d8f2976f0d",
+    "README.md": "6dee00912e04967cbd753e929428d5844cd40a9a7122df24484a0fd5cb4f4972",
+    "Illustrations/Braies.png": "25c3e67f6302d037785a5e09632dfc60cfd51f07813fbca366c1292e9bfbb6ed"
+  },
+  "saved_sha256": "757C54B644EBB31D40FA5AFBF9A4FF0C516C6FE8EB24A585594B4C210DFB7107",
+  "nested": {
+    "original": "144CCDBF36B836663380E695C35D91E12D24EAE61D47E2D635440F182B7F9D10",
+    "child": "D9C8723E07709A1C694D18D61A8C311D00B80F67ADB7078BE3356E421BAEA7B1",
+    "prompt": "Confirm Save As",
+    "decline": "Alt+N",
+    "result": "Lake.txt renamed to Shore.txt, saved child verified, both parent files unchanged after cancel and undo"
+  }
+}

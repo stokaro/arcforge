@@ -373,3 +373,27 @@ The [driver record](spoken-zip/field-notes.json) also covers [search](spoken-zip
 The same native ARM64 job then passed 1,507 UI tests, with four ignored.
 
 [The emulated x64 build](https://github.com/stokaro/arcforge/actions/runs/52516091501/job/162473552049) used the same revision and client configuration. [Filter](nested-emu/filter-applied.png), [replacement prompt](nested-emu/nested-confirm.png), [cancelled save](nested-emu/nested-cancelled.png), [Undo](nested-emu/nested-undo.png) and [hashes](nested-emu/field-notes.json) match the ARM64 outcomes. Alt+N was the route actually used on both systems. The driver did not find the No button through GetDlgItem. This observation alone does not determine the implementation of the Shell control.
+
+## Original windows for all 175 gallery scenes
+
+[Windows Server 2025 x64](https://github.com/stokaro/arcforge/actions/runs/52519323640/job/162484455327), 24H2 build 26100.34034, 96 DPI, debug native-capture, clean commit af0c15ab94425b55eceeea23fd7cc20a109a5ad9. Run Windows type scale with `native_scenes=true` to capture every window using the existing workspace-demo.zip and gallery fixtures. The earlier [extra-frame attempt](https://github.com/stokaro/arcforge/actions/runs/52516667463) returned focus to ArcForge while checking the text passed to Notepad. The driver now brings the same Notepad window back after taking that extra picture.
+
+The new run completed 175 scenes. I checked every metadata digest, every available client image, all 175 native PNG digests, the window ownership flag and DPI in the downloaded gallery. The full run is in the workflow artifact. These 32 original windows complement the [previous gallery](#complete-windows-gallery-replay).
+
+| Record | Examples |
+| --- | --- |
+| [Editing](changes/frames.json) | [Pending changes only](changes/38-staged-changes-native-window.png), [folder](changes/34-new-folder-native-window.png), [changed source](changes/30-source-changed-native-window.png), [Direct Mode rename](changes/152-direct-mode-rename-native-window.png) |
+| [Names](names/frames.json) | [CP850](names/16-cp850-fallback-native-window.png), [conflicting names](names/17-filename-conflict-native-window.png), [staged conversion](names/25-filename-conversion-staged-native-window.png), [saved copy](names/27-filename-conversion-saved-native-window.png) |
+| [Operations](operations/frames.json) | [Two operations](operations/120-two-operations-native-window.png), [Stop](operations/113-extract-progress-canceled-native-window.png), [Markdown](operations/150-rendered-markdown-native-window.png), [saved RAR](operations/78-rar-saved-copy-native-window.png) |
+
+## View commands and local diagnostics
+
+[Windows Server 2025 x64](https://github.com/stokaro/arcforge/actions/runs/52519139909), 24H2 build 26100.34034, debug b11641e475526d82fc21f2ff29f6d223778e630d, 1920 × 1080 at 96 DPI. Use `live_workspace=true` and `keyboard_only=true`. The [23-step replay](views/keyboard.json) used SendInput, UI Automation focus and pointer moves without clicks. The separate [route record](views/routes.json) includes a two-file Command catalog.zip, 175% text, Settings, and a fresh Field notes.zip for the following checks.
+
+1. Alt+H opened [Help](views/views-help.png). [Copy diagnostics](views/views-diagnostics.png) provided program, renderer and provider information on the local clipboard. The driver rejected fixture names, drive paths and the profile directory. It stored only the outcome. [Desktop Setup](views/views-setup.png) reported the expected missing MSI registrations on the disposable machine. Escape returned to the archive.
+2. Alt+V opened [View](views/views-menu.png), [Sort by](views/views-sort-by.png) and [Visible columns](views/views-visible-columns.png). Shift+F10 opened the [two-file menu](views/views-context.png).
+3. Ctrl+1 displayed [full paths](views/views-list.png), Ctrl+5 the [flat list](views/views-flat.png), Ctrl+3 [columns](views/views-columns.png), Ctrl+4 [icons](views/views-icons.png) and Ctrl+2 [outline](views/views-outline.png). List and Flat List both offered Extract 1 file. The basename check in the record cannot identify a full path. The root column hid the previous child and the toolbar returned to Extract all. The original ZIP digest was unchanged.
+
+## Filters and parent cancellation on x64
+
+[Windows Server 2025 x64](https://github.com/stokaro/arcforge/actions/runs/52519403355/job/162484719661), same build and display, debug 3ecff64828866ea31992d4071dc6a3b5b6fccbbc, 96 DPI. Use `accessibility=true`. The [normal application replay](server-filter/field-notes.json) completed the same Field notes.zip and Nested.zip checks as on Windows 11. I independently checked both keyboard and pointer ZIP digests, all twelve decoded members, the three output digests and the unchanged original parent. See the [limits](server-filter/projects-limits.png), [filter draft](server-filter/filter-draft.png), [two paths](server-filter/filter-applied.png), [cancelled save](server-filter/nested-cancelled.png) and [Undo](server-filter/nested-undo.png). The separate Narrator replay in this job stopped before choosing Keep both on the second conflict dialog. The earlier [nine speech observations](#narrator-through-conflicts-and-save-as) are from their own run.
