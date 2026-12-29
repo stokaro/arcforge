@@ -1,0 +1,110 @@
+{
+  "product": {
+    "application_sha256": "dd785472d7225eb5d1e7982186cf311927b29fb8cd5995db68fa90a018ea6c40",
+    "driver_commit": "805ee3e52fad963454629df5bf811aac4faddd53",
+    "product_commit": "805ee3e52fad963454629df5bf811aac4faddd53"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "7F64BBE0A3DB9A5D6AB04E152A420A5B58CC6C77999CE3E1CE0EA9AB87264CB6",
+  "second": "FD91AAD133A9337E4C9C65AD5A9708381F89B526171CA9EB23DA6C1F54F3E18B",
+  "frames": {
+    "A stored.bin-inspector": {
+      "title": "Survey.zip - ArcForge",
+      "dpi": 96,
+      "elapsed_ms": 7293,
+      "pixels": [
+        1122,
+        719
+      ]
+    },
+    "01-partial": {
+      "title": "A stored.bin — Preview",
+      "dpi": 96,
+      "elapsed_ms": 8788,
+      "pixels": [
+        782,
+        572
+      ]
+    },
+    "02-second": {
+      "title": "A stored.bin — Preview",
+      "dpi": 96,
+      "elapsed_ms": 9403,
+      "pixels": [
+        782,
+        572
+      ]
+    },
+    "B compressed.bin-inspector": {
+      "title": "Survey.zip - ArcForge",
+      "dpi": 96,
+      "elapsed_ms": 10228,
+      "pixels": [
+        1122,
+        719
+      ]
+    },
+    "03-before-preparing": {
+      "title": "B compressed.bin — Preview",
+      "dpi": 96,
+      "elapsed_ms": 10750,
+      "pixels": [
+        782,
+        572
+      ]
+    },
+    "04-prepared": {
+      "title": "B compressed.bin — Preview",
+      "dpi": 96,
+      "elapsed_ms": 13512,
+      "pixels": [
+        782,
+        572
+      ]
+    },
+    "05-on-demand": {
+      "title": "Survey.zip - ArcForge",
+      "dpi": 96,
+      "elapsed_ms": 14283,
+      "pixels": [
+        1122,
+        719
+      ]
+    },
+    "06-reading": {
+      "title": "Survey.zip - ArcForge",
+      "dpi": 96,
+      "elapsed_ms": 14792,
+      "pixels": [
+        1122,
+        719
+      ]
+    },
+    "07-other": {
+      "title": "Itinerary.zip - ArcForge",
+      "dpi": 96,
+      "elapsed_ms": 24501,
+      "pixels": [
+        1122,
+        719
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "full preview and switch",
+  "first_row_ms": 6091,
+  "stop_available_before_open": true,
+  "changed_window_title": "Itinerary.zip - ArcForge",
+  "peak_working_set_bytes": 366448640
+}
