@@ -175,3 +175,14 @@ The native menu can consume the release of Shift+F10. With the fix the next F10 
 **Late collision observation.** The separate Field notes.zip step in this run failed. In the dark workspace [two choices were ready](late-review/conflicts-ready-2.png) when First light.png arrived. The [timeout frame](late-review/dark-failure.png) shows 0 of 1 chosen and two retained names. The driver could not read the file name from the owner-drawn row. No subsequent output assertion ran. The next driver reads the summary and checks all six files.
 
 **Audit limitations.** [The earlier UI Automation run](https://github.com/stokaro/arcforge/actions/runs/52486794308/job/162374737753) completed its twelve scenes including the Settings tabs. It reported 13 repeated ArcForge observations for two pointer targets without separate Tab stops. The bottom archive breadcrumb duplicates the top navigation control, and the disclosure button uses Left and Right on its tree row. Its extraction step found no files in the requested folder. The artifact contained the files in the default folder shown in the plan. Subsequent checks must read back the picker edit and verify both full paths in the preview and on disk.
+
+## Explorer transfer, cancellation and another drop
+
+[Run 52487542270](https://github.com/stokaro/arcforge/actions/runs/52487542270) at 1b9750cd08ec6fcba4c3a78d40acc9accdd1ec55 built both debug applications with native capture. The [real Explorer replay](../../probe/check-arcforge-explorer.ps1) creates Archive drag.zip and an empty Explorer Drop Target. Full 1024 × 768 hosted desktops, light, native chrome. The script sizes the app to 71% of desktop width and 658 pixels high and sets per-monitor awareness. It does not record an independent DPI reading.
+
+| Runner | Observations |
+| --- | --- |
+| [Windows Server 2025 x64](https://github.com/stokaro/arcforge/actions/runs/52487542270/job/162377237290), [build 26100](explorer-x64/windows.json) | [Bundle Notes and destination](explorer-x64/explorer-held-1.png) · [Stop and second drop](explorer-x64/stop-result.json) |
+| [Windows 11 Enterprise ARM64](https://github.com/stokaro/arcforge/actions/runs/52487542270/job/162377237822), [build 26200](explorer-arm64/windows.json) | [Writing item 1 of 4](explorer-arm64/explorer-stop-writing.png) · [Canceled](explorer-arm64/explorer-after-stop.png) · [Guide.txt delivered](explorer-arm64/explorer-after-second-drop.png) · [Observed output](explorer-arm64/stop-result.json) |
+
+Both jobs passed the marked folder, unmarked folder and unmarked virtual file sequences. Each checked copy, cancellation before drop, copy again, cancel at an existing target and a final copy with staging cleanup. The marked case also compared Zone.Identifier. In the large transfer, Escape during the first of four 256 MiB files left the destination empty. The next drop delivered only Guide.txt. The ZIP was unchanged. These runs do not replace the source mid-drag.
