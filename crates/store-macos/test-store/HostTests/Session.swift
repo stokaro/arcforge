@@ -90,6 +90,51 @@ final class Session: XCTestCase {
             } else if await Transaction.currentEntitlement(for: product) != nil {
                 throw unexpected
             }
+        case "grants":
+            // A reset or deletion can reach the ledger before it reaches
+            // StoreKit 2. Wait for the entire fixture, including the absence
+            // of a previous upgrade. A duplicate Pro is also a stale result.
+            let expected = words.dropFirst().sorted()
+            let products = ["com.stokaro.arcforge.pro", "com.stokaro.arcforge.ultimate",
+                            "com.stokaro.arcforge.ultimate.upgrade", "com.stokaro.arcforge.trial"]
+            var observed: [String] = []
+            var lastMatch: [UInt64]?
+            let deadline = Date().addingTimeInterval(30)
+            repeat {
+                observed.removeAll()
+                var ids: [UInt64] = []
+                for product in products {
+                    func collect(_ result: VerificationResult<Transaction>) {
+                        guard case .verified(let transaction) = result,
+                              transaction.productID == product,
+                              transaction.productType == .nonConsumable else {
+                            observed.append("unverified \(product)")
+                            return
+                        }
+                        if transaction.revocationDate == nil {
+                            observed.append(product)
+                            ids.append(transaction.id)
+                        }
+                    }
+                    if #available(macOS 15.4, *) {
+                        for await result in Transaction.currentEntitlements(for: product) { collect(result) }
+                    } else if let result = await Transaction.currentEntitlement(for: product) {
+                        collect(result)
+                    }
+                }
+                // A previously cleared upgrade can reappear on a second
+                // read. Require two complete snapshots of the same grants.
+                if observed.sorted() == expected {
+                    if lastMatch == ids { return }
+                    lastMatch = ids
+                } else {
+                    lastMatch = nil
+                }
+                try await Task.sleep(nanoseconds: 200_000_000)
+            } while Date() < deadline
+            throw NSError(domain: "StoreSession", code: 7, userInfo: [
+                NSLocalizedDescriptionKey: "Expected current grants \(expected), found \(observed)"
+            ])
         case "current":
             // Check the grant in the independent host before launch or after sync.
             // Recorded purchases can include refunds. Do not equate history

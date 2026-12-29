@@ -203,10 +203,15 @@ an active, verified purchase in StoreKit 2. The host waits up to ten
 seconds for the exact request to disappear or lose its confirmation flag.
 macOS 15 can leave that record in the deferred state after decline. The
 host removes only a failed or deferred test record with the flag cleared.
-It refuses to remove a purchase, then verifies that Pro is the
-sole remaining purchase. ArcForge must reopen at Pro. A live decline still
-needs an Apple sandbox account. A separate
-request is approved while the window is open. The local store also
+It refuses to remove a purchase. The host checks that the account is
+empty after reset, then checks for Pro as the only purchase before both
+launches. Each check requires the test ledger and two consecutive reads
+of all four products in StoreKit to agree within 30 seconds. Both reads
+must identify the same verified grants. In a separate Xcode test a new
+client briefly saw missing or stale grants while the ledger showed just
+Pro. ArcForge must reopen at Pro on the first attempt. A live decline
+still needs an Apple sandbox account. A separate request is approved
+while the window is open. The local store also
 simulates a network failure so the app must keep Pro without offering
 stale prices. A separate [sandboxed client](../crates/store-macos/test-store/CancellationControl.swift)
 checks all four fixture prices, syncs, refreshes the prices and tries

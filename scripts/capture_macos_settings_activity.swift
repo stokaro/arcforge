@@ -4736,7 +4736,8 @@ func captureAppStorePurchases() throws {
     func store(_ command: String) throws {
         number += 1
         try Data(command.utf8).write(to: folder.appendingPathComponent("\(number)"), options: .atomic)
-        let answer = try awaitState("The test store did not answer \(command)", timeout: 20) {
+        let answer = try awaitState("The test store did not answer \(command)",
+                                    timeout: command == "grants" || command.hasPrefix("grants ") ? 40 : 20) {
             try? String(contentsOf: folder.appendingPathComponent("\(number).answer"), encoding: .utf8)
         }
         try require(answer == "done", "The test store: \(command) \(answer)")
@@ -5033,7 +5034,11 @@ func captureAppStorePurchases() throws {
     // Check the request in the independent store, not a pending label.
     quit()
     try store("clear")
+    try store("only")
+    try store("grants")
     try store("buy \(pro) 60")
+    try store("only \(pro)")
+    try store("grants \(pro)")
     try restart()
     try store("approval on")
     try choose(upgradeButton)
@@ -5046,16 +5051,12 @@ func captureAppStorePurchases() throws {
     try store("decline \(upgrade)")
     try store("approval off")
     try store("only \(pro)")
-    // Test the relaunch with the packaged app's StoreKit client. As in
-    // Restore Purchases, query the separate host client for diagnostics
-    // only if the app disagrees with the test store's transaction ledger.
+    // The test ledger can show just Pro before a new StoreKit process
+    // can read it. Finish setting up the fixture before launching the
+    // app. The package still has to show exactly Pro on its first launch.
+    try store("grants \(pro)")
     try restart()
-    do {
-        try ready(upgradeButton)
-    } catch {
-        try store("current \(pro)")
-        throw error
-    }
+    try ready(upgradeButton)
     try require(!said("waits for an approval") && !said("Thank you") && said("Bought")
                 && button("Buy ArcForge Pro") == nil && button("Start 14-day Trial") != nil,
                 "The declined upgrade did not retain Pro on relaunch")
