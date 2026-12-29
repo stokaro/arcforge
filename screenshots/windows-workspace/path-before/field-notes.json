@@ -1,0 +1,317 @@
+{
+  "product": {
+    "application_sha256": "ff1d3248ca5cad1314cb12ddc00d9944f2e854094a4cced29275f3163ce1f709",
+    "driver_commit": "d8e3e1cb729b4cf782cb8aa8786cc113d1a8d3b2",
+    "product_commit": "d8e3e1cb729b4cf782cb8aa8786cc113d1a8d3b2",
+    "target": "aarch64-pc-windows-msvc"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.10251",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261213.244.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+  "frames": {
+    "dark-open": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "dark-preview": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "dark-three": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "dark-output": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "dark-options": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "dark-cancel": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "dark-complete": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "conflicts-cancel-plan": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "conflicts-partial": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "conflicts-resolve-plan": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "conflicts-ready-2": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "conflicts-late": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "conflicts-ready-1": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "conflicts-complete": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "light-open": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "light-preview": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "light-three": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "light-output": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "light-options": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "light-cancel": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "projects-sample": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "projects-drop": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "projects-nested": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "projects-wrapped": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "light-failure": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    }
+  },
+  "dark-launch-ms": 2107,
+  "dark-cancel": "unchanged",
+  "written": {
+    "Alpine lake.png": "25C3E67F6302D037785A5E09632DFC60CFD51F07813FBCA366C1292E9BFBB6ED",
+    "Blue hour.png": "86B4832AEAAD326A3117EEC29F253F4413F84BE819717AC112977143D1441CFE",
+    "First light.png": "8C9A95467F168FAC41072A005867E124CE42435AF6F5BB7614D9A540C3FE99E4"
+  },
+  "conflicts-cancel": "verified",
+  "late_conflict": "First light.png, 0 of 1 chosen, three unchanged files",
+  "conflicts-resolve": "verified",
+  "light-launch-ms": 1009,
+  "light-cancel": "unchanged",
+  "projects": {
+    "drop": [
+      "D:\\a\\_temp\\notes-b72fe5be-ca9e-42ff-a14e-5188d8e83862\\Projects",
+      "D:\\a\\_temp\\notes-b72fe5be-ca9e-42ff-a14e-5188d8e83862\\Projects\\Illustrations · Merge",
+      "D:\\a\\_temp\\notes-b72fe5be-ca9e-42ff-a14e-5188d8e83862\\Projects\\Illustrations\\Alpine lake.png · Needs a decision",
+      "D:\\a\\_temp\\notes-b72fe5be-ca9e-42ff-a14e-5188d8e83862\\Projects\\Illustrations\\Blue hour.png · Needs a decision",
+      "D:\\a\\_temp\\notes-b72fe5be-ca9e-42ff-a14e-5188d8e83862\\Projects\\Illustrations\\First light.png"
+    ],
+    "nested": [
+      "D:\\a\\_temp\\notes-b72fe5be-ca9e-42ff-a14e-5188d8e83862\\Projects",
+      "D:\\a\\_temp\\notes-b72fe5be-ca9e-42ff-a14e-5188d8e83862\\Projects\\Field notes-extracted\\Illustrations\\Alpine lake.png",
+      "D:\\a\\_temp\\notes-b72fe5be-ca9e-42ff-a14e-5188d8e83862\\Projects\\Field notes-extracted\\Illustrations\\Blue hour.png",
+      "D:\\a\\_temp\\notes-b72fe5be-ca9e-42ff-a14e-5188d8e83862\\Projects\\Field notes-extracted\\Illustrations\\First light.png"
+    ],
+    "wrapped": [
+      "D:\\a\\_temp\\notes-b72fe5be-ca9e-42ff-a14e-5188d8e83862\\Projects",
+      "D:\\a\\_temp\\notes-b72fe5be-ca9e-42ff-a14e-5188d8e83862\\Projects\\Field notes-extracted\\Alpine lake.png",
+      "D:\\a\\_temp\\notes-b72fe5be-ca9e-42ff-a14e-5188d8e83862\\Projects\\Field notes-extracted\\Blue hour.png",
+      "D:\\a\\_temp\\notes-b72fe5be-ca9e-42ff-a14e-5188d8e83862\\Projects\\Field notes-extracted\\First light.png"
+    ]
+  },
+  "error": "Timed out waiting for three planned paths at more.",
+  "visible": [
+    "Search archive",
+    "Files",
+    "Open",
+    "Add files",
+    "Extract 3 files",
+    "Extract options",
+    "Test",
+    "Save changes",
+    "Undo",
+    "View",
+    "Inspector",
+    "More commands",
+    "ArcForge 0.4.0-dev",
+    "3 selected",
+    "Search Files",
+    "Refresh folder",
+    "Pin Folder to Sidebar",
+    "Unpin Folder",
+    "Rename Pinned Folder",
+    "Move Location Up",
+    "Move Location Down",
+    "Files",
+    "Desktop",
+    "Documents",
+    "Downloads",
+    "No archives",
+    "Projects",
+    "Files",
+    "Recent archives…",
+    "Resize panel",
+    "Extract selection",
+    "Destination",
+    "D:\\a\\_temp\\notes-b72fe5be-ca9e-42ff-a14e-5188d8e83862\\Projects",
+    "Browse…",
+    "Pinned…",
+    "Copy path",
+    "Create a subfolder",
+    "Folder name",
+    "Keep folder structure",
+    "Fewer options",
+    "Output preview",
+    "3 files · 7.6 MiB",
+    "D:\\a\\_temp\\notes-b72fe5be-ca9e-42ff-a14e-5188d8e83862\\Projects\\Field notes-extracted\\Alpine lake.png",
+    "D:\\a\\_temp\\notes-b72fe5be-ca9e-42ff-a14e-5188d8e83862\\Projects\\Field notes-extracted\\Blue hour.png",
+    "D:\\a\\_temp\\notes-b72fe5be-ca9e-42ff-a14e-5188d8e83862\\Projects\\Field notes-extracted\\First light.png",
+    "Keep the download mark when present",
+    "Output limits",
+    "If names repeat",
+    "If names repeat",
+    "Stopping keeps completed files and partial output in the new folder.",
+    "Continue to review metadata and permissions.",
+    "Vertical scroll bar",
+    "Continue…",
+    "Cancel",
+    "Resize panel",
+    "Field notes.zip",
+    "Back",
+    "Forward",
+    "Field notes.zip",
+    "Outline",
+    "Archive contents",
+    "Name",
+    "Size",
+    "Packed",
+    "Modified",
+    "Documents",
+    "Expand Documents",
+    "Illustrations",
+    "Collapse Illustrations",
+    "Alpine lake.png",
+    "Blue hour.png",
+    "First light.png",
+    "Pine valley.png",
+    "Locations.csv",
+    "Maps",
+    "Expand Maps",
+    "Notes.txt",
+    "Overview.pdf",
+    "Photos",
+    "Expand Photos",
+    "README.md",
+    "Research",
+    "Expand Research"
+  ]
+}
