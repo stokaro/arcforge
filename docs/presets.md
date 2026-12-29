@@ -38,6 +38,11 @@ A preset that cannot be used, or whose programs nobody has allowed on this compu
 
 Settings > Presets makes, edits, duplicates, removes, imports and exports them.
 
+On macOS, **Reset Settings** keeps your presets and their remembered
+passwords. It clears the default presets, Drop Bar assignments and local
+program approvals when those choices are available. Review a program and
+approve it again before using that preset.
+
 ## Use one on the command line
 
 ```sh

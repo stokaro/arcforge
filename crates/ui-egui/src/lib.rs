@@ -1148,6 +1148,8 @@ pub struct ArchiveWorkspace {
     saved_folders_first: bool,
     sidebar_width: f32,
     inspector_width: f32,
+    #[cfg(target_os = "macos")]
+    loaded_pane_sizes: Option<PaneSizes>,
     show_search: bool,
     forms: forms::Forms,
     clear_log: Option<forms::ClearLog>,
@@ -1410,7 +1412,7 @@ pub struct ArchiveWorkspace {
     /// since.
     stored: arcforge_core::settings::Settings,
     #[cfg(target_os = "macos")]
-    use_system_viewer: Arc<std::sync::atomic::AtomicBool>,
+    use_system_viewer: Arc<preferences::PreviewChoice>,
     /// The saved presets (#48), as `stored` has them.
     presets: arcforge_core::settings::saved::SavedList<arcforge_core::archive::preset::Preset>,
     preset_work: forms::PresetWork,
@@ -1725,6 +1727,8 @@ impl ArchiveWorkspace {
             saved_folders_first: false,
             sidebar_width: 0.0,
             inspector_width: 0.0,
+            #[cfg(target_os = "macos")]
+            loaded_pane_sizes: None,
             show_search: false,
             forms: forms::Forms::default(),
             clear_log: None,
@@ -1914,7 +1918,7 @@ impl ArchiveWorkspace {
             settings_saver: None,
             stored: arcforge_core::settings::Settings::default(),
             #[cfg(target_os = "macos")]
-            use_system_viewer: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            use_system_viewer: Arc::new(preferences::PreviewChoice::new()),
             presets: Settings::default().presets(),
             preset_work: forms::PresetWork::default(),
             next_preset: None,

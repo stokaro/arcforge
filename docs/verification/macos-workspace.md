@@ -132,15 +132,31 @@ For the separate sandboxed Finder route, also set `app_store=true`.
 The [direct replay](../../scripts/check_macos_full_integration.sh) checks
 the native windows, motion preference and keyboard in both appearances.
 
-- J01, J12 and J13 use `--workspace-settings`. Select Alpine lake.png
+- J01, J12, J13 and J18 use `--workspace-settings`. Select Alpine lake.png
   and open Settings twice, raising the archive in between. Check for one
   modeless window with the preview preference. Verify the default operation
   limit and retention. From Advanced, search for `quarantine`. Down previews
   Extracting with the query intact. Escape returns to Advanced. Repeat
   with Return and require keyboard focus on the still-off download mark
   switch. Command-W must restore the same document and selection. Check
-  the four frames and the source archive independently. This route
-  inspects the concurrency and retention controls without changing them.
+  the four frames. Reopen Advanced and capture the reset confirmation
+  attached to Settings. Return must keep the original light preference.
+  Explicitly confirm a second reset, check the portable file and reopen
+  General. Verify the System choice, the selection and the original bytes
+  of the archive. This route inspects the concurrency and retention controls
+  without changing them.
+
+  The [reset tests](../../crates/ui-egui/src/tests.rs) replace the file
+  with incomplete JSON, a newer schema and a compact document too large
+  to save. Check the original file and live controls after each failure.
+  Check closing an unchanged window, changing a shared preference while a
+  report waits and restoring purchases during confirmation. The
+  [preset tests](../../crates/ui-egui/src/tests/presets.rs) use a memory
+  store. The [J21 test](../../crates/ui-egui/src/tests/help.rs) records
+  the Finder request and verifies that activity stays in memory. The hosted
+  replay quits and relaunches with truncated portable settings. Verify the
+  disabled retention and reset controls. Check the selection of settings.json
+  in Finder and compare the preferences and history after exit.
 
 - A01, A14, A20, M13 and N02–N03 use `--workspace-documents`. Open a
   second, compact window and verify both native actions. Open a different

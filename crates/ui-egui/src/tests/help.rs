@@ -167,6 +167,68 @@ fn the_settings_file_is_shown_or_its_folder_until_a_setting_is_saved() {
     assert_eq!(revealed, [settings.parent().unwrap().to_owned(), settings]);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_unreadable_settings_offer_finder_without_enabling_activity_persistence() {
+    use crate::{FormHost, FormWindow};
+    use arcforge_core::activity::ActivityRetention;
+    use arcforge_form::{Control, FormEvent};
+
+    let fixture = Fixture::new(b"unused.txt");
+    let settings = fixture.directory.join("settings.json");
+    fs::write(&settings, "{").unwrap();
+    let desktop = Arc::new(FakeDesktop::default());
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_desktop(desktop.clone());
+    workspace.set_form_host(FormHost::Modeless);
+    workspace.load_settings(settings.clone(), &context);
+    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
+    let form = workspace.form(FormWindow::Settings, &context).unwrap();
+    let show = form.pages[0]
+        .rows
+        .iter()
+        .find(|row| {
+            matches!(&row.control,
+        Control::Button { title } if title == "Show Settings File in Finder")
+        })
+        .unwrap();
+    assert!(show.enabled && show.detail.contains("until you quit"));
+    workspace.apply_form_event(
+        FormWindow::Settings,
+        FormEvent::Press { row: show.key },
+        &context,
+    );
+    assert_eq!(
+        wait_for_reveal(&desktop, 1),
+        std::slice::from_ref(&settings)
+    );
+    let rows = &form.pages.last().unwrap().rows;
+    assert!(
+        !rows
+            .iter()
+            .find(|row| row.label == "Settings")
+            .unwrap()
+            .enabled
+    );
+    let log = rows
+        .iter()
+        .find(|row| row.label == "Keep the activity log")
+        .unwrap();
+    assert!(!log.enabled);
+    workspace.apply_form_event(
+        FormWindow::Settings,
+        FormEvent::Choose {
+            row: log.key,
+            option: 2,
+        },
+        &context,
+    );
+    assert_eq!(workspace.activity.retention(), ActivityRetention::Session);
+    drop(workspace);
+    assert_eq!(fs::read(&settings).unwrap(), b"{");
+}
+
 #[test]
 fn every_help_item_has_a_title_and_the_menu_separates_its_groups() {
     let titles: Vec<&str> = HelpItem::MENU

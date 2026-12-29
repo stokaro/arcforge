@@ -605,10 +605,7 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn ask_preset_password(&mut self) {
-        if self.settings_from_newer_version
-            || self.native_picker_pending()
-            || self.preset_work.asking()
-        {
+        if self.settings_read_only() || self.native_picker_pending() || self.preset_work.asking() {
             return;
         }
         let Some(id) = self.forms.preset.as_ref().map(|state| state.id.clone()) else {
@@ -677,7 +674,7 @@ impl ArchiveWorkspace {
             None => self.preset_work.asking = None,
             Some(Entered::Password(password)) => {
                 self.preset_work.asking = None;
-                if !self.settings_from_newer_version
+                if !self.settings_read_only()
                     && let Some(store) = self.credentials.clone()
                 {
                     self.preset_job(context, move || {

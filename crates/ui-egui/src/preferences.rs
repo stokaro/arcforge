@@ -7,8 +7,6 @@
 //! are written on a thread of their own, so the UI never waits for the disk.
 
 use std::path::{Path, PathBuf};
-#[cfg(target_os = "macos")]
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::task::{Context as TaskContext, Poll, Waker};
 use std::time::{Duration, Instant};
@@ -45,6 +43,34 @@ pub(super) const SAVE_ON_EXIT: Duration = if cfg!(test) {
 } else {
     Duration::from_secs(2)
 };
+
+/// Only hold this lock while reading or publishing a choice. The UI can
+/// keep changing the viewer while a different window waits for the file.
+#[cfg(target_os = "macos")]
+pub(super) struct PreviewChoice(std::sync::Mutex<(u64, bool)>);
+
+#[cfg(target_os = "macos")]
+impl PreviewChoice {
+    pub(super) fn new() -> Self {
+        Self(std::sync::Mutex::new((0, true)))
+    }
+
+    fn snapshot(&self) -> (u64, bool) {
+        *self.0.lock().expect("preview choice")
+    }
+
+    pub(super) fn choose(&self, value: bool) {
+        let mut current = self.0.lock().expect("preview choice");
+        *current = (current.0.wrapping_add(1), value);
+    }
+
+    fn apply_reset(&self, revision: u64, value: bool) {
+        let mut current = self.0.lock().expect("preview choice");
+        if current.0 == revision {
+            *current = (revision.wrapping_add(1), value);
+        }
+    }
+}
 
 /// One choice to save.
 pub(super) enum Change {
@@ -95,7 +121,11 @@ pub(super) enum Change {
     Filter(FilterChange),
     Preset(PresetChange),
     /// Reset what this edition shows in Settings.
-    ResetOwned(Edition),
+    ResetOwned {
+        edition: Edition,
+        #[cfg(target_os = "macos")]
+        viewer_revision: u64,
+    },
     /// Nothing to save: the file is only read again, for what another
     /// window or the command line changed in it.
     Refresh,
@@ -271,7 +301,10 @@ impl Change {
             Self::ListEveryVolume(every) => settings.set_list_every_volume(*every),
             Self::Filter(change) => change.apply(settings),
             Self::Preset(change) => change.apply(settings),
-            Self::ResetOwned(edition) => settings.reset_owned_in(*edition),
+            #[cfg(target_os = "macos")]
+            Self::ResetOwned { edition, .. } => settings.reset_preferences_in(*edition),
+            #[cfg(not(target_os = "macos"))]
+            Self::ResetOwned { edition } => settings.reset_owned_in(*edition),
             Self::Refresh => {}
         }
     }
@@ -280,7 +313,7 @@ impl Change {
     fn changes_preview_viewer(&self) -> bool {
         matches!(
             self,
-            Self::UseSystemViewerForPreviews(_) | Self::ResetOwned(_)
+            Self::UseSystemViewerForPreviews(_) | Self::ResetOwned { .. }
         )
     }
 
@@ -317,7 +350,7 @@ impl Change {
             Self::ListEveryVolume(_) => "choice for volumes in Files",
             Self::Filter(_) => "saved filter",
             Self::Preset(_) => "preset",
-            Self::ResetOwned(_) => "workspace settings",
+            Self::ResetOwned { .. } => "workspace settings",
             Self::Refresh => "list of presets",
         }
     }
@@ -335,6 +368,8 @@ pub(super) struct SettingsSaver {
 
 struct SaveReport {
     result: Result<Settings, SaveFailure>,
+    #[cfg(target_os = "macos")]
+    reset: bool,
     credential_warning: Option<String>,
     #[cfg(target_os = "macos")]
     preview_warning: Option<String>,
@@ -360,7 +395,7 @@ impl SettingsSaver {
         path: PathBuf,
         context: egui::Context,
         credentials: Option<RememberedPasswords>,
-        #[cfg(target_os = "macos")] use_system_viewer: Arc<AtomicBool>,
+        #[cfg(target_os = "macos")] use_system_viewer: Arc<PreviewChoice>,
     ) -> Result<Self, String> {
         let (changes, pending) = mpsc::channel::<Change>();
         let (reply, results) = mpsc::channel();
@@ -380,6 +415,11 @@ impl SettingsSaver {
                         .collect();
                     names.dedup();
                     let mut old_presets = None;
+                    #[cfg(target_os = "macos")]
+                    let reset = batch.iter().find_map(|change| match change {
+                        Change::ResetOwned { viewer_revision, .. } => Some(*viewer_revision),
+                        _ => None,
+                    });
                     let result = if newer_version {
                         Err(SaveFailure::NewerVersion)
                     } else if names.is_empty() {
@@ -389,10 +429,11 @@ impl SettingsSaver {
                             })
                         })
                     } else {
-                        settings::update(&path, |settings| {
+                        settings::update_and_notify(&path, |settings| {
                             if credentials.is_some()
                                 && batch.iter().any(|change| {
-                                    matches!(change, Change::Preset(_) | Change::ResetOwned(_))
+                                    matches!(change, Change::Preset(_))
+                                        || (cfg!(not(target_os = "macos")) && matches!(change, Change::ResetOwned { .. }))
                                 })
                             {
                                 old_presets = Some(settings.presets());
@@ -404,10 +445,15 @@ impl SettingsSaver {
                             if batch.iter().any(Change::changes_preview_viewer) {
                                 // Windows can acquire the file lock in a different order than
                                 // their edits. Save the current choice inside that lock.
-                                let use_system = use_system_viewer.load(Ordering::Relaxed);
-                                if use_system != settings.use_system_viewer_for_previews() {
+                                let (revision, use_system) = use_system_viewer.snapshot();
+                                if reset != Some(revision) && use_system != settings.use_system_viewer_for_previews() {
                                     settings.set_use_system_viewer_for_previews(use_system);
                                 }
+                            }
+                        }, |_saved| {
+                            #[cfg(target_os = "macos")]
+                            if let Some(revision) = reset {
+                                use_system_viewer.apply_reset(revision, _saved.use_system_viewer_for_previews());
                             }
                         })
                         .map_err(|error| {
@@ -451,7 +497,7 @@ impl SettingsSaver {
                         && !newer_version
                         && result.is_ok()
                         && batch.iter().any(|change| matches!(
-                            change, Change::NotArchives(_) | Change::ResetOwned(_) | Change::Refresh
+                            change, Change::NotArchives(_) | Change::ResetOwned { .. } | Change::Refresh
                         ))
                     {
                         settings::preview_policy::publish(&path)
@@ -462,6 +508,8 @@ impl SettingsSaver {
                     };
                     let report = SaveReport {
                         result,
+                        #[cfg(target_os = "macos")]
+                        reset: reset.is_some(),
                         credential_warning,
                         #[cfg(target_os = "macos")]
                         preview_warning,
@@ -537,6 +585,46 @@ impl Drop for SettingsSaver {
             }
         }
     }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn macos_settings_reset_reports_publication_warnings_after_saving() {
+    let (changes, _) = mpsc::channel();
+    let (send, results) = mpsc::channel();
+    let mut workspace = ArchiveWorkspace {
+        appearance: Appearance::Dark,
+        settings_saver: Some(SettingsSaver {
+            changes,
+            results,
+            waiting: 1,
+        }),
+        reset_settings_dialog: Some(ResetSettingsDialog {
+            alert: None,
+            shown_edition: None,
+            saving: Some(egui::Context::default()),
+        }),
+        ..Default::default()
+    };
+    assert!(
+        send.send((
+            1,
+            SaveReport {
+                result: Ok(Settings::default()),
+                reset: true,
+                credential_warning: Some("Keychain is locked.".into()),
+                preview_warning: Some("Quick Look could not be updated.".into()),
+                forgotten_passwords: Vec::new(),
+            }
+        ))
+        .is_ok()
+    );
+    drop(send);
+    workspace.poll_settings();
+    assert_eq!(workspace.appearance, Appearance::System);
+    assert!(workspace.reset_settings_dialog.is_none());
+    assert!(workspace.status.contains("Keychain is locked"));
+    assert!(workspace.status.contains("Quick Look could not be updated"));
 }
 
 /// Check a recent source on the worker, including aliases into recovery.
@@ -713,9 +801,25 @@ pub(super) fn mac_metadata_line(policy: AppleDoublePolicy) -> String {
 #[derive(Default)]
 pub(super) struct ResetSettingsDialog {
     alert: Option<(NativeAlertFuture, Waker)>,
+    #[cfg(target_os = "macos")]
+    shown_edition: Option<Edition>,
+    #[cfg(target_os = "macos")]
+    saving: Option<egui::Context>,
 }
 
 fn reset_settings_alert(appearance: Appearance, edition: Edition) -> NativeAlert {
+    #[cfg(target_os = "macos")]
+    let detail = {
+        let filters = if edition.has(EditionFeature::Automation) {
+            " Saved filters, preset defaults and program approvals will be removed."
+        } else {
+            ""
+        };
+        format!(
+            "This restores the default preferences, panes and favorite folders.{filters} Your archives, activity log, presets and remembered passwords will stay."
+        )
+    };
+    #[cfg(not(target_os = "macos"))]
     let saved = if edition.has(EditionFeature::Automation) {
         " the saved filters, the presets and their remembered passwords,"
     } else {
@@ -723,6 +827,9 @@ fn reset_settings_alert(appearance: Appearance, edition: Edition) -> NativeAlert
     };
     NativeAlert {
         question: "Reset ArcForge settings?".into(),
+        #[cfg(target_os = "macos")]
+        detail,
+        #[cfg(not(target_os = "macos"))]
         detail: format!(
             "This removes everything you chose in Settings,{saved} the panes, the view and the folders in Files. The activity log, your archives and settings of newer versions stay."
         ),
@@ -858,7 +965,11 @@ impl ArchiveWorkspace {
     #[cfg(feature = "native-capture")]
     pub(super) fn capture_reset_settings_alert(&self) -> Option<NativeAlert> {
         self.reset_settings_dialog.as_ref()?.alert.as_ref()?;
-        Some(reset_settings_alert(self.appearance, self.edition()))
+        #[cfg(target_os = "macos")]
+        let edition = self.reset_settings_dialog.as_ref()?.shown_edition?;
+        #[cfg(not(target_os = "macos"))]
+        let edition = self.edition();
+        Some(reset_settings_alert(self.appearance, edition))
     }
 
     pub(super) fn set_zip_write_profile(
@@ -986,7 +1097,15 @@ impl ArchiveWorkspace {
         let Some(dialog) = &mut self.reset_settings_dialog else {
             return;
         };
+        #[cfg(target_os = "macos")]
+        if dialog.saving.is_some() {
+            return;
+        }
         if dialog.alert.is_none() {
+            #[cfg(target_os = "macos")]
+            {
+                dialog.shown_edition = Some(edition);
+            }
             dialog.alert = present_alert(
                 &mut self.native_alerts,
                 reset_settings_alert(self.appearance, edition),
@@ -1006,8 +1125,19 @@ impl ArchiveWorkspace {
         }
         let (future, waker) = dialog.alert.as_mut().expect("alert was presented");
         if let Poll::Ready(answer) = future.as_mut().poll(&mut TaskContext::from_waker(waker)) {
+            #[cfg(target_os = "macos")]
+            let edition_changed = dialog.shown_edition != Some(edition);
             self.reset_settings_dialog = None;
             match answer {
+                #[cfg(target_os = "macos")]
+                NativeAlertAnswer::Action(0) if edition_changed => {
+                    self.error = Some(
+                        "Your edition changed. Review the reset options again in Settings.".into(),
+                    );
+                }
+                #[cfg(target_os = "macos")]
+                NativeAlertAnswer::Action(0) => self.begin_settings_reset(context),
+                #[cfg(not(target_os = "macos"))]
                 NativeAlertAnswer::Action(0) => self.reset_owned_settings(context),
                 NativeAlertAnswer::Unavailable(reason) => {
                     self.error = Some(escape_display(&format!(
@@ -1017,6 +1147,38 @@ impl ArchiveWorkspace {
                 _ => {}
             }
             context.request_repaint();
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn begin_settings_reset(&mut self, context: &egui::Context) {
+        if self.settings_read_only() {
+            self.error = Some(
+                "Could not reset settings. ArcForge cannot safely replace this settings file."
+                    .into(),
+            );
+            return;
+        }
+        let change = Change::ResetOwned {
+            edition: self.edition(),
+            viewer_revision: self.use_system_viewer.snapshot().0,
+        };
+        let Some(path) = self.settings_path.clone() else {
+            change.apply(&mut self.stored);
+            self.use_system_viewer
+                .choose(self.stored.use_system_viewer_for_previews());
+            self.reset_owned_settings(context);
+            return;
+        };
+        // Keep the command pending until the worker has replaced the file.
+        // No rollback can reconstruct the selection, watchers or activity log.
+        if self.queue_setting(path, change, context) {
+            self.reset_settings_dialog = Some(ResetSettingsDialog {
+                saving: Some(context.clone()),
+                ..Default::default()
+            });
+        } else {
+            self.error = Some(format!("Could not reset settings. {}", self.status));
         }
     }
 
@@ -1033,7 +1195,14 @@ impl ArchiveWorkspace {
         self.set_not_archives(Arc::new(Settings::default().not_archives()));
         self.set_every_volume_listed(false);
         if self.has(EditionFeature::Automation) {
-            self.saved_filters = Settings::default().saved();
+            #[cfg(target_os = "macos")]
+            {
+                self.saved_filters = self.stored.saved();
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                self.saved_filters = Settings::default().saved();
+            }
         }
         self.operations.set_concurrency(JobConcurrency::Automatic);
         self.activity.set_retention(ActivityRetention::default());
@@ -1058,6 +1227,10 @@ impl ArchiveWorkspace {
         }
         self.sidebar_width = 0.0;
         self.inspector_width = 0.0;
+        #[cfg(target_os = "macos")]
+        {
+            self.loaded_pane_sizes = None;
+        }
         let custom: Vec<PathBuf> = self
             .favorite_places
             .iter()
@@ -1079,10 +1252,19 @@ impl ArchiveWorkspace {
             }
             self.rebuild_favorites_rows();
         }
+        #[cfg(not(target_os = "macos"))]
         if std::mem::take(&mut self.settings_unreadable) {
             self.load_activity(ActivityRetention::default(), context);
         }
-        self.save_setting(Change::ResetOwned(self.edition()), context);
+        #[cfg(not(target_os = "macos"))]
+        self.save_setting(
+            Change::ResetOwned {
+                edition: self.edition(),
+            },
+            context,
+        );
+        #[cfg(target_os = "macos")]
+        context.request_repaint_of(egui::ViewportId::ROOT);
         self.presets = self.stored.presets();
         if reorder {
             self.filter(context);
@@ -1092,7 +1274,7 @@ impl ArchiveWorkspace {
 
     #[cfg(target_os = "macos")]
     pub fn use_system_viewer_for_previews(&self) -> bool {
-        self.use_system_viewer.load(Ordering::Relaxed)
+        self.use_system_viewer.snapshot().1
     }
 
     /// Use the same live preview preference as another document window.
@@ -1190,7 +1372,7 @@ impl ArchiveWorkspace {
                 self.stored = settings.clone();
                 #[cfg(target_os = "macos")]
                 self.use_system_viewer
-                    .store(settings.use_system_viewer_for_previews(), Ordering::Relaxed);
+                    .choose(settings.use_system_viewer_for_previews());
                 self.presets = settings.presets();
                 self.desktop_toolbar_layout = settings.desktop_toolbar();
                 self.show_desktop_toolbar = settings.desktop_toolbar_visible();
@@ -1210,6 +1392,10 @@ impl ArchiveWorkspace {
                 self.favorite_places = settings.favorite_places();
                 self.recent_archives = settings.recent_archives();
                 self.saved_filters = settings.saved();
+                #[cfg(target_os = "macos")]
+                {
+                    self.loaded_pane_sizes = settings.pane_sizes();
+                }
                 if let Some(sizes) = settings.pane_sizes() {
                     self.sidebar_width = sizes.favorites;
                     self.inspector_width = sizes.inspector;
@@ -1258,9 +1444,17 @@ impl ArchiveWorkspace {
     /// Refresh the presets, filters and Recents shared with other windows
     /// and processes when this window gains focus.
     pub(super) fn refresh_shared_settings(&mut self, context: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        if self.saving_reset() {
+            return;
+        }
         if !self.settings_unreadable {
             self.save_setting(Change::Refresh, context);
         }
+    }
+
+    pub(super) fn settings_read_only(&self) -> bool {
+        self.settings_from_newer_version || (cfg!(target_os = "macos") && self.settings_unreadable)
     }
 
     /// Queue `change` for the settings file, when there is one.
@@ -1268,18 +1462,28 @@ impl ArchiveWorkspace {
         change.apply(&mut self.stored);
         #[cfg(target_os = "macos")]
         if change.changes_preview_viewer() {
-            self.use_system_viewer.store(
-                self.stored.use_system_viewer_for_previews(),
-                Ordering::Relaxed,
-            );
+            self.use_system_viewer
+                .choose(self.stored.use_system_viewer_for_previews());
             context.request_repaint_of(egui::ViewportId::ROOT);
         }
         if self.settings_from_newer_version {
             return;
         }
+        #[cfg(target_os = "macos")]
+        if self.settings_unreadable {
+            self.status = format!(
+                "The {} could not be saved because the settings file could not be read at startup.",
+                change.name()
+            );
+            return;
+        }
         let Some(path) = self.settings_path.clone() else {
             return;
         };
+        self.queue_setting(path, change, context);
+    }
+
+    fn queue_setting(&mut self, path: PathBuf, change: Change, context: &egui::Context) -> bool {
         if self.settings_saver.is_none() {
             match SettingsSaver::start(
                 path,
@@ -1291,7 +1495,7 @@ impl ArchiveWorkspace {
                 Ok(saver) => self.settings_saver = Some(saver),
                 Err(error) => {
                     self.status = format!("The {} could not be saved: {error}", change.name());
-                    return;
+                    return false;
                 }
             }
         }
@@ -1299,7 +1503,7 @@ impl ArchiveWorkspace {
         if let Some(saver) = &mut self.settings_saver {
             if saver.changes.send(change).is_ok() {
                 saver.waiting += 1;
-                return;
+                return true;
             }
             self.settings_saver = None;
             self.status = format!(
@@ -1307,6 +1511,7 @@ impl ArchiveWorkspace {
                 name
             );
         }
+        false
     }
 
     /// Save the Favorites and Inspector visibility once it differs from
@@ -1347,19 +1552,33 @@ impl ArchiveWorkspace {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn saving_reset(&self) -> bool {
+        self.reset_settings_dialog
+            .as_ref()
+            .is_some_and(|dialog| dialog.saving.is_some())
+    }
+
     /// Save layout changes not saved yet, before quitting.
     pub fn save_layout(&mut self, context: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        if self.saving_reset() {
+            return;
+        }
         self.save_opened_recent_archive(context);
         self.save_pane_changes(context);
         self.save_folder_order(context);
         if self.sidebar_width > 0.0 && self.inspector_width > 0.0 {
-            self.save_setting(
-                Change::PaneSizes(PaneSizes {
-                    favorites: self.sidebar_width,
-                    inspector: self.inspector_width,
-                }),
-                context,
-            );
+            let sizes = PaneSizes {
+                favorites: self.sidebar_width,
+                inspector: self.inspector_width,
+            };
+            // Another window might have reset or resized these panes.
+            #[cfg(target_os = "macos")]
+            if self.loaded_pane_sizes == Some(sizes) {
+                return;
+            }
+            self.save_setting(Change::PaneSizes(sizes), context);
         }
     }
 
@@ -1370,14 +1589,37 @@ impl ArchiveWorkspace {
         };
         let mut newer_version = self.settings_from_newer_version;
         let mut forgotten = Vec::new();
-        for (changes, report) in saver.results.try_iter() {
+        #[cfg(target_os = "macos")]
+        let mut warnings = Vec::new();
+        #[cfg(target_os = "macos")]
+        let mut reset = None;
+        loop {
+            let (changes, report) = match saver.results.try_recv() {
+                Ok(reply) => reply,
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    #[cfg(target_os = "macos")]
+                    if self.saving_reset() && reset.is_none() {
+                        reset = Some(false);
+                    }
+                    self.settings_saver = None;
+                    break;
+                }
+            };
             saver.waiting = saver.waiting.saturating_sub(changes);
+            let current = saver.waiting == 0;
+            #[cfg(target_os = "macos")]
+            let current = current || report.reset;
+            #[cfg(target_os = "macos")]
+            if report.reset {
+                reset = Some(report.result.is_ok());
+            }
             match report.result {
                 Err(SaveFailure::NewerVersion) => newer_version = true,
                 Ok(settings) => {
                     newer_version |= settings.uses_newer_schema();
                     // A later change is not in this file yet.
-                    if saver.waiting == 0 && !newer_version {
+                    if current && !newer_version {
                         self.presets = settings.presets();
                         self.saved_filters = settings.saved();
                         self.recent_archives = settings.recent_archives();
@@ -1387,17 +1629,40 @@ impl ArchiveWorkspace {
                 Err(SaveFailure::Other(error)) => self.status = error,
             }
             if let Some(warning) = report.credential_warning {
-                self.status = warning;
+                #[cfg(target_os = "macos")]
+                warnings.push(warning);
+                #[cfg(not(target_os = "macos"))]
+                {
+                    self.status = warning;
+                }
             }
             #[cfg(target_os = "macos")]
             if let Some(warning) = report.preview_warning {
-                self.status = warning;
+                warnings.push(warning);
             }
             forgotten.extend(report.forgotten_passwords);
         }
         self.clear_forgotten_preset_passwords(&forgotten);
         if newer_version {
             self.note_newer_settings();
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(success) = reset
+            && let Some(context) = self
+                .reset_settings_dialog
+                .take()
+                .and_then(|dialog| dialog.saving)
+        {
+            if success {
+                self.reset_owned_settings(&context);
+            } else {
+                self.error =
+                    Some("Could not reset settings. Your current settings have been kept.".into());
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if !warnings.is_empty() {
+            self.status = warnings.join(" ");
         }
     }
 

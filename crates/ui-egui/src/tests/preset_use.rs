@@ -563,10 +563,15 @@ fn the_free_edition_leaves_the_default_preset_alone() {
     assert_eq!(Settings::load(&file).unwrap(), changed);
 
     // Reset Settings removes only the shared choice we changed.
-    stage.workspace.save_setting(
-        crate::preferences::Change::ResetOwned(stage.workspace.edition()),
-        &stage.context,
-    );
+    stage.workspace.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    stage.workspace.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
+    stage
+        .workspace
+        .service_reset_settings(&NoNativeParent, &stage.context);
+    #[cfg(target_os = "macos")]
+    settle_settings_reset(&mut stage.workspace, &stage.context);
     stage.workspace.settings_saver = None;
     let kept = Settings::load(&file).unwrap();
     assert_eq!(kept, original);

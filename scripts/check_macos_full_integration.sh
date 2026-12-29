@@ -331,10 +331,14 @@ check_settings() (
       {"windows":1, "reactivated":true, "selected":"Alpine lake.png"},
       {"page":"Advanced", "concurrency":"Automatic", "retention":"The last 1,000 operations"},
       {"query":"quarantine", "preview":"Extracting", "restored":"Advanced"},
-      {"focused":"row.20", "toggled":false, "owner_selection":"Alpine lake.png"}
+      {"focused":"row.20", "toggled":false, "owner_selection":"Alpine lake.png"},
+      {"return_kept_light":true, "confirmed":true, "appearance":"System", "owner_selection":"Alpine lake.png"},
+      {"selected":["settings.json"], "settings_intact":true, "history_intact":true, "reset_enabled":false}
     ]
-    and (["J01", "J12", "J13", "J13-focus"] - .frames == [])
+    and (["J01", "J12", "J13", "J13-focus", "J18", "J21", "J21-finder"] - .frames == [])
   ' "$run/replay.json"
+  printf '%s' '{"appearance":' | cmp - "$run/settings/settings.json"
+  printf '%s\n' 'history sentinel' | cmp - "$run/settings/activity.jsonl"
   python3 -B scripts/macos_workspace.py before "$REPLAY_FIXTURES"
 )
 

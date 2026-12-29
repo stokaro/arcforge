@@ -14010,6 +14010,196 @@ fn pane_width_preferences_restore_and_save_at_window_close() {
     );
 }
 
+#[cfg(target_os = "macos")]
+fn settle_settings_reset(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while workspace.reset_settings_dialog.is_some() {
+        assert!(std::time::Instant::now() < deadline, "{}", workspace.status);
+        workspace.poll_settings();
+        workspace.service_reset_settings(&NoNativeParent, context);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_settings_reset_cancel_is_default_and_confirmation_waits_for_the_saved_preferences() {
+    let fixture = Fixture::new(b"untouched.txt");
+    let path = fixture.directory.join("settings.json");
+    let context = egui::Context::default();
+    let mut settings = Settings::default();
+    settings.set_appearance(Appearance::Dark);
+    settings.set_use_system_viewer_for_previews(false);
+    settings.set_pane_sizes(PaneSizes {
+        favorites: 267.0,
+        inspector: 320.0,
+    });
+    settings.save(&path).unwrap();
+    let original = fs::read(&path).unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(path.clone(), &context);
+    let mut other = ArchiveWorkspace::default();
+    other.load_settings(path.clone(), &context);
+    workspace.set_native_alerts(Box::new(|alert, _| {
+        assert_eq!(alert.dismiss, lifecycle::Dismiss::Cancel);
+        assert_eq!(alert.destructive, Some(0));
+        assert!(alert.detail.contains("remembered passwords will stay"));
+        Box::pin(std::future::ready(NativeAlertAnswer::Cancel))
+    }));
+    workspace.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
+    workspace.service_reset_settings(&NoNativeParent, &context);
+    assert!(workspace.reset_settings_dialog.is_none());
+    assert_eq!(workspace.appearance, Appearance::Dark);
+    assert!(!workspace.use_system_viewer_for_previews());
+    assert_eq!(fs::read(&path).unwrap(), original);
+
+    workspace.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    workspace.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
+    workspace.service_reset_settings(&NoNativeParent, &context);
+    assert_eq!(workspace.appearance, Appearance::Dark);
+    workspace.save_layout(&context);
+    settle_settings_reset(&mut workspace, &context);
+    assert_eq!(workspace.appearance, Appearance::System);
+    assert!(workspace.use_system_viewer_for_previews());
+    assert_eq!(workspace.sidebar_width, 0.0);
+    drop(workspace);
+    // An unchanged window that gained focus cannot restore the old widths on quit.
+    other.refresh_shared_settings(&context);
+    other.save_layout(&context);
+    drop(other);
+    let saved = Settings::load(&path).unwrap();
+    assert!(saved.use_system_viewer_for_previews());
+    assert_eq!(saved.appearance(), Appearance::System);
+    assert_eq!(saved.pane_sizes(), None);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_settings_reset_acknowledgment_keeps_another_windows_later_preview_choice() {
+    let fixture = Fixture::new(b"untouched.txt");
+    let path = fixture.directory.join("settings.json");
+    let context = egui::Context::default();
+    let mut settings = Settings::default();
+    settings.set_appearance(Appearance::Dark);
+    settings.save(&path).unwrap();
+    let mut first = ArchiveWorkspace::default();
+    let mut other = ArchiveWorkspace::default();
+    first.load_settings(path.clone(), &context);
+    other.load_settings(path.clone(), &context);
+    other.share_preview_viewer_with(&first);
+    first.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    first.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
+    first.service_reset_settings(&NoNativeParent, &context);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while Settings::load(&path).unwrap().appearance() != Appearance::System {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    other.save_setting(
+        preferences::Change::UseSystemViewerForPreviews(false),
+        &context,
+    );
+    other.settings_saver = None;
+    settle_settings_reset(&mut first, &context);
+    assert!(!first.use_system_viewer_for_previews());
+    assert!(!other.use_system_viewer_for_previews());
+    assert!(
+        !Settings::load(&path)
+            .unwrap()
+            .use_system_viewer_for_previews()
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_failed_settings_reset_keeps_the_live_choices_and_the_replacement() {
+    // The compact third document loads, but the indented output would exceed 1 MiB.
+    let large = format!(r#"{{"extension":[{}1]}}"#, "1,".repeat(160_000));
+    for changed in [
+        r#"{"appearance":"#,
+        r#"{"schema_version":999,"extension":42}"#,
+        large.as_str(),
+    ] {
+        let fixture = Fixture::new(b"untouched.txt");
+        let path = fixture.directory.join("settings.json");
+        let original = fs::read(&fixture.path).unwrap();
+        let context = egui::Context::default();
+        let mut settings = Settings::default();
+        settings.set_appearance(Appearance::Dark);
+        settings.set_use_system_viewer_for_previews(false);
+        settings.set_show_hidden_files(true);
+        settings.set_pane_sizes(PaneSizes {
+            favorites: 267.0,
+            inspector: 320.0,
+        });
+        settings.save(&path).unwrap();
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.load_settings(path.clone(), &context);
+        let loaded = workspace.stored.clone();
+        fs::write(&path, changed).unwrap();
+        if changed == large {
+            assert!(Settings::load(&path).is_ok());
+        }
+        workspace.set_native_alerts(Box::new(|_, _| {
+            Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+        }));
+        workspace.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
+        workspace.service_reset_settings(&NoNativeParent, &context);
+        assert_eq!(
+            workspace.appearance,
+            Appearance::Dark,
+            "before the worker replies"
+        );
+        settle_settings_reset(&mut workspace, &context);
+        assert_eq!(workspace.appearance, Appearance::Dark);
+        assert_eq!(workspace.stored, loaded);
+        assert_eq!(workspace.sidebar_width, 267.0);
+        assert!(workspace.show_hidden_files);
+        assert!(!workspace.use_system_viewer_for_previews());
+        assert!(
+            workspace
+                .error
+                .as_deref()
+                .is_some_and(|s| s.contains("reset")),
+            "{:?}",
+            workspace.error
+        );
+        assert!(!workspace.status.contains("were reset"));
+        drop(workspace);
+        assert_eq!(fs::read_to_string(path).unwrap(), changed);
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_unreadable_settings_reset_does_not_resume_writing_a_restored_profile() {
+    let fixture = Fixture::new(b"untouched.txt");
+    let path = fixture.directory.join("settings.json");
+    fs::write(&path, b"{").unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(path.clone(), &context);
+    let restored = r#"{"appearance":"dark","extension":"rescued"}"#;
+    fs::write(&path, restored).unwrap();
+    workspace.set_appearance(Appearance::Light, &context);
+    workspace.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    workspace.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
+    workspace.service_reset_settings(&NoNativeParent, &context);
+    settle_settings_reset(&mut workspace, &context);
+    assert!(workspace.settings_unreadable);
+    assert_eq!(workspace.appearance, Appearance::Light);
+    workspace.save_layout(&context);
+    drop(workspace);
+    assert_eq!(fs::read_to_string(path).unwrap(), restored);
+}
+
 #[test]
 fn reset_confirmation_restores_defaults_and_keeps_unowned_settings() {
     let fixture = Fixture::new(b"unused.txt");
@@ -14031,6 +14221,8 @@ fn reset_confirmation_restores_defaults_and_keeps_unowned_settings() {
     }));
     workspace.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
     workspace.service_reset_settings(&NoNativeParent, &context);
+    #[cfg(target_os = "macos")]
+    settle_settings_reset(&mut workspace, &context);
     assert_eq!(workspace.appearance, Appearance::System);
     assert!(workspace.show_sidebar);
     assert!(workspace.show_inspector);
@@ -14549,9 +14741,7 @@ fn embedded_quick_look_uses_the_verified_rich_text_and_preserves_its_source() {
     workspace.close_preview_window();
     assert!(!showing.get());
 
-    workspace
-        .use_system_viewer
-        .store(false, std::sync::atomic::Ordering::Relaxed);
+    workspace.use_system_viewer.choose(false);
     workspace.open_preview_window(&context);
     assert!(!workspace.prepare_quick_look(&context, &document, entry));
     draw(&mut workspace);
@@ -14560,9 +14750,7 @@ fn embedded_quick_look_uses_the_verified_rich_text_and_preserves_its_source() {
         "the built-in preference keeps the original-byte view"
     );
     workspace.close_preview_window();
-    workspace
-        .use_system_viewer
-        .store(true, std::sync::atomic::Ordering::Relaxed);
+    workspace.use_system_viewer.choose(true);
 
     workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::NONE, &context);
     finish_job(&mut workspace);

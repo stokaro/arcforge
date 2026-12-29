@@ -623,7 +623,7 @@ fn a_password_no_preset_uses_any_more_leaves_the_store() {
         (desk, memory)
     };
     type Change = fn(&mut Desk);
-    let changes: [(&str, Change); 5] = [
+    let changes: [(&str, Change); 4] = [
         ("No password", |desk| desk.choose("Password", "No password")),
         ("Ask", |desk| {
             let row = desk.row(PRESET, "Password");
@@ -641,15 +641,6 @@ fn a_password_no_preset_uses_any_more_leaves_the_store() {
         ("a format without passwords", |desk| {
             desk.choose("Format", "CAB");
         }),
-        ("a reset", |desk| {
-            desk.workspace.set_native_alerts(Box::new(|_, _| {
-                Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
-            }));
-            desk.workspace.reset_settings_dialog =
-                Some(preferences::ResetSettingsDialog::default());
-            desk.workspace
-                .service_reset_settings(&NoNativeParent, &desk.context);
-        }),
     ];
     for (what, change) in changes {
         let (mut desk, store) = start();
@@ -660,6 +651,44 @@ fn a_password_no_preset_uses_any_more_leaves_the_store() {
         assert!(!store.holds(b"secret"), "{what}");
         assert!(desk.workspace.error.is_none(), "{what}");
     }
+
+    let (mut desk, store) = start();
+    desk.workspace.finish_preset_jobs(&desk.context);
+    assert!(store.holds(b"secret"));
+    #[cfg(target_os = "macos")]
+    let before = desk.preset("New archive");
+    desk.workspace.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    desk.workspace.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
+    desk.workspace
+        .service_reset_settings(&NoNativeParent, &desk.context);
+    #[cfg(target_os = "macos")]
+    {
+        settle_settings_reset(&mut desk.workspace, &desk.context);
+        let saved = desk.written();
+        assert!(matches!(before.password(), Some(PasswordPolicy::Stored(_))));
+        assert_eq!(
+            saved
+                .presets()
+                .named("New archive")
+                .unwrap()
+                .value
+                .as_ref()
+                .unwrap(),
+            &before
+        );
+        assert!(
+            store.holds(b"secret"),
+            "reset must keep the preset's credential"
+        );
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        desk.written();
+        assert!(!store.holds(b"secret"), "a reset");
+    }
+    assert!(desk.workspace.error.is_none());
 
     // An unrelated setting or another format that supports passwords keeps it.
     let (mut desk, store) = start();
@@ -767,6 +796,38 @@ fn a_newer_file_rejecting_a_preset_save_does_not_leave_its_new_password() {
 
     assert_eq!(fs::read(desk.file()).unwrap(), bytes);
     assert!(!memory.holds(b"secret"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_unreadable_settings_cannot_orphan_a_new_preset_password() {
+    let mut desk = Desk::new(FormHost::Modeless);
+    let memory = Arc::new(MemoryStore::new(StoreKind::Keychain));
+    desk.workspace
+        .set_credential_store(RememberedPasswords::new(memory.clone()));
+    desk.workspace.set_native_password_prompt(Box::new(|_, _| {
+        Box::pin(std::future::ready(PasswordAnswer::Typed {
+            password: Zeroizing::new("temporary".into()),
+            confirmation: Some(Zeroizing::new("temporary".into())),
+            remember: false,
+        }))
+    }));
+    desk.press(SETTINGS, "Presets", "New…");
+    desk.choose("Format", "ZIP");
+    desk.written();
+    desk.choose("Password", "Remember a Password…");
+    desk.workspace
+        .service_native_picker(&NoNativeParent, &desk.context);
+    // The response can arrive after this window has lost write access.
+    desk.workspace.settings_unreadable = true;
+    desk.workspace.finish_preset_jobs(&desk.context);
+    desk.workspace.finish_preset_jobs(&desk.context);
+    assert!(!memory.holds(b"temporary"));
+    let Control::Choice { options, .. } = desk.row(PRESET, "Password").control else {
+        panic!("no password choice")
+    };
+    assert!(!options.iter().any(|label| label.starts_with("Remember")));
+    assert!(options.iter().any(|label| label.starts_with("Ask")));
 }
 
 #[test]

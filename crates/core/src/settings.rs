@@ -1056,6 +1056,43 @@ impl Settings {
         self.reset_owned_in(BuildVariant::Full.into());
     }
 
+    /// The Mac settings sheet resets preferences and layout. Presets can
+    /// own Keychain references, so keep their original records, including
+    /// ones from a newer release. Defaults and program approvals still go.
+    #[cfg(target_os = "macos")]
+    pub fn reset_preferences_in(&mut self, edition: Edition) {
+        use crate::archive::{FilterRules, preset::Preset};
+        use saved::SavedValue;
+
+        let presets = self.values.remove(Preset::KEY);
+        let mut filters = self.values.remove(FilterRules::KEY);
+        if edition.has(EditionFeature::Automation)
+            && let Some(Value::Array(records)) = &mut filters
+        {
+            // A newer record is not ours to delete. Keep its exact JSON.
+            records.retain(|record| {
+                !record.as_object().is_some_and(|item| {
+                    item.len() == 3
+                        && item.get("name").is_some_and(Value::is_string)
+                        && item.get("id").is_some_and(Value::is_string)
+                        && item
+                            .get("value")
+                            .is_some_and(|v| FilterRules::read(v).is_ok())
+                })
+            });
+            if records.is_empty() {
+                filters = None;
+            }
+        }
+        self.reset_owned_in(edition);
+        if let Some(value) = presets {
+            self.values.insert(Preset::KEY.into(), value);
+        }
+        if let Some(value) = filters {
+            self.values.insert(FilterRules::KEY.into(), value);
+        }
+    }
+
     /// The same in `edition`, which shares the settings with the other
     /// editions: what it does not show stays too.
     pub fn reset_owned_in(&mut self, edition: Edition) {
@@ -1301,11 +1338,22 @@ fn locked_settings_path(path: &Path) -> (PathBuf, Option<Lock>) {
 /// change from another ArcForge window since this one started is kept.
 /// A file that cannot be read or was written by a newer version is left as it is.
 pub fn update(path: &Path, change: impl FnOnce(&mut Settings)) -> Result<Settings, SettingsError> {
+    update_and_notify(path, change, |_| {})
+}
+
+/// Publish a committed preference to other windows before a second writer
+/// takes the file lock. The callback must not perform I/O or reenter settings.
+pub fn update_and_notify(
+    path: &Path,
+    change: impl FnOnce(&mut Settings),
+    committed: impl FnOnce(&Settings),
+) -> Result<Settings, SettingsError> {
     let (path, _lock) = locked_settings_path(path);
     let mut settings = Settings::load(&path)?;
     settings.check_writable()?;
     change(&mut settings);
     settings.write(&path)?;
+    committed(&settings);
     Ok(settings)
 }
 

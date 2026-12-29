@@ -254,6 +254,7 @@ fn macos_reset_releases_the_manual_divider_without_restarting() {
     }));
     workspace.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
     workspace.service_reset_settings(&NoNativeParent, &replay.context);
+    settle_settings_reset(&mut workspace, &replay.context);
     assert_eq!(replay.frame(&mut workspace, 1174.0, vec![]), default);
     let [files, inspector] = replay.frame(&mut workspace, 1092.0, vec![]);
     assert!((files - 1092.0 * 0.18).abs() <= 1.0);

@@ -165,6 +165,7 @@ enum Key {
     static let f: CGKeyCode = 3
     static let g: CGKeyCode = 5
     static let o: CGKeyCode = 31
+    static let q: CGKeyCode = 12
     static let r: CGKeyCode = 15
     static let s: CGKeyCode = 1
     static let v: CGKeyCode = 9
@@ -1184,7 +1185,9 @@ func step(_ name: String, recover: (() throws -> Void)? = nil, _ body: () throws
     entry["sheets"] = sheets().map { buttons($0) }
     steps.append(entry)
     if entry["ok"] as? Bool == false {
-        if auditTool != "--workspace-folders" { capture("failure-\(steps.count)", frame: display) }
+        if auditTool != "--workspace-folders" && !name.hasPrefix("J21 ") {
+            capture("failure-\(steps.count)", frame: display)
+        }
         guard let recover else { throw Failure("Stopped at \(name)") }
         try recover()
     }
@@ -2007,7 +2010,7 @@ func replaceField(_ value: String) throws {
     }
 }
 
-// J01, J12 and J13. Use the same portable Settings window throughout.
+// J01, J12, J13, J18 and J21. Use a private portable profile throughout.
 func checkWorkspaceSettings() throws {
     let source = try startFieldNotes(range: false)
     let before = try Data(contentsOf: source)
@@ -2102,6 +2105,88 @@ func checkWorkspaceSettings() throws {
         try closeSettings(showing: selected)
         try require(active(owner) && isSelected(selected), "Command-W lost the previous selection")
         return ["focused": "row.20", "toggled": false, "owner_selection": selected]
+    }
+    try step("J18 cancel with Return, then confirm a settings reset") {
+        let file = preferences.appendingPathComponent("settings.json")
+        func stored() -> [String: Any]? {
+            guard let data = try? Data(contentsOf: file) else { return nil }
+            return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        }
+        let (settings, list) = try openSettings()
+        guard let advanced = settingsPages(list).titles.firstIndex(of: "Advanced") else {
+            throw Failure("No Advanced page after reopening Settings")
+        }
+        try showSettingsPage(advanced, in: list)
+        func confirmation() -> AXUIElement? {
+            let attached = children(settings, "AXSheets") + children(settings).filter { text($0, "AXRole") == "AXSheet" }
+            return attached.first {
+                let titles = buttons($0)
+                return titles.contains("Reset Settings") && titles.contains("Cancel") &&
+                    formText($0).contains { $0.contains("remembered passwords will stay") }
+            }
+        }
+        try require(stored()?["appearance"] as? String == "light", "Missing the initial light preference")
+        try pressFormButton("Reset Settings…", on: settings) { confirmation() != nil }
+        capture("J18", frame: bounds(settings))
+        try key(Key.returnKey, name: "Return (keep settings)")
+        _ = try awaitState("Return did not cancel the reset") {
+            guard confirmation() == nil, stored()?["appearance"] as? String == "light",
+                  settingsWindow().map({ CFEqual($0, settings) }) == true else { return nil as Bool? }
+            return true
+        }
+        try pressFormButton("Reset Settings…", on: settings) { confirmation() != nil }
+        let alert = try awaitState("Missing the second reset confirmation") { confirmation() }
+        try pressFormButton("Reset Settings", on: alert) {
+            guard confirmation() == nil, let saved = stored() else { return false }
+            return saved["appearance"] == nil && saved["schema_version"] != nil
+        }
+        try closeSettings(showing: selected)
+        let (updated, sidebar) = try openSettings()
+        guard let general = settingsPages(sidebar).titles.firstIndex(of: "General") else {
+            throw Failure("Missing General after resetting settings")
+        }
+        try showSettingsPage(general, in: sidebar)
+        try require(popUpButtons(updated).contains { $0["identifier"] == "row.1" && $0["value"] == "System" },
+                    "The reset did not restore the system appearance")
+        try closeSettings(showing: selected)
+        try require(active(owner) && isSelected(selected), "Reset lost the previous selection")
+        return ["return_kept_light": true, "confirmed": true, "appearance": "System", "owner_selection": selected]
+    }
+    try step("J21 reveal an unreadable settings file and keep its activity history") {
+        guard environment["RUNNER_ENVIRONMENT"] == "github-hosted",
+              environment["REPLAY_FIXTURES"] != nil else { throw Failure("Expected a private hosted profile") }
+        try key(Key.q, .maskCommand, name: "Command-Q before replacing portable preferences")
+        _ = try awaitState("ArcForge did not exit after reset") { application.isRunning ? nil : true }
+        let file = preferences.appendingPathComponent("settings.json")
+        let history = preferences.appendingPathComponent("activity.jsonl")
+        let broken = Data("{\"appearance\":".utf8), prior = Data("history sentinel\n".utf8)
+        try broken.write(to: file, options: .atomic)
+        try prior.write(to: history, options: .atomic)
+        try start(source, showing: ["README.txt"])
+        let (settings, pages) = try openSettings()
+        guard let advanced = settingsPages(pages).titles.firstIndex(of: "Advanced"),
+              buttons(settings).contains("Show Settings File in Finder"),
+              formText(settings).contains(where: { $0.contains("until you quit") }),
+              popUpButtons(settings).contains(where: { $0["identifier"] == "row.1" && $0["value"] == "System" })
+        else { throw Failure("Missing the read error, recovery action or safe default appearance") }
+        capture("J21", frame: bounds(settings))
+        try showSettingsPage(advanced, in: pages)
+        let controls = descendants(settings, limit: 1500)
+        let inactive = controls.filter { ["false", "0"].contains(text($0, "AXEnabled") ?? "") }
+        try require(inactive.contains { text($0, "AXIdentifier") == "row.80" &&
+                    text($0, "AXValue") == "Until ArcForge quits" } &&
+                    inactive.contains { label($0) == "Reset Settings…" },
+                    "The unreadable profile can still be reset or write activity")
+        try showSettingsPage(0, in: pages)
+        try pressFormButton("Show Settings File in Finder", on: settings)
+        defer { _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate() }
+        let (area, names) = try awaitState("Finder did not select the private settings file") {
+            finderBatchSelection(preferences, outputs: [file])
+        }
+        capture("J21-finder", frame: area)
+        try require(try Data(contentsOf: file) == broken && Data(contentsOf: history) == prior,
+                    "Showing the preferences changed the original settings or history")
+        return ["selected": names, "settings_intact": true, "history_intact": true, "reset_enabled": false]
     }
     let after = try Data(contentsOf: source)
     try require(before == after, "Settings changed the archive")
@@ -4096,7 +4181,7 @@ if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace
                     text($0, "AXSelected") == "true" || label($0) == "Alpine lake.png"
                 }.prefix(10).map { describe($0) }
             }
-            if auditTool != "--workspace-folders" { capture("workspace-failure") }
+            if auditTool != "--workspace-folders" && !stage.hasPrefix("J21 ") { capture("workspace-failure") }
         }
     }
     if application.isRunning {
