@@ -165,3 +165,13 @@ Escape from Search Files returned focus to the selected Files pane.zip tree item
 [Multi-selection](focus/12-several-selected.png) · [Inspector menu](focus/12-inspector-tab-menu.png) · [Shift+F10](focus/13-files-item-menu.png) · [First F10 after Escape](focus/13-heading-after-context.png)
 
 The native menu can consume the release of Shift+F10. With the fix the next F10 focused File. The following F10 returned keyboard focus to the selected Files pane.zip tree item at level three. The two focus observations in the Files tree step are recorded as after_context and restored_item.
+
+## Narrator through extraction and the first late-arrival observation
+
+[Run 52488031391](https://github.com/stokaro/arcforge/actions/runs/52488031391/job/162378871521) at 870f6b802bb8bc2ed90d4907ee5a7f246d868514. Debug with native capture, Windows Server 2025 x64 24H2 (26100.34034), 1920 × 1080 at 96 DPI, native frames. Reproduce with the accessibility switch.
+
+**Speech and bytes passed.** In the 976 × 659 contrast window, close Settings and use Tab to [review one file](spoken/07-extract.png), then press Enter on Extract. [The result](spoken/08-result.png) and the [second Speech recap](spoken/narrator.json) record the scope, Extract button, Extraction complete and Done. The sole output was Workspace speech proof.txt. The replay and a separate read of the artifact confirmed all 39 bytes and SHA-256 8eaa4605251d45f457233b50599a950147d143d72d8efd1e9b2e13822beca571. The source hash stayed the same. Selection survived and focus returned to Inspector.
+
+**Late collision observation.** The separate Field notes.zip step in this run failed. In the dark workspace [two choices were ready](late-review/conflicts-ready-2.png) when First light.png arrived. The [timeout frame](late-review/dark-failure.png) shows 0 of 1 chosen and two retained names. The driver could not read the file name from the owner-drawn row. No subsequent output assertion ran. The next driver reads the summary and checks all six files.
+
+**Audit limitations.** [The earlier UI Automation run](https://github.com/stokaro/arcforge/actions/runs/52486794308/job/162374737753) completed its twelve scenes including the Settings tabs. It reported 13 repeated ArcForge observations for two pointer targets without separate Tab stops. The bottom archive breadcrumb duplicates the top navigation control, and the disclosure button uses Left and Right on its tree row. Its extraction step found no files in the requested folder. The artifact contained the files in the default folder shown in the plan. Subsequent checks must read back the picker edit and verify both full paths in the preview and on disk.
