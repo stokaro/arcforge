@@ -20,11 +20,17 @@ on:
         type: boolean
         default: false
 
+      large_only:
+        description: Limit the replay to the 100,000-entry comparison
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
 jobs:
   compare:
+    if: ${{ !inputs.large_only }}
     runs-on: windows-2025
     timeout-minutes: 60
     defaults:
@@ -105,7 +111,7 @@ jobs:
           retention-days: 14
 
   field-notes-arm:
-    if: inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility
+    if: ${{ !inputs.large_only && inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility }}
     name: Field notes on Windows 11 ARM64
     runs-on: windows-11-arm
     timeout-minutes: 45
@@ -139,7 +145,7 @@ jobs:
         run: cargo test --locked --target $env:TARGET -p arcforge-ui-egui --all-features --lib
 
   large-archive:
-    if: inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility
+    if: inputs.large_only || (inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility)
     name: Compare 100,000 rows with the default branch
     runs-on: windows-2025
     timeout-minutes: 45

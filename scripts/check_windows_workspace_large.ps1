@@ -50,7 +50,10 @@ function Measure-ArchiveWindow([string]$Name, [string]$Binary, [string]$Revision
         [ArcForgeDesktop]::MoveIntoView($window)
         [void][ArcForgeDesktop]::SetForegroundWindow($window)
         $null = Wait-For 'large window foreground' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window }
-        $null = Select-ArchiveRow $app.Id 'Note 000000.txt'
+        # Select-ArchiveRow starts with Up. In an unselected list that moves
+        # to the very last entry, outside the helper's 40-row search range.
+        $null = Move-FocusToList $app.Id 'archive'
+        $sample.first_pixels = [ArcForgeDesktop]::Capture($window, $app.Id, (Join-Path $Output "$Name-open.png"))
         $bounds = (Find-Row $window 'Note 000000.txt').Current.BoundingRectangle
         $x = [int]($bounds.Left + $bounds.Width / 2)
         $y = [int]($bounds.Top + 85)
@@ -85,7 +88,8 @@ function Measure-ArchiveWindow([string]$Name, [string]$Binary, [string]$Revision
             throw 'Browsing changed the large fixture.'
         }
     } catch {
-        if ($window -and -not $app.HasExited) {
+        $sample.error = $_.Exception.Message
+        if ($window -ne [IntPtr]::Zero -and -not $app.HasExited) {
             $sample.focus = Describe-Element (Get-Focused $app.Id)
             $sample.failure = [ArcForgeDesktop]::Capture($window, $app.Id, (Join-Path $Output "$Name-failure.png"))
         }
@@ -96,8 +100,13 @@ function Measure-ArchiveWindow([string]$Name, [string]$Binary, [string]$Revision
     }
 }
 try {
-    Measure-ArchiveWindow 'baseline' $Baseline $BaselineCommit
-    Measure-ArchiveWindow 'candidate' $Application $env:GITHUB_SHA
+    # Keep both observations even when the previous build cannot perform a step.
+    $failures = [Collections.Generic.List[string]]::new()
+    try { Measure-ArchiveWindow 'baseline' $Baseline $BaselineCommit }
+    catch { $failures.Add("baseline $($_.Exception.Message)") }
+    try { Measure-ArchiveWindow 'candidate' $Application $env:GITHUB_SHA }
+    catch { $failures.Add("candidate $($_.Exception.Message)") }
+    if ($failures.Count) { throw ($failures -join ' / ') }
     $report.status = 'passed'
 } catch {
     $report.reason = $_.Exception.Message
