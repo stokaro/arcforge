@@ -272,6 +272,35 @@ check_recovery() (
   python3 -B scripts/macos_workspace.py recovered "$REPLAY_FIXTURES"
 )
 
+check_repair() (
+  set -e
+  local run="$output/workspace-repair"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  python3 -B scripts/macos_workspace.py prepare-repair "$REPLAY_FIXTURES"
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-repair "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched
+    and .steps[0].detail.copy == "Survey repaired.rar" and .steps[0].detail.canceled_first
+    and .steps[1].detail.insufficient and .steps[1].detail.written == 0
+    and .steps[2].detail.missing == "Range.part2.rar" and .steps[2].detail.canceled_first
+    and .steps[2].detail.changed_set_canceled and .steps[2].detail.opened == "data.bin"
+    and (["H03", "H03-result", "H04-insufficient", "H04-changed", "H04", "H04-result", "H04-open"] - .frames == [])
+  ' "$run/replay.json"
+  python3 -B scripts/macos_workspace.py repaired "$REPLAY_FIXTURES"
+  cd "$REPLAY_FIXTURES/Survey"
+  "$cli" repair "Survey repaired.rar" --output "$work/checked.rar" --json |
+    jq -e '.data.report | .data_repaired == false and .end_record_rebuilt == false
+      and .recovery_record_rebuilt == false and .post_commit_warnings == []'
+  cmp "Survey repaired.rar" "$work/checked.rar"
+  "$cli" test "Survey repaired.rar"
+  "$cli" volumes check Range.part1.rar --json |
+    jq -e '.data.check | (.volumes | length) == 4 and all(.volumes[]; .condition == "intact")
+      and (.recovery_volumes | length) == 2 and all(.recovery_volumes[]; .usable)'
+  "$cli" test Range.part1.rar
+)
+
 check_tools() (
   set -e
   local run="$output/workspace-tools"
@@ -437,6 +466,8 @@ check_nested
 check_result "$?" "Save a separate child copy and publish its parent"
 check_names
 check_result "$?" "Resolve header conflicts and convert one filename and comment"
+check_repair
+check_result "$?" "Repair a RAR and rebuild its missing volume"
 check_tools
 check_result "$?" "Approve separate conversion losses and clean verified metadata"
 check_listing

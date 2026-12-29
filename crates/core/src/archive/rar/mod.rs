@@ -68,10 +68,14 @@ pub use options::{
 pub use recovery::{
     check_rar_volume_set, rebuild_rar_volume_set, recovery_volumes_beside, repair_rar,
 };
+#[cfg(target_os = "macos")]
+pub use recovery::{rebuild_reviewed_set, repair_open_rar, review_rar_volume_set};
 pub use reports::{
     CheckedRecoveryVolume, CheckedVolume, RebuildReport, RepairReport, VolumeCondition,
     VolumeSetCheck,
 };
+#[cfg(target_os = "macos")]
+pub use reports::{ReviewedRebuild, VolumeReview};
 pub use volumes::first_volume_of;
 
 use std::borrow::Cow;
@@ -2807,6 +2811,11 @@ impl ArchiveSession for RarSession {
             record: self.facts.recovery_record,
             volume_set: self.facts.volume || self.volumes.is_some(),
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn reopen_for_repair(&self) -> Result<File, ArchiveError> {
+        self.reopen()
     }
 
     fn password_status(&self) -> PasswordStatus {

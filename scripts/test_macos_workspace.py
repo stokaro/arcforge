@@ -349,6 +349,28 @@ class WorkspaceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             workspace.check_recovery(self.root)
 
+    def test_repair_and_rebuild_match_the_originals_and_leave_the_other_set_untouched(self):
+        workspace.prepare_repair(self.root)
+        folder = self.root / "Survey"
+        with self.assertRaises(ValueError):
+            workspace.check_repair(self.root)
+        pristine = (workspace.FIXTURES / "rars/rar15_40/rar300/with_recovery_rar300.rar").read_bytes()
+        repaired = folder / "Survey repaired.rar"
+        repaired.write_bytes(pristine)
+        part = folder / "Range.part2.rar"
+        part.write_bytes(workspace.repair_volumes()["part2.rar"])
+        workspace.check_repair(self.root)
+        for path in (repaired, part, folder / "Survey.rar", folder / "Sparse.part1.rev"):
+            content = path.read_bytes()
+            path.write_bytes(content[:-1])
+            with self.assertRaises(ValueError):
+                workspace.check_repair(self.root)
+            path.write_bytes(content)
+        extra = folder / "Sparse.part2.rar"
+        extra.write_bytes(part.read_bytes())
+        with self.assertRaises(ValueError):
+            workspace.check_repair(self.root)
+
     def test_damage_is_limited_to_the_third_image_and_cannot_be_repaired_in_place(self):
         workspace.prepare_damage(self.root)
         path = self.root / "Field damage.zip"

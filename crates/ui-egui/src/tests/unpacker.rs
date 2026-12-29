@@ -81,6 +81,9 @@ fn the_unpacker_changes_and_creates_nothing() {
     let repair = crate::jobs::Task::Recovery(RecoveryTask::Repair {
         source: fixture.path.clone(),
         destination: fixture.directory.join("repaired.zip"),
+        #[cfg(target_os = "macos")]
+        snapshot: None,
+        #[cfg(not(target_os = "macos"))]
         password: None,
     });
     assert!(crate::edition::check(BuildVariant::Full.into(), &repair).is_ok());

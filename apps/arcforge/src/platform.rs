@@ -481,6 +481,28 @@ fn macos_file_picker(
             })
         }));
     }
+    if let FilePickerMode::SaveCopy {
+        name,
+        prompt,
+        message,
+    } = &request.mode
+    {
+        let window = parent.window?;
+        let (_, extension) = request.filter.as_ref()?;
+        let panel = arcforge_platform_macos::CopyPanel {
+            title: &request.title,
+            directory: request.directory.as_deref(),
+            name,
+            extension,
+            prompt,
+            message,
+        };
+        return Some(picked_from_callback(|answer| {
+            arcforge_platform_macos::copy_panel(window, panel, move |chosen| {
+                answer(Ok(chosen.map(|path| Picked::paths(vec![path]))));
+            })
+        }));
+    }
     let (FilePickerMode::Save { name }, Some(formats)) = (&request.mode, &request.formats) else {
         return None;
     };

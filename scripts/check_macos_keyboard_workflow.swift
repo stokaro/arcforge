@@ -18,7 +18,7 @@
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-mail|--workspace-listing|--workspace-names|--workspace-tools|--workspace-recovery OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-mail|--workspace-listing|--workspace-names|--workspace-tools|--workspace-recovery|--workspace-repair OUTPUT_DIR
 // Run it only on a disposable hosted runner: it drives the real desktop.
 
 import AppKit
@@ -346,7 +346,8 @@ func archiveWindow() -> AXUIElement? {
         // Extract can be in AppKit's overflow menu at the compact width.
         if auditTool.hasPrefix("--workspace-") &&
             ["Field notes.zip", "Field mail.pst", "Field list.zip", "Headings.zip", "Postcards.zip",
-                "Routes.zip", "Delivery.zip", "Field damage.zip"].contains(text(window, "AXTitle") ?? "") { return true }
+                "Routes.zip", "Delivery.zip", "Field damage.zip",
+                "Survey.rar", "Range.part1.rar"].contains(text(window, "AXTitle") ?? "") { return true }
         return descendants(toolbar).contains { label($0) == "Extract" }
     }
     return knownArchiveWindow
@@ -2190,6 +2191,168 @@ func checkWorkspaceNames() throws {
     report["untouched"] = true
 }
 
+// H03–H04. The first RAR has its own recovery record. The two
+// independent sets have enough and too few recovery volumes, respectively.
+func checkWorkspaceRepair() throws {
+    let dir = fixtures.appendingPathComponent("Survey", isDirectory: true)
+    let source = dir.appendingPathComponent("Survey.rar")
+    let copy = dir.appendingPathComponent("Survey repaired.rar")
+    let second = dir.appendingPathComponent("Range.part2.rar")
+    let manager = FileManager.default
+    func contents() throws -> [String: Data] {
+        let items = try manager.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+        var files: [String: Data] = [:]
+        for item in items where item.lastPathComponent != ".DS_Store" {
+            files[item.lastPathComponent] = try Data(contentsOf: item)
+        }
+        return files
+    }
+    let initial = try contents()
+    try require(initial.count == 9 && initial[copy.lastPathComponent] == nil &&
+                initial[second.lastPathComponent] == nil, "The repair folder was not pristine")
+    try manager.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz keyboard and AppKit accessibility actions"
+    report["appearance"] = "light"
+    report["fixture"] = ["Survey.rar", "Sparse.part1.rar", "Range.part1.rar"]
+    try start(source, showing: ["bigtext_64k.bin"])
+
+    func repairPanel() throws -> AXUIElement {
+        try operation("Archive")
+        _ = try moveHighlight(to: "Repair Archive…", key: Key.down, name: "Down", maximum: 48) {
+            menuItems(of: menuBarItem("Archive"))
+        }
+        try key(Key.returnKey, name: "Return (Repair Archive)")
+        return try awaitState("The repair sheet must suggest a new name and explain verification") {
+            guard let save = sheet(withButton: ["Repair Copy"]), buttons(save).contains("Cancel"),
+                  formText(save).contains(where: {
+                      $0.contains("verify the repaired copy") && $0.contains("original will stay unchanged")
+                  }),
+                  descendants(save).contains(where: {
+                      text($0, "AXRole") == "AXTextField" && text($0, "AXValue") == copy.lastPathComponent
+                  }) else { return nil as AXUIElement? }
+            return save
+        }
+    }
+
+    try step("H03 cancel Repair Archive, then verify a separate copy") {
+        _ = try repairPanel()
+        try key(Key.escape, name: "Escape (Cancel)")
+        _ = try awaitState("Repair cancellation did not return to Survey.rar") {
+            sheets().isEmpty && archiveHasKeyboard() && windowTitle() == source.lastPathComponent ? true : nil
+        }
+        try require(try contents() == initial, "Cancel changed the original or wrote a file")
+        let save = try repairPanel()
+        capture("H03")
+        try pressFormButton("Repair Copy", on: save) { sheet(withButton: ["Open Repaired Archive"]) != nil }
+        guard let done = sheet(withButton: ["Open Repaired Archive"]),
+              formText(done).contains("Repaired “Survey.rar”."),
+              formText(done).contains(where: {
+                  $0.contains("Survey repaired.rar") && $0.contains("“Survey.rar” was not changed.")
+              }) else { throw Failure("Missing the checked copy or original preservation notice") }
+        capture("H03-result")
+        try pressFormButton("OK", on: done) { sheets().isEmpty && archiveHasKeyboard() }
+        var actual = try contents()
+        try require(actual.removeValue(forKey: copy.lastPathComponent) != nil && actual == initial,
+                    "Repair did not produce exactly one new file")
+        return ["copy": copy.lastPathComponent, "canceled_first": true]
+    }
+
+    func reviewSet(_ base: String) throws {
+        let first = dir.appendingPathComponent(base + ".part1.rar")
+        try key(Key.o, .maskCommand, name: "Command-O")
+        let picker = try awaitState("No Open panel for \(base)") { sheet(withButton: ["Open"]) }
+        pause(0.5)
+        let path = try goTo(first.path, name: first.lastPathComponent, then: "go to first part")
+        try require(path["path_shown"] as? Bool == true, "The first part was not entered")
+        try pressFormButton("Open", on: picker) { sheet(withButton: ["Rebuild Volumes…"]) != nil }
+        guard let failure = sheet(withButton: ["Rebuild Volumes…"]) else {
+            throw Failure("Missing volume did not offer to check the recovery set")
+        }
+        try pressFormButton("Rebuild Volumes…", on: failure) {
+            sheet(withButton: ["Rebuild Volumes…"]) == nil && sheet(withButton: ["Rebuild", "OK"]) != nil
+        }
+    }
+
+    let repaired = try contents()
+    try step("H04 decline a set with insufficient recovery volumes") {
+        try reviewSet("Sparse")
+        guard let verdict = sheet(withButton: ["OK"]),
+              !buttons(verdict).contains(where: { $0.hasPrefix("Rebuild") }),
+              formText(verdict).contains("The volumes of “Sparse.part1.rar” cannot be rebuilt."),
+              formText(verdict).contains(where: { $0.contains("too few") && $0.contains("Nothing was written.") })
+            else { throw Failure("The insufficient recovery set must explain why it cannot be rebuilt") }
+        capture("H04-insufficient")
+        try pressFormButton("OK", on: verdict) { sheets().isEmpty && archiveHasKeyboard() }
+        try require(try contents() == repaired, "A failed check wrote to the set")
+        return ["insufficient": true, "written": 0]
+    }
+    try step("H04 cancel, rebuild only the absent second part and open the checked set") {
+        for attempt in ["cancel", "change", "rebuild"] {
+            try reviewSet("Range")
+            guard let review = sheet(withButton: ["Rebuild"]),
+                  buttons(review).contains("Rebuild into Folder…"),
+                  formText(review).contains("Rebuild the missing volume of “Range.part1.rar”?"),
+                  formText(review).contains(where: { $0.contains("Missing: “Range.part2.rar”.") })
+                else { throw Failure("The review did not identify just the missing volume") }
+            try require(try contents() == repaired, "The review wrote a volume before approval")
+            if attempt == "change" {
+                let third = dir.appendingPathComponent("Range.part3.rar")
+                let held = fixtures.appendingPathComponent("Held.part3.rar")
+                try manager.moveItem(at: third, to: held)
+                let changed = try contents()
+                try pressFormButton("Rebuild", on: review) {
+                    guard let next = sheet(withButton: ["Rebuild"]) else { return false }
+                    return formText(next).contains("Rebuild 2 missing volumes of “Range.part1.rar”?")
+                }
+                guard let next = sheet(withButton: ["Rebuild"]),
+                      formText(next).contains(where: {
+                          $0.contains("The volume set changed. Nothing was written.") &&
+                              $0.contains("Range.part2.rar") && $0.contains("Range.part3.rar")
+                      }) else { throw Failure("A changed set needs a fresh review") }
+                try require(try contents() == changed, "An old approval wrote to a different set")
+                capture("H04-changed")
+                try key(Key.returnKey, name: "Return (Cancel revised rebuild)")
+                _ = try awaitState("Return must dismiss a revised rebuild") {
+                    sheets().isEmpty && archiveHasKeyboard() ? true : nil
+                }
+                try require(try contents() == changed, "Return approved a revised rebuild")
+                try manager.moveItem(at: held, to: third)
+                try require(try contents() == repaired, "Could not restore the checked fixture")
+                continue
+            }
+            if attempt == "cancel" {
+                try key(Key.escape, name: "Escape (Cancel)")
+                _ = try awaitState("Cancel did not dismiss the rebuild review") {
+                    sheets().isEmpty && archiveHasKeyboard() ? true : nil
+                }
+                try require(try contents() == repaired, "Cancel wrote a volume")
+                continue
+            }
+            try pressFormButton("Details", on: review)
+            _ = try awaitState("Details did not show the retained, missing and recovery volumes") {
+                let evidence = formText(review).joined(separator: "\n")
+                return ["Range.part1.rar: Intact", "Range.part2.rar: Missing", "Range.part3.rar: Intact",
+                        "Range.part4.rar: Intact", "Range.part1.rev: Usable recovery volume",
+                        "Range.part2.rev: Usable recovery volume"].allSatisfy(evidence.contains) ? true : nil
+            }
+            capture("H04")
+            try pressFormButton("Rebuild", on: review) { sheet(withButton: ["Open Archive"]) != nil }
+        }
+        guard let done = sheet(withButton: ["Open Archive"]),
+              formText(done).contains("Rebuilt 1 volume of “Range.part1.rar”.")
+            else { throw Failure("Expected one verified volume") }
+        capture("H04-result")
+        try pressFormButton("Open Archive", on: done) { sheets().isEmpty && shown("data.bin") }
+        var actual = try contents()
+        try require(actual.removeValue(forKey: second.lastPathComponent) != nil && actual == repaired,
+                    "Rebuild changed an existing volume or left an extra file")
+        capture("H04-open")
+        report["untouched"] = true
+        return ["missing": second.lastPathComponent, "canceled_first": true, "changed_set_canceled": true, "opened": "data.bin"]
+    }
+}
+
 // H05–H06. The same ZIP is converted in full and then cleaned separately.
 // Its only verified metadata is the resource fork of Notes.txt.
 func checkWorkspaceTools() throws {
@@ -3524,10 +3687,12 @@ func checkWorkspace(_ appearance: String) throws {
 if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
-    "--workspace-names", "--workspace-tools", "--workspace-recovery"].contains(auditTool) {
+    "--workspace-names", "--workspace-tools", "--workspace-recovery", "--workspace-repair"].contains(auditTool) {
     do {
         if auditTool == "--workspace-recovery" {
             try checkWorkspaceRecovery()
+        } else if auditTool == "--workspace-repair" {
+            try checkWorkspaceRepair()
         } else if auditTool == "--workspace-tools" {
             try checkWorkspaceTools()
         } else if auditTool == "--workspace-names" {

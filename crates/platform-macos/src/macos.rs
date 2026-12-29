@@ -82,7 +82,7 @@ pub use form::FormWindow;
 pub use notification::{notifications_unavailable, notify};
 pub use outbound_drag::{ArchiveDrag, FilePromise, PromiseDelivery};
 pub use password::ask_password;
-pub use save_panel::save_panel;
+pub use save_panel::{copy_panel, save_panel};
 
 #[cfg(feature = "native-capture")]
 #[derive(Clone, Copy, Debug)]

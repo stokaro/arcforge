@@ -27,8 +27,6 @@ const DIRECT_DOWNLOAD: bool = cfg!(not(any(
 #[cfg(all(target_os = "macos", feature = "native-capture"))]
 pub use macos::PaneCaptureInput;
 #[cfg(target_os = "macos")]
-pub use macos::save_panel;
-#[cfg(target_os = "macos")]
 pub use macos::{
     ArchiveDrag, ArchivePathItem, EmbeddedQuickLook, FilePromise, FormWindow, NativeShell,
     PathIcon, PromiseDelivery, discard_marked_text, disclosure_icons, file_path_icon,
@@ -40,6 +38,8 @@ pub use macos::{
 pub use macos::{ScopedAccess, ask_access, create_bookmark, start_bookmark};
 #[cfg(target_os = "macos")]
 pub use macos::{ask_password, decode_preview_thumbnail};
+#[cfg(target_os = "macos")]
+pub use macos::{copy_panel, save_panel};
 
 /// The operation selected in Finder or another supported system entry point.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -334,6 +334,17 @@ pub(crate) fn permits_access_choice(
 pub(crate) fn is_hidden(path: &std::path::Path) -> bool {
     path.iter()
         .any(|name| name.as_encoded_bytes().starts_with(b"."))
+}
+
+/// A save sheet for one file type with an operation-specific default button.
+#[cfg(target_os = "macos")]
+pub struct CopyPanel<'a> {
+    pub title: &'a str,
+    pub directory: Option<&'a std::path::Path>,
+    pub name: &'a str,
+    pub extension: &'a str,
+    pub prompt: &'a str,
+    pub message: &'a str,
 }
 
 /// A save sheet that chooses the new file's type in a Format pop-up below

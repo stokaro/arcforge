@@ -1815,6 +1815,15 @@ archive whose main header says it has a record, and Rebuild Volumes… only
 for a volume of a set; an archive with neither does not offer Repair as an
 operation, and says why.
 
+On macOS, the save sheet suggests a name ending in “repaired.rar” beside
+the original. **Repair Copy** checks the new archive before publishing it.
+Use a free name. Even if the system asks about replacing a file, ArcForge
+will refuse an occupied destination. Cancel leaves the folder unchanged.
+If the open archive changes during the save sheet, reopen it before trying
+again. If the set changes during **Rebuild Volumes**, review the updated
+list before proceeding. Pressing Return on the revised list cannot start
+a rebuild.
+
 **Rebuild Volumes…** in the Archive menu, in the alert for a set with a missing
 volume when recovery volumes of the set are beside it, and in the alert for
 a recovery volume, first checks the set and shows which volumes are missing

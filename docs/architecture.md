@@ -278,6 +278,15 @@ On Windows, attaching the integrated caption compensates for the newly extended 
 
 ## Document generations and background results
 
+On macOS, Repair Copy retains the open RAR session while the save panel
+is up. The worker reopens through that session and checks the same file
+handle through publication. A failed open has no session. Its repair
+starts from the selected path. Rebuild Volumes keeps the identities
+of the checked parts through the question and any folder picker. Before
+staging, compare those identities and the complete report with a fresh
+check. Only that checked set can reach the writer. A different set needs
+another decision, even if the missing filenames are identical.
+
 When a Mac test report asks to select entries, keep the current selection
 until the archive worker checks the tested session again. A new request
 supersedes this check. Only a reply for the current request and document

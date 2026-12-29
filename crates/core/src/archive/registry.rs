@@ -844,6 +844,15 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         RecoveryData::default()
     }
 
+    /// Return the verified source handle for a delayed repair of an open
+    /// document. Only providers with recovery records can do this.
+    #[cfg(all(target_os = "macos", not(arcforge_variant = "unpacker-free")))]
+    fn reopen_for_repair(&self) -> Result<std::fs::File, ArchiveError> {
+        Err(ArchiveError::Unsupported(
+            "this archive has no recovery record".into(),
+        ))
+    }
+
     /// Whether an entry without a mark of encryption did not decode without
     /// a password, so that the user can be asked for one before it is read
     /// again.

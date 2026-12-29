@@ -370,6 +370,23 @@ the native windows, motion preference and keyboard in both appearances.
   the empty window and returns to the three images. The separate Python
   comparison checks the retained files. The [AppKit test](../../crates/platform-macos/tests/form_window/tables.rs)
   measures both notices between the search field and the list.
+- H03 and H04 use `--workspace-repair`. Damage byte 5,000 of the
+  [RAR 3 sample](../../tests/fixtures/rars/rar15_40/rar300/with_recovery_rar300.rar).
+  Check the message, proposed filename and Repair Copy action in the
+  native save sheet. Cancel once, then repair. Compare the copy with the
+  pristine bytes. A second repair with the packaged CLI must find no
+  further work. For [RAR 5 volumes](../../tests/fixtures/rar-recovery-volumes.hex)
+  first leave two missing parts and one recovery volume. No rebuild
+  action may be offered. With one missing part and two recovery volumes,
+  cancel once. Move part three aside during a second review and require
+  a new decision naming both missing parts with no output. Cancel and put
+  part three back. Inspect all six records in Details, rebuild the missing
+  second part and open data.bin in the listing. Compare all existing
+  files and the new part byte for byte. The CLI must find all parts intact.
+  The [recovery tests](../../crates/ui-egui/src/tests/recovery.rs)
+  also exercise existing destinations, a held cancellation, a damaged
+  part that needs another folder, a missing recovery record, a changed
+  set during folder selection and a replaced archive or identical part.
 - H05 and H06 use `--workspace-tools`. Convert Workshop.zip to 7z.
   Leave the local dates unchecked, then check both losses and cancel.
   Reopen, verify that each checkbox independently gates Convert, and

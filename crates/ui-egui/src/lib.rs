@@ -3840,9 +3840,7 @@ impl ArchiveWorkspace {
                         return;
                     };
                     filter = Some(("RAR archive".into(), "rar".into()));
-                    Save {
-                        name: recovery::repaired_name(source),
-                    }
+                    recovery::repair_destination_mode(source)
                 }
                 NativePickerPurpose::Add(target) if target.folder_picker => {
                     Folders { multiple: false }
@@ -4002,6 +4000,8 @@ impl ArchiveWorkspace {
                         None => (None, None),
                     },
                     Err(error) => {
+                        #[cfg(target_os = "macos")]
+                        self.recovery.dismiss_picker(&purpose);
                         if purpose == NativePickerPurpose::ExportListing {
                             self.listing = listing::ListingExportState::default();
                         }
@@ -4071,6 +4071,9 @@ impl ArchiveWorkspace {
                         Some(_),
                     ) => {}
                 }
+            } else {
+                #[cfg(target_os = "macos")]
+                self.recovery.dismiss_picker(&purpose);
             }
         }
     }

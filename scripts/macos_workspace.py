@@ -198,6 +198,46 @@ def check_recovery(root):
         raise ValueError("Discard left a stage or another recovered archive behind")
 
 
+def repair_volumes():
+    corpus = (FIXTURES / "rar-recovery-volumes.hex").read_text()
+    parts = re.findall(r"^rev5\.(part\d+\.r(?:ar|ev))\n((?:[a-f0-9]+\n)+)", corpus, re.M)
+    return {name: bytes.fromhex(payload) for name, payload in parts}
+
+
+def repair_files(*, completed):
+    volumes = repair_volumes()
+    pristine = (FIXTURES / "rars/rar15_40/rar300/with_recovery_rar300.rar").read_bytes()
+    damaged = bytearray(pristine)
+    damaged[5000] ^= 0x55
+    files = {"Survey.rar": bytes(damaged)}
+    for leaf, content in volumes.items():
+        if leaf != "part2.rar" or completed:
+            files["Range." + leaf] = content
+        if leaf not in ("part2.rar", "part3.rar", "part2.rev"):
+            files["Sparse." + leaf] = content
+    if completed:
+        files["Survey repaired.rar"] = pristine
+    return files
+
+
+def prepare_repair(root):
+    folder = root / "Survey"
+    folder.mkdir()
+    for name, content in repair_files(completed=False).items():
+        (folder / name).write_bytes(content)
+
+
+def check_repair(root):
+    folder = root / "Survey"
+    expected = repair_files(completed=True)
+    if folder.is_symlink() or {p.name for p in folder.iterdir() if p.name != ".DS_Store"} != set(expected):
+        raise ValueError("Repair or rebuild published an unexpected set of files")
+    for name, content in expected.items():
+        path = folder / name
+        if path.is_symlink() or path.read_bytes() != content:
+            raise ValueError(f"{name} did not match the reviewed RAR data")
+
+
 def damaged_notes():
     """Keep both headers intact and damage a byte in a stored member."""
     data = io.BytesIO()
@@ -520,6 +560,7 @@ def main():
         "prepare", "documents", "before", "canceled", "completed", "written", "saved", "batch", "recovered",
         "prepare-move", "moved", "nested", "prepare-mail", "mail", "prepare-listing", "listing",
         "prepare-names", "names", "prepare-tools", "tools", "prepare-damage",
+        "prepare-repair", "repaired",
     ))
     parser.add_argument("root", type=Path)
     args = parser.parse_args()
@@ -530,6 +571,10 @@ def main():
     elif args.step == "saved":
         check_save(args.root)
         check_damage(args.root)
+    elif args.step == "prepare-repair":
+        prepare_repair(args.root)
+    elif args.step == "repaired":
+        check_repair(args.root)
     elif args.step == "prepare-damage":
         prepare_damage(args.root)
     elif args.step == "recovered":

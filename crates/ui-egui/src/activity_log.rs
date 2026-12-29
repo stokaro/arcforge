@@ -140,7 +140,7 @@ impl Running {
             Task::Recovery(RecoveryTask::Check { path }) | Task::TestFile { path } => {
                 (ActivityKind::Test, None, Some(path.clone()), None)
             }
-            Task::Recovery(RecoveryTask::Rebuild { path, folder }) => (
+            Task::Recovery(RecoveryTask::Rebuild { path, folder, .. }) => (
                 ActivityKind::RebuildVolumes,
                 None,
                 Some(path.clone()),
@@ -294,16 +294,20 @@ impl Running {
                 self.test_lines(report),
             ),
             Ok(Completed::Recovery(completed)) => match completed {
-                RecoveryCompleted::Checked(check) => (
-                    if check.volumes.iter().all(|volume| {
-                        volume.condition == arcforge_core::archive::rar::VolumeCondition::Intact
-                    }) {
-                        ActivityOutcome::Completed
-                    } else {
-                        ActivityOutcome::Warnings
-                    },
-                    vec![check.summary()],
-                ),
+                RecoveryCompleted::Checked(check) => {
+                    #[cfg(target_os = "macos")]
+                    let check = check.check();
+                    (
+                        if check.volumes.iter().all(|volume| {
+                            volume.condition == arcforge_core::archive::rar::VolumeCondition::Intact
+                        }) {
+                            ActivityOutcome::Completed
+                        } else {
+                            ActivityOutcome::Warnings
+                        },
+                        vec![check.summary()],
+                    )
+                }
                 RecoveryCompleted::Rebuilt(report) => {
                     warnings.clone_from(&report.post_commit_warnings);
                     let mut lines = vec![report.check.summary()];
