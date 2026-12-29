@@ -1,6 +1,6 @@
 # Run an existing native GUI check on an isolated hosted Win32 desktop.
 param(
-    [Parameter(Mandatory)][ValidateSet('LockRetry','ProgramReview','TransferReview','ZoomInspector', 'RadioParts', 'OpenRecovery', 'PlanRecovery', 'FieldNotes', 'Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'FilesAccess', 'ArchiveMove', 'InternalArchiveEdits', 'ArchiveAvailability', 'RasterFormats', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider', 'WinUI')][string]$Check,
+    [Parameter(Mandatory)][ValidateSet('StorageTest','LockRetry','ProgramReview','TransferReview','ZoomInspector', 'RadioParts', 'OpenRecovery', 'PlanRecovery', 'FieldNotes', 'Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'FilesAccess', 'ArchiveMove', 'InternalArchiveEdits', 'ArchiveAvailability', 'RasterFormats', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider', 'WinUI')][string]$Check,
     [Parameter(Mandatory)][string]$Output,
     [string]$ChildDesktop,
     [string]$RunDirectory
@@ -290,6 +290,11 @@ if ($ChildDesktop) {
                 if ($LASTEXITCODE -ne 0) { throw 'Could not generate the image browser fixture.' }
                 $probeArgs = @{ Application = $application; Archive = $fixture; Output = $Output; ExpectedDesktop = $ChildDesktop }
                 & "$PSScriptRoot/check_windows_image_browser.ps1" @probeArgs *> $commandLog
+            }
+            'StorageTest' {
+                $reportFile = 'storage.json'
+                $expectedStatus = 'passed'
+                & "$PSScriptRoot/check_windows_storage_replay.ps1" -Application $application -Output $Output *> $commandLog
             }
             'KeyboardWorkflow' {
                 $reportFile = 'replay.json'

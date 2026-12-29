@@ -146,10 +146,10 @@ jobs:
       - run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
       - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Keyboard including the system menu
-        run: ./scripts/check_windows_keyboard_workflow.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/field-notes/keyboard"
+        run: ./scripts/run_windows_native_desktop.ps1 -Check KeyboardWorkflow -Output "$env:RUNNER_TEMP/field-notes/keyboard"
       - name: Archive folders and the extraction alternative
         if: success() || failure()
-        run: ./scripts/check_windows_storage_replay.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/field-notes/transfer"
+        run: ./scripts/run_windows_native_desktop.ps1 -Check StorageTest -Output "$env:RUNNER_TEMP/field-notes/transfer"
       - name: Check both shell buttons on hidden Windows dialogs
         if: success() || failure()
         run: cargo test --locked --target $env:TARGET -p arcforge-platform-windows --lib only_a_recycle_warning -- --nocapture

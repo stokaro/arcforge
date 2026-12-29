@@ -40,7 +40,7 @@ function Owned-Prompt([string]$Name) {
 
 
 $profileDir = [IO.Directory]::CreateDirectory((Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString()))).FullName
-@{ appearance = 'light'; window = @{ width = 1260; height = 965 } } |
+@{ appearance = 'light'; window = @{ width = 968; height = 710 } } |
     ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $profileDir 'settings.json')
 $work = [IO.Directory]::CreateDirectory((Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString('N')))).FullName
 $archive = Join-Path $work 'Field notes.zip'
