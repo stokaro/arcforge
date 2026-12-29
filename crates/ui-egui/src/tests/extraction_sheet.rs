@@ -3819,3 +3819,36 @@ fn windows_output_filters_never_widen_a_zero_match_or_reuse_cancelled_placement(
     assert_eq!(workspace.extraction.placement, Placement::NewDirectory);
     assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
 }
+
+#[test]
+fn windows_replacement_of_the_empty_folder_policy_invalidates_a_skip_only_plan() {
+    let fixture = archive(&[(b"Exports/", b""), (b"unrelated.txt", b"elsewhere")]);
+    let parent = folder(&fixture);
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    let row = workspace
+        .rows
+        .iter()
+        .position(|row| row.folder.is_some())
+        .unwrap();
+    workspace.select_row(row, egui::Modifiers::NONE);
+    workspace.present_extraction(ExtractionScope::Selected, parent.clone(), false);
+    assert!(windows_plan(&mut workspace).contains("1 folder"));
+    workspace.extraction_defaults.skip_empty_folders = true;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+    let screen = loop {
+        let rendered = frame(&mut workspace);
+        if !rendered.contains("Checking paths") {
+            break rendered;
+        }
+        assert!(std::time::Instant::now() < deadline, "{rendered}");
+        std::thread::yield_now();
+    };
+    assert!(workspace.confirmed_selection().is_none(), "{screen}");
+    assert!(screen.contains("produce no output"), "{screen}");
+    assert_eq!(workspace.selection_count(), 1);
+    workspace.extraction_defaults.skip_empty_folders = false;
+    assert!(windows_plan(&mut workspace).contains("1 folder"));
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
+}

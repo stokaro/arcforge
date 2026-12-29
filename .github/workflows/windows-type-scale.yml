@@ -102,6 +102,9 @@ jobs:
       - name: Check changes to extraction scope, paths, folder policy and PDF pages
         if: inputs.live_workspace && inputs.keyboard_only && !inputs.accessibility
         run: ./scripts/check_windows_plan_supplement.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/plan"
+      - name: Keep the current archive on failure and clear only Activity
+        if: always() && inputs.live_workspace && inputs.keyboard_only && !inputs.accessibility
+        run: ./scripts/check_windows_open_supplement.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/open-failure"
       - name: Restore the original Windows display mode
         if: always() && (inputs.live_workspace || inputs.accessibility)
         shell: powershell

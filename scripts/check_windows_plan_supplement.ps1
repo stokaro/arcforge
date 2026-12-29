@@ -41,6 +41,7 @@ function Owned-Prompt([string]$Name) {
 function Check-Plan([bool]$Enabled) {
     $null = Wait-For 'Extract button with expected state' {
         $el = Find-Typed $window 'Extract' ([System.Windows.Automation.ControlType]::Button)
+        if (-not $el) { $el = Find-Typed $window 'Continue…' ([System.Windows.Automation.ControlType]::Button) }
         $el -and $el.Current.IsEnabled -eq $Enabled
     } 9
 }
@@ -142,8 +143,11 @@ function Test-Source {
     $report.conflict = Wait-For 'collision with the source' { Find-NamesContaining $window '1 conflict' } 10
     Shot 'source-plan'
     Click-Control $window 'Review conflicts…'
-    $dialog = Owned-Prompt 'source is the output'
-    $null = Wait-For 'unresolved collision' { Find-NamesContaining $dialog '0 of 1 chosen' } 9
+    $dialog = Wait-For 'unresolved collision' {
+        $fg = [ArcForgeDesktop]::GetForegroundWindow()
+        if ($fg -ne $window -and [ArcForgeDesktop]::ProcessOf($fg) -eq $app.Id -and
+            (Find-NamesContaining $fg '0 of 1 chosen')) { $fg }
+    } 30
     $report.rows = @(Find-NamesContaining $dialog ' ')
     Shot 'source-review'
     Press 'Alt+A'

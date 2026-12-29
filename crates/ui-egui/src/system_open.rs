@@ -123,7 +123,7 @@ impl ArchiveWorkspace {
         let starting = self.initial_path.as_deref();
         let reading = self.opening_document.as_ref().and_then(|(ticket, path)| {
             (self.current == Some(*ticket)
-                || self.document.is_none()
+                || self.can_resume_open(ticket.generation, path)
                     && (self.password_pending()
                         || self.open_failure.is_some()
                         || self.sidecar_choice.is_some()))
@@ -431,11 +431,12 @@ impl ArchiveWorkspace {
             .filter(|choice| choice.routed && choice.path == source && choice.action.is_none())
         {
             choice.action = Some(action);
-        } else if self.document.is_none()
-            && self
-                .opening_document
-                .as_ref()
-                .is_some_and(|(_, path)| path == source)
+        } else if self
+            .opening_document
+            .as_ref()
+            .is_some_and(|(ticket, path)| {
+                path == source && self.can_resume_open(ticket.generation, path)
+            })
             && self.archive_window_paths().any(|path| path == source)
         {
             self.file_manager_action =

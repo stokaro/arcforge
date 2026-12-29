@@ -1081,7 +1081,7 @@ impl ArchiveWorkspace {
                 generation,
                 open_as,
             } => {
-                if generation != self.generation || self.document.is_some() {
+                if !self.can_resume_open(generation, &path) {
                     self.status = format!("“{name}” was not opened: another archive was opened.");
                     return;
                 }

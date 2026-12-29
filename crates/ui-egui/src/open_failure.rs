@@ -1158,24 +1158,21 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Opens `path` read-only through the local-header scan, replacing the
-    /// empty window. The caller checks that nothing else is open or running.
+    /// Open the failed path read-only through the local-header scan.
+    /// The caller checks that the original attempt is still current.
     pub(super) fn scan_for_entries(&mut self, path: PathBuf, context: &egui::Context) {
         if !self.next_generation() {
             return;
         }
-        self.end_document();
+        self.prepare_open(false);
         let name = archive_label(&path);
-        self.document = None;
-        self.rows.clear();
-        self.reset_document_view();
         self.submit(
             Task::Open {
-                path,
-                policy: self.policy.clone(),
+                path: path.clone(),
+                policy: Default::default(),
                 preferences: self.filename_preferences_path.clone(),
                 how: super::jobs::OpenAs::Scan,
-                mode: self.view_mode,
+                mode: self.preferred_view,
                 password: None,
                 open_as: None,
                 sidecars: Vec::new(),
@@ -1185,6 +1182,7 @@ impl ArchiveWorkspace {
             &format!("Scanning “{name}” for entries…"),
             context,
         );
+        self.opening_document = self.current.map(|ticket| (ticket, path));
     }
 
     pub(super) fn answer_open_failure(
@@ -1220,9 +1218,7 @@ impl ArchiveWorkspace {
                 let Some(id) = failed.open_as_id(index) else {
                     return;
                 };
-                // Like Scan for Entries, this replaces only the failed
-                // open's own empty window.
-                if failed.generation != self.generation || self.document.is_some() {
+                if !self.can_resume_open(failed.generation, &failed.path) {
                     self.status = format!("“{name}” was not opened: another archive was opened.");
                     return;
                 }
@@ -1234,10 +1230,7 @@ impl ArchiveWorkspace {
                 self.open_document_with(failed.path.clone(), None, Some(id), context);
             }
             Some(FailureAction::ScanEntries) => {
-                // Scanning replaces the document. Only the failed open's own
-                // empty window may be replaced, never an archive opened
-                // while the alert was up.
-                if failed.generation != self.generation || self.document.is_some() {
+                if !self.can_resume_open(failed.generation, &failed.path) {
                     self.status = format!("“{name}” was not scanned: another archive was opened.");
                     return;
                 }
@@ -1265,7 +1258,7 @@ impl ArchiveWorkspace {
                 let Some((kind, reference, native)) = failed.sidecar() else {
                     return;
                 };
-                if failed.generation != self.generation || self.document.is_some() {
+                if !self.can_resume_open(failed.generation, &failed.path) {
                     self.status = format!("“{name}” was not opened: another archive was opened.");
                     return;
                 }
@@ -1289,7 +1282,7 @@ impl ArchiveWorkspace {
                 let Some(needed) = failed.memory_needed() else {
                     return;
                 };
-                if failed.generation != self.generation || self.document.is_some() {
+                if !self.can_resume_open(failed.generation, &failed.path) {
                     self.status = format!("“{name}” was not opened: another archive was opened.");
                     return;
                 }
@@ -1552,7 +1545,7 @@ impl ArchiveWorkspace {
             self.status = format!("“{name}” was not opened: no file was chosen.");
             return;
         };
-        if choice.generation != self.generation || self.document.is_some() {
+        if !self.can_resume_open(choice.generation, &choice.path) {
             self.status = format!("“{name}” was not opened: another archive was opened.");
             return;
         }
