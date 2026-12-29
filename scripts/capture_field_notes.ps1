@@ -29,8 +29,10 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
         $manifest.product.target = $target
     } finally { $reader.Dispose() }
     function Save-Scene([string]$Scene) {
-        $origin = [ArcForgeDesktop]::Origin($window)
-        [ArcForgeDesktop]::MovePointer($origin[0] + 450, $origin[1] + 18)
+        if ($theme -ne 'dark') {
+            $origin = [ArcForgeDesktop]::Origin($window)
+            [ArcForgeDesktop]::MovePointer($origin[0] + 450, $origin[1] + 18)
+        }
         Start-Sleep -Milliseconds 350
         $manifest.frames[$Scene] = @{
             dpi = [ArcForgeDesktop]::GetDpiForWindow($window)
@@ -41,6 +43,12 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
         $control = Wait-For $Name {
             $button = Find-Typed $window $Name ([System.Windows.Automation.ControlType]::Button)
             if ($button -and (Test-Shown $button) -and $button.Current.IsEnabled) { $button }
+        }
+        if ($theme -eq 'dark') {
+            $trail = Move-FocusTo $process.Id @($Name.TrimEnd('…')) -Maximum 90
+            $manifest.dark_keys.Add(@{ button = $Name; focus = @($trail) })
+            Send-Chord $process.Id 'Space'
+            return
         }
         $bounds = $control.Current.BoundingRectangle
         [ArcForgeDesktop]::ClickAt($window, ($bounds.Left + $bounds.Width / 2), ($bounds.Top + $bounds.Height / 2))
@@ -297,6 +305,9 @@ with zipfile.ZipFile(sys.argv[1]) as outer, zipfile.ZipFile(sys.argv[2]) as copy
         Save-Scene 'expanded-after-delete'
         $rect = (Find-Row $window 'Alpine lake.png').Current.BoundingRectangle
         [ArcForgeDesktop]::ClickAt($window, ($rect.Left + 108), ($rect.Top + $rect.Height / 2))
+        Test-ImageRename 'image'
+    }
+    function Test-ImageRename([string]$Prefix) {
         $null = Wait-For 'image ready for inspection' { (Test-Selected $window 'Alpine lake.png') -and (Find-NamesContaining $window 'Data verified') } 30
         foreach ($tab in 'Info','Hex','Preview') {
             $chord = if ($tab -eq 'Preview') { 'Shift+Tab' } else { 'Tab' }
@@ -308,7 +319,7 @@ with zipfile.ZipFile(sys.argv[1]) as outer, zipfile.ZipFile(sys.argv[2]) as copy
                     -not (Find-NamesContaining $window 'Loading preview') -and
                     -not (Find-NamesContaining $window 'Reading and checking preview')
             } 30
-            Save-Scene "image-$tab"
+            Save-Scene "$Prefix-$tab"
         }
         $null = Move-FocusToList $process.Id 'archive'
         Send-Chord $process.Id 'F2'
@@ -328,11 +339,11 @@ with zipfile.ZipFile(sys.argv[1]) as outer, zipfile.ZipFile(sys.argv[2]) as copy
         $null = Wait-For 'sorted renamed row' {
             -not [ArcForgeDesktop]::PopupContains($process.Id, 'Archive order') -and (Test-Selected $window 'Braies.png')
         }
-        Save-Scene 'image-sorted'
+        Save-Scene "$Prefix-sorted"
         foreach ($pair in @(@('Ctrl+Z', 'Alpine lake.png', 'undo'), @('Ctrl+Y', 'Braies.png', 'redo'))) {
             Send-Chord $process.Id $pair[0]
             $null = Wait-For "selection on $($pair[1])" { Test-Selected $window $pair[1] }
-            Save-Scene "image-$($pair[2])"
+            Save-Scene "$Prefix-$($pair[2])"
         }
         $copy = Join-Path $scene 'Braies.zip'
         Send-Chord $process.Id 'Ctrl+Shift+S'
@@ -346,9 +357,12 @@ with zipfile.ZipFile(sys.argv[1]) as outer, zipfile.ZipFile(sys.argv[2]) as copy
             [ArcForgeDesktop]::Title($window) -ceq 'Braies.zip - ArcForge' -and
                 (Find-Row $window 'Illustrations') -and -not (Find-NamesContaining $window 'pending change')
         } 60
-        if (-not (Find-Row $window 'Braies.png')) { Press-Control 'Expand Illustrations' }
+        if (-not (Find-Row $window 'Braies.png')) {
+            $null = Select-ArchiveRow $process.Id 'Illustrations'
+            Send-Chord $process.Id 'Right'
+        }
         $null = Wait-For 'renamed member in the reopened document' { (Find-Row $window 'Braies.png') -and -not (Find-Row $window 'Alpine lake.png') }
-        Save-Scene 'image-reopened'
+        Save-Scene "$Prefix-reopened"
         # Compare every decoded member with an independent ZIP reader.
         $verify = @'
 import hashlib, json, sys, zipfile
@@ -363,8 +377,14 @@ print(json.dumps(expected, ensure_ascii=True))
 '@
         $members = python -c $verify $archive $copy
         if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $archive).Hash -cne $hash) { throw 'Rename changed archive data.' }
-        $manifest.saved_members = $members | ConvertFrom-Json -AsHashtable
-        $manifest.saved_sha256 = (Get-FileHash -LiteralPath $copy).Hash
+        $savedHash = (Get-FileHash -LiteralPath $copy).Hash
+        if ($theme -eq 'dark') {
+            $manifest.keyboard_sha256 = $savedHash
+        } else {
+            if ($savedHash -cne $manifest.keyboard_sha256) { throw 'The two Save As routes produced different ZIP files.' }
+            $manifest.saved_members = $members | ConvertFrom-Json -AsHashtable
+            $manifest.saved_sha256 = $savedHash
+        }
     }
     foreach ($theme in @('dark', 'light')) {
         # The dark run writes real files. Give each run its own empty parent.
@@ -420,6 +440,21 @@ print(json.dumps(expected, ensure_ascii=True))
                 throw 'The workspace frame does not fit on the test desktop.'
             }
             Save-Scene "$theme-open"
+            # The entire dark run uses Tab, arrows, shortcuts and typed text.
+            # UI Automation only reads state and focus.
+            if ($theme -eq 'dark') {
+                $manifest.dark_keys = [Collections.Generic.List[object]]::new()
+                Send-Chord $process.Id 'Ctrl+F'
+                $null = Wait-For 'keyboard search field' {
+                    $focus = Get-Focused $process.Id
+                    $focus -and $focus.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit
+                }
+                [ArcForgeDesktop]::TypeText($process.Id, '.png')
+                $null = Wait-For 'four filtered images' {
+                    (Find-Row $window 'Pine valley.png') -and -not (Find-Row $window 'Notes.txt')
+                }
+                Save-Scene 'keys-search'
+            }
             $null = Select-ArchiveRow $process.Id 'Illustrations'
             if (-not (Find-Row $window 'Alpine lake.png')) {
                 Send-Chord $process.Id 'Right'
@@ -623,6 +658,16 @@ print(json.dumps(expected, ensure_ascii=True))
                     if ((Get-FileHash -LiteralPath $archive).Hash -cne $hash) { throw 'Input ZIP changed.' }
                     $manifest["conflicts-$attempt"] = 'verified'
                 }
+                $null = Move-FocusTo $process.Id @('Done') -Maximum 10
+                Send-Chord $process.Id 'Enter'
+                $null = Wait-For 'return to filtered images after Keep both' {
+                    [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Find-Row $window 'Alpine lake.png')
+                }
+                $null = Move-FocusToList $process.Id 'archive'
+                Send-Chord $process.Id 'Home'
+                $null = Wait-For 'first result parent' { Test-Selected $window 'Illustrations' }
+                Send-Chord $process.Id 'Down'
+                Test-ImageRename 'keys'
             }
         } catch {
             $manifest.error = $_.Exception.Message
