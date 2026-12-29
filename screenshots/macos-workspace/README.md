@@ -344,3 +344,24 @@ explains that browsing and extraction remain available. **Quick Look**
 remains in File and **Archive Folders** is absent. After dismissing the
 menu, Cancel preserved both the source and destination. Confirming
 extraction produced Documents/Readme.txt and Notes.txt.
+
+## Unpacker and protected documents
+
+The [Unpacker replay](https://github.com/stokaro/arcforge/actions/runs/52532817119/job/162530609149)
+reported the same source in the app and the test, merge `c8aa22395`
+of `ac1e89d49` into `3cdd92536`. The hosted Apple silicon Mac ran
+macOS 15.8.3 (24H241) at 1024 × 768 points and 1×. Run the
+`unpacker` scene in [the capture driver](../../scripts/capture_macos_settings_activity.swift)
+with the verified Unpacker package on a disposable Mac.
+
+| Frame | What to check |
+| --- | --- |
+| [L18](L18.png) | Dark, 1024 × 716. The native alert identifies an encrypted ZIP. It names Free, offers an optional App Store link and asks for no password. |
+| [L19](L19.png) | Light, 1024 × 716. The dialog identifies Postcards.zip as RAR, names Pro and Ultimate and keeps OK as the default. The separate KWAJ test has no referral. |
+| [L20](L20.png) | Light, 1024 × 681. The Inspector explains why the encrypted Overview.pdf cannot be previewed. The link underneath is visible at this width. |
+| [L20 in Hex](L20-hex.png) | The same window, selection and geometry after activating the link. The verified bytes start with the PDF signature. The replay extracted only Overview.pdf and compared it with the original. |
+
+The first two frames include the menu bar, title bar and modal sheet.
+The last pair includes the document title bar and toolbar. The screenshots
+use synthetic archives. The run compared all source archives before and
+after the 121 recorded steps.
