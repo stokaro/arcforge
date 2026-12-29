@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-help OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-mail|--workspace-listing|--workspace-names|--workspace-tools|--workspace-recovery|--workspace-repair|--workspace-folders OUTPUT_DIR
@@ -1186,7 +1186,8 @@ func step(_ name: String, recover: (() throws -> Void)? = nil, _ body: () throws
     entry["sheets"] = sheets().map { buttons($0) }
     steps.append(entry)
     if entry["ok"] as? Bool == false {
-        if auditTool != "--workspace-folders" && !name.hasPrefix("J21 ") && !name.hasPrefix("K05 ") {
+        if !["--workspace-folders", "--workspace-installers"].contains(auditTool)
+            && !name.hasPrefix("J21 ") && !name.hasPrefix("K05 ") {
             capture("failure-\(steps.count)", frame: display)
         }
         guard let recover else { throw Failure("Stopped at \(name)") }
@@ -2011,7 +2012,174 @@ func replaceField(_ value: String) throws {
     }
 }
 
-// J01, J12, J13, J18 and J21. Use a private portable profile throughout.
+/// Exercise the real installers against a fresh account folder and a second
+/// copy of the verified package. Never select a system-wide action.
+func checkWorkspaceInstallers() throws {
+    let manager = FileManager.default
+    let program = URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPath()
+    let root = program.deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    guard let temporary = environment["RUNNER_TEMP"], let script = environment["REPLAY_INSTALL_CHECK"],
+          let version = environment["REPLAY_INSTALL_VERSION"], !version.isEmpty,
+          root.path.hasPrefix(URL(fileURLWithPath: temporary).resolvingSymlinksInPath().path + "/"),
+          root.lastPathComponent.hasPrefix("installers."),
+          program.path == root.appendingPathComponent("Original/ArcForge.app/Contents/MacOS/arcforge").path
+    else { throw Failure("Expected an isolated package for the installer replay") }
+    let home = root.appendingPathComponent("Home")
+    let original = root.appendingPathComponent("Original/ArcForge.app")
+    let moved = root.appendingPathComponent("Moved/ArcForge.app")
+    let source = fixtures.appendingPathComponent("Field notes.zip")
+    let before = try Data(contentsOf: source)
+    let link = home.appendingPathComponent(".local/bin/afc")
+    let importer = "~/Library/Spotlight/ArcForgeSpotlight.mdimporter"
+
+    func verify(_ state: String) throws {
+        let checker = Process()
+        checker.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        checker.arguments = ["-B", script, "installers", root.path, "--state", state]
+        try checker.run()
+        checker.waitUntilExit()
+        try require(checker.terminationStatus == 0, "Installer file check failed at \(state)")
+    }
+    func checkVersion() throws {
+        // Only run the link after comparing its destination with the
+        // executable of the verified private package.
+        let result = try python("""
+        import os, subprocess, sys
+        env = dict(os.environ, HOME=sys.argv[2])
+        print(subprocess.check_output([sys.argv[1], '--version'], env=env, text=True, timeout=15).strip())
+        """, [link.path, home.path])
+        try require(result == version, "The installed afc did not report the packaged version")
+    }
+    func launch(_ bundle: URL) throws {
+        try start(source, showing: ["README.txt"], installer: (bundle, home))
+    }
+    func choose(_ command: String) throws {
+        try operation("ArcForge")
+        _ = try moveHighlight(to: command, key: Key.down, name: "Down to \(command)") {
+            menuItems(of: menuBarItem("ArcForge"))
+        }
+        try key(Key.returnKey, name: "Return (\(command))")
+    }
+    func answer(_ button: String, checking expected: [String], frame: String? = nil) throws {
+        let dialog = try awaitState("Missing installer question or unexpected message for \(button)", timeout: 15) {
+            guard let window = element(appElement, "AXFocusedWindow"), buttons(window).contains(button)
+            else { return nil as AXUIElement? }
+            let message = formText(window).joined(separator: " ")
+            return expected.allSatisfy(message.contains) ? window : nil
+        }
+        if let frame, let area = bounds(dialog) { capture(frame, frame: area) }
+        try pressFormButton(button, on: dialog) {
+            guard let next = element(appElement, "AXFocusedWindow") else { return false }
+            return !CFEqual(next, dialog)
+        }
+    }
+    func scope(_ command: String, cancel: Bool = false) throws {
+        try choose(command)
+        try answer(cancel ? "Cancel" : "Only for Me",
+                   checking: ["~/.local/bin", "/usr/local/bin", "administrator approval", "All Users…"],
+                   frame: cancel ? "K06" : nil)
+    }
+
+    try manager.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz keyboard and AppKit accessibility actions"
+    report["appearance"] = "light"
+    report["fixture"] = source.lastPathComponent
+    let install = "Install Command-Line Tool…", remove = "Remove Command-Line Tool…"
+    try verify("absent")
+    try launch(original)
+    try step("K06 cancel and then install afc for this account") {
+        try scope(install, cancel: true)
+        try verify("absent")
+        try scope(install)
+        try answer("OK", checking: ["afc is installed.", "~/.local/bin/afc", "PATH", "afc --version"])
+        try verify("installed")
+        try checkVersion()
+        return ["canceled": true, "scope": "Only for Me", "path_warning": true]
+    }
+    try step("K07 keep then repair the old link after moving the bundle") {
+        try key(Key.q, .maskCommand, name: "Command-Q before moving the application")
+        _ = try awaitState("ArcForge did not quit before the move") { application.isRunning ? nil : true }
+        try manager.moveItem(at: original, to: moved)
+        try verify("stale")
+        try launch(moved)
+        for cancel in [true, false] {
+            try scope(install)
+            try answer(cancel ? "Cancel" : "Repair Link", checking: ["~/.local/bin/afc", "missing or unusable"],
+                       frame: cancel ? "K07" : nil)
+            if cancel {
+                try verify("stale")
+            } else {
+                try answer("OK", checking: ["The command-line link was repaired.", "~/.local/bin/afc"])
+                try verify("repaired")
+                try checkVersion()
+            }
+        }
+        return ["moved": true, "cancel_kept_stale_link": true, "repaired": true]
+    }
+    try step("K08 remove the managed link and preserve a manual one") {
+        // Recreate a legacy receipt on the symlink, as in cli_tool/link/tests.rs.
+        let tool = moved.appendingPathComponent("Contents/MacOS/afc")
+        _ = try python("""
+        import os, subprocess, sys
+        os.symlink(sys.argv[1], sys.argv[2])
+        receipt = subprocess.check_output(['/usr/bin/stat', '-f', '%i:%B', sys.argv[2]], text=True).strip()
+        subprocess.run(['/usr/bin/xattr', '-s', '-w', 'com.stokaro.arcforge.cli-link',
+                        receipt, sys.argv[2]], check=True)
+        """, [tool.path, home.appendingPathComponent(".local/bin/arcforge-cli").path])
+        try verify("legacy")
+        try scope(remove)
+        try answer("Cancel", checking: ["Remove this command-line link?", "~/.local/bin/afc"], frame: "K08")
+        try verify("legacy")
+        try scope(remove)
+        try answer("Remove", checking: ["Remove this command-line link?", "~/.local/bin/afc"])
+        try answer("OK", checking: ["The command-line link was removed.", "The arcforge-cli link of an earlier version"])
+        try verify("removed")
+        _ = try python("import os,sys; os.symlink('another-command', sys.argv[1])", [link.path])
+        for action in [install, remove] {
+            try scope(action)
+            try answer("OK", checking: ["Another afc is already there.", tool.path])
+            try verify("conflict")
+        }
+        _ = try python("import os,sys; p=sys.argv[1]; assert os.readlink(p)=='another-command'; os.unlink(p)", [link.path])
+        try verify("removed")
+        return ["cancel_kept_link": true, "managed_removed": true, "legacy_removed": true, "manual_untouched": true]
+    }
+    try step("K09 install the packaged importer in the private home") {
+        for cancel in [true, false] {
+            try choose("Install Spotlight Importer…")
+            try answer(cancel ? "Cancel" : "Install", checking: [importer, "your account only", "password", "ZIP and TAR"],
+                       frame: cancel ? "K09" : nil)
+            if cancel {
+                try verify("removed")
+            } else {
+                try answer("OK", checking: ["The Spotlight importer is installed.", "background"])
+                try verify("importer")
+            }
+        }
+        return ["canceled": true, "bundle_matches": true]
+    }
+    try step("K10 cancel and then remove only the installed importer") {
+        for cancel in [true, false] {
+            try choose("Remove Spotlight Importer…")
+            try answer(cancel ? "Cancel" : "Remove", checking: [importer, "Search results may still include"],
+                       frame: cancel ? "K10" : nil)
+            if cancel {
+                try verify("importer")
+            } else {
+                try answer("OK", checking: ["The Spotlight importer was removed.", "can still find files"])
+                try verify("removed")
+            }
+        }
+        return ["cancel_kept_importer": true, "removed": true, "shell_profiles_intact": true, "sibling_intact": true]
+    }
+    let after = try Data(contentsOf: source)
+    _ = try awaitState("Installers did not return to the archive") { archiveHasKeyboard() ? true : nil }
+    try require(before == after, "Installers changed the archive")
+    report["untouched"] = true
+}
+
 func checkWorkspaceHelp() throws {
     let source = try startFieldNotes(range: false)
     let before = try Data(contentsOf: source)
@@ -2140,7 +2308,7 @@ func checkWorkspaceHelp() throws {
     report["untouched"] = true
 }
 
-
+// J01, J12, J13, J18 and J21. Use a private portable profile throughout.
 func checkWorkspaceSettings() throws {
     let source = try startFieldNotes(range: false)
     let before = try Data(contentsOf: source)
@@ -4261,13 +4429,15 @@ func checkWorkspace(_ appearance: String) throws {
     report["untouched"] = true
 }
 
-if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help",
+if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
     "--workspace-names", "--workspace-tools", "--workspace-recovery", "--workspace-repair", "--workspace-folders"].contains(auditTool) {
     do {
         if auditTool == "--workspace-recovery" {
             try checkWorkspaceRecovery()
+        } else if auditTool == "--workspace-installers" {
+            try checkWorkspaceInstallers()
         } else if auditTool == "--workspace-help" {
             try checkWorkspaceHelp()
         } else if auditTool == "--workspace-settings" {
@@ -4313,7 +4483,8 @@ if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace
                     text($0, "AXSelected") == "true" || label($0) == "Alpine lake.png"
                 }.prefix(10).map { describe($0) }
             }
-            if auditTool != "--workspace-folders" && !stage.hasPrefix("J21 ") && !stage.hasPrefix("K05 ") { capture("workspace-failure") }
+            if !["--workspace-folders", "--workspace-installers"].contains(auditTool)
+            && !stage.hasPrefix("J21 ") && !stage.hasPrefix("K05 ") { capture("workspace-failure") }
         }
     }
     if application.isRunning {
@@ -4988,7 +5159,8 @@ func defaults(_ arguments: [String]) -> (Int32, String) {
 }
 
 /// Start ArcForge anew with an archive and wait until it has the keyboard.
-func start(_ archive: URL, showing names: [String], recovery: Bool = false) throws {
+func start(_ archive: URL, showing names: [String], recovery: Bool = false,
+           installer: (bundle: URL, home: URL)? = nil) throws {
     if application.isRunning {
         application.terminate()
         application.waitUntilExit()
@@ -5000,6 +5172,12 @@ func start(_ archive: URL, showing names: [String], recovery: Bool = false) thro
         "ARCFORGE_PORTABLE_HOME": preferences.path, "ARCFORGE_TRACE_PREVIEW_FRAMES": "1",
         "ARCFORGE_TRACE_WORKSPACE_KEYS": "1",
     ]) { _, new in new }
+    if let installer {
+        application.executableURL = installer.bundle.appendingPathComponent("Contents/MacOS/arcforge")
+        application.environment?["HOME"] = installer.home.path
+        application.environment?["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
+        try require(application.environment?["HOME"] == installer.home.path, "Missing private installer home")
+    }
     application.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
     try application.run()
     appElement = AXUIElementCreateApplication(application.processIdentifier)

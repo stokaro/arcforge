@@ -753,6 +753,17 @@ and an unchanged tree. Removal checks the copy shown for confirmation again
 before deleting it. Keep live installation, repair and removal on a disposable
 Mac separate from these file tests.
 
+On a GitHub-hosted Mac, `--workspace-installers` uses a verified copy of the
+direct package, a private home and a PATH without the user bin folder. For
+K06–K08, cancel and confirm installation, quit and move that copy, repair the
+stale link and remove it alongside a managed legacy link. Compare the link target before invoking
+`afc --version`. Reject replacement of an unrelated link or changes to shell
+startup files. For K09–K10, cancel and confirm both operations and compare the
+installed importer with the package before removal. An unrelated file must
+survive. Run this group last because the app requests real background indexing
+on the disposable Mac. The checks cover files in the private home. Administrator
+approval, registration and actual search results need separate checks.
+
 | States | At baseline | What to check | Related checks | Earlier evidence |
 | --- | --- | --- | --- | --- |
 | [K01](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/K.md#k01 "Help menu and support") [K02](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/K.md#k02 "Copy diagnostics locally") [K03](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/K.md#k03 "Desktop setup report") [K04](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/K.md#k04 "About ArcForge") [K05](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/K.md#k05 "Find a command in Help") | Existing | Help, local diagnostics and setup | [help](../../crates/ui-egui/src/tests/help.rs) | [desktop help](../../screenshots/desktop-help/) |

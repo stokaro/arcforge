@@ -592,6 +592,82 @@ def check_mail(root):
             raise ValueError("The omission must identify image2.png and its checksum error")
 
 
+def prepare_installer_home(root):
+    home = root / "Home"
+    home.mkdir()
+    folder = home / ".local/bin"
+    folder.mkdir(parents=True)
+    (folder / "other-tool").symlink_to("another-command")
+    spotlight = home / "Library/Spotlight"
+    spotlight.mkdir(parents=True)
+    (spotlight / "unrelated.txt").write_bytes(b"keep this file\n")
+    for name in (".zshrc", ".bash_profile", ".profile"):
+        (home / name).write_bytes(b"# keep this shell profile\n")
+
+
+def check_installers(root, state):
+    """Check disk state independently of the button and status text."""
+    if state not in {"absent", "installed", "stale", "repaired", "legacy", "removed", "importer", "conflict"}:
+        raise ValueError(f"Unknown installer state {state}")
+    home = root / "Home"
+    folder = home / ".local/bin"
+    original = root / "Original/ArcForge.app"
+    moved = root / "Moved/ArcForge.app"
+    bundle = original if state in {"absent", "installed"} else moved
+    tool = Path("Contents/MacOS/afc")
+    if not (bundle / tool).is_file() or not os.access(bundle / tool, os.X_OK):
+        raise ValueError("The bundled tool is missing or not executable")
+    for name in (".zshrc", ".bash_profile", ".profile"):
+        if (home / name).read_bytes() != b"# keep this shell profile\n":
+            raise ValueError("A shell startup file changed")
+    if os.readlink(folder / "other-tool") != "another-command":
+        raise ValueError("An unrelated link changed")
+    legacy = folder / "arcforge-cli"
+    if state == "legacy":
+        if not legacy.is_symlink() or Path(os.readlink(legacy)) != moved / tool:
+            raise ValueError("The managed legacy link changed")
+    elif os.path.lexists(legacy):
+        raise ValueError("An unexpected legacy link remains")
+    link = folder / "afc"
+    if state in {"installed", "repaired", "legacy", "stale"}:
+        expected = moved if state in {"repaired", "legacy"} else original
+        if not link.is_symlink() or Path(os.readlink(link)) != expected / tool:
+            raise ValueError("The link points to the wrong bundle")
+        if link.exists() == (state == "stale"):
+            raise ValueError("The link did not follow the expected move and repair sequence")
+    elif state == "conflict":
+        if not link.is_symlink() or os.readlink(link) != "another-command":
+            raise ValueError("ArcForge replaced a manual link")
+    elif os.path.lexists(link):
+        raise ValueError("An unexpected afc link remains")
+
+    name = "ArcForgeSpotlight.mdimporter"
+    installed = home / "Library/Spotlight" / name
+    sentinel = installed.parent / "unrelated.txt"
+    if sentinel.is_symlink() or not sentinel.is_file() or sentinel.read_bytes() != b"keep this file\n":
+        raise ValueError("An unrelated file in the Spotlight folder changed")
+    if state != "importer":
+        if os.path.lexists(installed):
+            raise ValueError("An unexpected importer remains")
+        return
+
+    def snapshot(directory):
+        if directory.is_symlink() or not directory.is_dir():
+            raise ValueError("Expected a real importer directory")
+        files = {}
+        for path in directory.rglob("*"):
+            if path.is_symlink() or not (path.is_dir() or path.is_file()):
+                raise ValueError("Unexpected item in importer")
+            files[path.relative_to(directory)] = (
+                path.stat().st_mode & 0o111, None if path.is_dir() else path.read_bytes()
+            )
+        return files
+
+    source = snapshot(bundle / "Contents/PlugIns" / name)
+    if not source or source != snapshot(installed):
+        raise ValueError("The installed importer differs from the direct package")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("step", choices=(
@@ -599,10 +675,13 @@ def main():
         "prepare-move", "moved", "nested", "prepare-mail", "mail", "prepare-listing", "listing",
         "prepare-names", "names", "prepare-tools", "tools", "prepare-damage",
         "prepare-repair", "repaired",
-        "prepare-folders", "folders",
+        "prepare-folders", "folders", "prepare-installers", "installers",
     ))
     parser.add_argument("root", type=Path)
+    parser.add_argument("--state")
     args = parser.parse_args()
+    if (args.step == "installers") != (args.state is not None):
+        parser.error("--state is required only for the installers check")
     if args.step == "prepare":
         prepare(args.root)
     elif args.step == "documents":
@@ -610,6 +689,10 @@ def main():
     elif args.step == "saved":
         check_save(args.root)
         check_damage(args.root)
+    elif args.step == "prepare-installers":
+        prepare_installer_home(args.root)
+    elif args.step == "installers":
+        check_installers(args.root, args.state)
     elif args.step == "prepare-folders":
         prepare_folders(args.root)
     elif args.step == "folders":

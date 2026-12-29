@@ -14,6 +14,91 @@ from zipfile import BadZipFile, ZIP_STORED, ZipFile
 import macos_workspace as workspace
 
 
+class InstallerTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+
+    def test_installer_replay_checks_each_link_and_the_installed_bundle(self):
+        root = self.root / "installers"
+        current = root / "Original/ArcForge.app"
+        moved = root / "Moved/ArcForge.app"
+        executable = Path("Contents/MacOS/afc")
+        (current / executable).parent.mkdir(parents=True)
+        (current / executable).write_bytes(b"tool")
+        (current / executable).chmod(0o755)
+        name = "ArcForgeSpotlight.mdimporter"
+        source = current / "Contents/PlugIns" / name
+        source.mkdir(parents=True)
+        (source / "manifest").write_bytes(b"info")
+        (root / "Moved").mkdir()
+        workspace.prepare_installer_home(root)
+        home = root / "Home"
+        link = home / ".local/bin/afc"
+        installed = home / "Library/Spotlight" / name
+
+        def check(state):
+            workspace.check_installers(root, state)
+
+        check("absent")
+        with self.assertRaises(FileExistsError):
+            workspace.prepare_installer_home(root)
+        with self.assertRaises(ValueError):
+            check("installed")
+        link.symlink_to(current / executable)
+        check("installed")
+        with self.assertRaises(ValueError):
+            check("absent")
+        current.rename(moved)
+        check("stale")
+        with self.assertRaises(ValueError):
+            check("repaired")
+        link.unlink()
+        with self.assertRaises(ValueError):
+            check("stale")
+        link.symlink_to(moved / executable)
+        check("repaired")
+        legacy = link.with_name("arcforge-cli")
+        legacy.symlink_to(moved / executable)
+        with self.assertRaises(ValueError):
+            check("repaired")
+        check("legacy")
+        legacy.unlink()
+        with self.assertRaises(ValueError):
+            check("legacy")
+        link.unlink()
+        check("removed")
+        sentinel = installed.parent / "unrelated.txt"
+        sentinel.write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            check("removed")
+        sentinel.write_bytes(b"keep this file\n")
+        installed.mkdir()
+        (installed / "manifest").write_bytes(b"info")
+        check("importer")
+        (installed / "manifest").chmod(0o755)
+        with self.assertRaises(ValueError):
+            check("importer")
+        (installed / "manifest").chmod(0o644)
+        with self.assertRaises(ValueError):
+            check("removed")
+        (installed / "manifest").write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            check("importer")
+        (installed / "manifest").unlink()
+        installed.rmdir()
+        installed.symlink_to(moved / "Contents/PlugIns" / name)
+        with self.assertRaises(ValueError):
+            check("importer")
+        installed.unlink()
+        link.symlink_to("another-command")
+        check("conflict")
+        (home / ".zshrc").write_bytes(b"updated")
+        with self.assertRaises(ValueError):
+            check("conflict")
+
+
 class WorkspaceTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()

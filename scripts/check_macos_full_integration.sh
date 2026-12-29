@@ -318,6 +318,37 @@ check_tools() (
   python3 -B scripts/macos_workspace.py tools "$REPLAY_FIXTURES"
 )
 
+check_installers() (
+  set -e
+  local run="$output/workspace-installers" root
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  root=$(mktemp -d "$work/installers.XXXXXX")
+  mkdir "$root/Original" "$root/Moved"
+  ditto "$app" "$root/Original/ArcForge.app"
+  codesign --verify --deep --strict "$root/Original/ArcForge.app"
+  python3 -B scripts/macos_workspace.py prepare-installers "$root"
+  local version
+  version=$("$cli" --version)
+  REPLAY_SOURCE="$PACKAGE_COMMIT" REPLAY_INSTALL_VERSION="$version" REPLAY_INSTALL_CHECK="$PWD/scripts/macos_workspace.py" \
+    "$work/keyboard" "$root/Original/ArcForge.app/Contents/MacOS/arcforge" --workspace-installers "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and [.steps[].detail] == [
+      {"canceled":true, "scope":"Only for Me", "path_warning":true},
+      {"moved":true, "cancel_kept_stale_link":true, "repaired":true},
+      {"cancel_kept_link":true, "managed_removed":true, "legacy_removed":true, "manual_untouched":true},
+      {"canceled":true, "bundle_matches":true},
+      {"cancel_kept_importer":true, "removed":true, "shell_profiles_intact":true, "sibling_intact":true}
+    ]
+    and (["K06", "K07", "K08", "K09", "K10"] - .frames == [])
+  ' "$run/replay.json"
+  python3 -B scripts/macos_workspace.py installers "$root" --state removed
+  codesign --verify --deep --strict "$root/Moved/ArcForge.app"
+  python3 -B scripts/macos_workspace.py before "$REPLAY_FIXTURES"
+)
+
 check_help() (
   set -e
   local run="$output/workspace-help"
@@ -525,5 +556,8 @@ check_mail
 check_result "$?" "Export Outlook messages with an unreadable picture"
 check_opening
 check_result "$?" "Canceling a protected open and scanning an incomplete ZIP"
+# Run last because the system can keep indexing after the importer is gone.
+check_installers
+check_result "$?" "Install, move, repair and remove the private command link and verify Spotlight"
 set -e
 exit "$failed"
