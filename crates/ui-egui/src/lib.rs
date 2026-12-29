@@ -4957,6 +4957,18 @@ impl ArchiveWorkspace {
                 self.created_folder = created;
                 self.select_copies(copies);
                 self.keep_visible_selection();
+                // A rename can move the selected row in the sort order and the
+                // first pending change takes a row of height from the list.
+                // A click that ended the editor is about to select another row.
+                if self.windows_workspace && renamed.is_some() && self.select_after_rename.is_none()
+                {
+                    self.reveal_keyboard_row = self.document.as_ref().and_then(|document| {
+                        let key = self.active_row_key()?;
+                        self.rows
+                            .iter()
+                            .position(|row| row_is(document, *row, &key))
+                    });
+                }
                 // Direct Mode saves the change once its new name, if any,
                 // is typed (#102).
                 self.direct_save_due = self.direct_mode && !revalidating;
@@ -11628,11 +11640,8 @@ impl ArchiveWorkspace {
                             egui::ScrollArea::vertical(),
                             "contents_rows",
                         );
-                        if let Some(index) = self
-                            .inline_rename
-                            .as_mut()
-                            .and_then(|rename| rename.reveal.take())
-                            .or_else(|| self.reveal_keyboard_row.take())
+                        let reveal = self.spatial_reveal_index();
+                        if let Some(index) = reveal
                             && !self.visible_rows.contains(&index)
                         {
                             scrolling = scrolling.vertical_scroll_offset(
@@ -11649,6 +11658,7 @@ impl ArchiveWorkspace {
                                     ui.max_rect().top() - range.start as f32 * row_height;
                                 self.track_marquee_lane(
                                     ui,
+                                    reveal,
                                     marquee::Lane::new(
                                         ui,
                                         marquee_id,

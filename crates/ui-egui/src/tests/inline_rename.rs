@@ -695,3 +695,44 @@ fn a_click_inside_the_renamed_folder_selects_it_under_the_new_name() {
     assert!(workspace.error.is_none(), "{:?}", workspace.error);
     assert_eq!(selected_folder(&workspace), Some("Guides/Images/"));
 }
+
+#[test]
+fn windows_first_pending_rename_keeps_the_last_row_above_the_change_bar() {
+    let fixture = Fixture::new(b"unused.txt");
+    let names: Vec<_> = (0..64).map(|i| format!("Note-{i:02}.txt")).collect();
+    let entries: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_bytes(), &b"x"[..]))
+        .collect();
+    fs::write(&fixture.path, stored_zip_entries(&entries)).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.show_inspector = false;
+    let size = egui::vec2(1180.0, 640.0);
+    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let last = workspace.rows.len() - 1;
+    workspace.select_row(last, egui::Modifiers::NONE);
+    workspace.reveal_keyboard_row = Some(last);
+    for frame in 1..5 {
+        native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+    }
+    let before = native_workspace_frame(&context, &mut workspace, size, 5, vec![]);
+    let list = workspace.list_rect.unwrap();
+    let original = name_in_the_list(&before, "Note-63.txt");
+    assert!(list.contains_rect(original), "{list:?}, {original:?}");
+    workspace.begin_inline_rename(&context);
+    native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+    workspace.inline_rename.as_mut().unwrap().text = "Trip.txt".into();
+    workspace.finish_inline_rename(&context, true);
+    finish_job(&mut workspace);
+    for frame in 7..11 {
+        native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+    }
+    let after = native_workspace_frame(&context, &mut workspace, size, 11, vec![]);
+    let smaller = workspace.list_rect.unwrap();
+    assert!(smaller.height() < list.height());
+    assert_eq!(workspace.selected, Some(63));
+    let renamed = name_in_the_list(&after, "Trip.txt");
+    assert!(smaller.contains_rect(renamed), "{smaller:?}, {renamed:?}");
+}

@@ -145,6 +145,7 @@ impl ArchiveWorkspace {
                                     |ui, range| {
                                         self.track_marquee_lane(
                                             ui,
+                                            reveal,
                                             super::marquee::Lane::new(
                                                 ui,
                                                 previous_rows,
@@ -226,7 +227,9 @@ impl ArchiveWorkspace {
         let scroll =
             self.contents_scroll_area(ui, egui::ScrollArea::vertical(), "archive_icon_grid");
         let reveal = self.spatial_reveal_index();
-        let scroll = if let Some(index) = reveal {
+        let scroll = if let Some(index) = reveal
+            && (!self.windows_workspace || !self.visible_rows.contains(&index))
+        {
             scroll.vertical_scroll_offset(
                 (index / columns).saturating_sub(1) as f32 * ICON_CELL_HEIGHT,
             )
@@ -246,6 +249,7 @@ impl ArchiveWorkspace {
             let cell_width = width / columns as f32;
             self.track_marquee_lane(
                 ui,
+                reveal,
                 super::marquee::Lane::new(
                     ui,
                     marquee_id,
@@ -299,7 +303,7 @@ impl ArchiveWorkspace {
         );
     }
 
-    fn spatial_reveal_index(&mut self) -> Option<usize> {
+    pub(super) fn spatial_reveal_index(&mut self) -> Option<usize> {
         self.inline_rename
             .as_mut()
             .and_then(|rename| rename.reveal.take())
