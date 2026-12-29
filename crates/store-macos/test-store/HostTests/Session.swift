@@ -155,8 +155,10 @@ final class Session: XCTestCase {
                     NSLocalizedDescriptionKey: "The test store did not decline \(words[1]) (\(observed))"
                 ])
             }
-        case "confirm-purchase":
-            session.disableDialogs = false
+        case "cancel-purchase":
+            // Configure the test store before the new client connects.
+            // Hosted Macs cannot present a real account confirmation.
+            try await session.setSimulatedError(.generic(.userCancelled), forAPI: .purchase)
         case "network":
             let error: StoreKitError? = words[1] == "off" ? .networkError(URLError(.notConnectedToInternet)) : nil
             try await session.setSimulatedError(error.map { .generic($0) }, forAPI: .loadProducts)
