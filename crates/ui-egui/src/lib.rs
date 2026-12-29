@@ -7505,8 +7505,13 @@ impl ArchiveWorkspace {
     }
 
     fn workspace_idle(&self) -> bool {
+        let replacing = self.document.is_some()
+            && self
+                .opening_document
+                .as_ref()
+                .is_some_and(|(ticket, _)| self.current == Some(*ticket));
         !self.file_job_active()
-            && !(self.document.is_some() && self.opening_document.as_ref().is_some_and(|(ticket, _)| self.current == Some(*ticket)))
+            && !replacing
             && !self.modal_archive_alert_pending()
             && !self.edit_pending
             // A transition's save or Save panel is busy on its own account.

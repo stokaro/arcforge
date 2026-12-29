@@ -3821,7 +3821,7 @@ fn windows_output_filters_never_widen_a_zero_match_or_reuse_cancelled_placement(
 }
 
 #[test]
-fn windows_replacement_of_the_empty_folder_policy_invalidates_a_skip_only_plan() {
+fn windows_skipping_the_only_empty_folder_disables_extraction_until_restored() {
     let fixture = archive(&[(b"Exports/", b""), (b"unrelated.txt", b"elsewhere")]);
     let parent = folder(&fixture);
     let context = egui::Context::default();

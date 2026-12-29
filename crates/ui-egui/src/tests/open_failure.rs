@@ -2611,3 +2611,56 @@ fn windows_replacement_commits_only_the_latest_successful_open() {
     assert!(workspace.selected.is_none());
     assert_eq!(workspace.selection_count(), 0);
 }
+
+#[test]
+fn windows_unreadable_archive_offers_retry_choose_and_path_specific_removal() {
+    let context = egui::Context::default();
+    let original = Fixture::new(b"Keep.txt");
+    let mut workspace = opened_workspace(&original, &context);
+    workspace.windows_workspace = true;
+    workspace.set_desktop(Arc::new(Shown::default()));
+    let missing = original.directory.join("South").join("fixture.zip");
+    workspace.recent_archives.push(missing.clone());
+    select_entry(&mut workspace, "Keep.txt");
+    for label in ["Remove from recents", "Choose file…", "Retry"] {
+        workspace.open(missing.clone(), &context);
+        finish_job(&mut workspace);
+        let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+            panic!("missing diagnostic");
+        };
+        let actions = workspace.failure_actions(&failed);
+        assert_eq!(
+            actions
+                .iter()
+                .any(|action| action.label() == "Remove from recents"),
+            label == "Remove from recents"
+        );
+        let action = actions
+            .into_iter()
+            .find(|action| action.label() == label)
+            .expect("recovery action");
+        if label == "Retry" {
+            fs::create_dir(missing.parent().unwrap()).unwrap();
+            fs::write(&missing, stored_zip(b"Restored.txt", b"now readable")).unwrap();
+        }
+        workspace.answer_open_failure(&failed, Some(action), &context);
+        if label == "Retry" {
+            finish_job(&mut workspace);
+            assert_eq!(
+                workspace.document.as_ref().unwrap().snapshot.path(),
+                missing
+            );
+            assert!(workspace.selected.is_none());
+        } else {
+            assert!(workspace.selected.is_some());
+            assert!(workspace.recent_archives.contains(&original.path));
+            assert!(!workspace.recent_archives.contains(&missing));
+            if label == "Choose file…" {
+                assert!(matches!(
+                    workspace.native_picker_request.take(),
+                    Some(NativePickerPurpose::OpenArchive)
+                ));
+            }
+        }
+    }
+}

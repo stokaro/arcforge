@@ -93,12 +93,55 @@ function Test-Recent {
         Shot "$mode-recent"
         Press 'Enter'
         Close-Failure
+        $report.stage = 'same recent entry after Escape'
+        Click-Control $window 'Recent archives…'
+        $null = Wait-For 'both recents still available' { [ArcForgeDesktop]::PopupContains($app.Id, $item) }
+        Move-MenuTo $app.Id $item
+        Press 'Enter'
+        $prompt = Owned-Prompt 'recovery options'
+        $null = Wait-For 'recovery choices' {
+            (Find-Named $prompt 'Retry') -and (Find-Named $prompt 'Remove from recents') -and
+                (Find-Named $prompt 'Choose file…')
+        } 10
+        if ($mode -eq 'missing') {
+            $report.stage = 'forget only South'
+            Click-Control $prompt 'Remove from recents'
+            $null = Wait-For 'the previous selection' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Test-Selected $window 'Keep.txt') }
+            Click-Control $window 'Recent archives…'
+            $null = Wait-For 'only the other path remains, with a unique basename' {
+                [ArcForgeDesktop]::PopupContains($app.Id, 'Field notes.zip') -and
+                    -not [ArcForgeDesktop]::PopupContains($app.Id, $item)
+            }
+            Shot 'missing-removed'
+            Move-MenuTo $app.Id 'Field notes.zip'
+            Press 'Enter'
+            $null = Wait-For 'open North after removing South' { Find-Row $window 'North.txt' }
+            Shot 'missing-north'
+        } else {
+            $report.stage = 'another file picker'
+            Click-Control $prompt 'Choose file…'
+            $null = Wait-For 'native Open from the diagnostic' {
+                $f = [ArcForgeDesktop]::GetForegroundWindow()
+                [ArcForgeDesktop]::Owner($f) -eq $window -and [ArcForgeDesktop]::Title($f) -eq 'Open archive'
+            }
+            Shot 'locked-picker'
+            Press 'Escape'
+            $null = Wait-For 'selection after picker cancel' {
+                [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Test-Selected $window 'Keep.txt')
+            }
+            Click-Control $window 'Recent archives…'
+            $null = Wait-For 'the unavailable path' { [ArcForgeDesktop]::PopupContains($app.Id, $item) }
+            Move-MenuTo $app.Id $item
+            Press 'Enter'
+            $prompt = Owned-Prompt 'retry'
+            $null = Wait-For 'retry action' { Find-Named $prompt 'Retry' }
+        }
     } finally {
         if ($mode -eq 'locked') { $lock.Dispose() }
         else { [IO.File]::Move($south+'.moved',$south) }
     }
     $report.stage = 'retry restored path'
-    Open-Path $south
+    if ($mode -eq 'locked') { Click-Control $prompt 'Retry' } else { Open-Path $south }
     $null = Wait-For 'correct re-opened path after restoration' { Find-Row $window 'South.txt' }
     Shot "$mode-restored"
 }
