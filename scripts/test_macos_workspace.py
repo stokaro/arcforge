@@ -8,6 +8,7 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 from zipfile import BadZipFile, ZIP_STORED, ZipFile
 
 import macos_workspace as workspace
@@ -19,6 +20,44 @@ class WorkspaceTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name) / "run"
         workspace.prepare(self.root)
+
+    def test_conversion_and_cleanup_validate_different_record_sets(self):
+        workspace.prepare_tools(self.root)
+        source = self.root / "Workshop.zip"
+        with ZipFile(source) as archive:
+            expected = {item.filename: (archive.read(item), item.comment) for item in archive.infolist()}
+        self.assertEqual(len(expected), 8)
+        self.assertEqual(sum(bool(comment) for _, comment in expected.values()), 2)
+
+        def cleaned(drop="._Notes.txt", erase=False):
+            with ZipFile(self.root / "Portable.zip", "w") as archive:
+                for name, (payload, comment) in expected.items():
+                    if name != drop:
+                        info = workspace.entry(name, ZIP_STORED)
+                        info.comment = b"" if erase else comment
+                        archive.writestr(info, payload)
+
+        def reader(args):
+            return "\n".join(expected).encode() if args[1] == "-tf" else expected[args[-1]][0]
+
+        (self.root / "Workshop converted.7z").write_bytes(b"7z\xbc\xaf\x27\x1c")
+        cleaned()
+        with patch.object(workspace.subprocess, "check_output", side_effect=reader):
+            workspace.check_tools(self.root)
+        for reply in [b"Notes.txt\n", b"\n".join(name.encode() for name in expected)]:
+            with patch.object(workspace.subprocess, "check_output", return_value=reply):
+                with self.assertRaises(ValueError):
+                    workspace.check_tools(self.root)
+        for drop in ["._Loose.txt", "._Large.bin", "._README.md", ".DS_Store", "none"]:
+            cleaned(drop)
+            with self.assertRaises(ValueError):
+                workspace.check_cleaned(self.root, expected)
+        cleaned(erase=True)
+        with self.assertRaises(ValueError):
+            workspace.check_cleaned(self.root, expected)
+        source.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "original ZIP"):
+            workspace.check_tools(self.root)
 
     def test_listing_uses_the_exported_id_order_and_staged_scope(self):
         workspace.prepare_listing(self.root)

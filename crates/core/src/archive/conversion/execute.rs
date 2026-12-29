@@ -75,6 +75,18 @@ pub fn convert_archive(
     target.convert(snapshot, options, limits, cancel, progress)
 }
 
+/// A checked conversion may discover an unreadable link target only when
+/// decoding its payload. A revised plan has not created a destination.
+#[cfg(target_os = "macos")]
+#[derive(Debug)]
+pub enum ConversionOutcome {
+    Written(Box<ConversionReport>),
+    Revised(Box<ConversionReview>),
+}
+
+#[cfg(not(target_os = "macos"))]
+type ConversionOutcome = ConversionReport;
+
 impl ReviewedConversionTarget {
     /// Write to the destination examined before confirmation.
     pub fn convert(
@@ -85,8 +97,47 @@ impl ReviewedConversionTarget {
         cancel: &CancellationToken,
         progress: &mut dyn FnMut(ConversionProgress),
     ) -> Result<ConversionReport, ArchiveError> {
-        convert_to_target(snapshot, &self.0, options, limits, cancel, progress)
-            .map_err(|error| snapshot.or_changed(error))
+        let report = convert_to_target(
+            snapshot,
+            &self.0,
+            options,
+            limits,
+            cancel,
+            progress,
+            #[cfg(target_os = "macos")]
+            None,
+        )
+        .map_err(|error| snapshot.or_changed(error))?;
+        #[cfg(target_os = "macos")]
+        let report = match report {
+            ConversionOutcome::Written(report) => *report,
+            ConversionOutcome::Revised(_) => return Err(ArchiveError::SourceChanged),
+        };
+        Ok(report)
+    }
+
+    /// Require exactly the reviewed omissions, including paths and reasons.
+    /// The caller can present a revised plan and retry with the same target.
+    #[cfg(target_os = "macos")]
+    pub fn convert_reviewed(
+        &self,
+        snapshot: &ArchiveSnapshot,
+        options: ConversionOptions,
+        limits: &ExtractionLimits,
+        cancel: &CancellationToken,
+        progress: &mut dyn FnMut(ConversionProgress),
+        omissions: &[LeftOut],
+    ) -> Result<ConversionOutcome, ArchiveError> {
+        convert_to_target(
+            snapshot,
+            &self.0,
+            options,
+            limits,
+            cancel,
+            progress,
+            Some(omissions),
+        )
+        .map_err(|error| snapshot.or_changed(error))
     }
 }
 
@@ -97,7 +148,8 @@ fn convert_to_target(
     limits: &ExtractionLimits,
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(ConversionProgress),
-) -> Result<ConversionReport, ArchiveError> {
+    #[cfg(target_os = "macos")] approved: Option<&[LeftOut]>,
+) -> Result<ConversionOutcome, ArchiveError> {
     crate::archive::capabilities::require_creating()?;
     let started = Instant::now();
     cancel.check()?;
@@ -255,11 +307,54 @@ fn convert_to_target(
             .items
             .push(Item::Ready(planned.path.clone(), input, None));
     }
+    #[cfg(target_os = "macos")]
+    let known = review.left_out.len();
     let staged = staged.finish(
         options.format.stores_links(),
         limits.max_path_bytes,
         &mut review.left_out,
     );
+    #[cfg(target_os = "macos")]
+    if let Some(approved) = approved {
+        if review.left_out.len() > known {
+            // Staging keeps the order of the unique planned output paths.
+            // Do not call an omitted link a kept file in the next review.
+            let mut retained = staged.iter().peekable();
+            review
+                .entries
+                .retain(|entry| retained.next_if(|item| item.0 == entry.path).is_some());
+            if retained.next().is_some() {
+                return Err(ArchiveError::SourceChanged);
+            }
+            review.total_bytes = None;
+            for effect in &mut review.effects {
+                if effect.feature == ConversionFeature::Links {
+                    effect.action = super::MetadataAction::Transform;
+                    effect.description = "Keep supported links. Omit the listed links whose targets could not be stored.";
+                }
+            }
+        }
+        if review.left_out != approved {
+            source.finish()?;
+            snapshot.check_backing()?;
+            cancel.check()?;
+            remaining(&limits.stream, started)?;
+            // A new decision covers the entire plan, including comments and
+            // encryption already accepted in the superseded one.
+            review.blocked_by = review
+                .effects
+                .iter()
+                .filter_map(|effect| {
+                    matches!(
+                        effect.feature,
+                        ConversionFeature::Comments | ConversionFeature::Encryption
+                    )
+                    .then_some(effect.feature)
+                })
+                .collect();
+            return Ok(ConversionOutcome::Revised(Box::new(review)));
+        }
+    }
 
     // Finish a bounded read before the writer draws from its remaining
     // budget. The final recheck then gets only what the writer did not use.
@@ -322,12 +417,15 @@ fn convert_to_target(
         },
         &mut guard,
     )?;
-    Ok(ConversionReport {
+    let report = ConversionReport {
         review,
         link_warnings: inputs.preview().warnings(),
         read: read.expect("creation checked the source before publishing"),
         written: created.report,
-    })
+    };
+    #[cfg(target_os = "macos")]
+    let report = ConversionOutcome::Written(Box::new(report));
+    Ok(report)
 }
 
 /// Whether the conversion decodes the data of this entry.

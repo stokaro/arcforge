@@ -345,6 +345,27 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
             })
         })
     }));
+    #[cfg(target_os = "macos")]
+    workspace.set_native_conversion_review(Box::new(|alert, parent, approvals| {
+        use arcforge_platform_macos::review_inputs;
+        use arcforge_ui_egui::{NativeAlertAnswer, answer_from_callback};
+        answer_from_callback(|answer| {
+            let window = parent.window.ok_or("the archive window is unavailable")?;
+            let actions = alert_labels(&alert);
+            let mut review = mac_input_review(&alert, &actions);
+            let mut entries = alert.detail.clone();
+            if let Some(more) = &alert.details {
+                entries.push_str("\n\n");
+                entries.push_str(more);
+            }
+            review.summary = "Review the new archive. The original stays unchanged.";
+            review.entries = &entries;
+            review.approvals = approvals;
+            review_inputs(window, review, move |index| {
+                answer(index.map_or(NativeAlertAnswer::Cancel, NativeAlertAnswer::Action))
+            })
+        })
+    }));
     // An AppKit sheet with secure text fields, attached to the window.
     #[cfg(target_os = "macos")]
     workspace.set_native_password_prompt(Box::new(|request, parent| {
@@ -3098,6 +3119,7 @@ fn mac_input_review<'a>(
         heading: shown.question,
         summary: shown.detail,
         entries: shown.details.unwrap_or_default(),
+        approvals: &[],
         actions: shown.actions,
         dismiss: shown.dismiss,
         dismiss_is_default: shown.dismiss_is_default,

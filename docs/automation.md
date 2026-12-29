@@ -510,6 +510,15 @@ paths, then confirm. Cancel is the default when comments or encryption
 would be removed. The conversion runs as a cancellable background job
 and leaves the source open. ZIP output uses Deflate.
 
+On macOS, the review asks separately about comments, unencrypted output,
+omitted entries and metadata the conversion cannot preserve. Convert
+stays disabled until all the applicable boxes are checked. Returning
+from an entry list starts with unchecked boxes. Review Omissions lists
+long sets in pages. If decoding a link changes the list of omissions,
+the worker discards its temporary files before asking again. The new
+confirmation covers the entire plan and reuses the original destination
+directory identity. Cancel leaves the source and destination unchanged.
+
 The desktop worker retains the identity of the chosen directory
 through confirmation, password retries, and memory approval. If that
 pathname points to another directory before decoding starts, the

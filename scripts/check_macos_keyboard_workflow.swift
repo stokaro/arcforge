@@ -18,7 +18,7 @@
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-mail|--workspace-listing|--workspace-names OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-mail|--workspace-listing|--workspace-names|--workspace-tools OUTPUT_DIR
 // Run it only on a disposable hosted runner: it drives the real desktop.
 
 import AppKit
@@ -2176,6 +2176,166 @@ func checkWorkspaceNames() throws {
     report["untouched"] = true
 }
 
+// H05–H06. The same ZIP is converted in full and then cleaned separately.
+// Its only verified metadata is the resource fork of Notes.txt.
+func checkWorkspaceTools() throws {
+    let source = fixtures.appendingPathComponent("Workshop.zip")
+    let converted = fixtures.appendingPathComponent("Workshop converted.7z")
+    let cleaned = fixtures.appendingPathComponent("Portable.zip")
+    let original = try Data(contentsOf: source)
+    var kept = try zipEntries(source)
+    guard kept.count == 8, kept.removeValue(forKey: "._Notes.txt") != nil else {
+        throw Failure("Expected eight records including the Notes resource fork")
+    }
+    try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz keyboard and AppKit accessibility actions"
+    report["appearance"] = "light"
+    report["fixture"] = source.lastPathComponent
+    try start(source, showing: ["Notes.txt", "README.md", "Large.bin"])
+    guard let window = archiveWindow() else { throw Failure("Missing the Workshop document") }
+
+    func choose(_ command: String) throws {
+        try operation("Archive")
+        _ = try moveHighlight(to: command, key: Key.down, name: "Down", maximum: 48) {
+            menuItems(of: menuBarItem("Archive"))
+        }
+        try key(Key.returnKey, name: "Return (\(command))")
+    }
+    func saveTo(_ destination: URL) throws {
+        let save = try awaitState("Missing Save panel for \(destination.lastPathComponent)") {
+            sheet(withButton: ["Save"])
+        }
+        pause(0.5)
+        func inFixtures() -> Bool {
+            descendants(save).contains { node in
+                text(node, "AXRole") == "AXPopUpButton" &&
+                    [label(node), text(node, "AXValue")].contains(fixtures.lastPathComponent)
+            }
+        }
+        if !inFixtures() { _ = try goTo(fixtures.path, name: "Archive fixtures", then: "open Archive fixtures") }
+        _ = try awaitState("The panel did not reach Archive fixtures") { inFixtures() ? true : nil }
+        try require(!FileManager.default.fileExists(atPath: destination.path), "Output already exists")
+        try replaceField(destination.lastPathComponent)
+        try key(Key.returnKey, name: "Return (Save \(destination.lastPathComponent))")
+    }
+    func approval() throws -> AXUIElement {
+        try choose("Convert Archive…")
+        try saveTo(converted)
+        return try awaitState("The conversion review did not disclose the target and comment loss") {
+            guard let form = sheet(withButton: ["Convert"]) else { return nil as AXUIElement? }
+            let details = formText(form).joined(separator: "\n")
+            guard details.contains(converted.lastPathComponent), details.contains("7z Archive"),
+                  details.contains("Omit archive and entry comments.") else { return nil }
+            return form
+        }
+    }
+    let comments = "Omit archive and file comments"
+    let times = "Discard local modification times without a time zone"
+    func verify(_ form: AXUIElement, _ checked: Set<String>) throws {
+        _ = try awaitState("Convert and the individual approvals disagreed") {
+            let controls = descendants(form)
+            for name in [comments, times] {
+                let expected = checked.contains(name) ? ["1", "true"] : ["0", "false"]
+                guard let check = controls.first(where: { label($0) == name && text($0, "AXRole") == "AXCheckBox" }),
+                      expected.contains(text(check, "AXValue") ?? "") else { return nil as Bool? }
+            }
+            let enabled = checked.count == 2 ? ["1", "true"] : ["0", "false"]
+            return controls.contains { label($0) == "Convert" && text($0, "AXRole") == "AXButton" &&
+                enabled.contains(text($0, "AXEnabled") ?? "") } ? true : nil
+        }
+        try require(!FileManager.default.fileExists(atPath: converted.path), "Conversion started before confirmation")
+    }
+    func toggle(_ form: AXUIElement, _ name: String) throws {
+        guard let check = descendants(form).first(where: {
+            text($0, "AXRole") == "AXCheckBox" && label($0) == name
+        }) else { throw Failure("Missing \(name)") }
+        keyLog.append("AXPress (\(name))")
+        try require(AXUIElementPerformAction(check, "AXPress" as CFString) == .success, "Cannot toggle consent")
+    }
+
+    try step("H05 require explicit approval for both comments and forget it after Cancel") {
+        let first = try approval()
+        try verify(first, [])
+        capture("H05")
+        try toggle(first, comments)
+        try verify(first, [comments])
+        capture("H05-partial")
+        try toggle(first, times)
+        try verify(first, [comments, times])
+        try key(Key.escape, name: "Escape (Cancel)")
+        _ = try awaitState("Cancel did not return to Workshop.zip") {
+            sheets().isEmpty && active(window) && shown("Notes.txt") ? true : nil
+        }
+        try require(!FileManager.default.fileExists(atPath: converted.path), "Cancel wrote a 7z archive")
+        let form = try approval()
+        try verify(form, [])
+        try toggle(form, times)
+        try verify(form, [times])
+        try toggle(form, comments)
+        try verify(form, [comments, times])
+        try toggle(form, comments)
+        try verify(form, [times])
+        try toggle(form, comments)
+        try verify(form, [comments, times])
+        capture("H05-approved")
+        try pressFormButton("Convert", on: form) { sheets().isEmpty }
+        _ = try awaitState("The 7z archive was never published", timeout: 30) {
+            FileManager.default.fileExists(atPath: converted.path) && active(window) &&
+                shown("Notes.txt") && windowTitle() == source.lastPathComponent ? true : nil
+        }
+        try require(try Data(contentsOf: source) == original, "Conversion wrote over the ZIP")
+        return ["format": "7z", "canceled_first": true, "rechecked": true]
+    }
+
+    func dirty(_ changed: Bool) -> Bool {
+        let values = changed ? ["1", "true"] : ["0", "false"]
+        return sheets().isEmpty && descendants(window).contains {
+            label($0) == "Save" && values.contains(text($0, "AXEnabled") ?? "")
+        }
+    }
+    try step("H06 stage only verified metadata, undo and save a separate copy") {
+        try choose("Portable Cleanup…")
+        let review = try awaitState("Missing Portable Cleanup review") { sheet(withButton: ["Stage Removals"]) }
+        let rows = formText(review).joined(separator: "\n")
+        for record in ["Remove · ._Notes.txt · AppleDouble metadata (resource fork)",
+                       "Keep · ._Loose.txt · No matching document or folder",
+                       "Keep · ._README.md · Metadata format could not be verified",
+                       "Keep · .DS_Store · Metadata format could not be verified",
+                       "Keep · ._Large.bin · Exceeds the metadata inspection limit"] {
+            try require(rows.contains(record), "Missing cleanup decision for \(record)")
+        }
+        capture("H06")
+        try pressFormButton("Stage Removals", on: review) { sheets().isEmpty }
+        _ = try awaitState("The removal was not staged") { dirty(true) ? true : nil }
+        try key(6, .maskCommand, name: "Command-Z")
+        _ = try awaitState("One Undo did not clear the removal") { dirty(false) ? true : nil }
+        try key(6, [.maskCommand, .maskShift], name: "Shift-Command-Z")
+        _ = try awaitState("Redo did not restore the removal") { dirty(true) ? true : nil }
+        try require(try Data(contentsOf: source) == original, "Staging changed the source ZIP")
+        try key(Key.s, [.maskCommand, .maskShift], name: "Shift-Command-S")
+        try saveTo(cleaned)
+        let asks = try awaitState("Neither a Save Copy review nor a clean copy appeared", timeout: 30) {
+            if sheet(withButton: ["Save Copy"]) != nil { return true }
+            return FileManager.default.fileExists(atPath: cleaned.path) ? false : nil
+        }
+        if asks {
+            guard let save = sheet(withButton: ["Save Copy"]) else { throw Failure("Lost the Save Copy review") }
+            try require(!FileManager.default.fileExists(atPath: cleaned.path), "Premature ZIP publication")
+            capture("H06-review")
+            try pressFormButton("Save Copy", on: save) { sheets().isEmpty }
+        }
+        _ = try awaitState("The new copy did not reopen", timeout: 30) {
+            windowTitle() == cleaned.lastPathComponent && dirty(false) ? true : nil
+        }
+        try require(try zipEntries(cleaned) == kept, "Cleanup removed or changed another record")
+        capture("H06-saved")
+        return ["removed": "._Notes.txt", "retained": kept.count, "undo_redo": true]
+    }
+    try require(try Data(contentsOf: source) == original, "The original archive changed")
+    report["untouched"] = true
+}
+
 // H14. The archive order interleaves root files and folder descendants.
 // Keep the renamed folder collapsed so each export scope differs.
 func checkWorkspaceListing() throws {
@@ -3138,9 +3298,11 @@ func checkWorkspace(_ appearance: String) throws {
 if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
-    "--workspace-names"].contains(auditTool) {
+    "--workspace-names", "--workspace-tools"].contains(auditTool) {
     do {
-        if auditTool == "--workspace-names" {
+        if auditTool == "--workspace-tools" {
+            try checkWorkspaceTools()
+        } else if auditTool == "--workspace-names" {
             try checkWorkspaceNames()
         } else if auditTool == "--workspace-listing" {
             try checkWorkspaceListing()

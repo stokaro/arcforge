@@ -221,7 +221,10 @@ fn present_input_review(
         // Start with room for each explicit line, even when TextKit
         // defers laying out the rest of a long list.
         let lines = review.entries.lines().take(12).count();
-        let height = (lines as f64 * 21.0 + 14.0).clamp(64.0, 250.0);
+        // Keep the checkboxes visible on a compact display. Only the
+        // read-only list scrolls, even with multiple kinds of loss.
+        let maximum = (250.0 - review.approvals.len() as f64 * 24.0).max(64.0);
+        let height = (lines as f64 * 21.0 + 14.0).clamp(64.0, maximum);
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height));
         let (scroll, text) = alert::review_views(mtm, frame);
         extraction_form::accessibility_label(&text, "Details");
@@ -232,9 +235,9 @@ fn present_input_review(
         show_scrolled_text(&scroll, &text);
         // A single destination can occupy several lines. Measure it
         // at the actual width, including any space taken by a scroller.
-        if height < 250.0 {
+        if height < maximum {
             text.layoutSubtreeIfNeeded();
-            let needed = text.frame().size.height.ceil().clamp(height, 250.0);
+            let needed = text.frame().size.height.ceil().clamp(height, maximum);
             scroll.setFrameSize(NSSize::new(width, needed));
         }
         alert.setAccessoryView(Some(&scroll));
@@ -242,7 +245,22 @@ fn present_input_review(
 
     let buttons = crate::alert_buttons(review.actions.len(), review.dismiss_is_default);
     alert::add_buttons(&alert, &buttons, review.actions, review.dismiss);
-    alert::begin_sheet(window, alert, buttons, review.close_requested, None, answer);
+    let approvals = alert::ApprovalTarget::install(&alert, &buttons, review.approvals);
+    alert::begin_sheet(
+        window,
+        alert,
+        buttons,
+        review.close_requested,
+        None,
+        move |index| {
+            // A programmatic sheet completion can bypass the disabled button.
+            answer(
+                index.filter(|&action| {
+                    action != 0 || approvals.as_ref().is_none_or(|a| a.approved())
+                }),
+            );
+        },
+    );
 }
 
 /// The key equivalent AppKit gives a button titled Cancel.

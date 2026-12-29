@@ -363,6 +363,17 @@ the native windows, motion preference and keyboard in both appearances.
   the empty window and returns to the three images. The separate Python
   comparison checks the retained files. The [AppKit test](../../crates/platform-macos/tests/form_window/tables.rs)
   measures both notices between the search field and the list.
+- H05 and H06 use `--workspace-tools`. Convert Workshop.zip to 7z.
+  Leave the local dates unchecked, then check both losses and cancel.
+  Reopen, verify that each checkbox independently gates Convert, and
+  publish. The system archive reader compares all eight names and
+  payloads. Stage Portable Cleanup on the original ZIP. Inspect the
+  reasons for retaining an orphan, malformed AppleDouble, ordinary
+  .DS_Store and oversized candidate. Undo, redo and save a separate ZIP.
+  Python checks the seven retained records and their comments in order.
+  The [conversion tests](../../crates/ui-egui/src/tests.rs) also exercise
+  a 501st omission, special mode bits, an unavailable confirmation sheet
+  and a link whose target cannot be decoded until the write job starts.
 - H07, H08 and H24 use `--workspace-names`. Entry 7 has two valid Unicode
   path fields that disagree. Apply must wait for a choice. Cancel preserves
   North.txt, then the local header gives South.txt on the same row. Check

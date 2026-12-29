@@ -271,6 +271,12 @@ fn conversion_asks_for_the_password_only_after_consent_to_plaintext() {
         &[Some((SENTINEL, "")), Some((CORPUS_PASSWORD, ""))],
     );
     let shown = alerts(&mut workspace, &[NativeAlertAnswer::Action(0)]);
+    #[cfg(target_os = "macos")]
+    workspace.set_native_conversion_review(Box::new(|alert, _, approvals| {
+        assert!(approvals.contains(&"Write readable names and unencrypted files"));
+        assert_eq!(alert.default_action(), None);
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
     let fixture = Fixture::new(b"unused.txt");
     let original = corpus::corpus("7zip-aes256.zip");
     fs::write(&fixture.path, &original).unwrap();

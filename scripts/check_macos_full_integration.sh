@@ -255,6 +255,23 @@ check_nested() (
   python3 -B scripts/macos_workspace.py nested "$REPLAY_FIXTURES"
 )
 
+check_tools() (
+  set -e
+  local run="$output/workspace-tools"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  python3 -B scripts/macos_workspace.py prepare-tools "$REPLAY_FIXTURES"
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-tools "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .steps[0].detail == {"format":"7z", "canceled_first":true, "rechecked":true}
+    and .steps[1].detail == {"removed":"._Notes.txt", "retained":7, "undo_redo":true}
+    and (["H05", "H05-partial", "H05-approved", "H06", "H06-saved"] - .frames == [])
+  ' "$run/replay.json"
+  python3 -B scripts/macos_workspace.py tools "$REPLAY_FIXTURES"
+)
+
 check_names() (
   set -e
   local run="$output/workspace-names"
@@ -393,6 +410,8 @@ check_nested
 check_result "$?" "Save a separate child copy and publish its parent"
 check_names
 check_result "$?" "Resolve header conflicts and convert one filename and comment"
+check_tools
+check_result "$?" "Approve separate conversion losses and clean verified metadata"
 check_listing
 check_result "$?" "Export a renamed folder, the visible rows and the entire archive"
 check_mail

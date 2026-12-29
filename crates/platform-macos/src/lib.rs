@@ -389,6 +389,8 @@ pub struct InputReview<'a> {
     pub heading: &'a str,
     pub summary: &'a str,
     pub entries: &'a str,
+    /// Require a separate check for each item before accepting action zero.
+    pub approvals: &'a [&'a str],
     pub actions: &'a [&'a str],
     pub dismiss: &'a str,
     /// Return chooses Cancel, or OK at the end of a report.

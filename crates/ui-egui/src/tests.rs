@@ -17087,6 +17087,196 @@ fn archive_menu_offers_conversion_only_with_a_clean_document() {
     assert_eq!(offered(&workspace), Some(false));
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_conversion_checks_dos_times_and_privileged_modes_separately() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut local = stored_zip(b"note.txt", b"Note");
+    let central = local.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    // A real DOS date, with no UTC timestamp.
+    for offset in [12, central + 14] {
+        local[offset..offset + 2].copy_from_slice(&0x5c21_u16.to_le_bytes());
+    }
+    let private = stored_zip_records(&[(b"run", b"Note", 0)], Some((1_760_000_000, 0o104755)));
+    for (bytes, required) in [
+        (
+            local,
+            "Discard local modification times without a time zone",
+        ),
+        (private, "Remove special permission bits"),
+    ] {
+        fs::write(&fixture.path, &bytes).unwrap();
+        let mut workspace = opened_workspace(&fixture, &context);
+        let output = fixture.directory.join("review.tar");
+        workspace.set_native_alerts(Box::new(|_, _| {
+            panic!("A loss received a generic confirmation")
+        }));
+        workspace.set_native_conversion_review(Box::new(move |alert, _, labels| {
+            assert!(labels.contains(&required), "{labels:?}");
+            assert_eq!(alert.default_action(), None);
+            Box::pin(std::future::ready(lifecycle::NativeAlertAnswer::Cancel))
+        }));
+        workspace.conversion_destination_picked(Some(output.clone()), None, &context);
+        finish_job(&mut workspace);
+        assert!(workspace.conversion.reviewing(), "{:?}", workspace.error);
+        workspace.service_conversion_review(&NoNativeParent, &context);
+        assert!(!workspace.conversion.reviewing());
+        assert!(!output.exists());
+        assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_conversion_lists_the_last_omitted_link_before_writing() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let names: Vec<_> = (0..501).map(|i| format!("link-{i:03}")).collect();
+    let mut rows: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"note".as_slice(), 0))
+        .collect();
+    rows.push((b"note", b"kept", 0));
+    let mut bytes = stored_zip_records(&rows, Some((1_760_000_000, 0o120777)));
+    let last = bytes.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+    bytes[last + 40..last + 42].copy_from_slice(&0o100644_u16.to_le_bytes());
+    fs::write(&fixture.path, &bytes).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let output = fixture.directory.join("kept.7z");
+    let shown = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = Arc::clone(&shown);
+    workspace.set_native_conversion_review(Box::new(move |alert, _, labels| {
+        assert!(labels.contains(&"Leave out the listed links"), "{labels:?}");
+        record.lock().unwrap().push(alert);
+        Box::pin(std::future::pending())
+    }));
+    let record = Arc::clone(&shown);
+    workspace.set_native_input_review(Box::new(move |alert, _| {
+        record.lock().unwrap().push(alert);
+        Box::pin(std::future::pending())
+    }));
+    workspace.conversion_destination_picked(Some(output.clone()), None, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.conversion.reviewing(), "{:?}", workspace.error);
+    workspace.service_conversion_review(&NoNativeParent, &context);
+    let summary = shown.lock().unwrap().pop().unwrap();
+    let omissions = summary
+        .actions
+        .iter()
+        .position(|a| a.label == "Review Omissions…")
+        .expect("All 501 must be inspectable");
+    let mut action = omissions;
+    let mut listed = Vec::new();
+    for _ in 0..10 {
+        workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Action(action), &context);
+        workspace.service_conversion_review(&NoNativeParent, &context);
+        let page = shown.lock().unwrap().pop().unwrap();
+        assert_eq!(page.actions[0].label, "Back to Review");
+        let text = page.details.unwrap();
+        listed.extend(
+            text.lines()
+                .filter_map(|line| line.split_once(": ").map(|(name, _)| name.to_owned())),
+        );
+        if page.actions.len() == 1 {
+            break;
+        }
+        action = 1;
+    }
+    assert_eq!(listed, names);
+    workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Action(0), &context);
+    workspace.service_conversion_review(&NoNativeParent, &context);
+    assert_eq!(
+        shown.lock().unwrap().pop().unwrap().question,
+        summary.question
+    );
+    workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Cancel, &context);
+    assert!(!output.exists());
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_conversion_does_not_publish_when_decoding_discovers_another_omission() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut bytes = stored_zip_records(
+        &[(b"broken-link", &[0xff], 0), (b"note", b"kept", 0)],
+        Some((1_760_000_000, 0o120777)),
+    );
+    let last = bytes.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+    bytes[last + 40..last + 42].copy_from_slice(&0o100644_u16.to_le_bytes());
+    fs::write(&fixture.path, &bytes).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let output = fixture.directory.join("notes.tar");
+    let shown = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = Arc::clone(&shown);
+    workspace.set_native_conversion_review(Box::new(move |alert, _, labels| {
+        record.lock().unwrap().push((
+            alert,
+            labels.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+        ));
+        Box::pin(std::future::ready(lifecycle::NativeAlertAnswer::Action(0)))
+    }));
+    workspace.conversion_destination_picked(Some(output.clone()), None, &context);
+    finish_job(&mut workspace);
+    workspace.service_conversion_review(&NoNativeParent, &context);
+    finish_job(&mut workspace);
+    assert!(
+        !output.exists(),
+        "The initial review promised to keep this link"
+    );
+    assert!(workspace.conversion.reviewing(), "{:?}", workspace.error);
+    workspace.service_conversion_review(&NoNativeParent, &context);
+    let shown = shown.lock().unwrap();
+    assert_eq!(shown.len(), 2);
+    let (review, labels) = &shown[1];
+    assert!(
+        labels
+            .iter()
+            .any(|label| label == "Leave out the listed links")
+    );
+    assert!(
+        review.detail.contains("broken-link") && review.detail.contains("not UTF-8"),
+        "{}",
+        review.detail
+    );
+    assert!(!review.detail.contains("Keep symbolic links as links"));
+    assert!(review.detail.contains("1 entry ·"), "{}", review.detail);
+    finish_job(&mut workspace);
+    assert!(output.exists(), "{:?}", workspace.error);
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn conversion_cannot_consent_to_plaintext_with_an_ordinary_alert() {
+    let fixture = Fixture::new(b"unused.txt");
+    let original = archive_passwords::corpus::corpus("7zip-aes256.zip");
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.set_native_alerts(Box::new(|_, _| {
+        panic!("A generic OK cannot authorize plaintext")
+    }));
+    let output = fixture.directory.join("exposed.tar");
+    workspace.conversion_destination_picked(Some(output.clone()), None, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.conversion.reviewing());
+    workspace.service_conversion_review(&NoNativeParent, &context);
+    assert!(!workspace.conversion.reviewing());
+    assert!(
+        workspace
+            .error
+            .as_deref()
+            .is_some_and(|s| s.contains("approval"))
+    );
+    assert!(!output.exists());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
 #[test]
 fn conversion_reviews_entries_and_comment_loss_before_writing_a_new_archive() {
     let fixture = Fixture::new(b"note.txt");
@@ -17109,6 +17299,16 @@ fn conversion_reviews_entries_and_comment_loss_before_writing_a_new_archive() {
     }));
 
     let destination = fixture.directory.join("reviewed.tar");
+    #[cfg(target_os = "macos")]
+    {
+        let record = Arc::clone(&shown);
+        workspace.set_native_conversion_review(Box::new(move |alert, _, approvals| {
+            assert_eq!(approvals, ["Omit archive and file comments"]);
+            assert_eq!(alert.default_action(), None);
+            record.lock().unwrap().push(alert);
+            Box::pin(std::future::pending())
+        }));
+    }
     let choose = |workspace: &mut ArchiveWorkspace| {
         workspace.dispatch_command(WorkspaceCommand::ConvertArchive, &context);
         let (mut picker, answer) = controlled_picker(workspace.generation, &context);

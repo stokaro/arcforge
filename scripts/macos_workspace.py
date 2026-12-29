@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import struct
+import subprocess
 import unicodedata
 import warnings
 from zipfile import ZIP_STORED, ZipFile
@@ -263,6 +264,60 @@ def name_sources():
     return {"Postcards.zip": legacy, "Headings.zip": conflict}
 
 
+def tools_zip():
+    """Two comments, one verified fork, an orphan and three lookalikes."""
+    fork = struct.pack(">II16xHIII", 0x00051607, 0x00020000, 1, 2, 38, 4) + b"fork"
+    result = io.BytesIO()
+    with ZipFile(result, "w") as archive:
+        for name, payload, comment in [
+            ("Notes.txt", b"Keep both notes.\n", b"First note"),
+            ("README.md", b"Read before opening.\n", b"Second note"),
+            ("._Notes.txt", fork, b""),
+            ("._Loose.txt", fork, b""),
+            ("._README.md", fork[:-1], b""),
+            (".DS_Store", b"Ordinary document.\n", b""),
+            ("Large.bin", b"Data fork", b""),
+            ("._Large.bin", b"x" * (4 * 1024 * 1024 + 1), b""),
+        ]:
+            info = entry(name, ZIP_STORED)
+            info.comment = comment
+            archive.writestr(info, payload)
+    return result.getvalue()
+
+
+def prepare_tools(root):
+    root.mkdir(exist_ok=True, parents=True)
+    (root / "Workshop.zip").write_bytes(tools_zip())
+
+
+def check_tools(root):
+    source = (root / "Workshop.zip").read_bytes()
+    if source != tools_zip():
+        raise ValueError("The original ZIP changed")
+    with ZipFile(io.BytesIO(source)) as archive:
+        expected = {item.filename: (archive.read(item), item.comment) for item in archive.infolist()}
+    target = root / "Workshop converted.7z"
+    if not target.read_bytes().startswith(b"7z\xbc\xaf\x27\x1c"):
+        raise ValueError("Expected 7z output")
+    # Use macOS libarchive independently of ArcForge. Never extract paths.
+    names = subprocess.check_output(["/usr/bin/tar", "-tf", target]).decode().splitlines()
+    if sorted(names) != sorted(expected):
+        raise ValueError("The converted archive has missing, duplicated or unexpected paths")
+    for name in expected:
+        data = subprocess.check_output(["/usr/bin/tar", "-xOf", target, name])
+        if data != expected[name][0]:
+            raise ValueError(f"Incorrect converted payload for {name}")
+    check_cleaned(root, expected)
+
+
+def check_cleaned(root, expected):
+    with ZipFile(root / "Portable.zip") as archive:
+        kept = [(item.filename, archive.read(item), item.comment) for item in archive.infolist()]
+    wanted = [(name, data, comment) for name, (data, comment) in expected.items() if name != "._Notes.txt"]
+    if kept != wanted:
+        raise ValueError("Cleanup changed a retained file or comment, or removed the wrong record")
+
+
 def prepare_names(root):
     for name, body in name_sources().items():
         (root / name).write_bytes(body)
@@ -422,7 +477,7 @@ def main():
     parser.add_argument("step", choices=(
         "prepare", "documents", "before", "canceled", "completed", "written", "saved", "batch",
         "prepare-move", "moved", "nested", "prepare-mail", "mail", "prepare-listing", "listing",
-        "prepare-names", "names",
+        "prepare-names", "names", "prepare-tools", "tools",
     ))
     parser.add_argument("root", type=Path)
     args = parser.parse_args()
@@ -438,6 +493,10 @@ def main():
         prepare_mail(args.root)
     elif args.step == "prepare-listing":
         prepare_listing(args.root)
+    elif args.step == "prepare-tools":
+        prepare_tools(args.root)
+    elif args.step == "tools":
+        check_tools(args.root)
     elif args.step == "prepare-names":
         prepare_names(args.root)
     elif args.step == "names":
