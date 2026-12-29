@@ -72,6 +72,10 @@ impl ArchiveWorkspace {
         // The search and the open folder would hide some of what the filter
         // takes, and a selection must be in sight. Columns and Icons show one
         // folder at a time; the view the user prefers stays saved.
+        #[cfg(target_os = "macos")]
+        if preview.includes_hidden {
+            self.reveal_hidden_rows();
+        }
         self.query.clear();
         if self.folder.take().is_some() {
             self.history.visit(None);

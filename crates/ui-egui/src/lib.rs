@@ -456,8 +456,7 @@ pub enum WorkspaceCommand {
     NewFolder,
     /// View > Appearance: follow the system, or stay light or dark.
     Appearance(Appearance),
-    /// View > Show Hidden Files: list in Favorites the entries the
-    /// platform's file manager hides, or leave them out again.
+    /// View > Show Hidden Files updates Files and, on Mac, the archive.
     ToggleHiddenFiles,
     /// An item of the Help menu.
     Help(HelpItem),
@@ -2017,6 +2016,8 @@ impl ArchiveWorkspace {
         self.keep_level();
         self.follow_level(context);
         self.poll();
+        #[cfg(target_os = "macos")]
+        self.refresh_archive_visibility(context);
         // A minimized window gets only this pass, and the user who hid it
         // waits for the notification of the actions (#785).
         for actions in std::mem::take(&mut self.actions_ready) {
@@ -5203,6 +5204,10 @@ impl ArchiveWorkspace {
                 }
                 self.applied_query = query.clone();
                 self.query = query;
+                #[cfg(target_os = "macos")]
+                if !self.list_order.show_hidden && self.applied_list_order.show_hidden {
+                    self.history.hide_private_folders();
+                }
                 self.applied_folder = folder.clone();
                 self.folder = folder;
                 self.view_mode = mode;
@@ -6152,6 +6157,16 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return;
         };
+        #[cfg(target_os = "macos")]
+        if !self.list_order.show_hidden
+            && let Some(path) = self.folder.as_deref()
+            && let visible = arcforge_core::archive::visible_archive_prefix(path)
+            && visible.len() != path.len()
+        {
+            // Return to the visible parent instead of leaving an empty
+            // hidden folder as the destination of Add or Paste.
+            self.folder = (!visible.is_empty()).then(|| visible.to_owned());
+        }
         // Expanding or collapsing an outline branch, or a view change, changes the
         // visible rows, not the selected archive entry or its already checked
         // preview. The selection stays, so the Inspector stays with it (#701); an
@@ -6172,14 +6187,16 @@ impl ArchiveWorkspace {
                     || self.view_mode == ViewMode::Outline
                     || self.list_order != self.applied_list_order
             };
-        // A disclosed folder isn't necessarily the current location. When
-        // moving to Columns on Mac, show the selected file's parent lane
-        // alongside its ancestors. Keep the physical record and its preview.
-        // Filtered results use the outline, so leave their scope alone.
+        // A flat listing can select a record deep inside a closed branch.
+        // Reveal that record only when changing views. A deliberate collapse
+        // in the current outline must still clear the hidden selection.
         #[cfg(target_os = "macos")]
-        let column_parent = if layout_only
-            && self.view_mode == ViewMode::Columns
-            && self.applied_view_mode != ViewMode::Columns
+        let selected_parent = if layout_only
+            && matches!(
+                self.view_mode,
+                ViewMode::Outline | ViewMode::Columns | ViewMode::Icons
+            )
+            && self.applied_view_mode != self.view_mode
             && query.is_empty()
             && !self.show_changes
             && let (Some(parent), Some(_)) = self.archive_path_focus()
@@ -6187,6 +6204,7 @@ impl ArchiveWorkspace {
             let folder = format!("{parent}/");
             let current = self.folder.as_deref().unwrap_or_default();
             (folder != current
+                && self.list_order.filter(false).includes(&folder)
                 && folder.starts_with(current)
                 && document.folders.binary_search(&folder).is_ok())
             .then_some(folder)
@@ -6208,7 +6226,16 @@ impl ArchiveWorkspace {
             });
         let folder = self.folder.clone();
         #[cfg(target_os = "macos")]
-        let folder = column_parent.clone().or(folder);
+        let (folder, visit) = match selected_parent {
+            Some(parent) if self.view_mode == ViewMode::Outline => {
+                for (offset, _) in parent.match_indices('/') {
+                    self.expanded_folders.insert(parent[..=offset].to_owned());
+                }
+                (folder, false)
+            }
+            Some(parent) => (Some(parent), true),
+            None => (folder, false),
+        };
         let keep_column_folder = self.view_mode == ViewMode::Columns
             && self.applied_view_mode == ViewMode::Columns
             && query.is_empty()
@@ -6247,7 +6274,7 @@ impl ArchiveWorkspace {
         if layout_only && let Some(ticket) = self.current {
             self.pending_layout = Some(PendingLayout {
                 ticket,
-                visit: column_parent.is_some(),
+                visit,
                 preview: interrupted,
             });
         }
@@ -12045,6 +12072,11 @@ impl ArchiveWorkspace {
                                     let key = row_key(&document, row);
                                     let selected = self.row_selected(&key);
                                     let name = row_display_name(&document, row, display_mode);
+                                    #[cfg(target_os = "macos")]
+                                    let hidden = self.applied_list_order.show_hidden
+                                        && arcforge_core::archive::is_hidden_archive_path(
+                                            columns::path(&document, row),
+                                        );
                                     let mark = row_mark(
                                         &document,
                                         row,
@@ -12063,6 +12095,22 @@ impl ArchiveWorkspace {
                                             || name.clone(),
                                             |mark| format!("{name}, {}", mark.text),
                                         );
+                                        #[cfg(target_os = "macos")]
+                                        let label = {
+                                            let mut description = label;
+                                            if hidden {
+                                                description.push_str(", Hidden");
+                                            }
+                                            if self.column_mask & Column::Index.bit() != 0
+                                                && let Some(index) = row.entry
+                                                && let Some(entry) =
+                                                    document.snapshot.entries.get(index)
+                                            {
+                                                description
+                                                    .push_str(&format!(", Index {}", entry.id));
+                                            }
+                                            description
+                                        };
                                         egui::WidgetInfo::labeled(row_role, ui.is_enabled(), label)
                                     });
                                     ui.ctx().accesskit_node_builder(response.id, |node| {
@@ -12129,6 +12177,15 @@ impl ArchiveWorkspace {
                                             .map_or(foreground, |colors| colors.selected_text)
                                     } else {
                                         self.list_text_color(ui)
+                                    };
+                                    #[cfg(target_os = "macos")]
+                                    let color = if hidden
+                                        && !selected
+                                        && appearance::system_contrast(ui.ctx()).is_none()
+                                    {
+                                        quiet_color(ui)
+                                    } else {
+                                        color
                                     };
                                     let indent = outline_indent(
                                         row.depth,
@@ -12949,6 +13006,12 @@ impl ArchiveWorkspace {
                                 ui.add_space(12.0);
                                 horizontal_hairline(ui);
                                 ui.add_space(8.0);
+                                #[cfg(target_os = "macos")]
+                                if self.selection_count() == 1
+                                    && let Some(entry) = self.selected_preview_entry(document)
+                                {
+                                    Self::inspector_record(ui, document, entry);
+                                }
                                 self.checksum_bar(ui, document);
                             }
                             // Below the checksum, which a short inspector
@@ -13132,6 +13195,20 @@ impl ArchiveWorkspace {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn inspector_record(ui: &mut egui::Ui, document: &PreparedDocument, entry: &ArchiveEntry) {
+        if arcforge_core::archive::is_hidden_archive_path(&entry.name.display) {
+            inspector_property(ui, "Visibility", "Hidden");
+        }
+        let count = document.path_count(&entry.name.display);
+        if count > 1 {
+            ui.label(format!(
+                "Index {} · {count} entries have this path",
+                entry.id
+            ));
+        }
+    }
+
     fn inspector_info(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
         if let Some(entry) = self.selected.and_then(|id| document.entry(id)) {
             let totals = self
@@ -13141,6 +13218,10 @@ impl ArchiveWorkspace {
                 .map(|folder| document.folder_totals[folder]);
             let has_preview = self.uses_inspector_tabs() && !entry.is_directory && totals.is_none();
             self.inspector_file_heading(ui, entry, has_preview);
+            #[cfg(target_os = "macos")]
+            if totals.is_none() && !entry.is_directory {
+                Self::inspector_record(ui, document, entry);
+            }
             if let Some(input) = document.edits.files().replaced.get(&entry.id) {
                 ui.small(format!(
                     "Staged replacement · {}",

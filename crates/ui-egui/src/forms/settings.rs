@@ -380,7 +380,11 @@ impl ArchiveWorkspace {
                 ..row(
                     key::HIDDEN_FILES,
                     "Show hidden items in Files",
-                    "Lists the files and folders that the system hides.",
+                    if cfg!(target_os = "macos") {
+                        "Also shows dot files, hidden folders and __MACOSX in archives."
+                    } else {
+                        "Lists the files and folders that the system hides."
+                    },
                     Control::Toggle(self.show_hidden_files),
                 )
             },

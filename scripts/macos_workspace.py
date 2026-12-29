@@ -316,6 +316,15 @@ def check_save(root):
 INSTRUCTIONS = b"Keep the original until Save.\n"
 
 
+def prepare_records(root):
+    with ZipFile(root / "Versions.zip", "x") as archive, warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Duplicate name:", category=UserWarning)
+        for index in range(42):
+            name = {0: ".Private.txt", 1: "README.txt", 15: "Reports/Notes.txt",
+                    41: "Reports/Notes.txt"}.get(index, f"Filler/{index}.txt")
+            archive.writestr(entry(name, ZIP_STORED), b"correct" if index == 41 else b"old")
+
+
 def prepare_move(root):
     with ZipFile(root / "Delivery.zip", "a") as archive:
         archive.writestr(entry("Instructions.txt"), INSTRUCTIONS)
@@ -674,7 +683,7 @@ def main():
         "prepare", "documents", "before", "canceled", "completed", "written", "saved", "batch", "recovered",
         "prepare-move", "moved", "nested", "prepare-mail", "mail", "prepare-listing", "listing",
         "prepare-names", "names", "prepare-tools", "tools", "prepare-damage",
-        "prepare-repair", "repaired",
+        "prepare-repair", "repaired", "prepare-records",
         "prepare-folders", "folders", "prepare-installers", "installers",
     ))
     parser.add_argument("root", type=Path)
@@ -684,6 +693,8 @@ def main():
         parser.error("--state is required only for the installers check")
     if args.step == "prepare":
         prepare(args.root)
+    elif args.step == "prepare-records":
+        prepare_records(args.root)
     elif args.step == "documents":
         documents(args.root)
     elif args.step == "saved":

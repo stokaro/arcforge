@@ -1207,6 +1207,8 @@ impl ArchiveWorkspace {
         self.operations.set_concurrency(JobConcurrency::Automatic);
         self.activity.set_retention(ActivityRetention::default());
         self.set_hidden_files_shown(false);
+        #[cfg(target_os = "macos")]
+        self.refresh_archive_visibility(context);
         self.show_sidebar = true;
         self.show_inspector = true;
         self.saved_panes = (true, true);
@@ -1292,6 +1294,11 @@ impl ArchiveWorkspace {
     /// choice. Cached folders are scanned again.
     pub(super) fn set_hidden_files_shown(&mut self, show: bool) {
         self.show_hidden_files = show;
+        #[cfg(target_os = "macos")]
+        if self.document.is_none() && self.current.is_none() {
+            self.list_order.show_hidden = show;
+            self.applied_list_order.show_hidden = show;
+        }
         if let Some(browser) = &mut self.filesystem {
             browser.set_show_hidden(show);
             self.rebuild_favorites_rows();
@@ -1302,6 +1309,39 @@ impl ArchiveWorkspace {
         if show != self.show_hidden_files {
             self.set_hidden_files_shown(show);
             self.save_setting(Change::ShowHiddenFiles(show), context);
+            #[cfg(target_os = "macos")]
+            self.refresh_archive_visibility(context);
+        }
+    }
+
+    /// An explicit Reveal needs the actual row in this window. It does
+    /// not change the default for new windows.
+    #[cfg(target_os = "macos")]
+    pub(super) fn reveal_hidden_rows(&mut self) {
+        if !self.show_hidden_files {
+            self.set_hidden_files_shown(true);
+        }
+        self.list_order.show_hidden = true;
+    }
+
+    /// Settings can change while a window is saving or opening. Rebuild
+    /// its rows once the current job is done, without canceling the job.
+    #[cfg(target_os = "macos")]
+    pub(super) fn refresh_archive_visibility(&mut self, context: &egui::Context) {
+        if self.list_order.show_hidden == self.show_hidden_files
+            && self.applied_list_order.show_hidden == self.show_hidden_files
+        {
+            return;
+        }
+        if self.document.is_none() && self.current.is_none() {
+            self.list_order.show_hidden = self.show_hidden_files;
+            self.applied_list_order.show_hidden = self.show_hidden_files;
+        } else if self.can_change_folder_order()
+            && self.inline_rename.is_none()
+            && self.current.is_none()
+        {
+            self.list_order.show_hidden = self.show_hidden_files;
+            self.filter(context);
         }
     }
 

@@ -7103,7 +7103,7 @@ fn unrelated_outline_disclosure_preserves_primary_selection_and_prepared_preview
                             folder.as_deref(),
                             *mode,
                             expanded,
-                            *changed_only,
+                            request.order.filter(*changed_only),
                             &request.cancel,
                         )
                         .expect("updated outline rows"),

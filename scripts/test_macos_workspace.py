@@ -106,6 +106,20 @@ class WorkspaceTest(unittest.TestCase):
         self.root = Path(directory.name) / "run"
         workspace.prepare(self.root)
 
+    def test_record_replay_has_distinct_bytes_and_indexes_even_when_paths_match(self):
+        workspace.prepare_records(self.root)
+        with ZipFile(self.root / "Versions.zip") as archive:
+            records = archive.infolist()
+            self.assertEqual(len(records), 42)
+            self.assertEqual(records[0].filename, ".Private.txt")
+            self.assertEqual(
+                [(i, archive.read(item)) for i, item in enumerate(records)
+                 if item.filename == "Reports/Notes.txt"],
+                [(15, b"old"), (41, b"correct")],
+            )
+            self.assertEqual(records[41].CRC, 0xcb106bbb)
+            self.assertIsNone(archive.testzip())
+
     def test_finder_inputs_keep_private_data_in_the_archive_and_check_the_replacement(self):
         workspace.prepare_folders(self.root)
         with ZipFile(self.root / "Photos.zip") as archive:

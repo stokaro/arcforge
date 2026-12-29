@@ -321,6 +321,9 @@ impl ArchiveWorkspace {
         let row = self.rows[index];
         let key = row_key(document, row);
         let name = row_display_name(document, row, self.applied_view_mode);
+        #[cfg(target_os = "macos")]
+        let hidden = self.applied_list_order.show_hidden
+            && arcforge_core::archive::is_hidden_archive_path(super::columns::path(document, row));
         let folder = row.folder.map(|folder| &document.folders[folder]);
         let active_path = !grid
             && folder.is_some_and(|folder| {
@@ -362,6 +365,12 @@ impl ArchiveWorkspace {
             } else {
                 self.list_text_color(ui)
             }
+        };
+        #[cfg(target_os = "macos")]
+        let color = if hidden && !selected && !active_path && contrast.is_none() {
+            super::quiet_color(ui)
+        } else {
+            color
         };
         if self.menu_target() == Some(&key) {
             ui.painter().rect_stroke(
@@ -462,6 +471,14 @@ impl ArchiveWorkspace {
         // The selected state, not a toggle: UI Automation then offers a
         // selection item, and AppKit keeps the name (#688).
         response.widget_info(|| {
+            #[cfg(target_os = "macos")]
+            if hidden {
+                return egui::WidgetInfo::labeled(
+                    egui::Role::ListBoxOption,
+                    ui.is_enabled(),
+                    format!("{name}, Hidden"),
+                );
+            }
             egui::WidgetInfo::labeled(egui::Role::ListBoxOption, ui.is_enabled(), &name)
         });
         ui.ctx().accesskit_node_builder(response.id, |node| {

@@ -284,6 +284,7 @@ impl FilenameTask {
         &self,
         cancel: &CancellationToken,
         progress: &ReportProgress,
+        order: super::columns::Order,
     ) -> Result<FilenameCompleted, ArchiveError> {
         match self {
             Self::Preview {
@@ -458,7 +459,7 @@ impl FilenameTask {
                     folder.as_deref(),
                     view.mode,
                     &expanded,
-                    changed_only,
+                    order.filter(changed_only),
                     cancel,
                 )?;
                 check_cancel(cancel)?;

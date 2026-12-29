@@ -97,11 +97,12 @@ impl NestedSaveParent {
         let mut parent = PreparedDocument::with_edits(Arc::clone(source), edits, &cancel)?;
         parent.filename_preferences = self.document.filename_preferences.clone();
         parent.agree_memory(self.document.agreed_memory());
-        let mut rows = parent.view_rows(
+        let mut rows = parent.view_rows_with(
             &self.query,
             self.folder.as_deref(),
             self.mode,
             &self.expanded_folders,
+            self.order.filter(false),
             &cancel,
         )?;
         columns::sort_rows(&parent, &mut rows, self.order, &cancel);

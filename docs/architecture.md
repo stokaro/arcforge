@@ -346,11 +346,19 @@ rename. They cannot exclude a concurrent change during that interval.
 
 On macOS a change of view can interrupt the automatic preview on the same
 worker. The layout request keeps the entry ID and the new filter ticket.
-Only a successful reply for that ticket can visit the parent lane in Columns
-and restart a bounded preview for a still-selected record. Canceling the
+Only a successful reply for that ticket can visit the parent in Columns
+or Icons and restart a bounded preview for a still-selected record.
+Entering Outline opens the selected file's ancestors. Canceling the
 transition preserves the previous Forward destination. A search, a hidden
 selection or a new document discards the retry. Explicit preview requests
 are never replayed automatically.
+
+On the Mac, the job that builds the rows receives the visibility flag
+with the list order. It drops hidden matches before building the outline
+and marking a selection. The complete snapshot, edit history and archive
+totals stay intact. The inspector counts identical full paths by searching
+the sorted outline, independent of the visible sort. Only the record ID
+within that document generation identifies a preview, checksum or edit.
 
 On macOS, Open Recent stages an inline rename before routing to an
 existing window. If no window owns the path, the document worker checks

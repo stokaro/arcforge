@@ -16,7 +16,7 @@
 //
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-settings OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-records OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
@@ -350,7 +350,7 @@ func archiveWindow() -> AXUIElement? {
         // Extract can be in AppKit's overflow menu at the compact width.
         if auditTool.hasPrefix("--workspace-") &&
             ["Field notes.zip", "Field mail.pst", "Field list.zip", "Headings.zip", "Postcards.zip",
-                "Routes.zip", "Delivery.zip", "Field damage.zip",
+                "Routes.zip", "Delivery.zip", "Field damage.zip", "Versions.zip",
                 "Survey.rar", "Range.part1.rar"].contains(text(window, "AXTitle") ?? "") { return true }
         return descendants(toolbar).contains { label($0) == "Extract" }
     }
@@ -1800,6 +1800,129 @@ func checkWorkspaceTransfer() throws {
         capture("G24-saved", frame: display)
         return ["remaining": Array(left.keys), "verified_destination": true]
     }
+}
+
+func checkWorkspaceRecords() throws {
+    let source = fixtures.appendingPathComponent("Versions.zip")
+    let original = try Data(contentsOf: source)
+    try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
+    // Name, Size and Index. Keep all three on the compact display.
+    let settings = #"{"appearance":"light","archive_columns":1029,"pane_sizes":{"favorites":186,"inspector":286}}"#
+    try Data(settings.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz keyboard and AppKit accessibility"
+    report["appearance"] = "light"
+    report["fixture"] = source.lastPathComponent
+    try start(source, showing: ["README.txt", "Reports"])
+
+    func selected() -> [String] {
+        archiveRows().filter {
+            ["1", "true"].contains(text($0, "AXSelected") ?? "") ||
+                ["1", "true"].contains(text($0, "AXValue") ?? "")
+        }.compactMap { label($0) }
+    }
+    func select(_ name: String) throws {
+        for _ in 0..<10 {
+            let order = rowOrder()
+            guard let target = order.firstIndex(of: name) else {
+                throw Failure("The archive does not list \(name) in \(order)")
+            }
+            if selected() == [name] { return }
+            let up = selected().first.flatMap { order.firstIndex(of: $0) }.map { $0 > target } ?? false
+            try key(up ? Key.up : Key.down, name: up ? "Up" : "Down")
+        }
+        throw Failure("Could not select \(name) among \(rowOrder())")
+    }
+    func information(_ fields: [String]) throws {
+        _ = try chooseInspectorPage("Information")
+        _ = try awaitState("Missing record information \(fields)") {
+            guard let window = archiveWindow(), checksumPopUp() != nil else { return nil as Bool? }
+            let values = formText(window)
+            return fields.allSatisfy { field in values.contains { $0.contains(field) } } ? true : nil
+        }
+    }
+    try step("N05 hide the selected private record") {
+        try require(!shown(".Private.txt"), "A hidden entry was shown at launch")
+        try key(47, [.maskCommand, .maskShift], name: "Shift-Command-Period")
+        let hidden = ".Private.txt, Hidden, Index 0"
+        _ = try awaitState("The hidden entry has no visibility or index") {
+            rowOrder().contains(hidden) ? true : nil
+        }
+        try select(hidden)
+        try information(["Visibility", "Hidden"])
+        capture("N05")
+        try key(47, [.maskCommand, .maskShift], name: "Shift-Command-Period")
+        _ = try awaitState("Hiding the selected row must clear the selection") {
+            !shown(".Private.txt") && shown("README.txt") && selected().isEmpty && checksumPopUp() == nil ? true : nil
+        }
+        capture("N05-hidden")
+        return ["hidden": hidden, "selection_cleared": true]
+    }
+    try step("N06 select the second physical Notes.txt") {
+        let reports = try awaitState("Reports did not return after hiding the private record") {
+            rowOrder().first { $0 == "Reports" || $0.hasPrefix("Reports, ") }
+        }
+        try select(reports)
+        try key(Key.right, name: "Right")
+        let versions = ["Notes.txt, Index 15", "Notes.txt, Index 41"]
+        _ = try awaitState("The two records must have distinct indexes") {
+            Set(rowOrder()).isSuperset(of: versions) ? true : nil
+        }
+        try select(versions[1])
+        try information(["Index 41", "2 entries have this path", "cb106bbb", "Verified"])
+        try require(selected() == [versions[1]], "Information changed the selected record")
+        capture("N06")
+        return ["records": versions, "selected": 41, "crc32": "cb106bbb"]
+    }
+    try step("N04 keep a draft and its previous undo step through appearance changes") {
+        let unchanged = "Notes.txt, Index 15"
+        try key(Key.returnKey, name: "Return (rename record 41)")
+        _ = try awaitState("The selected Notes.txt is not being edited") {
+            focusIsTextField() && textFromFocus() == "Notes.txt" ? true : nil
+        }
+        try type("Revised", name: "Revised")
+        try key(Key.returnKey, name: "Return (stage the rename)")
+        _ = try awaitState("Only index 41 should have the staged name") {
+            rowOrder().contains(unchanged) && selected().count == 1 &&
+                selected().first?.hasPrefix("Revised.txt, ") == true &&
+                selected().first?.hasSuffix("Index 41") == true ? true : nil
+        }
+        try key(Key.returnKey, name: "Return (edit again)")
+        _ = try awaitState("The new edit did not start at the staged name") {
+            focusIsTextField() && textFromFocus() == "Revised.txt" ? true : nil
+        }
+        try type("Draft", name: "Draft")
+        let appearances = ["Dark", "System", "Light"]
+        var current = "Light"
+        for appearance in appearances {
+            try operation("View")
+            _ = try moveHighlight(to: "Appearance", key: Key.down, name: "Down") { menuItems(of: menuBarItem("View")) }
+            try key(Key.right, name: "Right (Appearance)")
+            _ = try awaitState("The Appearance submenu has the wrong selection") {
+                marks(viewSubmenuItems("Appearance"))[current]?.isEmpty == false ? true : nil
+            }
+            _ = try moveHighlight(to: appearance, key: Key.down, name: "Down") { viewSubmenuItems("Appearance") }
+            try key(Key.returnKey, name: "Return (\(appearance))")
+            _ = try awaitState("Changing to \(appearance) lost the unfinished draft") {
+                highlighted(menuBarItems()) == nil && focusIsTextField() && textFromFocus() == "Draft.txt"
+                    && rowOrder().contains(unchanged) ? true : nil
+            }
+            pause(0.35)
+            capture("N04-" + appearance.lowercased())
+            current = appearance
+        }
+        try key(Key.escape, name: "Escape (discard the draft)")
+        _ = try awaitState("The previous staged rename was lost") {
+            !focusIsTextField() && isSelected("Revised.txt") && !shown("Draft.txt") ? true : nil
+        }
+        try key(6, .maskCommand, name: "Command-Z")
+        _ = try awaitState("One Undo did not restore both physical Notes.txt records") {
+            Set(rowOrder()).isSuperset(of: [unchanged, "Notes.txt, Index 41"]) &&
+                !shown("Revised.txt") ? true : nil
+        }
+        return ["appearances": appearances, "draft": "Draft.txt", "undo_restored": true]
+    }
+    try require(try Data(contentsOf: source) == original, "Inspecting the records changed the ZIP")
+    report["untouched"] = true
 }
 
 func checkWorkspaceDocuments() throws {
@@ -4523,7 +4646,7 @@ func checkWorkspace(_ appearance: String) throws {
 }
 
 if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
-    "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening",
+    "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
     "--workspace-names", "--workspace-tools", "--workspace-recovery", "--workspace-repair", "--workspace-folders"].contains(auditTool) {
     do {
@@ -4553,6 +4676,8 @@ if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace
             try checkWorkspaceTransfer()
         } else if auditTool == "--workspace-opening" {
             try checkWorkspaceOpening()
+        } else if auditTool == "--workspace-records" {
+            try checkWorkspaceRecords()
         } else if auditTool == "--workspace-documents" {
             try checkWorkspaceDocuments()
         } else if auditTool == "--workspace-batch" {

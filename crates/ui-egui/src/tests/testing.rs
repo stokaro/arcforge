@@ -391,6 +391,35 @@ fn macos_damage_in_a_staged_deletion_does_not_offer_an_invisible_selection() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn macos_test_archive_explicitly_reveals_a_damaged_hidden_member() {
+    let fixture = Fixture::new(b"unused.txt");
+    let mut bytes = stored_zip_entries(&[
+        (b".private/Notes.txt", b"hidden record"),
+        (b"Public.txt", b"second record"),
+    ]);
+    let offset = bytes
+        .windows(13)
+        .position(|w| w == b"hidden record")
+        .unwrap();
+    bytes[offset] ^= 1;
+    fs::write(&fixture.path, &bytes).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    assert_eq!(workspace.rows.len(), 1);
+    let asked = recorded_alerts(&mut workspace, NativeAlertAnswer::Action(0));
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    finish_job(&mut workspace);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    finish_job(&mut workspace);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(workspace.selected_entries, BTreeSet::from([0]));
+    assert!(workspace.hidden_files_shown());
+    assert!(!workspace.stored.show_hidden_files());
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn macos_damage_selection_cannot_reuse_a_test_after_the_source_changed() {
     let fixture = damaged_fixture();
     let context = egui::Context::default();

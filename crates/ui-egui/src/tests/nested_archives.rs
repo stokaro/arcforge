@@ -1837,6 +1837,46 @@ fn finish_nested_test_save(workspace: &mut ArchiveWorkspace, context: &egui::Con
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_nested_save_applies_the_new_visibility_to_the_parent() {
+    let context = egui::Context::default();
+    let inner = stored_zip_entries(&[(b"README.txt", b"alpha")]);
+    let fixture = outer_fixture(&[(b".inner.zip", &inner), (b"Public.txt", b"beta")]);
+    let original = fs::read(&fixture.path).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.dispatch_command(WorkspaceCommand::ToggleHiddenFiles, &context);
+    finish_job(&mut workspace);
+    let id = entry_id(&workspace, ".inner.zip");
+    workspace.open_file(id, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 1);
+    workspace.dispatch_command(WorkspaceCommand::ToggleHiddenFiles, &context);
+    finish_job(&mut workspace);
+    workspace.edit(EditAction::Comment("Revised".into()), &context);
+    finish_job(&mut workspace);
+    workspace.start_save_as(fixture.directory.join("edited.zip"), &context);
+    finish_nested_test_save(&mut workspace, &context);
+    workspace.poll_background(&context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 0, "{:?}", workspace.error);
+    assert!(!workspace.hidden_files_shown());
+    assert_eq!(workspace.rows.len(), 1);
+    assert_eq!(workspace.selection_count(), 0);
+    assert!(workspace.preview.is_none());
+    assert!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .edits
+            .files()
+            .replaced
+            .contains_key(&id)
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
 #[test]
 fn saving_a_child_stages_only_its_parent_entry_until_the_parent_is_saved() {
     let context = egui::Context::default();

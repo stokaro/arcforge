@@ -2867,6 +2867,21 @@ The Free edition has no Cut of rows, as it has no moving of entries. ArcForge Un
 
 **Staged changes in the list**: until the save, a row the save changes carries a small marker at its icon, ringed in the row color so it stays visible on a selected row. Each kind has its own shape, so the marker does not depend on color: a green plus for a copy or a new folder, an orange text cursor for a renamed item, an orange arrow for a moved one, and a gray dot on a collapsed folder that holds a change, a deleted item included. A folder counts as moved when every item it held now sits under one new path that did not exist before (not a folder the archive had, a staged new folder or a copy); it is marked once, and an item inside it is marked only if it was renamed or moved again within it. The tooltip and accessibility text name the change: "Renamed from guide.txt", "Moved from Docs/", "Moved from the top level", "Copy of Documents/README.txt, written when you save", "Contains staged changes". **View > Only Staged Changes** shows just the changed rows and the folders above them, opened without changing which folders are expanded; a click on a status bar count of renames, moves, new folders or copies does the same. While it is on, the bar above the list says "Only staged changes" with **Show All** next to it, as Mail says what a mailbox is filtered by. Deleted items have no row to show; the status bar counts them. The filter turns itself off when Undo removes the last change, and Close, Save and a new archive reset it. Undo and Redo update markers and the filter with the list.
 
+On macOS, **View > Show Hidden Files** (Shift-Command-Period) applies to
+Files and to all five archive views. It reveals dot files, the folders
+inside hidden paths and the top-level `__MACOSX` tree. Hiding them clears
+any selection and preview that left the list. If the current folder
+disappears, the list returns to its closest visible parent. A request to
+show metadata, selected damage or the results of a saved filter can reveal
+hidden members in that window without saving a new default. Test Archive
+and Extract All keep their whole-archive scope.
+
+When files share an exact path, the Mac Inspector shows the number of
+matches and the selected record's Index. Turn on **View > Columns > Index**
+to distinguish the rows. Changing views or sorting keeps the selected
+record. Files with the same destination still need conflict review before
+extraction.
+
 On macOS, **Only Staged Changes** keeps the Inspector on the same selected
 archive entry as long as it remains visible. Undo and Redo keep the
 preview with that entry even when its name changes. A hidden file loses

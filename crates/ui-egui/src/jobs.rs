@@ -312,6 +312,16 @@ impl PreparedDocument {
         Some(bytes)
     }
 
+    /// The worker has already sorted the outline by the full display path.
+    /// Duplicate records can be far apart in the user's current sort.
+    #[cfg(target_os = "macos")]
+    pub fn path_count(&self, path: &str) -> usize {
+        let start = self
+            .outline
+            .partition_point(|row| super::columns::path(self, *row) < path);
+        self.outline[start..].partition_point(|row| super::columns::path(self, *row) == path)
+    }
+
     /// Central directory sizes suffice to count a conventionally named
     /// AppleDouble companion. This lookup never opens the companion payload.
     pub fn apple_double_size(&self, path: &str) -> u64 {
@@ -794,6 +804,7 @@ impl PreparedDocument {
             .collect()
     }
 
+    #[cfg(test)]
     pub fn view_rows(
         &self,
         query: &str,
@@ -802,7 +813,14 @@ impl PreparedDocument {
         expanded: &BTreeSet<String>,
         cancel: &CancellationToken,
     ) -> Result<Vec<ViewRow>, ArchiveError> {
-        self.view_rows_with(query, folder, mode, expanded, false, cancel)
+        self.view_rows_with(
+            query,
+            folder,
+            mode,
+            expanded,
+            super::columns::Order::default().filter(false),
+            cancel,
+        )
     }
 
     /// Whether any row shows a staged change: a rename, move, copy or new
@@ -831,13 +849,23 @@ impl PreparedDocument {
         folder: Option<&str>,
         mode: ViewMode,
         expanded: &BTreeSet<String>,
-        changed_only: bool,
+        filter: super::columns::RowFilter,
         cancel: &CancellationToken,
     ) -> Result<Vec<ViewRow>, ArchiveError> {
+        let changed_only = filter.changed_only;
         if mode == ViewMode::Columns && query.is_empty() && !changed_only {
-            return self.column_rows(folder, cancel);
+            return self.column_rows(folder, filter, cancel);
         }
         let mut matches = self.filter(query, folder, cancel)?;
+        // Exclude hidden matches before building the visible ancestor tree.
+        // A search for a hidden file must not return an empty parent.
+        #[cfg(target_os = "macos")]
+        {
+            matches.retain(|&index| {
+                !cancel.is_cancelled() && filter.includes(&self.row_entry(index).name.display)
+            });
+            check_cancel(cancel)?;
+        }
         if changed_only {
             matches.retain(|&index| self.row_changed(index));
         }
@@ -877,7 +905,9 @@ impl PreparedDocument {
             .chain(moved_folders)
         {
             check_cancel(cancel)?;
-            if folder.is_none_or(|prefix| new_folder.starts_with(prefix) && new_folder != prefix)
+            if filter.includes(new_folder)
+                && folder
+                    .is_none_or(|prefix| new_folder.starts_with(prefix) && new_folder != prefix)
                 && new_folder.to_lowercase().contains(&lowered)
                 && let Ok(index) = self.folders.binary_search(new_folder)
                 && seen_folders.insert(index)
@@ -981,6 +1011,7 @@ impl PreparedDocument {
     fn column_rows(
         &self,
         folder: Option<&str>,
+        filter: super::columns::RowFilter,
         cancel: &CancellationToken,
     ) -> Result<Vec<ViewRow>, ArchiveError> {
         let lanes = archive_columns(folder);
@@ -1000,7 +1031,9 @@ impl PreparedDocument {
                 .trim_end_matches('/')
                 .rfind('/')
                 .map_or("", |position| &path[..=position]);
-            if let Ok(column) = lanes.binary_search(&parent) {
+            if filter.includes(path)
+                && let Ok(column) = lanes.binary_search(&parent)
+            {
                 rows[column].push(ViewRow {
                     column: Some(column),
                     depth: 0,
@@ -2610,6 +2643,7 @@ impl Drop for Worker {
 
 /// What a nested open needs from its task.
 struct NestedOpen<'a> {
+    filter: super::columns::RowFilter,
     level: Level,
     parent: &'a Arc<PreparedDocument>,
     entry: &'a arcforge_core::archive::nesting::NestedEntry,
@@ -2702,10 +2736,19 @@ fn open_nested(
     // its root.
     let folder = open
         .folder
-        .filter(|folder| document.folders.binary_search(folder).is_ok())
+        .filter(|folder| {
+            open.filter.includes(folder) && document.folders.binary_search(folder).is_ok()
+        })
         .map(str::to_owned);
     sink.report_now(finalizing_sample(3, document.snapshot.entries.len()));
-    let rows = document.view_rows("", folder.as_deref(), open.mode, &BTreeSet::new(), cancel)?;
+    let rows = document.view_rows_with(
+        "",
+        folder.as_deref(),
+        open.mode,
+        &BTreeSet::new(),
+        open.filter,
+        cancel,
+    )?;
     Ok(Completed::NestedOpened {
         document,
         rows,
@@ -2895,7 +2938,12 @@ pub(super) fn execute(
             let path = created.report.file_to_open(destination).to_path_buf();
             // A published archive stays published even if a late cancel
             // arrives while preparing its first view.
-            let view = prepare_created_view(&mut created, *mode, &request.cancel);
+            let view = prepare_created_view(
+                &mut created,
+                *mode,
+                request.order.filter(false),
+                &request.cancel,
+            );
             if let Some(after) = after {
                 after.wrote(&created.report, created.snapshot, destination, encryption);
             }
@@ -2908,7 +2956,7 @@ pub(super) fn execute(
         }
         Task::Filenames(task) => {
             return task
-                .execute(&request.cancel, progress)
+                .execute(&request.cancel, progress, request.order)
                 .map(Completed::Filenames);
         }
         Task::TestFile { path } => {
@@ -3108,7 +3156,14 @@ pub(super) fn execute(
             document.agree_memory(*memory);
             let document = Arc::new(document);
             open_progress.report_now(finalizing_sample(3, document.snapshot.entries.len()));
-            let rows = document.view_rows("", None, *mode, &BTreeSet::new(), &request.cancel)?;
+            let rows = document.view_rows_with(
+                "",
+                None,
+                *mode,
+                &BTreeSet::new(),
+                request.order.filter(false),
+                &request.cancel,
+            )?;
             Ok(Completed::Document {
                 document,
                 rows,
@@ -3127,6 +3182,7 @@ pub(super) fn execute(
             copied,
         } => open_nested(
             &NestedOpen {
+                filter: request.order.filter(false),
                 level: request.edition.level,
                 parent,
                 entry,
@@ -3178,6 +3234,7 @@ pub(super) fn execute(
                 document.edits.clone(),
                 query,
                 *mode,
+                request.order.filter(false),
                 &request.cancel,
             )
         }
@@ -3196,7 +3253,7 @@ pub(super) fn execute(
                 folder.as_deref(),
                 *mode,
                 expanded,
-                changed_only,
+                request.order.filter(changed_only),
                 &request.cancel,
             )?;
             Ok(Completed::Filter {
@@ -3708,7 +3765,7 @@ pub(super) fn execute(
                 folder.as_deref(),
                 *mode,
                 &expanded,
-                changed_only,
+                request.order.filter(changed_only),
                 &request.cancel,
             )?;
             Ok(Completed::Edited {
@@ -3815,7 +3872,12 @@ pub(super) fn execute(
             // Publication won the race against any late cancel. Always report
             // the committed copy, even if preparing its display should fail.
             let path = saved.snapshot.path().to_path_buf();
-            let view = prepare_clean_view(saved.snapshot, *mode, &CancellationToken::new());
+            let view = prepare_clean_view(
+                saved.snapshot,
+                *mode,
+                request.order.filter(false),
+                &CancellationToken::new(),
+            );
             return Ok(Completed::Saved {
                 report: saved.report,
                 nested: false,
@@ -4289,6 +4351,7 @@ fn document_limits(document: &PreparedDocument) -> ExtractionLimits {
 fn prepare_created_view(
     created: &mut arcforge_core::archive::CreatedFiles,
     mode: ViewMode,
+    filter: super::columns::RowFilter,
     cancel: &CancellationToken,
 ) -> Result<(Arc<PreparedDocument>, Vec<ViewRow>), NotOpened> {
     let snapshot = created.snapshot.clone()?;
@@ -4296,23 +4359,24 @@ fn prepare_created_view(
         // A set has a separate, cancelable Opening phase. Keep the report
         // of the committed files, but do not give follow-up actions a
         // successful snapshot if the user stopped before seeing its rows.
-        let view = prepare_clean_view(snapshot, mode, cancel);
+        let view = prepare_clean_view(snapshot, mode, filter, cancel);
         if cancel.is_cancelled() || matches!(view, Err(ArchiveError::Cancelled)) {
             created.snapshot = Err(NotOpened::Canceled);
             return Err(NotOpened::Canceled);
         }
         return view.map_err(NotOpened::from);
     }
-    prepare_clean_view(snapshot, mode, &CancellationToken::new()).map_err(NotOpened::from)
+    prepare_clean_view(snapshot, mode, filter, &CancellationToken::new()).map_err(NotOpened::from)
 }
 
 fn prepare_clean_view(
     snapshot: ArchiveSnapshot,
     mode: ViewMode,
+    filter: super::columns::RowFilter,
     cancel: &CancellationToken,
 ) -> Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError> {
     let document = Arc::new(PreparedDocument::new(snapshot, cancel)?);
-    let rows = document.view_rows("", None, mode, &BTreeSet::new(), cancel)?;
+    let rows = document.view_rows_with("", None, mode, &BTreeSet::new(), filter, cancel)?;
     Ok((document, rows))
 }
 
@@ -4352,10 +4416,11 @@ fn prepare(
     edits: EditHistory,
     query: &str,
     mode: ViewMode,
+    filter: super::columns::RowFilter,
     cancel: &CancellationToken,
 ) -> Result<Completed, ArchiveError> {
     let document = Arc::new(PreparedDocument::with_edits(snapshot, edits, cancel)?);
-    let rows = document.view_rows(query, None, mode, &BTreeSet::new(), cancel)?;
+    let rows = document.view_rows_with(query, None, mode, &BTreeSet::new(), filter, cancel)?;
     Ok(Completed::Document {
         document,
         rows,
@@ -4402,11 +4467,12 @@ mod tests {
         .unwrap();
         assert_eq!(created.report.volumes.len(), 2);
         assert!(created.snapshot.is_ok());
-        let (_, rows) = prepare_created_view(&mut created, ViewMode::List, &token).unwrap();
+        let filter = crate::columns::Order::default().filter(false);
+        let (_, rows) = prepare_created_view(&mut created, ViewMode::List, filter, &token).unwrap();
         assert_eq!(rows.len(), 1);
         token.cancel();
         assert!(matches!(
-            prepare_created_view(&mut created, ViewMode::List, &token),
+            prepare_created_view(&mut created, ViewMode::List, filter, &token),
             Err(NotOpened::Canceled)
         ));
         // FollowUp::wrote receives this value separately from the view.

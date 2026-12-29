@@ -1155,6 +1155,37 @@ mod extractions {
         assert!(workspace.operations.is_idle());
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_close_keeps_an_already_finished_extraction_and_the_other_window_running() {
+        let context = egui::Context::default();
+        let first = three_entries();
+        let second = three_entries();
+        let mut closing = opened_workspace(&first, &context);
+        let mut other = opened_workspace(&second, &context);
+        let jobs = hold_jobs(&mut closing);
+        let others = hold_jobs(&mut other);
+        let out = first.directory.join("out");
+        extract_into(&mut closing, &out, true, &context);
+        extract_into(&mut other, &second.directory.join("out"), true, &context);
+        let request = jobs.try_recv().unwrap();
+        let independent = others.try_recv().unwrap();
+
+        // The worker has published the files, but the window has not polled yet.
+        jobs.run(&request, &context);
+        assert_eq!(fs::read(out.join("c.txt")).unwrap(), b"third file\n");
+        assert!(closing.hold_window_close());
+        assert!(closing.hold_window_close());
+        assert!(!independent.cancel.is_cancelled());
+        closing.poll();
+        assert!(!closing.hold_window_close());
+        assert_eq!(logged_extractions(&closing), [ActivityOutcome::Completed]);
+        assert_eq!(fs::read(out.join("c.txt")).unwrap(), b"third file\n");
+        others.run(&independent, &context);
+        other.poll();
+        assert_eq!(logged_extractions(&other), [ActivityOutcome::Completed]);
+    }
+
     #[test]
     fn closing_the_window_stops_an_extraction_and_waits_for_it() {
         let fixture = three_entries();

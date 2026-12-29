@@ -132,6 +132,23 @@ For the separate sandboxed Finder route, also set `app_store=true`.
 The [direct replay](../../scripts/check_macos_full_integration.sh) checks
 the native windows, motion preference and keyboard in both appearances.
 
+- N04–N06 use `--workspace-records`. Generate Versions.zip with
+  `python3 -B scripts/macos_workspace.py prepare-records` and the fixture
+  directory. Shift-Command-Period reveals .Private.txt. Check its
+  accessibility label and Information page. Hiding it must remove its
+  selection and checksum. Expand Reports and distinguish both Notes.txt
+  rows by Index. Select 41 and check its duplicate count and verified
+  CRC32 `cb106bbb`. Stage Revised.txt for index 41, start another rename
+  and type Draft. Switch to Dark, System and Light through View >
+  Appearance. The draft must keep keyboard focus each time. Escape
+  returns to Revised.txt and Undo restores the two original names.
+  Compare the original ZIP bytes after all three steps.
+  The [view tests](../../crates/ui-egui/src/tests/views.rs) also exercise
+  a different sort, all five views, actual extracted bytes and a staged
+  rename that leaves index 15 alone. The [appearance test](../../crates/ui-egui/src/tests/appearance.rs)
+  keeps an unfinished rename through N04. The [operation tests](../../crates/ui-egui/src/tests/operations.rs)
+  deliver a completed extraction after two close requests in N07 and
+  finish another window's independent extraction.
 - J01, J12, J13 and J18 use `--workspace-settings`. Select Alpine lake.png
   and open Settings twice, raising the archive in between. Check for one
   modeless window with the preview preference. Verify the default operation
@@ -267,7 +284,9 @@ the native windows, motion preference and keyboard in both appearances.
   Keep the writer open through relaunch and append its final bytes after
   the recovery question appears. Cancel, quit and launch again. Both
   launches must offer the same archive and member. Compare the copy after
-  each exit and verify both ZIP members independently.
+  each exit and verify both ZIP members independently. The same run
+  checks the separate application icon inside a Finder window. A refusal
+  there still fails the job after the recovery checks have run.
   The [recovery tests](../../crates/core/src/archive/temporary/tests.rs)
   also attempt Discard and Recover with a live writer and test a stale
   decision after its last write or a new file from Save As. The

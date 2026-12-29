@@ -731,6 +731,32 @@ fn staged_files_are_selected_and_left_out_of_an_extraction() {
     assert!(selected_ids(&workspace).is_empty());
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_filter_extract_reveals_its_hidden_selection_without_changing_preferences() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b".env.txt", b"hidden"), (b"Public.bin", b"visible")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_with(&fixture, FormHost::Drawn, &context);
+    open_filter(&mut workspace, ALL_TEXT, &context);
+    press_affected(&mut workspace, "Extract…", &context);
+    finish_selection(&mut workspace, &context);
+    assert_eq!(selected_ids(&workspace), [0]);
+    assert!(workspace.hidden_files_shown());
+    assert!(!workspace.stored.show_hidden_files());
+    assert_eq!(
+        workspace.native_picker_request.take(),
+        Some(NativePickerPurpose::ExtractionParent {
+            scope: ExtractionScope::Selected,
+            keep_name: false,
+        })
+    );
+}
+
 #[test]
 fn extract_selects_first_and_then_asks_where() {
     let fixture = archive();

@@ -197,6 +197,24 @@ check_opening() (
   ' "$run/replay.json"
 )
 
+check_records() (
+  set -e
+  local run="$output/workspace-records"
+  isolate_recovery
+  mkdir -p "$run/Archive fixtures"
+  python3 -B scripts/macos_workspace.py prepare-records "$run/Archive fixtures"
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-records "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched
+    and [.steps[].detail] == [
+      {"hidden":".Private.txt, Hidden, Index 0", "selection_cleared":true},
+      {"records":["Notes.txt, Index 15","Notes.txt, Index 41"], "selected":41, "crc32":"cb106bbb"},
+      {"appearances":["Dark","System","Light"], "draft":"Draft.txt", "undo_restored":true}
+    ]
+    and (["N05", "N05-hidden", "N06", "N04-dark", "N04-system", "N04-light"] - .frames == [])
+  ' "$run/replay.json"
+)
+
 check_documents() (
   set -e
   local run="$output/workspace-documents"
@@ -536,6 +554,8 @@ check_batch
 check_result "$?" "New Archive batch and Finder selection"
 check_documents
 check_result "$?" "Matching archive names and a moved recent"
+check_records
+check_result "$?" "Hide a private record and inspect one duplicate by index"
 check_transfer
 check_result "$?" "Cut between documents and undo the source removal"
 check_nested

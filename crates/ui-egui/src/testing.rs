@@ -874,12 +874,22 @@ impl ArchiveWorkspace {
             return;
         }
         let mut parents = Vec::new();
+        #[cfg(target_os = "macos")]
+        let mut hidden = false;
         for &id in &self.selected_entries {
             if let Some(entry) = document.entry(id) {
                 let name = &entry.name.display;
+                #[cfg(target_os = "macos")]
+                {
+                    hidden |= arcforge_core::archive::is_hidden_archive_path(name);
+                }
                 let end = name.trim_end_matches('/').rfind('/');
                 parents.push(end.map_or("", |end| &name[..=end]));
             }
+        }
+        #[cfg(target_os = "macos")]
+        if hidden {
+            self.reveal_hidden_rows();
         }
         self.query.clear();
         self.show_changes = false;
