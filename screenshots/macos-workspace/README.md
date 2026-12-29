@@ -264,3 +264,21 @@ window with its native title bar and toolbar.
 | `--workspace-names` · Headings.zip | [Conflicting headers](H24.png) leave Apply disabled. [Choosing the local name](H24-local.png) changes the proposal to South.txt. The header details scroll at this height. The choice and both paths remain visible together. |
 | `--workspace-names` · Postcards.zip | Inspect [CP850](H07.png), [review the UTF-8 headers and comment](H08-review.png) and open [Routes.zip](H08-saved.png). Both names fit. The trailing column is partly outside the compact list beside the inspector. |
 | `--workspace-listing` · Field list.zip | Rename Pairs to Plums and open [Export Listing](H14.png). The format submenu opens next to Selection. Left returns to Selection. Escape closes the menu and retains the edit. The selection CSV had two records, the current view text file two and the full archive CSV four. |
+
+## Quick Look outline
+
+[I12](I12.png) is the extension controller at
+[9561646c8](https://github.com/stokaro/arcforge/commit/9561646c8e0de39336af1a45c80dbf30f8b2e490)
+on macOS 27.3 (26C62), Apple silicon, Light. Follow the
+[offscreen replay](../../docs/verification/macos-workspace.md#regression-cases)
+with Trip Photos.zip. The 760 × 480 point client area is rendered at 2×.
+It excludes Finder, the panel title bar and the host process. The button
+to open the archive is inactive outside the containing application.
+
+Trip Photos and Beach stay open. The 10-byte readme.txt remains selected
+below the 6-byte one. Name stays visible when Packed Size appears. Both
+size columns fit, the dates use the local short format and the footer
+shows all 11 items after the hidden folders appear. Nine rows are visible
+because those two folders are collapsed. This run exercises AppKit's
+recursive expansion and header action logic. It does not simulate mouse
+tracking in Finder or provider election.
