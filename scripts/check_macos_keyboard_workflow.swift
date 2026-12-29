@@ -1454,7 +1454,7 @@ func checkWorkspaceHistory() throws {
         }
         try require(try copyReport() == before, "Finder changed the selected report")
         try pressFormButton("Clear Log…", on: log) { confirmation() != nil }
-        capture("E11", frame: display)
+        capture("E11", frame: bounds(log))
         try key(Key.escape, name: "Escape (keep history)")
         _ = try awaitState("The confirmation stayed open after Cancel") {
             confirmation() == nil && activity() != nil ? true : nil
@@ -2127,15 +2127,43 @@ func checkWorkspaceSave() throws {
         }
     }
 
-    try step("G03–G05 rename, filter, undo and redo") {
+    func rejectDuplicate() throws -> String {
         try checkInspector(first)
         try key(Key.returnKey, name: "Return (rename)")
         _ = try awaitState("The inline editor did not appear on the selected member") {
             focusIsTextField() && textFromFocus()?.hasPrefix("Alpine lake") == true ? true : nil
         }
-        try type("Braies", name: "Braies")
+        try type("Blue hour", name: "Blue hour")
         _ = try awaitState("Typing over the stem did not preserve the extension") {
-            textFromFocus() == renamed ? true : nil
+            textFromFocus() == "Blue hour.png" ? true : nil
+        }
+        try key(Key.returnKey, name: "Return (name already in use)")
+        return try awaitState("The rejected name did not return with a collision explanation") {
+            guard focusIsTextField(), textFromFocus() == "Blue hour.png", let field = focused(),
+                  let help = text(field, "AXHelp"), help.contains("Blue hour.png"),
+                  help.contains("already in use") else { return nil as String? }
+            return help
+        }
+    }
+
+    try step("G25 reject a duplicate, keep the proposed name and cancel") {
+        let help = try rejectDuplicate()
+        capture("G25")
+        try key(Key.escape, name: "Escape (keep the original name)")
+        _ = try awaitState("Escape did not leave the original pair intact") {
+            !focusIsTextField() && shown(first) && shown("Blue hour.png") ? true : nil
+        }
+        try checkInspector(first)
+        try require(try Data(contentsOf: source) == original, "The duplicate changed the archive")
+        return ["help": help, "canceled": true]
+    }
+    try step("G03–G05 correct the duplicate, filter, undo and redo") {
+        _ = try rejectDuplicate()
+        // The rejected proposal is selected in full for correction.
+        try type(renamed, name: renamed)
+        _ = try awaitState("Typing a new name did not dismiss the collision explanation") {
+            guard textFromFocus() == renamed, let field = focused() else { return nil as Bool? }
+            return text(field, "AXHelp")?.contains("already in use") == true ? nil : true
         }
         capture("G03")
         try key(Key.returnKey, name: "Return (confirm)")
@@ -2313,8 +2341,11 @@ func finderBatchSelection(_ folder: URL, outputs: [URL]) -> (CGRect, [String])? 
             return FinderItem(urls: urls, labels: labels)
         }
         if let observed = observedBatchFiles(items, in: folder, contents: contents),
-           observed == outputs.map(\.lastPathComponent).sorted() {
-            return (rect, observed)
+           observed == outputs.map(\.lastPathComponent).sorted(),
+           let listing = bounds(list)?.intersection(rect), !listing.isEmpty {
+            // Limit the evidence to Finder's file area. The sidebar can
+            // include unrelated volumes, computers and account names.
+            return (listing, observed)
         }
     }
     return nil
@@ -2416,7 +2447,14 @@ func checkWorkspaceBatch() throws {
         }
         let alert = try collisions()
         capture("F21", frame: bounds(alert))
-        try pressFormButton("Cancel", on: alert) { panel(["Use Free Names"]) == nil }
+        // The assistant and the nested sheet both have a Cancel button.
+        // Some AppKit versions expose both under the same AX subtree.
+        // Send Escape to the front sheet, never press the first match.
+        try require(buttons(alert).contains("Cancel"), "No way to cancel the collision review")
+        try key(Key.escape, name: "Escape (Cancel the collision review)")
+        _ = try awaitState("The collision review stayed open after Escape") {
+            panel(["Use Free Names"]) == nil ? true : nil
+        }
         let save = try awaitState("Cancel did not return to Save with separate archives selected") {
             guard let form = panel(["Create"]), formText(form).contains("Where does it go?"),
                   let box = each(form), (attribute(box, "AXValue") as? NSNumber)?.boolValue == true

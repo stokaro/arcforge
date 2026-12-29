@@ -138,7 +138,10 @@ the native windows, motion preference and keyboard in both appearances.
   the menu and select its only entry with one Down press. Switch by the
   Window menu and by Open Recent. A [keyboard test](../../crates/ui-egui/src/tests/keyboard.rs)
   checks the one-time focus request after opening an archive in an empty
-  window. Canceling the picker must leave focus alone. The hosted replay
+  window. Canceling the picker must leave focus alone. The list takes
+  the modifiers on the arrow press even if AppKit sent a Command release
+  to the panel. Keep Shift for ranges and ignore Control and Option
+  navigation reserved for other commands. The hosted replay
   checks that the actual key press reaches the list.
   Check each selection, keyboard focus and the checkmark. Command-W must
   leave the second window empty. Close it with the title bar button and
@@ -174,7 +177,8 @@ the native windows, motion preference and keyboard in both appearances.
   origin and still at its chosen size, replay both move and resize
   notifications. Only a return to the exact launch frame should revert.
   The one-step Space close also simulates a second automatic resize after
-  the viewer has been released. A deliberate resize to that same frame
+  the viewer has been released, including the intermediate return to
+  the launch origin at the chosen size. A deliberate resize to that same frame
   after closing must persist.
   A different size chosen at the same origin must stick.
   Inspect the owner frame before, during and immediately after full
@@ -191,7 +195,8 @@ the native windows, motion preference and keyboard in both appearances.
   `--workspace-batch` with four inputs and two occupied names. Rain.txt
   and Route.csv start in Field exports. Lake.tsv and Wind.log start in
   Field readings so their names stay distinct from their ZIPs when
-  Finder hides extensions. Cancel the collision alert and compare all
+  Finder hides extensions. Use Escape to cancel only the front collision
+  alert. Both sheets can expose a Cancel button. Compare all
   files with the original contents of both folders.
   The Save page must retain the separate outputs switch. Try again with
   Use Free Names. Check that the report and Finder selection contain
@@ -203,8 +208,13 @@ the native windows, motion preference and keyboard in both appearances.
   measure the wrapped paths and check that Return chooses Done without
   opening Finder. Longer lists must scroll.
   Python verifies the original bytes, ZIP members, checksums and output set.
-- G03–G07, G15 and H01 use a separate temporary directory. Replace the
-  selected stem with Braies. Check the extension, row, Inspector title
+- G03–G07, G15, G25 and H01 use a separate temporary directory. Replace
+  the selected stem with Blue hour. Check the extension, rejected name
+  and explanation in the focused field's AXHelp. Escape must restore
+  Alpine lake.png. Retry and type Braies.png over the rejected name.
+  The [editor tests](../../crates/ui-egui/src/tests/inline_rename.rs)
+  also require clean undo history after Escape and preserve unrelated
+  warnings. Check the row, Inspector title
   and preview after filtering, Undo and Redo. The [filter tests](../../crates/ui-egui/src/tests/staged_changes.rs)
   also check the scroll offset on Show All and remove a hidden preview.
   The packaged app must reject the concurrent change, retire the stale

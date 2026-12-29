@@ -265,7 +265,8 @@ check_save() (
   jq -e --arg sha "$PACKAGE_COMMIT" '
     .source_commit == $sha and .refused_overwrite and .tested_entries == 89
     and .status == "passed" and .failures == []
-    and (["G03", "G04", "G05", "G07", "G07-revert", "G15", "H01"] - .frames == [])
+    and .steps[0].detail.canceled and (.steps[0].detail.help | contains("Blue hour.png") and contains("already in use"))
+    and (["G25", "G03", "G04", "G05", "G07", "G07-revert", "G15", "H01"] - .frames == [])
   ' "$run/replay.json"
   python3 -B scripts/macos_workspace.py saved "$REPLAY_FIXTURES"
 )

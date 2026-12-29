@@ -200,3 +200,25 @@ confirmed that only the missing recent was removed.
 These runs still failed the full-screen return check. On macOS 26 the
 second list also failed to select its entry. The macOS 15 document
 sequence above predates the additional Archive menu readiness check.
+
+## Completed extraction and batch conflicts
+
+The [Apple silicon replay](https://github.com/stokaro/arcforge/actions/runs/52461914408/job/162292613041)
+ran the full direct download at `54fabddae1347da1373c97b6359de2ea9f730024`
+on macOS 26.7.3 (25G342) in Light appearance at 1× on a 1024 × 768
+point display. These frames include the window chrome. Use the same
+integration script and synthetic inputs as above.
+
+- Run `--workspace-extract` through D09. In [Activity](E11-report.png)
+  the 720 × 512 window shows the completed operation, with its source
+  and destination below the table. The report and Finder selection
+  agreed on Alpine lake 2.png, Blue hour.png and First light 2.png.
+  Cancel Clear Log once, then confirm. The [cleared log](E11-cleared.png)
+  has an empty detail area and disabled actions. Both the extracted files
+  and the source ZIP passed the independent file comparison.
+- Run `--workspace-batch` with the two folders and four inputs. Check the
+  [Save page](F20-four.png) at 720 × 516. The footer has room for all
+  four buttons and the summary scrolls. In the [conflict alert](F21.png)
+  both names are visible and the footer no longer reports a check in
+  progress. This run failed to return to Save after pressing Cancel.
+  Neither frame demonstrates the final batch or its Finder action.
