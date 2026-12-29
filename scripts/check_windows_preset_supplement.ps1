@@ -93,8 +93,8 @@ try {
         Choose 'Next'
         if ($step -eq 'parts') { Save-Form 'one' }
     }
-    Go-To 'One file'
-    Send-Chord $app.Id 'Down'
+    $split = (Find-Named $form 'Several parts').Current.BoundingRectangle
+    [ArcForgeDesktop]::ClickAt($form, ($split.Left+9),($split.Top+$split.Height/2),$true)
     $null = Wait-For 'part size' { Find-NamesContaining $form 'Size of a part' } 5
     Save-Form 'parts'
     Choose 'Next'
