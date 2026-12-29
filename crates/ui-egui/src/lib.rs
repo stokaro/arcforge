@@ -16707,10 +16707,14 @@ fn inspector_property(ui: &mut egui::Ui, name: &str, value: &str) {
         egui::Layout::left_to_right(egui::Align::Min),
         |ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
-            let (label, _) =
+            let label =
                 ui.allocate_exact_size(egui::vec2(label_width, height), egui::Sense::hover());
+            #[cfg(target_os = "macos")]
+            label.1.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), name)
+            });
             ui.painter().text(
-                label.right_top(),
+                label.0.right_top(),
                 egui::Align2::RIGHT_TOP,
                 name,
                 typography::regular(METRICS.body),

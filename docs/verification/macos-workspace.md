@@ -803,7 +803,7 @@ Untitled in N02 with Close Archive disabled for that window. In K05 enter
 `extract` in the system Help menu and read the matching command below the
 query. Locate the menu before typing. The system can stop reporting its
 bounds through accessibility while the results are visible. Dismiss the
-menu with Escape, narrow the search to `extract selected`,
+menu with Escape, reopen Help and type `extract selected` directly,
 verify the matching row again and invoke it with Down and Return. Cancel the
 destination panel and compare the selection, both queries and archive. The replay
 does not submit issues or open external links.

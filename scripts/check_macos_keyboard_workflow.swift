@@ -2527,9 +2527,8 @@ func checkWorkspaceHelp() throws {
                   let initial = bounds(menu), initial.height > 40 else {
                 throw Failure("Could not locate the Help search field before typing")
             }
-            if frame == "K05-selected" {
-                try key(0, .maskCommand, name: "Select previous Help search")
-            }
+            // After Escape this is a fresh menu. Command-A here can dismiss
+            // Help and select the entire archive before the first keystroke.
             try type(query, name: "\(query) in Help")
             let area = CGRect(x: initial.minX, y: initial.minY, width: initial.width,
                               height: max(initial.height, 360)).integral.intersection(display)

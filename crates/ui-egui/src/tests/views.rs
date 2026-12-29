@@ -312,6 +312,7 @@ fn macos_hiding_a_folder_returns_to_its_visible_parent_and_clears_the_preview() 
     ]);
     fs::write(&fixture.path, &original).unwrap();
     let context = egui::Context::default();
+    context.enable_accesskit();
     let mut workspace = opened_workspace(&fixture, &context);
     workspace.set_native_toolbar_attached(true);
     workspace.set_native_inspector_in_titlebar(false);
@@ -338,6 +339,15 @@ fn macos_hiding_a_folder_returns_to_its_visible_parent_and_clears_the_preview() 
     );
     assert!(painted_text_rect(&info, "Visibility").is_some());
     assert!(painted_text_rect(&info, "Hidden").is_some());
+    let tree = info.platform_output.accesskit_update.unwrap();
+    for field in ["Visibility", "Hidden"] {
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, node)| { node.label() == Some(field) || node.value() == Some(field) }),
+            "Missing inspector field {field} in the accessibility tree"
+        );
+    }
     workspace.dispatch_command(WorkspaceCommand::ToggleHiddenFiles, &context);
     finish_job(&mut workspace);
     assert_eq!(workspace.folder.as_deref(), Some("Public/"));
