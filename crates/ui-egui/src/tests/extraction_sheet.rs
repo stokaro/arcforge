@@ -3852,3 +3852,51 @@ fn windows_skipping_the_only_empty_folder_disables_extraction_until_restored() {
     assert!(windows_plan(&mut workspace).contains("1 folder"));
     assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
 }
+
+#[test]
+fn windows_show_extracted_files_applies_only_to_the_confirmed_draft() {
+    let fixture = archive(&[(b"notes.txt", b"alpha")]);
+    let parent = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    let desktop = super::post_actions::desktop(&mut workspace, &fixture.directory);
+    let context = egui::Context::default();
+    let size = egui::vec2(1340., 1050.);
+    for pass in 0..2 {
+        workspace.present_extraction(ExtractionScope::All, parent.clone(), false);
+        workspace.extraction.expanded = true;
+        let screen = windows_plan(&mut workspace);
+        assert!(screen.contains("Show extracted files"), "{screen}");
+        let rendered = native_workspace_frame(&context, &mut workspace, size, pass * 6, vec![]);
+        let button = painted_text_rect(&rendered, "Show extracted files")
+            .unwrap()
+            .0;
+        click_workspace(
+            &context,
+            &mut workspace,
+            size,
+            button.center(),
+            egui::PointerButton::Primary,
+            pass * 6 + 1,
+        );
+        workspace.extraction.expanded = false;
+        workspace.present_extraction(ExtractionScope::All, parent.clone(), true);
+        let folded = windows_plan(&mut workspace);
+        assert!(folded.contains("Show extracted files"), "{folded}");
+        assert!(desktop.asked.lock().unwrap().revealed.is_empty());
+        if pass == 0 {
+            workspace.close_extraction_sheet();
+            assert_eq!(fs::read_dir(&parent).unwrap().count(), 0);
+        }
+    }
+    let destination = workspace.extraction.target();
+    workspace.submit_extraction_form(&context);
+    finish_job(&mut workspace);
+    report(&workspace);
+    assert_eq!(fs::read(destination.join("notes.txt")).unwrap(), b"alpha");
+    workspace.close_extraction_sheet();
+    super::post_actions::finish(&mut workspace, &context);
+    let asked = desktop.asked.lock().unwrap();
+    assert_eq!(asked.revealed, [destination]);
+    assert!(asked.trashed.is_empty());
+}

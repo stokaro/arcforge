@@ -10,6 +10,8 @@ use arcforge_core::archive::{
     preview_extraction_outputs,
 };
 
+use arcforge_core::archive::post_action::{HostFeature, PostActionPlan};
+
 use super::appearance::ContrastScroll as _;
 use super::{
     ArchiveWorkspace, ExtractionPolicy, ExtractionScope, ExtractionState, PreparedDocument,
@@ -386,6 +388,8 @@ impl OutputFilter {
 }
 
 pub(super) struct Draft {
+    /// Per-run choices override only the matching parts of an approved preset.
+    pub(super) after: PostActionPlan,
     filter: OutputFilter,
     editing: Option<OutputFilter>,
     scope: Arc<Scope>,
@@ -400,6 +404,12 @@ pub(super) struct Draft {
 impl Draft {
     pub(super) fn new(workspace: &ArchiveWorkspace, scope: ExtractionScope) -> Self {
         Self {
+            after: workspace
+                .extraction
+                .preset
+                .as_ref()
+                .map(|preset| preset.plan())
+                .unwrap_or_default(),
             filter: OutputFilter::default(),
             editing: None,
             scope: Arc::new(Scope::capture(workspace, scope)),
@@ -859,6 +869,24 @@ impl ArchiveWorkspace {
                     {
                         pane.edit_filter();
                         ui.ctx().request_repaint();
+                    }
+                    if self.extraction.expanded {
+                        if let Some(host) = self.post_action_host() {
+                            ui.strong("After extraction");
+                            if host.unavailable(HostFeature::Reveal).is_none() {
+                                ui.checkbox(&mut pane.after.reveal, "Show extracted files");
+                            }
+                            if host.unavailable(HostFeature::Notify).is_none() {
+                                ui.checkbox(&mut pane.after.notify, "Notify when finished");
+                            }
+                        }
+                    } else {
+                        if pane.after.reveal {
+                            ui.label("Show extracted files");
+                        }
+                        if pane.after.notify {
+                            ui.label("Notify when finished");
+                        }
                     }
                     pane.filter.summary(ui);
                     // A preset can override Settings. Report the effective policy
