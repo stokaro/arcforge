@@ -795,10 +795,25 @@ mkdir out
 ARCFORGE_DISPOSABLE_MAC=1 ./keyboard /Applications/ArcForge.app/Contents/MacOS/arcforge --workspace-inspector "$PWD/out"
 ```
 
-This mode uses its own portable settings, enables Keyboard navigation
-before launch and checks restoration of the original setting on exit.
-Inspect `out/replay.json` and the three window captures. Keep the fixture
-and settings private.
+This mode uses its own portable settings and a 900 × 580 point window.
+It launches once with Keyboard navigation on and once with it off,
+then verifies restoration of the original setting. Inspect
+`out/replay.json` and the three window captures. The second launch
+uses the accessibility action on a skipped button. The hosted VoiceOver
+check separately tests the reader's speech and activation keys.
+Keep the fixture and settings private.
+
+For an independent run in a fresh disposable Apple silicon guest, the
+same virtual hardware and environment checks also allow
+`--workspace-light` or `--workspace-dark`. Prepare
+`out/Archive fixtures` with `scripts/macos_workspace.py prepare`,
+compile `scripts/set_hosted_macos_reduce_motion.swift` next to the
+driver as `motion`, and start with Increase Contrast and Reduce
+Transparency off. Use one fresh guest per appearance and discard
+it on exit, including on failure. Run
+`scripts/check_macos_workspace_pixels.swift` on the output and
+`scripts/macos_workspace.py before` on the fixtures. Other modes of
+the keyboard driver still require a hosted runner.
 
 The full-edition macOS job also runs the shorter `--workspace-light` and
 `--workspace-dark` routes of this driver with the packaged direct build.

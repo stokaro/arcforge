@@ -336,6 +336,14 @@ the native windows, motion preference and keyboard in both appearances.
   outline focus and all three selected images. Keep only the speech
   verdict from the file panel to avoid retaining recent paths. This
   checks the return from a canceled destination, without placing files.
+- For M09, the same hosted reader starts with Keyboard navigation off.
+  After canceling, use Up to select a single image. Move the VoiceOver
+  cursor to Open Preview Window with VO-Shift-F5. Require its spoken
+  name and role, use VO-Space and verify the selected image in a new
+  Preview window. Escape must close it, returning to the same document
+  with that image still selected and the same keyboard target as before
+  VO-Space. Record the outcome without retaining speech from other
+  windows.
 - The manual workflow also repeats the late collision, cancellation and
   Save As runs with VoiceOver active in a dark 900 × 580 point window.
   Look for `workspace-voiceover-cancel`, `workspace-voiceover-extract`
@@ -348,7 +356,10 @@ the native windows, motion preference and keyboard in both appearances.
   speech report establishes which names and controls were spoken.
 - In `workspace-voiceover-moved` and `workspace-voiceover-denied`, first
   resolve the two collisions in Projects. After D08, either move the
-  fixture directory or remove its permissions. Require an alert with
+  fixture directory or remove its permissions. The test only changes
+  Projects inside its own private `/private/tmp/ArcForge.XXXXXX` tree.
+  Foundation can resolve the system prefix to `/tmp`. Resolve the
+  prefix on both sides and reject links inside the tree. Require an alert with
   Choose Another Folder and Cancel before restoring the fixture. Cancel
   the picker and check that all three selected images return in the draft
   and then in the document. Compare the original ZIP and all existing
@@ -386,7 +397,11 @@ the native windows, motion preference and keyboard in both appearances.
   Tab passes through the selected page to Open Preview Window. Press
   Space and check the title of the new window. Escape must return to the
   button in the same document with Guide.txt still selected. Compare the
-  ZIP bytes. The separate `loading_a_large_preview_from_the_keyboard_keeps_the_focus_in_the_inspector`
+  ZIP bytes. Repeat in the 900 × 580 point window after relaunching with
+  Keyboard navigation off. Tab must skip the page and preview button,
+  returning to the list. Use AXPress to check that the skipped button
+  still opens Guide.txt. This action alone cannot verify VoiceOver speech.
+  The separate `loading_a_large_preview_from_the_keyboard_keeps_the_focus_in_the_inspector`
   test covers the case where the focused control disappears.
 - I17 and I19 use fresh disposable Apple silicon Mac guests. Install
   the direct package at `/Applications/ArcForge.app`. Compile
@@ -406,7 +421,9 @@ the native windows, motion preference and keyboard in both appearances.
   - I19 starts with indexing enabled on the data volume, the app
     opened once and no user importer. Run
     `python3 -B scripts/macos_spotlight_check.py --open-result ./services /Applications/ArcForge.app`.
-    For Free add `--creator /path/to/full/afc` to prepare 7z and RAR.
+    For Free add `--creator /path/to/full/afc` to prepare and verify
+    the 7z and RAR fixtures. Check the [two 7z listings](../release.md#spotlight-importer)
+    before enabling the importer.
     Find the TAR.XZ by Itinerary.txt with `mdfind`, open it, use
     Command-F to find the nested row and Escape to restore the list.
     Require the same TAR.XZ window throughout and wait for its Untitled
@@ -730,7 +747,11 @@ the native windows, motion preference and keyboard in both appearances.
   Wait for both effective AppKit values. Check the same path, size,
   active list, selected image and actual preview colors before turning
   the options off again. Down and Up must visit Blue hour.png and
-  return to Alpine lake.png. The shell restores both original settings
+  return to Alpine lake.png. System Settings can change a hosted Mac's
+  display and window bounds. Record the resulting size and check that
+  the same document, selection and keyboard focus survived. Restore
+  the requested frame before measuring the panes in M04. Require the
+  same size on both sides of the collapse. The shell restores both original settings
   on exit. For a range, the [keyboard test](../../crates/ui-egui/src/tests/keyboard.rs)
   checks the foreground outline on the lead alone. Entering a native
   text field removes the outline while leaving both rows selected.

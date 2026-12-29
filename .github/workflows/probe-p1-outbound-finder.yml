@@ -195,7 +195,7 @@ jobs:
         env:
           PROGRAM: ${{ steps.desktop.outputs.program }}
         run: bash scripts/check_macos_workspace_documents.sh "$PROGRAM"
-      - name: Read the selected row and cancel the destination with VoiceOver
+      - name: Read the selection, cancel the destination and open Preview with VoiceOver
         if: ${{ !cancelled() && steps.desktop.outputs.program != '' }}
         env:
           PROGRAM: ${{ steps.desktop.outputs.program }}
@@ -205,12 +205,29 @@ jobs:
           swiftc -warnings-as-errors scripts/check_macos_voiceover_row.swift -o "$root/reader"
           npx --yes @guidepup/setup@0.30.0 setup --ci
           evidence="$RUNNER_TEMP/arcforge-direct-replay/speech.json"
+          before=$(defaults read -g AppleKeyboardUIMode 2>/dev/null || true)
+          restore_keyboard() {
+            if [[ -n "$before" ]]; then
+              defaults write -g AppleKeyboardUIMode -int "$before"
+            else
+              defaults delete -g AppleKeyboardUIMode
+            fi
+            test "$(defaults read -g AppleKeyboardUIMode 2>/dev/null || true)" = "$before"
+          }
+          trap restore_keyboard EXIT
+          defaults write -g AppleKeyboardUIMode -int 0
           ARCFORGE_VOICEOVER_SCENE=workspace "$root/reader" "$PROGRAM" "$root/fixtures/Field notes.zip" "$evidence"
           jq -e --arg sha "$GITHUB_SHA" '
             .source_commit == $sha and .status == "spoken" and .problems == []
             and .archive_focus and .range_before == ["Alpine lake.png", "Blue hour.png", "First light.png"]
             and .range_after == .range_before
             and .cancel_spoken == true and .focus_restored == true and .range_restored == .range_before
+            and .keyboard_navigation == false
+            and .inspector_spoken == true and .inspector_pressed == true and .preview_closed == true
+            and (.preview_selection | length == 1) and (.preview_selection[0] as $entry | .range_before | index($entry) != null)
+            and .preview_restored == .preview_selection
+            and (.preview_focus_before == "archive list" or .preview_focus_before == "preview button")
+            and .preview_focus_after == .preview_focus_before
           ' "$evidence"
           python3 -B scripts/macos_workspace.py before "$root/fixtures"
       - name: Invoke Test from the compact toolbar with the keyboard

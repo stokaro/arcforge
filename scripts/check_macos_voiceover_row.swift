@@ -715,6 +715,94 @@ func readWorkspaceRange(_ app: AXUIElement) {
     report["range_restored"] = selection(app)
     if !returned || selection(app) != names {
         problems.append("Cancel did not restore the same archive, focus and three selected images.")
+        return
+    }
+
+    // M09. With Keyboard navigation off, Tab skips the Inspector button.
+    // Move the reader itself to that button, then use its activation key.
+    let mode = run("/usr/bin/defaults", ["read", "-g", "AppleKeyboardUIMode"])
+    guard mode == (0, "0") else { problems.append("Keyboard navigation must be off for the reader."); return }
+    report["keyboard_navigation"] = false
+    func focusedWindow() -> AXUIElement? {
+        guard let value = attribute(app, "AXFocusedWindow"), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return (value as! AXUIElement)
+    }
+    func currentDocument() -> Bool {
+        active() && focusedWindow().map { CFEqual($0, window) } == true && sheets().isEmpty
+    }
+    guard currentDocument() else { problems.append("The archive lost focus before Preview."); return }
+    send(126, []) // Up collapses the range to one image.
+    guard waitFor({ currentDocument() && selection(app).count == 1 }),
+          let selected = selection(app).first, names.contains(selected) else {
+        problems.append("Could not select one of the three images for Preview.")
+        return
+    }
+    report["preview_selection"] = [selected]
+    func previewButton() -> CGRect? {
+        guard currentDocument(), selection(app) == [selected],
+              let control = tree(window).first(where: {
+                  string($0, "AXRole") == "AXButton" && name($0) == "Open Preview Window"
+              }), let rect = frame(control), !rect.isEmpty, frame(window)?.contains(rect) == true else { return nil }
+        return rect
+    }
+    guard waitFor({ previewButton() != nil }), let rect = previewButton() else {
+        problems.append("No Inspector preview button for the selected image.")
+        return
+    }
+    let previewPoint = CGPoint(x: rect.midX, y: rect.midY)
+    CGWarpMouseCursorPosition(previewPoint)
+    CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: previewPoint, mouseButton: .left)?
+        .post(tap: .cghidEventTap)
+    pause(1)
+    _ = spoken.take()
+    guard previewButton() == rect else { problems.append("The preview button moved."); return }
+    send(96, [.maskControl, .maskAlternate, .maskShift], extra: .maskSecondaryFn)
+    pause(5)
+    let announcement = spoken.take().map { $0.phrase }.joined(separator: " ").lowercased()
+    let named = announcement.contains("open preview window") && announcement.contains("button")
+    report["inspector_spoken"] = named
+    guard named, previewButton() == rect else {
+        problems.append("VoiceOver did not identify the Inspector preview button on the same image.")
+        return
+    }
+    // The reader can move its cursor independently of keyboard focus.
+    // Remember which of these two places had the keyboard at activation.
+    func keyboardTarget() -> String? {
+        if focusIsIn(app, "Archive contents") { return "archive list" }
+        let focus = focusDescription(app)
+        if focus["AXRole"] == "AXButton",
+           [focus["AXTitle"], focus["AXDescription"]].contains("Open Preview Window") {
+            return "preview button"
+        }
+        return nil
+    }
+    guard let target = keyboardTarget() else {
+        problems.append("Keyboard focus left both the selected image and the preview button.")
+        return
+    }
+    report["preview_focus_before"] = target
+    send(49, [.maskControl, .maskAlternate]) // VO-Space
+    func focusedPreview() -> AXUIElement? {
+        guard active(), let candidate = focusedWindow(), !CFEqual(candidate, window),
+              string(candidate, "AXTitle") == "\(selected) — Preview" else { return nil }
+        return candidate
+    }
+    guard waitFor({ focusedPreview() != nil }), let preview = focusedPreview() else {
+        problems.append("VO-Space did not open the selected image in Preview.")
+        return
+    }
+    report["inspector_pressed"] = true
+    send(53, []) // Escape
+    let closed = waitFor {
+        guard currentDocument(), let windows = attribute(app, "AXWindows") as? [AXUIElement] else { return false }
+        return windows.contains { CFEqual($0, window) } && !windows.contains { CFEqual($0, preview) }
+            && keyboardTarget() == target
+    }
+    report["preview_closed"] = closed
+    report["preview_focus_after"] = keyboardTarget()
+    report["preview_restored"] = selection(app)
+    if !closed || selection(app) != [selected] {
+        problems.append("Escape did not restore the archive, keyboard focus and image after Preview.")
     }
 }
 

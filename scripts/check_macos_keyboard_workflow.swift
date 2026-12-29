@@ -23,7 +23,7 @@
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-mail|--workspace-listing|--workspace-names|--workspace-tools|--workspace-recovery|--workspace-repair|--workspace-folders OUTPUT_DIR
 // The full audit drives a disposable hosted desktop. Only the focused
-// --workspace-inspector replay can also run in an explicit Mac test VM.
+// Inspector and browsing replays can also run in an explicit Mac test VM.
 
 import AppKit
 import ApplicationServices
@@ -178,9 +178,10 @@ enum Key {
 }
 
 let environment = ProcessInfo.processInfo.environment
-func disposableInspectorReplay() -> Bool {
+func disposableWorkspaceReplay() -> Bool {
     guard environment["ARCFORGE_DISPOSABLE_MAC"] == "1", CommandLine.arguments.count == 4,
-          CommandLine.arguments[2] == "--workspace-inspector" else { return false }
+          ["--workspace-inspector", "--workspace-light", "--workspace-dark"].contains(CommandLine.arguments[2])
+    else { return false }
     var virtual: Int32 = 0
     var size = MemoryLayout<Int32>.size
     guard sysctlbyname("kern.hv_vmm_present", &virtual, &size, nil, 0) == 0, virtual == 1 else { return false }
@@ -189,7 +190,7 @@ func disposableInspectorReplay() -> Bool {
     return sysctlbyname("hw.model", &model, &size, nil, 0) == 0 && model.starts(with: "VirtualMac".utf8CString.dropLast())
 }
 try require((environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIRONMENT"] == "github-hosted")
-            || disposableInspectorReplay(), "Use a hosted runner or the dedicated disposable Inspector guest")
+            || disposableWorkspaceReplay(), "Use a hosted runner or a dedicated disposable workspace guest")
 try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess(),
             "Accessibility, input or screen capture permission is unavailable")
 try require(CommandLine.arguments.count == 4, "Pass ArcForge, the AX audit tool and an output directory")
@@ -1330,8 +1331,12 @@ func placeWorkspace(size: CGSize, on screen: CGRect, read: () -> CGRect?,
 }
 
 func sizeWorkspace(_ appearance: String) throws -> CGSize {
-    guard let document = archiveWindow() else { throw Failure("Field notes has no document window") }
-    var size = CGSize(width: appearance == "dark" ? 900 : 1092, height: appearance == "dark" ? 580 : 666)
+    try sizeWorkspace(compact: appearance == "dark")
+}
+
+func sizeWorkspace(compact: Bool) throws -> CGSize {
+    guard let document = archiveWindow() else { throw Failure("No document window to resize") }
+    var size = CGSize(width: compact ? 900 : 1092, height: compact ? 580 : 666)
     var origin = CGPoint(x: floor(display.midX - size.width / 2), y: floor(display.midY - size.height / 2))
     guard display.width >= size.width, display.height >= size.height,
           let dimensions = AXValueCreate(.cgSize, &size), let position = AXValueCreate(.cgPoint, &origin),
@@ -1660,17 +1665,37 @@ func selectedArchiveLabels() -> [String] {
     }.compactMap { label($0) }
 }
 
+// Foundation may spell /private/tmp as /tmp after resolving symlinks.
+// Validate the exact input path and resolve both sides of the comparison.
+// No component inside the temporary root may be a symlink.
+func privateProjectsMode(_ folder: URL) throws -> NSNumber {
+    let files = FileManager.default
+    let root = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
+    let components = folder.pathComponents
+    let invalid = Failure("Expected the private Projects fixture")
+    guard assisted, components.count == 6, components.prefix(3) == root.pathComponents[...],
+          components[3].range(of: #"^ArcForge\.[a-zA-Z0-9]{6}$"#, options: .regularExpression) != nil,
+          components[4] == "Archive fixtures", components[5] == "Projects",
+          folder.resolvingSymlinksInPath().pathComponents ==
+              root.resolvingSymlinksInPath().pathComponents + components.suffix(3) else { throw invalid }
+    var directory = root
+    for part in components.suffix(3) {
+        directory.appendPathComponent(part, isDirectory: true)
+        let attributes = try files.attributesOfItem(atPath: directory.path)
+        guard attributes[.type] as? FileAttributeType == .typeDirectory,
+              (attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(),
+              let mode = attributes[.posixPermissions] as? NSNumber else { throw invalid }
+        if part == components[3] && mode.intValue & 0o077 != 0 { throw invalid }
+        if part == "Projects" { return mode }
+    }
+    throw invalid
+}
+
 // Change only the disposable Projects folder, after the exact output
 // paths have been reviewed. Restore it before comparing its full tree.
 func loseDestination(_ folder: URL, reviewed: AXUIElement, denied: Bool) throws {
     let files = FileManager.default
-    let components = folder.resolvingSymlinksInPath().pathComponents
-    guard assisted, components.count == 6, components.prefix(3) == ["/", "private", "tmp"],
-          components[3].hasPrefix("ArcForge."), components[4] == "Archive fixtures",
-          components[5] == "Projects", folder.path == folder.resolvingSymlinksInPath().path,
-          let mode = try files.attributesOfItem(atPath: folder.path)[.posixPermissions] as? NSNumber else {
-        throw Failure("Expected the private Projects fixture")
-    }
+    let mode = try privateProjectsMode(folder)
     let moved = fixtures.appendingPathComponent("Former Projects", isDirectory: true)
     if denied {
         try files.setAttributes([.posixPermissions: 0o000], ofItemAtPath: folder.path)
@@ -4641,7 +4666,12 @@ func dismissSystemSharing() throws -> [String: Any] {
     let before = screenWindows()
     keyLog.append("AXPress (toolbar Share)")
     let result = AXUIElementPerformAction(share, "AXPress" as CFString)
-    try require([.success, .cannotComplete].contains(result), "Share rejected AXPress (\(result.rawValue))")
+    // On macOS 27.3 AXPress returned attributeUnsupported with the picker
+    // already visible. Never press twice. Require a new picker owned by
+    // this process, its placement, system services and dismissal below.
+    try require([.success, .cannotComplete, .attributeUnsupported].contains(result),
+                "Share rejected AXPress (\(result.rawValue))")
+    report["share_press_status"] = result.rawValue
     func pickerFrame(_ window: [String: Any]?) -> CGRect? {
         guard let window, window["pid"] as? Int == Int(application.processIdentifier),
               let spec = window["bounds"] as? [String: Any],
@@ -4741,8 +4771,12 @@ func checkInspectorKeyboard() throws {
     let settings = #"{"appearance":"light","window":{"width":1180,"height":760}}"#
     try Data(settings.utf8).write(to: preferences.appendingPathComponent("settings.json"))
     let access = defaults(["read", "-g", "AppleKeyboardUIMode"])
-    try require(defaults(["write", "-g", "AppleKeyboardUIMode", "-int", "2"]).0 == 0,
-                "Could not enable Keyboard navigation")
+    func keyboardNavigation(_ enabled: Bool) throws {
+        let value = enabled ? "2" : "0"
+        try require(defaults(["write", "-g", "AppleKeyboardUIMode", "-int", value]).0 == 0 &&
+                    defaults(["read", "-g", "AppleKeyboardUIMode"]) == (0, value),
+                    "Could not set Keyboard navigation to \(value)")
+    }
     defer {
         let restore = access.0 == 0 ? ["write", "-g", "AppleKeyboardUIMode", "-int", access.1]
                                     : ["delete", "-g", "AppleKeyboardUIMode"]
@@ -4750,7 +4784,9 @@ func checkInspectorKeyboard() throws {
             failures.append("Keyboard navigation did not return to the original setting")
         }
     }
+    try keyboardNavigation(true)
     try start(original, showing: [guide, notes])
+    _ = try sizeWorkspace(compact: true)
     guard let window = archiveWindow(), windowTitle() == archiveName else { throw Failure("No smoke archive") }
     func active() -> Bool {
         foreground() && element(appElement, "AXFocusedWindow").map { CFEqual($0, window) } == true
@@ -4839,16 +4875,63 @@ func checkInspectorKeyboard() throws {
         try captureDocument("M09-return")
         return ["stops": stops, "returned": focusPlace(), "selected": guide]
     }
+    try step("M09 skip Inspector buttons with Keyboard navigation off") {
+        try keyboardNavigation(false)
+        try start(original, showing: [guide, notes])
+        _ = try sizeWorkspace(compact: true)
+        guard let document = archiveWindow(), windowTitle() == archiveName else { throw Failure("Missing document") }
+        func sameDocument() -> Bool {
+            foreground() && element(appElement, "AXFocusedWindow").map { CFEqual($0, document) } == true
+                && windowTitle() == archiveName && isSelected(guide) && !isSelected(notes)
+        }
+        if !isSelected(guide) { try key(Key.down, name: "Down") }
+        _ = try awaitState("The document did not reopen on Guide.txt") {
+            sameDocument() && focusPlace() == "archive list" ? true : nil
+        }
+        try key(Key.right, [.maskAlternate, .maskCommand], name: "Option-Command-Right")
+        _ = try awaitState("The Inspector group became unreachable") {
+            sameDocument() && focusPlace() == "AXGroup: Inspector" ? true : nil
+        }
+        let button = try awaitState("Missing preview button in the accessibility tree") {
+            descendants(document).first {
+                text($0, "AXRole") == "AXButton" && label($0) == "Open Preview Window" && bounds($0) != nil
+            }
+        }
+        var stops = [focusPlace()]
+        for _ in 0..<12 {
+            try key(Key.tab, name: "Tab (Keyboard navigation off)")
+            let current = focusPlace()
+            stops.append(current)
+            try require(sameDocument() && current != "none" && current != "AXButton: Open Preview Window"
+                        && !current.hasPrefix("AXRadioButton:"), "Unexpected Tab sequence \(stops)")
+            if current == "archive list" { break }
+        }
+        try require(stops.last == "archive list", "Tab did not return to the archive list, \(stops)")
+        keyLog.append("AXPress (Open Preview Window)")
+        try require(AXUIElementPerformAction(button, "AXPress" as CFString) == .success,
+                    "The accessibility action on the skipped button failed")
+        let preview = try awaitState("Accessibility did not open Guide.txt") { () -> AXUIElement? in
+            guard let current = element(appElement, "AXFocusedWindow"), !CFEqual(document, current),
+                  text(current, "AXTitle") == "\(guide) — Preview" else { return nil }
+            return current
+        }
+        try key(Key.escape, name: "Escape (close Preview)")
+        _ = try awaitState("The original document did not return") { () -> Bool? in
+            guard let windows = attribute(appElement, "AXWindows") as? [AXUIElement],
+                  windows.contains(where: { CFEqual($0, document) }),
+                  !windows.contains(where: { CFEqual($0, preview) }) else { return nil }
+            return sameDocument() && focusPlace() == "archive list" ? true : nil
+        }
+        return ["stops": stops, "returned": focusPlace(), "selected": guide, "action": "AXPress"]
+    }
     try require(try Data(contentsOf: original) == before, "Inspector navigation changed the archive")
     report["untouched"] = true
 }
 
-func checkWorkspace(_ appearance: String) throws {
-    let source = fixtures.appendingPathComponent("Field notes.zip")
-    let original = try Data(contentsOf: source)
-    let name = "Alpine lake.png"
+func prepareWorkspaceDisplay(_ appearance: String) throws {
     // AppKit restores its own frame. Restoring settings.json cannot size
     // the Mac window, and the hosted Mac can start at 1024 x 768 points.
+    display = CGDisplayBounds(CGMainDisplayID())
     if appearance == "light" && display.width < 1180 {
         let screen = CGMainDisplayID()
         let modes = CGDisplayCopyAllDisplayModes(screen, nil) as? [CGDisplayMode] ?? []
@@ -4865,6 +4948,13 @@ func checkWorkspace(_ appearance: String) throws {
             }
         }
     }
+}
+
+func checkWorkspace(_ appearance: String) throws {
+    let source = fixtures.appendingPathComponent("Field notes.zip")
+    let original = try Data(contentsOf: source)
+    let name = "Alpine lake.png"
+    try prepareWorkspaceDisplay(appearance)
     report["display_points"] = [display.width, display.height]
     report["backing_scale"] = NSScreen.main?.backingScaleFactor ?? 1
     let project = output.appendingPathComponent("Projects", isDirectory: true)
@@ -5037,15 +5127,24 @@ func checkWorkspace(_ appearance: String) throws {
                 command.waitUntilExit()
                 try require(command.terminationStatus == 0, "Could not set \(option) to \(value)")
             }
-            _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+            // Settings hides its own window asynchronously. Finder can
+            // become frontmost just after the first activation request.
+            // Only reactivate the process. Never set its focused control.
+            var nextActivation = Date.distantPast
             _ = try awaitState("The display options, file selection or list focus did not settle at \(value)") {
+                if !foreground() && Date() >= nextActivation {
+                    _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+                    nextActivation = Date().addingTimeInterval(1)
+                }
                 guard matches(value), foreground(), focusPlace() == "archive list",
                       observation("Outline", 1, hidden: false) != nil,
                       summary(1) == initial else { return nil as Bool? }
                 return true
             }
         }
-        try require(matches(false) && focusPlace() == "archive list", "M14 requires the default display and list focus")
+        guard matches(false), focusPlace() == "archive list", let document = archiveWindow() else {
+            throw Failure("M14 requires the default display and list focus")
+        }
         try change(true)
         var detail = try scene("M14", "Outline")
         detail["increase_contrast"] = workspace.accessibilityDisplayShouldIncreaseContrast
@@ -5058,7 +5157,26 @@ func checkWorkspace(_ appearance: String) throws {
         _ = try awaitState("Up did not restore Alpine lake") {
             observation("Outline", 1, hidden: false) != nil && summary(1) == initial ? true : nil
         }
-        detail["restored"] = matches(false) && focusPlace() == "archive list"
+        // Opening System Settings can change the hosted display and the
+        // document frame. Check continuity before resizing, then restore
+        // the test dimensions for the divider and full-screen checks.
+        guard matches(false), focusPlace() == "archive list",
+              let current = archiveWindow(), CFEqual(document, current), let frame = bounds(current) else {
+            throw Failure("Changing contrast lost the document or keyboard focus")
+        }
+        detail["after_settings_points"] = [frame.width, frame.height]
+        try prepareWorkspaceDisplay(appearance)
+        if frame.size != size || !display.contains(frame) {
+            try require(try sizeWorkspace(appearance) == size, "The original workspace size was not restored")
+        }
+        _ = try awaitState("The original window, selection or focus did not return after changing contrast") {
+            guard let window = archiveWindow(), CFEqual(document, window), bounds(window)?.size == size,
+                  matches(false), focusPlace() == "archive list", summary(1) == initial,
+                  observation("Outline", 1, hidden: false) != nil else { return nil as Bool? }
+            return true
+        }
+        detail["restored"] = true
+        detail["restored_window_points"] = [size.width, size.height]
         return detail
     }
     try step("M06 use toolbar search and return to the archive") {
@@ -5075,7 +5193,7 @@ func checkWorkspace(_ appearance: String) throws {
               let path = children(window).first(where: { text($0, "AXRole") == "AXList" }),
               let count = children(window).first(where: {
                   text($0, "AXRole") == "AXStaticText" && (text($0, "AXValue") ?? label($0)) == initial
-              }), let expandedBar = bounds(path), let expandedLabel = bounds(count)
+              }), bounds(window)?.size == size, let expandedBar = bounds(path), let expandedLabel = bounds(count)
         else { throw Failure("No native path and count controls") }
         try key(11, .maskCommand, name: "Command-B")
         try key(34, .maskCommand, name: "Command-I")
@@ -5084,7 +5202,9 @@ func checkWorkspace(_ appearance: String) throws {
             return controls["search_files"] == nil && controls["page_control"] == nil ? true : nil
         }
         var detail = try scene("M04", "Outline", hidden: true)
-        guard let bar = bounds(path), let labelFrame = bounds(count) else { throw Failure("No path on collapse") }
+        guard bounds(window)?.size == size, let bar = bounds(path), let labelFrame = bounds(count) else {
+            throw Failure("The path or document frame changed while hiding the panes")
+        }
         let hidden = (bar.minX, labelFrame.maxX)
         // Taking the difference between the two native frames cancels
         // their insets. Never infer the divider position from the image.

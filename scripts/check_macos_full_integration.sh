@@ -161,7 +161,8 @@ check_workspace() (
     and .sidebar_reversal.reduce_motion == $reduced and .inspector_reversal.reduce_motion == $reduced
     and .status == "passed" and .failures == []
     and (["C20", "B02", "B04", "B05", "B06", "B07", "B02-return", "M04", "M06-search", "M14", "C10", "C11", "D01-selection", "I25", "B12"] - .frames == [])
-    and ([.steps[] | select(.ok and (.name | startswith("M14 "))) | .detail] | length == 1
+    and (.window_points as $size | [.steps[] | select(.ok and (.name | startswith("M14 "))) | .detail] | length == 1
+      and .[0].restored_window_points == $size and ($size == (if $appearance == "light" then [1092,666] else [900,580] end))
       and .[0].keyboard == "archive list" and .[0].mode == "Outline" and .[0].inspector == "image"
       and .[0].increase_contrast == true and .[0].reduce_transparency == true and .[0].restored == true)
     and ([.steps[] | select(.ok and (.name | startswith("I25 "))) | .detail] == [{
