@@ -585,6 +585,11 @@ impl ArchiveWorkspace {
         let Some(pending) = self.context_menu.take() else {
             return;
         };
+        // A native row menu can take the release of Shift+F10. Forget the
+        // press on return so the next bare F10 can focus the File heading.
+        if self.windows_workspace && self.native_context_menus {
+            context.input_mut(|input| input.keys_down.remove(&egui::Key::F10));
+        }
         #[cfg(any(windows, test))]
         if pending.desktop_target.is_some() {
             // TrackPopupMenuEx can consume the release of the key which

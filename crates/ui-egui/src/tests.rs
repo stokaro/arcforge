@@ -8769,6 +8769,50 @@ fn compact_application_recent_submenu_reveals_the_keyboard_target() {
 }
 
 #[test]
+fn windows_f10_after_a_native_row_menu_does_not_depend_on_receiving_its_key_up() {
+    use egui::{Key, Modifiers};
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.windows_workspace = true;
+    workspace.set_native_context_menus(true);
+    let frame = |workspace: &mut ArchiveWorkspace, modifiers| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(920.0, 610.0),
+            )),
+            events: vec![
+                egui::Event::ModifiersChanged(modifiers),
+                egui::Event::Key {
+                    key: Key::F10,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                },
+            ],
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |ui| {
+            workspace.show_windows_title_bar(ui, 32.0, 144.0);
+            if workspace.keyboard_context_menu_pressed(&context) {
+                workspace.open_context_menu(workspace.background_menu(), egui::Pos2::ZERO);
+            }
+        });
+        output.textures_delta.clear();
+    };
+    frame(&mut workspace, Modifiers::SHIFT);
+    assert!(workspace.take_context_menu().is_some());
+    // Windows handled the key release while the modal popup owned input.
+    workspace.answer_context_menu(None, &context);
+    frame(&mut workspace, Modifiers::NONE);
+    assert_eq!(
+        context.memory(|m| m.focused()),
+        Some(workspace.menu_headings[0])
+    );
+}
+
+#[test]
 fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
     let new_archive = crate::new_archive::platform_case("New Archive…");
     let context = egui::Context::default();

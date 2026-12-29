@@ -741,6 +741,13 @@ try {
     Press 'Escape'
     $null = Wait-For 'the item menu closed' { -not [ArcForgeDesktop]::Popups($app.Id).Count }
     $null = Wait-FilesItem 'Files pane.zip'
+    # TrackPopupMenuEx owns the Shift+F10 release. The next F10 must still
+    # be a fresh press, with focus returning to the same file afterwards.
+    Press 'F10'
+    $tree.after_context = Wait-Heading 'File'
+    Save-Frame $workspace '13-heading-after-context'
+    Press 'F10'
+    $tree.restored_item = Wait-FilesItem 'Files pane.zip'
     Press 'Left'
     $tree.parent = Wait-FilesItem 'ArcForge replay' 'Expanded'
     Press 'Left'
@@ -773,7 +780,7 @@ try {
     }
     Save-Frame $workspace '13-files-moved-on'
     Add-Step 'files tree' @('Tab until the Files tree', 'F10', 'F10 to restore Downloads', 'Home', 'End', 'Home', 'Down', 'Right', 'Right',
-        'Down until ArcForge replay', 'Enter', 'Down until Files pane.zip', 'Shift+F10', 'Escape', 'Left', 'Left', 'Left',
+        'Down until ArcForge replay', 'Enter', 'Down until Files pane.zip', 'Shift+F10', 'Escape', 'F10', 'F10', 'Left', 'Left', 'Left',
         'Down until ArcForge replay', 'Right', 'Down until Files pane.zip', 'Enter', 'Up') $tree
 
     # Unpin, Rename and Move work on a selected pinned folder only (#727).
