@@ -17,6 +17,10 @@ $env:ARCFORGE_PORTABLE_HOME = (New-Item -ItemType Directory -Path (Join-Path $wo
 
 $start = [Diagnostics.ProcessStartInfo]::new([IO.Path]::GetFullPath($Application))
 $start.UseShellExecute = $false
+if ($env:TARGET -eq 'x86_64-pc-windows-msvc' -and $report.desktop.architecture -eq 'Arm64') {
+    $start.Environment['GALLIUM_OVERRIDE_CPU_CAPS'] = 'sse2'
+    $start.Environment['LP_NATIVE_VECTOR_WIDTH'] = '128'
+}
 $start.ArgumentList.Add('--compress')
 $start.ArgumentList.Add('--')
 $report.inputs = [ordered]@{}

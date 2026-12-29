@@ -146,11 +146,11 @@ jobs:
           key: ${{ env.TARGET }}-field-notes
       - run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
       - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Review failing opens and recovery on the isolated desktop
-        run: ./scripts/run_windows_native_desktop.ps1 -Check OpenRecovery -Output "$env:RUNNER_TEMP/field-notes/open-failure"
-      - name: Check selection changes, path changes, source protection and PDF navigation
+      - name: Check four selected results at 200 percent zoom and return
+        run: ./scripts/run_windows_native_desktop.ps1 -Check ZoomInspector -Output "$env:RUNNER_TEMP/field-notes/zoom"
+      - name: Check arrow buttons on Parts and both New archive forms
         if: success() || failure()
-        run: ./scripts/run_windows_native_desktop.ps1 -Check PlanRecovery -Output "$env:RUNNER_TEMP/field-notes/plan"
+        run: ./scripts/run_windows_native_desktop.ps1 -Check RadioParts -Output "$env:RUNNER_TEMP/field-notes/arrow"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
