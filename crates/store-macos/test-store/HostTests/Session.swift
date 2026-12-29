@@ -1,3 +1,4 @@
+import AppKit
 import StoreKit
 import StoreKitTest
 import XCTest
@@ -31,11 +32,52 @@ final class Session: XCTestCase {
                 continue
             }
             var answer = "done"
-            do { try await run(text, in: session) } catch { answer = "failed: \(error.localizedDescription)" }
+            do {
+                if text == "control-cancel" {
+                    let result = try await cancellationControl("com.stokaro.arcforge.pro", in: session)
+                    try Data(result.utf8).write(to: folder.appendingPathComponent("control-result"), options: .atomic)
+                } else {
+                    try await run(text, in: session)
+                }
+            } catch { answer = "failed: \(error.localizedDescription)" }
             try Data(answer.utf8).write(to: folder.appendingPathComponent("\(number).answer"), options: .atomic)
             if text == "end" { return }
             number += 1
         }
+    }
+
+    // Ask StoreKit directly, without the ArcForge client, on a fresh
+    // account. Never infer cancellation from a failed transaction.
+    @MainActor private func cancellationControl(_ id: String, in session: SKTestSession) async throws -> String {
+        try await run("clear", in: session)
+        try await run("cancel-purchase", in: session)
+        let products = try await Product.products(for: [id])
+        let product = try XCTUnwrap(products.first { $0.id == id && $0.price == Decimal(111) / 100 })
+        try await AppStore.sync()
+        try await run("only", in: session)
+        let response: String
+        do {
+            let result: Product.PurchaseResult
+            if #available(macOS 15.2, *) {
+                let window = try XCTUnwrap(NSApplication.shared.windows.first { $0.isVisible })
+                result = try await product.purchase(confirmIn: window)
+            } else {
+                result = try await product.purchase()
+            }
+            guard case .userCancelled = result else {
+                throw NSError(domain: "StoreSession", code: 7, userInfo: [
+                    NSLocalizedDescriptionKey: "The cancellation control returned a purchase or pending request"
+                ])
+            }
+            response = "userCancelled"
+        } catch StoreKitError.userCancelled {
+            response = "userCancelled"
+        } catch let error as StoreKitError {
+            let reported = error as NSError
+            response = "\(reported.domain)/\(reported.code) \(error.localizedDescription)"
+        }
+        try await run("canceled \(id)", in: session)
+        return response
     }
 
     private func run(_ command: String, in session: SKTestSession) async throws {

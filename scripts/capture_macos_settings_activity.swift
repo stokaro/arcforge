@@ -4812,17 +4812,29 @@ func captureAppStorePurchases() throws {
     try choose("Buy ArcForge Pro")
     try ready("Buy ArcForge Pro", after: emptyAccount)
     try store("canceled \(pro)")
-    let canceled = !said("Bought") && !said("Thank you") && !said("The App Store could not")
-                && !said("The App Store did not answer") && button("Start 14-day Trial") != nil
-                && button(upgradeButton) == nil
-    if canceled {
+    let unchanged = said("Free") && !said("Bought") && !said("Thank you") && !said("waits for an approval")
+                && button("Start 14-day Trial") != nil && button(upgradeButton) == nil
+    let quiet = !said("The App Store") && !said("macOS could not verify") && !said("This Mac does not allow")
+                && !said("The purchase is not active")
+    let unable = levels().map(texts)?.contains("The App Store could not do this: Unable to Complete Request") == true
+    if unchanged && quiet {
         try shoot("07-canceled-purchase", window: levels()!)
     } else {
         try shoot("cancel-response", window: levels()!)
         report["cancel_response"] = levels().map(texts)
     }
-    report["canceled_purchase_kept_free"] = canceled
     quit()
+    // Repeat the same sync and purchase in the independent XCTest host.
+    // A service error must remain visible and cannot count as a cancellation.
+    try store("control-cancel")
+    let control = try String(contentsOf: folder.appendingPathComponent("control-result"), encoding: .utf8)
+    report["cancellation_control"] = control
+    let canceled = unchanged && quiet && control == "userCancelled"
+    let os = ProcessInfo.processInfo.operatingSystemVersion
+    let storeFailure = os.majorVersion == 27 && os.minorVersion == 0 && os.patchVersion == 1
+        && unchanged && unable && control.hasSuffix(" Unable to Complete Request")
+    report["canceled_purchase_kept_free"] = canceled
+    report["store_failure_kept_free"] = storeFailure
     try store("clear")
 
     // A direct Ultimate purchase and a Pro upgrade use different products.
@@ -5081,7 +5093,7 @@ func captureAppStorePurchases() throws {
 
     // Collect the independent purchase and refund evidence even if the
     // simulated cancellation produced a different response on this Mac.
-    try require(canceled, "Canceling a purchase changed Free or showed an error")
+    try require(canceled || storeFailure, "The packaged purchase did not match the test store control (\(control)) or changed Free")
 }
 
 /// Type the list "Not archives" in Settings, for
