@@ -101,7 +101,7 @@ jobs:
           ./scripts/check_windows_workspace_scale.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/live-workspace"
       - name: Read paged entries and open a second document during a full preview
         if: inputs.live_workspace && inputs.keyboard_only && !inputs.accessibility
-        run: ./scripts/check_windows_large_preview.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/preview"
+        run: ./scripts/check_windows_switch_preview.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/preview"
       - name: Search for commands with a hidden or reordered toolbar
         if: always() && !cancelled() && inputs.live_workspace && !inputs.accessibility
         run: ./scripts/check_windows_workspace_routes.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/routes"
