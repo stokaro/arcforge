@@ -116,6 +116,15 @@ try {
         if ($v.FileSystemLabel -eq 'PROJECTS' -and $v.SizeRemaining -gt 256MB) {$large = $d}
     }
     if (!$tiny -or !$large) {throw 'Both output paths must belong to the test image.'}
+    # Small volumes reserve 5 percent. Keep two MiB free on the disposable
+    # 64 MiB image partition before planning, without touching Review.
+    $ballast = Join-Path (Split-Path -Parent $tiny) 'Reserved.bin'
+    $file = [IO.File]::Open($ballast, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+    try { $file.SetLength(62MB) } finally { $file.Dispose() }
+    $after = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($tiny))
+    $report.freeBefore = $after.AvailableFreeSpace
+    $report.reserve = [Math]::Floor($after.TotalSize / 20)
+    if ($report.freeBefore -ge $report.reserve) {throw 'Expected free space below the reserve.'}
     $report.stage = 'launch'
     $start = [Diagnostics.ProcessStartInfo]::new($Application)
     $start.UseShellExecute = $false
