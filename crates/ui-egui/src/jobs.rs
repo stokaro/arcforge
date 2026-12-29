@@ -3812,30 +3812,6 @@ pub(super) fn execute(
             filter,
             after,
         } => {
-            // Test-only scheduling for the exact generated input of the hosted replay.
-            #[cfg(all(windows, feature = "native-capture"))]
-            if std::env::var("RUNNER_ENVIRONMENT").as_deref() == Ok("github-hosted")
-                && let Some(input) = std::env::var_os("ARCFORGE_TEST_1200_POSTCARDS")
-                && document.snapshot.path() == std::path::Path::new(&input)
-                && document
-                    .snapshot
-                    .path()
-                    .file_name()
-                    .is_some_and(|n| n == "Postcards.7z")
-            {
-                static ONCE: std::sync::atomic::AtomicBool =
-                    std::sync::atomic::AtomicBool::new(true);
-                if ONCE.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                    let wait = document.snapshot.path().with_extension("release");
-                    for _ in 0..1800 {
-                        if wait.is_file() {
-                            document.snapshot.forget_password();
-                            break;
-                        }
-                        std::thread::sleep(std::time::Duration::from_millis(50));
-                    }
-                }
-            }
             let job = ExtractionJob {
                 document,
                 selection,
