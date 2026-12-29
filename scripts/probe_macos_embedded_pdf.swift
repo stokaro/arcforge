@@ -267,11 +267,11 @@ func replay() throws {
         return
     }
     if large {
-        let open = try wait("Open in Quick Look in the paged preview") {
-            focused(desktop).flatMap {
-                elements($0, named: "Open in Quick Look", role: kAXButtonRole)
-                    .compactMap(center).first
-            }
+        let open = try wait("enabled Open in Quick Look in the paged preview") { () -> CGPoint? in
+            guard let window = focused(desktop), title(window)?.contains(member) == true else { return nil }
+            return elements(window, named: "Open in Quick Look", role: kAXButtonRole)
+                .filter { (attr($0, kAXEnabledAttribute) as? NSNumber)?.boolValue == true }
+                .compactMap(center).first
         }
         click(open)
     }
@@ -282,8 +282,28 @@ func replay() throws {
         else { return nil }
         return windowID(pid: pid, title: name)
     }
-    let path = try wait("private copy of the complete verified document") { () -> URL? in
-        files(in: scratch, named: scratchName).first { (try? Data(contentsOf: $0)) == original }
+    let path: URL
+    do {
+        // Avoid rereading a growing 120 MiB spool on each poll. The system
+        // viewer must receive a complete read-only file matching every byte.
+        path = try wait("private copy of the complete verified document") {
+            files(in: scratch, named: scratchName).first { candidate in
+                guard let attributes = try? FileManager.default.attributesOfItem(atPath: candidate.path),
+                      (attributes[.size] as? NSNumber)?.intValue == original.count,
+                      (attributes[.posixPermissions] as? NSNumber)?.intValue == 0o400
+                else { return false }
+                return (try? Data(contentsOf: candidate)) == original
+            }
+        }
+    } catch {
+        _ = capture(id, to: output.appendingPathComponent("failed-private-document.png"))
+        let candidates = files(in: scratch, named: scratchName)
+        print("Expected \(original.count) document bytes. Found \(candidates.count) private copies.")
+        for candidate in candidates {
+            let attributes = try? FileManager.default.attributesOfItem(atPath: candidate.path)
+            print("Bytes \((attributes?[.size] as? NSNumber)?.intValue ?? -1), mode \((attributes?[.posixPermissions] as? NSNumber)?.intValue ?? -1)")
+        }
+        throw error
     }
     let permissions = try FileManager.default.attributesOfItem(atPath: path.path)[.posixPermissions] as? NSNumber
     guard permissions?.intValue == 0o400 else { throw ReplayFailure("document copy is writable") }
