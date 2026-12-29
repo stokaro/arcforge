@@ -1,0 +1,96 @@
+{
+  "product": {
+    "application_sha256": "2f4022f4965101b04a0aa75cf2504c30b113c3414e36411a9904e03e650a8ecc",
+    "driver_commit": "75b55da35f09187546db3bf2b61394a4c8248cb2",
+    "product_commit": "75b55da35f09187546db3bf2b61394a4c8248cb2"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "frames": {
+    "four": {
+      "pixels": [
+        632,
+        366
+      ],
+      "dpi": 96,
+      "fields": []
+    },
+    "list": {
+      "pixels": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "fields": []
+    },
+    "one": {
+      "pixels": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "fields": []
+    },
+    "down": {
+      "pixels": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "fields": []
+    },
+    "failure": {
+      "pixels": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "fields": []
+    }
+  },
+  "status": "failed",
+  "inputs": {
+    "Agenda.txt": "177BC2122AAE863F44351DC7CD5F7DAFC8C8B08C59797E0A22A4EC9F8039DBFC",
+    "Report.txt": "4A3E9E9DC1D267FE60113136471BE68D4B68EE3C8D95C76DF8DF7C1DD18E5407",
+    "Notes.txt": "8898E16C852EF70E812DA28E1CD44C71A7798A082A3AD1A5811BE5F65CC148D9",
+    "Map.txt": "96672320CD6C62C093265E6DCA88E423CB3A8C48282876252FAD60E2BCA30AD2"
+  },
+  "stage": "One file",
+  "initial": {
+    "class": "Button",
+    "role": "radio button",
+    "name": "One file"
+  },
+  "destination": {
+    "class": "Button",
+    "role": "radio button",
+    "name": "One file"
+  },
+  "trace": "at Wait-For, D:\\a\\arcforge\\arcforge\\scripts\\windows_desktop_input.ps1: line 1015\r\nat <ScriptBlock>, D:\\a\\arcforge\\arcforge\\scripts\\check_windows_preset_supplement.ps1: line 103\r\nat <ScriptBlock>, D:\\a\\_temp\\f5178872-019d-477c-8053-4be640b73add.ps1: line 2\r\nat <ScriptBlock>, <No file>: line 1",
+  "names": [
+    "One file, or several parts?",
+    "One file",
+    "The easiest to copy and to open.",
+    "Several parts",
+    "For mail, or for a disk that does not take the whole archive.",
+    "If the archive gets damaged",
+    "Only RAR has recovery data.",
+    "Use RAR",
+    "Fewer options",
+    "Back",
+    "Next",
+    "Create",
+    "Cancel"
+  ],
+  "error": "Timed out waiting for part size."
+}
