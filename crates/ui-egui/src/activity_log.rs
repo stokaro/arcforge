@@ -758,7 +758,7 @@ impl ArchiveWorkspace {
     /// settings nobody knows whether the user wants a file, so the log is
     /// for the session then and the file stays as it is.
     pub(super) fn load_activity(&mut self, retention: ActivityRetention, context: &egui::Context) {
-        if self.settings_unreadable {
+        if self.settings_recovery.is_some() {
             self.activity.retention = ActivityRetention::Session;
             return;
         }

@@ -848,6 +848,7 @@ impl ArchiveWorkspace {
                 )
             },
             Row {
+                enabled: !self.windows_workspace || self.settings_recovery.is_none(),
                 keywords: &["log", "history", "transcript"],
                 ..row(
                     key::RETENTION,
@@ -870,7 +871,9 @@ impl ArchiveWorkspace {
                 )
             },
             Row {
-                enabled: !self.file_job_active() && !self.edit_pending,
+                enabled: !self.file_job_active()
+                    && !self.edit_pending
+                    && self.can_reset_preferences(),
                 keywords: &["restore", "defaults"],
                 ..row(
                     key::RESET,

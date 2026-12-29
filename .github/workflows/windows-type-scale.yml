@@ -105,7 +105,7 @@ jobs:
       - name: Move a ZIP on disk, keep the occupied file and check the new name
         if: always() && !cancelled() && inputs.live_workspace && inputs.keyboard_only && !inputs.accessibility
         run: ./scripts/capture_windows_settings_activity.ps1 -CheckArchiveMoves -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/move-archive"
-      - name: Keep the unreadable profile until an explicit reset
+      - name: Retain damaged settings, retry after repair and check both Reset outcomes
         if: always() && !cancelled() && inputs.live_workspace && inputs.keyboard_only && !inputs.accessibility
         run: ./scripts/capture_windows_settings_activity.ps1 -CheckSettingsRecovery -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/recovery"
       - name: Leave a newer profile untouched in the workspace Settings page

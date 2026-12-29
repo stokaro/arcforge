@@ -10,7 +10,7 @@
 #
 # ARCFORGE_CAPTURE_FUTURE_SETTINGS=1 captures only the newer-schema notice.
 # -CheckArchiveMoves exercises the workspace Places page and moves the fixture.
-# -CheckSettingsRecovery cancels Reset before confirming it in a damaged profile.
+# -CheckSettingsRecovery checks Retry, external repair and both Reset decisions.
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
@@ -439,50 +439,79 @@ function Test-SettingsRecovery {
     [IO.File]::WriteAllText($settingsFile, '{"appearance":')
     $report.damaged_sha256 = (Get-FileHash -LiteralPath $settingsFile).Hash
     Start-Workspace $good
-    $report.notice = @(Find-NamesContaining $workspace 'Settings could not be read')
-    Save-Frame $workspace '01-startup'
     Press 'Ctrl+Comma'
-    $null = Wait-For 'the workspace search field' {
-        (Find-Named $workspace 'Back to archive') -and (Get-Focused $app.Id).Current.Name -eq 'Find a setting'
+    $null = Wait-For 'Retry and the file location on the Settings page' {
+        (Find-Named $workspace 'Back to archive') -and (Find-Named $workspace 'Retry') -and
+            (Find-Named $workspace 'Open settings file location')
     }
-    [ArcForgeDesktop]::TypeText($app.Id, 'reset')
-    $null = Wait-For 'the reset command in Settings' { Find-NamesContaining $workspace 'Reset settings' }
-    Save-Frame $workspace '02-search'
+    Save-Frame $workspace '01-unreadable'
+    $report.stage = 'retry before repairing the file'
+    $null = Move-FocusTo $app.Id @('Retry')
+    Press 'Space'
+    $null = Wait-For 'the read error after Retry' { Find-NamesContaining $workspace 'still cannot read' }
+    Save-Frame $workspace '02-unrepaired'
+    if ((Get-FileHash -LiteralPath $settingsFile).Hash -cne $report.damaged_sha256 -or
+        (Test-Path -LiteralPath (Join-Path $settings 'activity.jsonl'))) {
+        throw 'Retry modified the unreadable file or wrote the activity log.'
+    }
+    $report.failed_retry_unchanged = $true
+    $report.stage = 'repair on disk and retry on Advanced'
+    Press 'Ctrl+F'
+    $null = Wait-For 'settings search after failed retry' { (Get-Focused $app.Id).Current.Name -eq 'Find a setting' }
+    foreach ($page in 'General', 'Toolbar', 'Columns', 'Extracting', 'Creating and saving', 'Opening files',
+            'Formats', 'Places', 'Filters', 'Presets', 'Passwords', 'Advanced') {
+        if ($page -eq 'Passwords' -and -not (Find-Named $workspace $page)) { continue }
+        Press 'Down'
+        $null = Wait-For "active Settings tab $page" { (Get-Focused $app.Id).Current.Name -eq $page }
+    }
+    Save-Frame $workspace '03-before-repair'
+    [IO.File]::WriteAllText($settingsFile, '{"appearance":"dark"}')
+    $report.repaired_sha256 = (Get-FileHash -LiteralPath $settingsFile).Hash
+    $null = Move-FocusTo $app.Id @('Retry')
+    Press 'Space'
+    $null = Wait-For 'Advanced with no read error' {
+        -not (Find-Named $workspace 'Retry') -and (Find-NamesContaining $workspace 'Keep the activity log')
+    }
+    Start-Sleep -Milliseconds 600
+    Save-Frame $workspace '04-reloaded'
     foreach ($decision in 'cancel','reset') {
-        $report.stage = "$decision the reset"
+        $report.stage = "$decision at the Reset confirmation"
         $keys = Move-FocusTo $app.Id @('Reset settings')
         Add-Step $report.stage $keys (Get-WorkspaceFocus)
         Press 'Enter'
-        $dialog = Wait-For 'the owned confirmation with an explicit Reset action' {
+        $dialog = Wait-For 'the native confirmation with focus on Cancel' {
             $front = [ArcForgeDesktop]::GetForegroundWindow()
             if ($front -ne $workspace -and [ArcForgeDesktop]::ProcessOf($front) -eq $app.Id -and
-                (Find-NamesContaining $front 'Reset ArcForge settings') -and (Find-NamesContaining $front 'Reset settings')) { $front }
+                (Find-NamesContaining $front 'Reset ArcForge settings') -and
+                ((Get-Focused $app.Id).Current.Name -replace '&','') -eq 'Cancel') { $front }
         }
         Start-Sleep -Milliseconds 500
-        Save-Frame $dialog "03-$decision"
+        Save-Frame $dialog "05-$decision"
         if ($decision -eq 'cancel') {
             Press 'Escape'
-            Wait-Workspace 'Cancel'
-            if ((Get-FileHash -LiteralPath $settingsFile).Hash -cne $report.damaged_sha256) {
-                throw 'Cancel changed the damaged preferences.'
+            $null = Wait-For 'Advanced after canceling the reset' {
+                (Find-Named $workspace 'Back to archive') -and (Find-NamesContaining $workspace 'Keep the activity log')
+            }
+            if ((Get-FileHash -LiteralPath $settingsFile).Hash -cne $report.repaired_sha256) {
+                throw 'Cancel changed the repaired preferences.'
             }
             $report.cancel_unchanged = $true
+            Save-Frame $workspace '06-canceled'
         } else {
             Press 'Alt+R'
-            Wait-Workspace 'Reset'
+            $null = Wait-For 'General after Reset' {
+                (Find-Named $workspace 'Back to archive') -and (Find-NamesContaining $workspace 'Use relative dates')
+            }
         }
     }
-    $null = Wait-For 'valid settings after explicit reset' {
-        $json = [IO.File]::ReadAllText($settingsFile)
-        $json.StartsWith('{') -and ($json | Test-Json -ErrorAction SilentlyContinue)
+    $null = Wait-For 'the settings to return to defaults' {
+        $json = [IO.File]::ReadAllText($settingsFile) | ConvertFrom-Json
+        $json -and $json.appearance -ne 'dark'
     }
-    if (Find-Named $workspace 'Back to archive') {
-        Press 'Escape'
-        Start-Sleep -Milliseconds 450
-        if (Find-Named $workspace 'Back to archive') { Press 'Escape' }
-    }
+    Save-Frame $workspace '07-defaults'
+    Press 'Escape'
     $null = Wait-For 'unchanged archive after resetting preferences' { Find-Row $workspace 'Notes.txt' }
-    Save-Frame $workspace '04-return'
+    Save-Frame $workspace '08-return'
     Press 'Alt+F4'
     if (-not $app.WaitForExit(10000) -or $app.ExitCode -ne 0) { throw 'The settings run failed to close.' }
     $report.reset_sha256 = (Get-FileHash -LiteralPath $settingsFile).Hash

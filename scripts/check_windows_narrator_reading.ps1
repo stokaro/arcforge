@@ -127,7 +127,9 @@ try {
                 # Ask Narrator to read the owned report as well as the
                 # focused button. Its text carries the same output facts.
                 Send-Chord $AppId 'Insert+B'
-                Start-Sleep -Milliseconds 8500
+                # The ARM64 capture sometimes ended at the title of the
+                # report. Leave time for the count before changing focus.
+                Start-Sleep -Seconds 18
             } else {
                 Start-Sleep -Milliseconds 1800
             }

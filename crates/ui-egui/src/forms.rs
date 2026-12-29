@@ -517,8 +517,20 @@ impl ArchiveWorkspace {
             self.dispatch_command(command, context);
             self.forms.asked_from = Some(FormWindow::Settings);
         } else {
+            // The Windows page shares its owner with the confirmation.
+            // Keep the page to return to if the user dismisses Reset.
+            if self.windows_workspace && matches!(command, WorkspaceCommand::ResetWorkspaceSettings)
+            {
+                self.forms.return_to = self.forms.settings.take();
+            }
             let command = MenuCommand::Workspace(command);
             self.close_form_for(FormWindow::Settings, command, context);
+        }
+    }
+
+    pub(super) fn return_to_general_after_reset(&mut self) {
+        if self.windows_workspace && self.forms.return_to.is_some() {
+            self.forms.return_to = Some(settings::State::new(SettingsPage::General));
         }
     }
 
