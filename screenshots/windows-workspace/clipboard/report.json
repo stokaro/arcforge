@@ -1,0 +1,141 @@
+{
+  "status": "passed",
+  "problems": [],
+  "input": "SendInput keyboard events to ArcForge and File Explorer",
+  "product": {
+    "application_sha256": "3820534e7e50d3cc80926008ffaf2697478cf43fd3718226a8de09e0f8c0b60c",
+    "driver_commit": "d0bd6792bab6b384ed728ce4437c1dec5fb2145b",
+    "product_commit": null
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "steps": [
+    {
+      "step": "Explorer copies a file and ArcForge pastes it as Add",
+      "result": "passed",
+      "observed": {
+        "clipboard": [
+          "D:\\a\\_temp\\arcforge-native-marquee-52508236513-1\\x86_64-pc-windows-msvc\\file-transfer\\files\\Explorer\\Outside.txt"
+        ],
+        "archive": [
+          "Outside.txt",
+          "target.txt"
+        ]
+      },
+      "sessions_after": []
+    },
+    {
+      "step": "ArcForge copies a folder and Explorer pastes it",
+      "result": "passed",
+      "observed": {
+        "clipboard": [
+          "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\arcforge-sessions\\session-f0caffcff1df4674e9ac644d975f9807\\work-1\\items\\Docs"
+        ],
+        "history_excluded": false
+      },
+      "sessions_after": []
+    },
+    {
+      "step": "A cut moves between ArcForge windows only after the save",
+      "result": "passed",
+      "observed": {
+        "target": [
+          "notes.txt",
+          "Outside.txt",
+          "target.txt"
+        ],
+        "source": []
+      },
+      "sessions_after": []
+    },
+    {
+      "step": "An archive that cannot be changed refuses the paste",
+      "result": "passed",
+      "observed": {
+        "title": "Locked.tar - ArcForge"
+      },
+      "sessions_after": []
+    }
+  ],
+  "frames": [
+    {
+      "name": "paste-review.png",
+      "pixels": [
+        993,
+        641
+      ],
+      "title": "Target.zip - ArcForge"
+    },
+    {
+      "name": "copy-source.png",
+      "pixels": [
+        993,
+        641
+      ],
+      "title": "Out.zip - ArcForge"
+    },
+    {
+      "name": "pasted-in-explorer.png",
+      "pixels": [
+        786,
+        593
+      ],
+      "title": "Inbox - File Explorer"
+    },
+    {
+      "name": "cut-source.png",
+      "pixels": [
+        993,
+        641
+      ],
+      "title": "Move.zip - ArcForge"
+    },
+    {
+      "name": "cancel-review.png",
+      "pixels": [
+        993,
+        720
+      ],
+      "title": "Target.zip - ArcForge"
+    },
+    {
+      "name": "move-review.png",
+      "pixels": [
+        993,
+        720
+      ],
+      "title": "Target.zip - ArcForge"
+    },
+    {
+      "name": "cut-removal-staged.png",
+      "pixels": [
+        993,
+        641
+      ],
+      "title": "*Move.zip - ArcForge"
+    },
+    {
+      "name": "tar-refuses-paste.png",
+      "pixels": [
+        993,
+        720
+      ],
+      "title": "Locked.tar - ArcForge"
+    }
+  ],
+  "stale_sessions_removed": [
+    "session-3fb4cab22e857567f6a29a691ba2c7d9",
+    "session-5b851563e5946a28bc96607464fba9f2",
+    "session-d9834f519c1ee368ef9ebf3eafd2669a"
+  ]
+}

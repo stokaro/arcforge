@@ -2,7 +2,7 @@
 
 [Task #1200](https://github.com/stokaro/arcforge/issues/1200) · [Design source](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/README.md) · [Builds and reproduction steps](README.md) · [Regression scenarios](../../docs/verification/windows-workspace.md#regression-scenarios)
 
-Each ID opens the design and its transitions at the original design commit. 117 rows link to related application images. 2 more link to keyboard traces. 72 have no evidence linked here. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
+Each ID opens the design and its transitions at the original design commit. 120 rows link to related application images. 2 more link to keyboard traces. 69 have no evidence linked here. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
 
 ## A · Opening
 
@@ -12,7 +12,7 @@ Each ID opens the design and its transitions at the original design commit. 117 
 | [A02](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/A.md#a02-drop-bar-target) | Drop Bar target | Open |
 | [A03](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/A.md#a03-batch-test-report) | Batch test report | Open |
 | [A04](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/A.md#a04-collect-copied-files) | Collect copied files | [New archive from a collection](secondary/154-archive-from-collection-native-window.png) |
-| [A05](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/A.md#a05-open-by-path) | Open by path | Open |
+| [A05](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/A.md#a05-open-by-path) | Open by path | [Open by Path prompt and retained draft](input/open-by-path-windows.png) |
 | [A06](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/A.md#a06-opening-an-archive) | Opening an archive | [Preparing the list](operations/106-list-preparation-native-window.png) |
 | [A07](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/A.md#a07-open-or-add-a-dropped-archive) | Open or add a dropped archive | Open |
 | [A08](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/A.md#a08-unlock-encrypted-names) | Unlock encrypted names | [Encrypted archive prompt](checks/74-encrypted-open-alert-native-window.png) |
@@ -35,7 +35,7 @@ Each ID opens the design and its transitions at the original design commit. 117 
 | [B03](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b03-view-and-layout) | View and layout | [View menu](views/views-menu.png) |
 | [B04](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b04-full-paths) | Full paths | [List view with focus](narrator/03-list-row-focus.png) |
 | [B05](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b05-columns) | Columns | [Selected image in the second column](inside/views-inside.png) |
-| [B06](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b06-icons-and-real-thumbnails) | Icons and real thumbnails | [Icons and thumbnails in Illustrations](inside/views-thumbnails.png) |
+| [B06](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b06-icons-and-real-thumbnails) | Icons and real thumbnails | [Icons and thumbnails in Illustrations](full-screen/views-thumbnails.png) |
 | [B07](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b07-flat-list-with-folder-context) | Flat list with folder context | [Flat list](views/views-flat.png) |
 | [B08](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b08-header-menu) | Header menu | [Visible columns in View](views/views-visible-columns.png) |
 | [B09](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b09-collapse-a-selected-descendant) | Collapse a selected descendant | [Delete after collapse](edits-arm64/collapsed-delete.png) |
@@ -69,7 +69,7 @@ Each ID opens the design and its transitions at the original design commit. 117 
 | [C08](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c08-an-entry-above-the-automatic-budget) | An entry above the automatic budget | Open |
 | [C09](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c09-full-read-in-progress) | Full read in progress | Open |
 | [C10](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c10-detached-preview) | Detached preview | [Space and Escape on Alpine lake.png](inside/views-detached.png) |
-| [C11](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c11-browse-images-in-full-screen) | Browse images in full screen | Open |
+| [C11](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c11-browse-images-in-full-screen) | Browse images in full screen | [Right to Blue hour.png in full screen](full-screen/views-fullscreen.png) |
 | [C12](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c12-direct-paged-preview) | Direct paged preview | Open |
 | [C13](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c13-read-a-range-without-claiming-verification) | Read a range without claiming verification | Open |
 | [C14](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/C.md#c14-prepare-a-compressed-entry) | Prepare a compressed entry | Open |
@@ -169,7 +169,7 @@ Each ID opens the design and its transitions at the original design commit. 117 
 | [G21](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g21-direct-mode-after-a-verified-save) | Direct Mode after a verified save | [Direct Mode rename](changes/152-direct-mode-rename-native-window.png) |
 | [G22](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g22-read-only-child-archive) | Read-only child archive | Open |
 | [G23](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g23-move-entries-within-an-archive) | Move entries within an archive | [Moved entries](changes/33-moved-entries-native-window.png) |
-| [G24](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g24-cut-and-paste-between-two-archive-windows) | Cut and paste between two archive windows | Open |
+| [G24](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g24-cut-and-paste-between-two-archive-windows) | Cut and paste between two archive windows | [Removal staged after target save](clipboard/cut-removal-staged.png) |
 
 ## H · Archive tools
 
