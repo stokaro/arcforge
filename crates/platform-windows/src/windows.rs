@@ -1296,6 +1296,7 @@ pub(super) fn open_with(
 pub(super) mod archive_icons;
 mod default_apps;
 mod notification;
+mod recycle_warning;
 mod reveal;
 pub(super) use default_apps::{desktop_setup, open_default_apps};
 pub(super) use notification::{notifications_unavailable, notify, remove_notifications};
@@ -1323,6 +1324,7 @@ pub(super) fn recycle(path: &std::path::Path, owner: Option<OwnerWindow>) -> Res
     };
     // SAFETY: `operation` and the double-NUL-terminated `from` live until
     // the call returns; `hwnd` is the app's own window or null.
+    let _warning = recycle_warning::RecycleWarning::watch()?;
     let result = unsafe { SHFileOperationW(&mut operation) };
     if operation.fAnyOperationsAborted != 0 {
         Err("The file was not moved to the Recycle Bin".into())
@@ -1360,6 +1362,3 @@ pub(super) fn choose_application(
 }
 mod file_icons;
 pub use file_icons::file_type_icon;
-
-#[cfg(test)]
-mod recycle_probe;
