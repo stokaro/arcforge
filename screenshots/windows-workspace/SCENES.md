@@ -2,7 +2,7 @@
 
 [Task #1200](https://github.com/stokaro/arcforge/issues/1200) · [Design source](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/README.md) · [Builds and reproduction steps](README.md) · [Regression scenarios](../../docs/verification/windows-workspace.md#regression-scenarios)
 
-Each ID opens the design and its transitions at the original design commit. 125 rows link to related application images. 2 more link to keyboard traces. 64 have no evidence linked here. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
+Each ID opens the design and its transitions at the original design commit. 129 rows link to related application images. 2 more link to keyboard traces. 60 have no evidence linked here. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
 
 ## A · Opening
 
@@ -47,12 +47,12 @@ Each ID opens the design and its transitions at the original design commit. 125 
 | [B15](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b15-overflow-and-keyboard-menus) | Overflow and keyboard menus | [File heading after a row menu](focus/13-heading-after-context.png) |
 | [B16](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b16-find-a-command) | Find a command | [Search with toolbar hidden](routes/hidden-synonym.png) |
 | [B17](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b17-multi-selection-context-menu) | Multi-selection context menu | [Two selected files](views/views-context.png) |
-| [B18](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b18-select-by-filter) | Select by filter | Open |
+| [B18](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b18-select-by-filter) | Select by filter | [Eight live matches for harbor](revert/03-filter-typed.png) |
 | [B19](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b19-sort-and-restore-archive-order) | Sort and restore archive order | [Sort by Size menu](keyboard/11-sort-by-size-menu.png) |
 | [B20](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b20-additional-sort-keys) | Additional sort keys | [Sort by submenu](views/views-sort-by.png) |
 | [B21](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b21-disambiguate-recent-archives) | Disambiguate recent archives | Open |
 | [B22](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b22-toolbar-with-text-labels-only) | Toolbar with text labels only | [Custom toolbar](routes/custom-open.png) |
-| [B23](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b23-toolbar-with-icons-only) | Toolbar with icons only | Open |
+| [B23](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b23-toolbar-with-icons-only) | Toolbar with icons only | [The last selected row with labels off](revert/08-icons-only.png) |
 | [B24](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b24-folder-history-and-breadcrumbs) | Folder history and breadcrumbs | [Keyboard history trace](pins/replay.json) |
 
 ## C · Inspector and previews
@@ -161,7 +161,7 @@ Each ID opens the design and its transitions at the original design commit. 125 
 | [G13](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g13-publish-the-enclosing-zip) | Publish the enclosing ZIP | [Saved parent](secondary/131-nested-parent-saved-native-window.png) |
 | [G14](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g14-recover-an-interrupted-session) | Recover an interrupted session | [Recovery prompt](secondary/84-recovery-alert-native-window.png) |
 | [G15](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g15-save-as-and-review-replacement) | Save As and review replacement | [Confirm Save As](nested/nested-confirm.png) |
-| [G16](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g16-revert-to-saved) | Revert to saved | Open |
+| [G16](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g16-revert-to-saved) | Revert to saved | [The native Revert confirmation](revert/10-confirm-Revert.png) |
 | [G17](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g17-archive-comment-draft) | Archive comment draft | [ZIP comment](changes/31-archive-comment-native-window.png) |
 | [G18](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g18-copy-and-paste-in-the-same-archive) | Copy and paste in the same archive | [Pending copies](changes/37-staged-copies-native-window.png) |
 | [G19](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/G.md#g19-stage-a-deletion-and-restore-it) | Stage a deletion and restore it | [Staged deletion](changes/05-staged-delete-native-window.png) |
@@ -233,7 +233,7 @@ Each ID opens the design and its transitions at the original design commit. 125 
 | [J11](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/J.md#j11-remembered-passwords) | Remembered passwords | [Passwords page](settings-pages/results-settings-passwords.png) |
 | [J12](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/J.md#j12-concurrency-and-activity-retention) | Concurrency and activity retention | [Advanced page](settings-pages/results-settings-advanced.png) |
 | [J13](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/J.md#j13-settings-search-by-synonym) | Settings search by synonym | [Search results](settings-pages/results-settings-search.png) |
-| [J14](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/J.md#j14-select-by-filter-and-inspect-matches) | Select by filter and inspect matches | Open |
+| [J14](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/J.md#j14-select-by-filter-and-inspect-matches) | Select by filter and inspect matches | [Rows affected by the saved filter](revert/04-filter-saved.png) |
 | [J15](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/J.md#j15-creation-preset-and-output-pattern) | Creation preset and output pattern | Open |
 | [J16](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/J.md#j16-import-review-and-duplicate-names) | Import review and duplicate names | Open |
 | [J17](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/J.md#j17-forget-every-saved-password) | Forget every saved password | Open |
