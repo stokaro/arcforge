@@ -127,6 +127,88 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
             [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Find-Named $window 'Extract 3 files')
         }
     }
+    function Test-NestedSave {
+        $outer = Join-Path $fixture 'Nested.zip'
+        $child = Join-Path $fixture 'Revised.zip'
+        $occupied = Join-Path $fixture 'Previous.zip'
+        Copy-Item -LiteralPath $outer -Destination $occupied
+        $original = (Get-FileHash -LiteralPath $outer).Hash
+        $manifest.nested = [ordered]@{ original = $original }
+        function Enter-ArchivePath([string]$Title, [string]$Path) {
+            $null = Wait-For "owned $Title dialog" {
+                $front = [ArcForgeDesktop]::GetForegroundWindow()
+                [ArcForgeDesktop]::Owner($front) -eq $window -and [ArcForgeDesktop]::Title($front) -eq $Title
+            }
+            $null = Enter-DialogPath $process.Id $Path
+            Send-Chord $process.Id 'Enter'
+        }
+        Send-Chord $process.Id 'Ctrl+O'
+        Enter-ArchivePath 'Open archive' $outer
+        $null = Wait-For 'Child.zip in the parent window' { Find-Row $window 'Child.zip' }
+        $null = Select-ArchiveRow $process.Id 'Child.zip'
+        Send-Chord $process.Id 'Enter'
+        $null = Wait-For 'the editable child in its parent' {
+            [ArcForgeDesktop]::Title($window) -ceq 'Child.zip - Nested.zip - ArcForge' -and (Find-Row $window 'Lake.txt')
+        }
+        $null = Select-ArchiveRow $process.Id 'Lake.txt'
+        Send-Chord $process.Id 'F2'
+        $null = Wait-For 'active child name editor' { (Get-ElementValue (Get-Focused $process.Id)) -ceq 'Lake.txt' }
+        Send-Chord $process.Id 'Ctrl+A'
+        [ArcForgeDesktop]::TypeText($process.Id, 'Shore.txt')
+        $null = Wait-For 'edited child entry' { (Get-ElementValue (Get-Focused $process.Id)) -ceq 'Shore.txt' }
+        Send-Chord $process.Id 'Enter'
+        $null = Wait-For 'one pending rename inside Child.zip' {
+            (Test-Selected $window 'Shore.txt') -and (Find-NamesContaining $window '1 pending change')
+        }
+        Save-Scene 'nested-child'
+        Send-Chord $process.Id 'Ctrl+Shift+S'
+        Enter-ArchivePath 'Save ZIP As' $child
+        $null = Wait-For 'a staged replacement in the parent' {
+            (Test-Selected $window 'Child.zip') -and (Find-NamesContaining $window '1 pending change') -and (Test-Path -LiteralPath $child)
+        } 60
+        Save-Scene 'nested-parent'
+        $manifest.nested.child = (Get-FileHash -LiteralPath $child).Hash
+        $check = @'
+import io, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as outer, zipfile.ZipFile(sys.argv[2]) as copy:
+    with zipfile.ZipFile(io.BytesIO(outer.read('Child.zip'))) as inner:
+        assert inner.namelist() == ['Lake.txt'] and copy.namelist() == ['Shore.txt']
+        assert inner.read('Lake.txt') == copy.read('Shore.txt') == b'Initial version\n'
+'@
+        python -c $check $outer $child
+        if ($LASTEXITCODE) { throw 'Saved child contents differ from the original.' }
+        Send-Chord $process.Id 'Ctrl+Shift+S'
+        Enter-ArchivePath 'Save ZIP As' $occupied
+        $prompt = Wait-For 'the occupied parent destination' {
+            $front = [ArcForgeDesktop]::GetForegroundWindow()
+            if ($front -ne $window -and [ArcForgeDesktop]::Title($front) -ne 'Save ZIP As' -and
+                [ArcForgeDesktop]::ProcessOf($front) -eq $process.Id -and
+                ((Find-NamesContaining $front 'Previous.zip') -or (Find-NamesContaining $front 'Replace this file'))) { $front }
+        }
+        $manifest.nested.prompt = [ArcForgeDesktop]::Title($prompt)
+        Save-Scene 'nested-confirm'
+        Send-Chord $process.Id 'Escape'
+        $null = Wait-For 'the save panel or archive after declining replacement' {
+            $front = [ArcForgeDesktop]::GetForegroundWindow()
+            $front -eq $window -or [ArcForgeDesktop]::Title($front) -eq 'Save ZIP As'
+        }
+        if ([ArcForgeDesktop]::GetForegroundWindow() -ne $window) { Send-Chord $process.Id 'Escape' }
+        $null = Wait-For 'the pending child after cancellation' {
+            [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Test-Selected $window 'Child.zip') -and
+                (Find-NamesContaining $window '1 pending change')
+        }
+        Save-Scene 'nested-cancelled'
+        Send-Chord $process.Id 'Ctrl+Z'
+        $null = Wait-For 'undo of only the parent replacement' {
+            [ArcForgeDesktop]::Title($window) -ceq 'Nested.zip - ArcForge' -and
+                (Find-Row $window 'Child.zip') -and -not (Find-NamesContaining $window 'pending change')
+        }
+        Save-Scene 'nested-undo'
+        if ((Get-FileHash -LiteralPath $outer).Hash -cne $original -or
+            (Get-FileHash -LiteralPath $occupied).Hash -cne $original -or
+            (Get-FileHash -LiteralPath $child).Hash -cne $manifest.nested.child) { throw 'Cancel or Undo modified an archive.' }
+        $manifest.nested.result = 'Lake.txt renamed to Shore.txt, saved child verified, both parent files unchanged after cancel and undo'
+    }
     function Test-FieldNotesEdits {
         # The light run ends in the .png search edit. Verify a selected match
         # cannot survive a query that hides it or a disclosure that hides it.
@@ -375,6 +457,7 @@ print(json.dumps(expected, ensure_ascii=True))
                     (Get-ElementValue (Get-Focused $process.Id)) -ceq '.png'
                 }
                 Test-FieldNotesEdits
+                Test-NestedSave
             } else {
                 Press-Control 'Extract 3 files'
                 $null = Wait-For 'all three paths prepared' {
