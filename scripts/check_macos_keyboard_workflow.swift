@@ -22,8 +22,9 @@
 //        check_macos_keyboard_workflow ARCFORGE --workspace-moved|--workspace-denied OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-mail|--workspace-listing|--workspace-names|--workspace-tools|--workspace-recovery|--workspace-repair|--workspace-folders OUTPUT_DIR
-// The full audit drives a disposable hosted desktop. Only the focused
-// Inspector and browsing replays can also run in an explicit Mac test VM.
+// The full audit drives a disposable hosted desktop. The Inspector and
+// browsing replays can also run in an explicit Mac test VM. Only
+// check_macos_workspace_keychain.py in a fresh VM runs --workspace-keychain.
 
 import AppKit
 import ApplicationServices
@@ -172,6 +173,7 @@ enum Key {
     static let q: CGKeyCode = 12
     static let r: CGKeyCode = 15
     static let s: CGKeyCode = 1
+    static let t: CGKeyCode = 17
     static let v: CGKeyCode = 9
     static let w: CGKeyCode = 13
     static let f2: CGKeyCode = 120
@@ -180,7 +182,8 @@ enum Key {
 let environment = ProcessInfo.processInfo.environment
 func disposableWorkspaceReplay() -> Bool {
     guard environment["ARCFORGE_DISPOSABLE_MAC"] == "1", CommandLine.arguments.count == 4,
-          ["--workspace-inspector", "--workspace-light", "--workspace-dark"].contains(CommandLine.arguments[2])
+          ["--workspace-inspector", "--workspace-light", "--workspace-dark",
+           "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
     var virtual: Int32 = 0
     var size = MemoryLayout<Int32>.size
@@ -5344,6 +5347,220 @@ func checkWorkspace(_ appearance: String) throws {
     report["untouched"] = true
 }
 
+// The guest creates a unique disposable keychain. Check its search list
+// again before starting ArcForge. Never read a field value or take a screen
+// capture in this replay, including on failure.
+func keychainFixture() throws {
+    guard disposableWorkspaceReplay(), let path = environment["REPLAY_KEYCHAIN"],
+          let phase = environment["KEYCHAIN_PHASE"] else { throw Failure("Use the disposable Keychain runner") }
+    let store = URL(fileURLWithPath: path)
+    let parent = store.deletingLastPathComponent()
+    var folder = stat(), item = stat()
+    try require(parent.lastPathComponent.hasPrefix("ArcForgeReplay-")
+        && path == "/private/tmp/\(parent.lastPathComponent)/Workspace.keychain-db"
+        && lstat(parent.path, &folder) == 0 && folder.st_uid == geteuid()
+        && folder.st_mode & S_IFMT == S_IFDIR && folder.st_mode & 0o077 == 0
+        && lstat(path, &item) == 0 && item.st_uid == geteuid() && item.st_mode & S_IFMT == S_IFREG,
+        "Expected an isolated replay keychain")
+
+    func checkStore() throws {
+        for option in ["list-keychains", "default-keychain"] {
+            let process = Process(), data = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+            process.arguments = [option, "-d", "user"]
+            process.standardOutput = data
+            try process.run()
+            let names = String(decoding: data.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            process.waitUntilExit()
+            try require(process.terminationStatus == 0 && names == "\"\(path)\"",
+                        "Expected only the dedicated fixture keychain")
+        }
+    }
+    try require(["remember", "locked", "forget"].contains(phase), "Unknown phase")
+    let first = fixtures.appendingPathComponent("Encrypted ZIP Fixture.zip")
+    let second = fixtures.appendingPathComponent("Second.zip")
+    let moved = fixtures.appendingPathComponent("Moved.zip")
+    var source = first
+    var name: String { source.lastPathComponent }
+    let original = try Data(contentsOf: source)
+    var processes = Set<pid_t>()
+
+    func startFixture() throws {
+        try checkStore()
+        try start(source, showing: ["copy.txt"])
+        try require(windowTitle() == name && processes.insert(application.processIdentifier).inserted,
+                    "Expected the fixture in a new process")
+    }
+    func quitFixture() throws {
+        try ready()
+        try key(Key.q, .maskCommand, name: "Command-Q")
+        _ = try awaitState("The document did not quit") { application.isRunning ? nil : true }
+    }
+    func ready() throws {
+        _ = try awaitState("Wrong archive window") {
+            if !foreground() { _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate() }
+            return archiveHasKeyboard() && windowTitle() == name && sheets().isEmpty ? true : nil
+        }
+    }
+    func testArchive() throws {
+        try ready()
+        try checkStore()
+        try key(Key.t, .maskCommand, name: "Command-T")
+    }
+    func control(_ root: AXUIElement, _ title: String, role: String = "AXButton") -> AXUIElement? {
+        descendants(root).first { text($0, "AXRole") == role && label($0) == title }
+    }
+    func press(_ node: AXUIElement) throws {
+        try require(AXUIElementPerformAction(node, "AXPress" as CFString) == .success, "Could not press a fixture control")
+        pause(0.35)
+    }
+    func verified() throws {
+        let button = try awaitState("Expected integrity for all seven entries", timeout: 25) {
+            guard let sheet = sheet(withButton: ["OK"]),
+                  descendants(sheet).contains(where: { label($0) == "All 7 entries in “\(name)” are intact." })
+            else { return nil as AXUIElement? }
+            return control(sheet, "OK")
+        }
+        try press(button)
+        pause(0.75)
+        print("Verified all seven entries in the test ZIP")
+    }
+    func prompt(locked: Bool) throws -> AXUIElement {
+        try awaitState("Expected a focused secure opt-in prompt with locked=\(locked)") {
+            guard foreground(), let question = sheet(withButton: ["OK"]),
+                  let field = focused(), text(field, "AXSubrole") == "AXSecureTextField",
+                  descendants(question).contains(where: { CFEqual(field, $0) }),
+                  let choice = control(question, "Remember this password in my keychain", role: "AXCheckBox"),
+                  text(choice, "AXValue") == "0" else { return nil }
+            let words = descendants(question).filter { text($0, "AXRole") == "AXStaticText" }.compactMap(label)
+            guard words.contains("Enter the password for “\(name)”."),
+                  words.contains(where: { $0.contains("The keychain is locked") }) == locked else { return nil }
+            return choice
+        }
+    }
+    func enter(remember: Bool) throws {
+        let choice = try prompt(locked: !remember)
+        // Enter the checked-in conformance value in the verified ArcForge
+        // sheet only. The driver never interacts with system unlock dialogs.
+        try type("arcforge-77", name: "public conformance fixture")
+        if remember { try press(choice) }
+        try require(text(choice, "AXValue") == (remember ? "1" : "0"), "Unexpected remember choice")
+        try checkStore()
+        try key(Key.returnKey, name: "Return")
+        try verified()
+    }
+    func choose(_ title: String) throws {
+        try ready()
+        try operation("Archive")
+        _ = try moveHighlight(to: title, key: Key.down, name: "Down", maximum: 48) {
+            menuItems(of: menuBarItem("Archive"))
+        }
+        try checkStore()
+        try key(Key.returnKey, name: "Return")
+    }
+    func confirmed(_ status: String) throws {
+        _ = try awaitState("Missing confirmation of the Keychain operation") {
+            guard let window = archiveWindow(), descendants(window).contains(where: { label($0) == status })
+            else { return nil as Bool? }
+            return true
+        }
+    }
+    func forgetAll(cancel: Bool) throws {
+        try choose("Forget All Remembered Passwords…")
+        let confirmation = try awaitState("Expected a confirmation with Cancel as the default") {
+            guard let dialog = sheet(withButton: ["Forget All"]), let cancel = control(dialog, "Cancel"),
+                  let primary = element(dialog, "AXDefaultButton"), CFEqual(cancel, primary)
+            else { return nil as AXUIElement? }
+            return dialog
+        }
+        if cancel {
+            try key(Key.returnKey, name: "Return (Cancel)")
+        } else {
+            guard let forget = control(confirmation, "Forget All") else { throw Failure("Missing Forget All action") }
+            try checkStore()
+            try press(forget)
+            try confirmed("Forgot 2 archive passwords remembered in the keychain.")
+        }
+        pause(0.5)
+    }
+
+    try startFixture()
+    try testArchive()
+    switch phase {
+    case "remember":
+        try enter(remember: true)
+        try quitFixture()
+        try FileManager.default.copyItem(at: first, to: second)
+        source = second
+        try startFixture()
+        try testArchive()
+        try enter(remember: true)
+    case "locked":
+        try enter(remember: false)
+        print("J11 verified the fixture once while the test keychain was locked")
+    case "forget":
+        // The locked lookup left the original item intact. Forgetting the
+        // first file keeps both this session and the second item's access.
+        try verified()
+        try choose("Forget Remembered Password")
+        try confirmed("Forgot the password remembered in the keychain for “\(name)”.")
+        try testArchive()
+        try verified()
+        try quitFixture()
+        source = second
+        try startFixture()
+        try testArchive()
+        try verified()
+        try quitFixture()
+        // Forget All must also remove the item whose file has moved.
+        print("H21 kept the first session and the separate item for the second ZIP")
+        try FileManager.default.moveItem(at: second, to: moved)
+        source = first
+        try startFixture()
+        try testArchive()
+        try enter(remember: true)
+        try forgetAll(cancel: true)
+        try quitFixture()
+        try startFixture()
+        try testArchive()
+        try verified()
+        try forgetAll(cancel: false)
+        try testArchive()
+        try verified()
+        try quitFixture()
+        try FileManager.default.moveItem(at: moved, to: second)
+        for file in [first, second] {
+            source = file
+            try startFixture()
+            try testArchive()
+            _ = try prompt(locked: false)
+            try key(Key.escape, name: "Escape")
+            pause(0.5)
+            try quitFixture()
+        }
+        print("J17 required passwords for both paths after Forget All")
+    default: throw Failure("Unknown phase")
+    }
+    if application.isRunning { try quitFixture() }
+    try require(Data(contentsOf: first) == original, "The first ZIP changed")
+    try require(Data(contentsOf: second) == original, "The second ZIP changed")
+}
+
+if auditTool == "--workspace-keychain" {
+    do {
+        try keychainFixture()
+        exit(0)
+    } catch {
+        if application.isRunning {
+            application.terminate()
+            application.waitUntilExit()
+        }
+        fputs("The Keychain fixture check failed.\n", stderr)
+        exit(1)
+    }
+}
+
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
@@ -6111,6 +6328,7 @@ func start(_ archive: URL, showing names: [String], recovery: Bool = false,
         try require(application.environment?["HOME"] == installer.home.path, "Missing private installer home")
     }
     application.standardOutput = FileHandle(forWritingAtPath: "/dev/null")
+    if auditTool == "--workspace-keychain" { application.standardError = FileHandle.nullDevice }
     try application.run()
     appElement = AXUIElementCreateApplication(application.processIdentifier)
     AXUIElementSetMessagingTimeout(appElement, 0.8)

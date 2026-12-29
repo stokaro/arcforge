@@ -769,6 +769,68 @@ the native windows, motion preference and keyboard in both appearances.
   the cadence of a physical Retina or ProMotion panel.
 
 
+## Disposable Keychain replay
+
+Run the [Keychain driver](../../scripts/check_macos_workspace_keychain.py)
+only in a newly cloned test Mac without a signed-in account. Use a clean
+Full direct ZIP, set `package` to its absolute path and set `host` to
+the [VM host](../development.md#macos-test-vms). From the repository
+root, start with an empty temporary folder. Only the public conformance
+fixture and the compiled driver are sent to the guest with the package
+and the Python script.
+
+```sh
+work=$(mktemp -d)
+xcrun swiftc -warnings-as-errors scripts/check_macos_keyboard_workflow.swift -o "$work/keyboard"
+python3 -B - "$work" <<'PY'
+from pathlib import Path
+import sys
+from scripts.update_conformance_manifest import source_bytes
+
+fixture = source_bytes("tests/fixtures/zip-method-corpus.hex#7zip-aes256.zip")
+(Path(sys.argv[1]) / "Encrypted ZIP Fixture.zip").write_bytes(fixture)
+PY
+python3 -B scripts/macos_test_vm.py --host "$host" run 27 \
+  --put "$package" --put "$work/keyboard" --put scripts/check_macos_workspace_keychain.py \
+  --put "$work/Encrypted ZIP Fixture.zip:out/Archive fixtures" --get out --results "$work/results" -- '
+  set -e
+  ditto -xk arcforge-0*.zip extracted
+  ARCFORGE_DISPOSABLE_MAC=1 python3 -B -u check_macos_workspace_keychain.py \
+    extracted/arcforge-*/ArcForge.app/Contents/MacOS/arcforge "$PWD/keyboard" "$PWD/out"'
+```
+
+The runner checks both VM indicators and installs an empty temporary
+keychain as the only user search destination. It locks only that file.
+The driver checks the destination again before invoking the relevant
+actions. It never requests item data, reads a secure field value or
+captures screens. After each phase the runner waits for the application
+and driver to exit before proceeding. If shutdown cannot be confirmed it
+leaves the guest isolated for VM deletion. Otherwise it restores and
+verifies the original configuration even on failure. The [runner
+tests](../../scripts/test_macos_workspace_keychain.py) exercise this
+cleanup with a simulated store and a stalled process with a child.
+
+On macOS 27.3 (26C62), Apple silicon, the Full package from
+`3ad5e6a8de53c53e188017573deea61470a9ffe9` passed the following checks.
+
+- **J11** used Test Archive on two copies of the encrypted ZIP. Remember
+  started unchecked in both sheets. A new process with the test keychain
+  locked showed the locked-store explanation and a focused secure field.
+  One-time input verified all seven files. Unlocking the store restored
+  automatic verification in a new process.
+- **H21** removed the saved password for the first copy. The open document
+  still passed Test Archive. After restarting, the second ZIP verified
+  without a prompt and the first required input again.
+- **J17** used Archive › Forget All Remembered Passwords after moving
+  the second copy. Return chose Cancel and the stored item still worked
+  after restart. Explicit confirmation reported two removals. The open
+  document still verified. After moving the second ZIP back and reopening
+  each path, both requested passwords. Both ZIPs matched the input bytes.
+
+This run covers the Archive menu and an isolated file keychain. Check
+the Passwords settings route, interactive login keychain unlock, the
+E04 waiting job and the Store sandbox separately.
+
 ## A · Launch and open archives
 
 | States | At baseline | What to check | Related checks | Earlier evidence |
@@ -916,7 +978,7 @@ the native windows, motion preference and keyboard in both appearances.
 | [H15](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/H.md#h15 "Export mail as EML") | Existing | Export messages under free names | [message export](../../crates/ui-egui/src/tests/message_export.rs) | [message export](../../screenshots/message-export/) |
 | [H16](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/H.md#h16 "Move the archive on disk") [H17](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/H.md#h17 "Rename the archive itself") [H18](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/H.md#h18 "Return an archive from the Trash") [H19](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/H.md#h19 "Refuse a conflicting move") | Existing | Move or restore the archive itself | [relocation](../../crates/ui-egui/src/tests/relocation.rs) | [archive file relocation](../../screenshots/archive-file-relocation/) |
 | [H20](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/H.md#h20 "Update and freshen from disk") | Existing | Update and freshen inputs | [add inputs](../../crates/ui-egui/src/tests/add_inputs.rs) | [native update from disk](../../screenshots/native-update-from-disk/) |
-| [H21](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/H.md#h21 "Forget a single Keychain entry") | Package | Forget a credential independently of staged edits | [passwords](../../crates/ui-egui/src/tests/passwords.rs) | [native password input](../../screenshots/native-password-input/) |
+| [H21](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/H.md#h21 "Forget a single Keychain entry") | Package | Forget a credential independently of staged edits | [Keychain replay](#disposable-keychain-replay), [passwords](../../crates/ui-egui/src/tests/passwords.rs) | [native password input](../../screenshots/native-password-input/) |
 | [H22](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/H.md#h22 "Find the damaged member") | Existing | Select the damaged physical member | [testing](../../crates/ui-egui/src/tests/testing.rs) | [archive test](../../screenshots/archive-test/) |
 | [H23](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/H.md#h23 "Inspect a Mac resource fork") | Existing | Resource fork and data fork | [apple double](../../crates/ui-egui/src/tests/apple_double.rs) | [mac files](../../screenshots/mac-files/) |
 | [H24](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/H.md#h24 "Resolve conflicting name evidence") | Existing | Inspect conflicting headers | [tests](../../crates/ui-egui/src/tests.rs) | [zip name evidence](../../screenshots/zip-name-evidence/) |
@@ -948,10 +1010,10 @@ the native windows, motion preference and keyboard in both appearances.
 | [J07](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/J.md#j07 "Formats and default application") | Package | Refresh system default applications | [forms](../../crates/ui-egui/src/tests/forms.rs) | [format support](../../screenshots/format-support/) |
 | [J08](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/J.md#j08 "Favorite folders and offline volumes") | Existing | Offline places and navigation | [keyboard](../../crates/ui-egui/src/tests/keyboard.rs) | [files pinned locations](../../screenshots/files-pinned-locations/) |
 | [J09](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/J.md#j09 "Manage saved filters") [J10](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/J.md#j10 "Creation and extraction presets") | Existing | Reusable rules and distinct preset types | [presets](../../crates/ui-egui/src/tests/presets.rs) | [filters presets](../../screenshots/filters-presets/) |
-| [J11](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/J.md#j11 "Login Keychain") | Package | Login Keychain and one-time entry | [passwords](../../crates/ui-egui/src/tests/passwords.rs) | [native password input](../../screenshots/native-password-input/) |
+| [J11](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/J.md#j11 "Login Keychain") | Package | Login Keychain and one-time entry | [Keychain replay](#disposable-keychain-replay), [passwords](../../crates/ui-egui/src/tests/passwords.rs) | [native password input](../../screenshots/native-password-input/) |
 | [J12](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/J.md#j12 "Concurrency and activity retention") [J13](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/J.md#j13 "Search Settings by synonym") | Review | Inspect search focus and advanced controls | [forms](../../crates/ui-egui/src/tests/forms.rs) | [settings and activity](../../screenshots/settings-and-activity/) |
 | [J14](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/J.md#j14 "Select by filter and inspect matches") [J15](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/J.md#j15 "Creation preset and output pattern") [J16](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/J.md#j16 "Import preset names and collisions") | Existing | Match previews and import decisions | [presets](../../crates/ui-egui/src/tests/presets.rs) | [filters presets](../../screenshots/filters-presets/) |
-| [J17](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/J.md#j17 "Forget all remembered passwords") | Package | Confirm a full Keychain reset | [passwords](../../crates/ui-egui/src/tests/passwords.rs) | [native password input](../../screenshots/native-password-input/) |
+| [J17](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/J.md#j17 "Forget all remembered passwords") | Package | Confirm a full Keychain reset | [Keychain replay](#disposable-keychain-replay), [passwords](../../crates/ui-egui/src/tests/passwords.rs) | [native password input](../../screenshots/native-password-input/) |
 | [J18](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/J.md#j18 "Reset Settings and layout") [J19](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/J.md#j19 "Extraction preset and inherited options") | Existing | Reset and inherited options | [forms](../../crates/ui-egui/src/tests/forms.rs) | [general settings](../../screenshots/general-settings/) |
 | [J20](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/J.md#j20 "Approve an imported program locally") | Existing | Require local approval | [post actions](../../crates/ui-egui/src/tests/post_actions.rs) | [filters presets](../../screenshots/filters-presets/) |
 | [J21](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/J.md#j21 "Unreadable preferences") | Existing | Preserve unreadable settings | [forms](../../crates/ui-egui/src/tests/forms.rs) | [future settings](../../screenshots/future-settings/) |
