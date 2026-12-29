@@ -1499,3 +1499,47 @@ fn a_typed_name_wins_over_the_pattern_also_after_a_change_of_format() {
     assert!(stage.archives().join("Custom.tar").is_file());
     assert_eq!(fs::read_dir(stage.archives()).unwrap().count(), 1);
 }
+
+#[test]
+fn windows_output_filters_can_only_narrow_an_extraction_preset() {
+    let mut stage = Stage::new(|settings, folder| {
+        let mut preset = unpack(folder);
+        preset.after = None;
+        add(settings, "No logs", Preset::Extract(preset));
+    });
+    let archive = stage.folder.path().join("field.zip");
+    fs::write(
+        &archive,
+        stored_zip_records(
+            &[
+                (b"notes.txt", b"keep", 0),
+                (b"debug.log", b"left out by preset", 0),
+                (b"draft.txt", b"left out in Inspector", 0),
+            ],
+            None,
+        ),
+    )
+    .unwrap();
+    let workspace = &mut stage.workspace;
+    workspace.windows_workspace = true;
+    workspace.open(archive, &stage.context);
+    finish_job(workspace);
+    workspace.dispatch_command(C::ExtractWith(PresetChoice::Listed(0)), &stage.context);
+    if workspace.current.is_some() {
+        finish_job(workspace);
+    }
+    workspace.extraction.expanded = true;
+    let edit = workspace.extraction.pane.as_mut().unwrap().edit_filter();
+    edit.include = "*".into();
+    edit.exclude = "draft.txt".into();
+    super::extraction_sheet::windows_filter_preview(workspace, "1 file to extract");
+    workspace.extraction.pane.as_mut().unwrap().apply_filter();
+    let target = workspace.extraction.target();
+    assert_eq!(workspace.extraction.placement, Placement::NewDirectory);
+    assert!(!target.exists());
+    workspace.start_extraction(&stage.context);
+    finish_job(workspace);
+    assert_eq!(stage.extraction_error(), None);
+    assert_eq!(fs::read(target.join("notes.txt")).unwrap(), b"keep");
+    assert_eq!(fs::read_dir(target).unwrap().count(), 1);
+}

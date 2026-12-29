@@ -3701,7 +3701,7 @@ fn windows_output_filters_belong_to_the_expanded_plan() {
     assert!(screen.contains("Filters…"), "{screen}");
 }
 
-fn windows_filter_preview(workspace: &mut ArchiveWorkspace, expected: &str) -> String {
+pub(super) fn windows_filter_preview(workspace: &mut ArchiveWorkspace, expected: &str) -> String {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
     loop {
         let rendered = frame(workspace);
