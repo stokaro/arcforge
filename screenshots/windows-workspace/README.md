@@ -325,3 +325,9 @@ The [ARM64](projects/field-notes.json) and [x64](projects-emu/field-notes.json) 
 The drop opened the plan without writing. The two existing files and directory count were checked after each change. The three paths are unchanged across More and Fewer. [Before](path-before/projects-wrapped.png) and [after](projects/projects-wrapped.png) show how removing the Merge row now restores wrapped names. Confirmation wrote exactly three extra files under Projects. Both older files stayed unchanged.
 
 Both runs later stopped when the nested test expected Save ZIP As. The application showed Save Edited Child Copy. This run verifies the preceding keyboard and drop steps only.
+
+## Output limits and download policy
+
+[Windows Server 2025 Datacenter x64 build 26100.34034](https://github.com/stokaro/arcforge/actions/runs/52511851253/job/162459326553) at 9a1b011966acae7147293a132bee2736e84b12c3, debug native-capture, light, 1920 × 1080 desktop, 1102 × 951 frame including chrome, 96 DPI. Use the accessibility input with Field notes.zip. Select three PNGs, drop on Projects, enable a wrapper, flatten, then choose [More options](limits/projects-more.png). [Output limits](limits/projects-limits.png) shows the download policy, free space reserve up to 256 MiB, depth 64, path length 4096 bytes and no configured limit for entries, size or time. [Fewer options](limits/projects-short.png) retains the preview.
+
+[The recorded paths](limits/field-notes.json) match before, during and after expansion. Three confirmed outputs matched the three source members. The subsequent child-copy check stopped at the same incorrect dialog title as the first Windows 11 check. That failure does not establish a nested save result.
