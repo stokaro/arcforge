@@ -404,6 +404,43 @@ check_help() (
   python3 -B scripts/macos_workspace.py before "$REPLAY_FIXTURES"
 )
 
+check_columns() (
+  set -e
+  local run="$output/workspace-columns" keyboard_mode
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  keyboard_mode=$(defaults read -g AppleKeyboardUIMode 2>/dev/null || true)
+  restore_keyboard() {
+    if [[ -n "$keyboard_mode" ]]; then
+      defaults write -g AppleKeyboardUIMode -int "$keyboard_mode"
+    else
+      defaults delete -g AppleKeyboardUIMode
+    fi
+    test "$(defaults read -g AppleKeyboardUIMode 2>/dev/null || true)" = "$keyboard_mode"
+  }
+  trap restore_keyboard EXIT
+  defaults write -g AppleKeyboardUIMode -int 2
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-columns "$run"
+  restore_keyboard
+  trap - EXIT
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    [.steps[].detail] as $changes |
+    .source_commit == $sha and .status == "passed" and .failures == []
+    and ($changes | length == 3)
+    and all(.steps[]; .ok and .detail.selected == "Alpine lake.png")
+    and ([$changes[0].before, $changes[0].after] | all(type == "number" and . > 0))
+    and ($changes[0].before - $changes[0].after | . >= 21 and . <= 23)
+    and $changes[0].columns == ["Name","Size","Modified","Kind","Ratio"]
+    and $changes[1].columns == ["Name","Modified","Kind","Ratio"]
+    and $changes[2].columns == ["Name","Modified","Size","Kind","Ratio"]
+    and $changes[1].manual_width == $changes[0].after
+    and $changes[2].manual_width == $changes[0].after and $changes[2].unchanged
+    and (["J03-drag","J03-settings","J03-restored"] - .frames == [])
+  ' "$run/replay.json"
+  python3 -B scripts/macos_workspace.py before "$REPLAY_FIXTURES"
+)
+
 check_settings() (
   set -e
   local run="$output/workspace-settings"
@@ -559,6 +596,8 @@ check_help
 check_result "$?" "Inspect Help, diagnostics, Desktop Setup, About and command search"
 check_settings
 check_result "$?" "Reveal a setting by synonym without changing it"
+check_columns
+check_result "$?" "Resize and reorder columns with the pointer and keyboard across a relaunch"
 check_repair
 check_result "$?" "Repair a RAR and rebuild its missing volume"
 check_tools

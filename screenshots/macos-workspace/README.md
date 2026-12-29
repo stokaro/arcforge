@@ -646,6 +646,25 @@ The last pair includes the document title bar and toolbar. The screenshots
 use synthetic archives. The run compared all source archives before and
 after the 121 recorded steps.
 
+## J03 on macOS 27
+
+The [document after the drag](J03-drag.png) and the [Columns page](J03-settings.png)
+show the Full direct package at `3ad5e6a8de53c53e188017573deea61470a9ffe9`.
+The original window captures include the native title bars. They use
+macOS 27.3 (26C62), Apple silicon, Light, 1920 × 1080 at 1× in a disposable VM.
+The document measures 1280 × 800 points and Settings measures 800 × 540.
+
+Run [the keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
+with `--workspace-columns` on [Field notes.zip](../../docs/verification/macos-workspace.md#reproduce-the-first-route)
+and Keyboard navigation enabled. The drag narrowed the accessible
+Modified heading from 170 to 148 points, excluding resize handles.
+Size moved to its left. Alpine lake.png remained selected with the same
+nine-tile preview. Space hid Size, then Tab and Space moved Modified up.
+Name stayed fixed. The off switch below the table kept manual sizing.
+Command-W returned to the same selection. In a new process the replay
+selected the image again, checked that Size was hidden, showed it and
+measured the same 148 points. The source bytes matched.
+
 ## Settings, Help and installation
 
 These are native windows, menus and alerts from the

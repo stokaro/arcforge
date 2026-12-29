@@ -339,7 +339,10 @@ the native windows, motion preference and keyboard in both appearances.
   has yet to announce the workspace after four seconds, use VO-Shift-F4
   once with the same window, outline focus and range. Require speech about
   the archive before discarding startup phrases and moving the VoiceOver
-  cursor to Blue hour.png. Require the name and selection in speech, all three accessible
+  cursor to Blue hour.png. Read the current bounds of the row and
+  outline after startup, intersect them and only target the visible
+  area. Check the original focus and range again before VO-Shift-F5.
+  Require the name and selection in speech, all three accessible
   identities and keyboard focus in Archive contents afterward. Keep the
   reader on and press Shift-Command-R. Read the Cancel button in the
   attached system panel, press Escape and require the original window,
@@ -1038,6 +1041,17 @@ presenter. A packaged Activity retry with a real Keychain remains unverified.
 | [I25](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/I.md#i25 "Share from the archive toolbar") | Package | System sharing with a saved document | [sharing](../../crates/ui-egui/src/tests/sharing.rs) | [toolbar settings](../../screenshots/toolbar-settings/) |
 
 ## J · Settings, filters and presets
+
+J03 uses the [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
+with `--workspace-columns` in the [Full package replay](../../scripts/check_macos_full_integration.sh).
+Use a fresh portable profile and Field notes.zip on a disposable Mac.
+The runner enables Keyboard navigation temporarily. With Alpine lake.png
+selected, resize Modified and drag Size to its left. Open Columns with
+Command-Comma and the sidebar arrow keys. Name must be checked and locked.
+Hide Size with Space, move Modified above it using Move Up, then close
+Settings. Check the document order and selection. Relaunch the app,
+select the same image and restore Size. Check the visible order, manual
+width and original ZIP bytes. See the [two native windows](../../screenshots/macos-workspace/README.md#j03-on-macos-27).
 
 | States | At baseline | What to check | Related checks | Earlier evidence |
 | --- | --- | --- | --- | --- |

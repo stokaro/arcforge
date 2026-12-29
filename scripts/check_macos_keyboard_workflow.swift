@@ -16,7 +16,7 @@
 //
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-records OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-columns|--workspace-records OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-moved|--workspace-denied OUTPUT_DIR
@@ -183,7 +183,7 @@ let environment = ProcessInfo.processInfo.environment
 func disposableWorkspaceReplay() -> Bool {
     guard environment["ARCFORGE_DISPOSABLE_MAC"] == "1", CommandLine.arguments.count == 4,
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
-           "--workspace-keychain"].contains(CommandLine.arguments[2])
+           "--workspace-columns", "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
     var virtual: Int32 = 0
     var size = MemoryLayout<Int32>.size
@@ -2770,6 +2770,146 @@ func checkWorkspaceHelp() throws {
     let after = try Data(contentsOf: source)
     try require(before == after && unchanged(), "Help changed the archive or selection")
     report["untouched"] = true
+}
+
+// J03. Resize by the header divider, reorder by drag and with native
+// Settings, then check the visible order and width in a second process.
+func checkWorkspaceColumns() throws {
+    let source = try startFieldNotes(range: false)
+    let before = try Data(contentsOf: source)
+    let image = "Alpine lake.png"
+    let original = ["Name", "Modified", "Size", "Kind", "Ratio"]
+    let reordered = ["Name", "Size", "Modified", "Kind", "Ratio"]
+    let hidden = original.filter { $0 != "Size" }
+    report["input"] = "Quartz header drags and keyboard input"
+    // The accessible heading excludes the four-point resize handles.
+    func headers(_ expected: [String], width: CGFloat? = nil) throws -> [CGRect] {
+        try awaitState("Expected \(expected) with the original selected image and manual width") {
+            guard let window = archiveWindow(), active(window), sheets().isEmpty,
+                  selectedArchiveLabels() == [image] else { return nil }
+            let cells = descendants(window, limit: 1500).compactMap { node -> (String, CGRect)? in
+                guard text(node, "AXRole") == "AXCell", let name = label(node),
+                      original.contains(name), let box = bounds(node) else { return nil }
+                return (name, box)
+            }.sorted { $0.1.minX < $1.1.minX }
+            guard cells.map({ $0.0 }) == expected else { return nil }
+            if let width, let modified = expected.firstIndex(of: "Modified"),
+               abs(cells[modified].1.width - width) > 1 { return nil }
+            return cells.map { $0.1 }
+        }
+    }
+    func drag(_ start: CGPoint, to x: CGFloat) throws {
+        guard let owner = archiveWindow(), active(owner), let rect = bounds(owner),
+              rect.contains(start), rect.contains(CGPoint(x: x, y: start.y)) else {
+            throw Failure("Column drag left the active archive")
+        }
+        func mouseEvent(_ type: CGEventType, _ at: CGFloat) throws -> CGEvent {
+            let point = CGPoint(x: at, y: start.y)
+            guard let event = CGEvent(mouseEventSource: eventSource, mouseType: type,
+                                      mouseCursorPosition: point, mouseButton: .left) else {
+                throw Failure("Missing mouse event for column drag")
+            }
+            event.setIntegerValueField(.mouseEventClickState, value: 1)
+            return event
+        }
+        let release = try mouseEvent(.leftMouseUp, x)
+        try mouseEvent(.mouseMoved, start.x).post(tap: .cghidEventTap)
+        pause(0.2)
+        try mouseEvent(.leftMouseDown, start.x).post(tap: .cghidEventTap)
+        defer { release.post(tap: .cghidEventTap) }
+        pause(0.15)
+        for i in 1...24 {
+            let point = start.x + (x - start.x) * CGFloat(i) / 24
+            try mouseEvent(.leftMouseDragged, point).post(tap: .cghidEventTap)
+            pause(0.02)
+        }
+        pause(0.15)
+    }
+    var manual: CGFloat = 0
+    try step("J03 resize Modified and drag Size before it") {
+        let first = try headers(original)
+        let divider = (first[1].maxX + first[2].minX) / 2
+        try drag(CGPoint(x: divider, y: first[1].midY), to: divider - 22)
+        let resized = try headers(original, width: first[1].width - 22)
+        manual = resized[1].width
+        try drag(CGPoint(x: resized[2].midX, y: resized[2].midY), to: resized[1].minX + 16)
+        _ = try headers(reordered, width: manual)
+        capture("J03-drag", frame: archiveWindow().flatMap(bounds))
+        return ["before":first[1].width, "after":manual, "columns":reordered, "selected":image]
+    }
+    func page() throws -> (AXUIElement, AXUIElement) {
+        let (window, pages) = try openSettings()
+        guard let index = settingsPages(pages).titles.firstIndex(of: "Columns") else { throw Failure("No Columns page") }
+        try showSettingsPage(index, in: pages)
+        let controls = descendants(window, limit: 1500)
+        guard let table = controls.first(where: { text($0, "AXIdentifier") == "row.15" }),
+              let toggle = controls.first(where: { text($0, "AXIdentifier") == "row.16" }),
+              ["0", "false"].contains(text(toggle, "AXValue") ?? "") else {
+            throw Failure("Expected manual widths in Columns")
+        }
+        _ = try tabTo(["Columns of the archive list"])
+        return (window, table)
+    }
+    func column(_ table: AXUIElement, _ index: Int) -> AXUIElement? {
+        guard let row = children(table, "AXRows").dropFirst(index).first else { return nil }
+        return descendants(row, limit: 32).first { text($0, "AXRole") == "AXCheckBox" }
+    }
+    func select(_ table: AXUIElement, _ index: Int, _ title: String, on: Bool) throws {
+        for _ in 0..<18 {
+            try require(focused().map { CFEqual($0, table) } == true, "Focus left Columns")
+            let current = children(table, "AXRows").firstIndex { text($0, "AXSelected") == "true" } ?? -1
+            if current == index {
+                guard let check = column(table, index), label(check) == title,
+                      text(check, "AXValue") == (on ? "1" : "0") else { throw Failure("Wrong switch for \(title)") }
+                return
+            }
+            try key(current < index ? Key.down : Key.up, name: current < index ? "Down" : "Up")
+        }
+        throw Failure("Could not select \(title)")
+    }
+    try step("J03 keep Name fixed, hide Size and move Modified with the keyboard") {
+        let (window, table) = try page()
+        try select(table, 0, "Name", on: true)
+        try require(column(table, 0).flatMap { text($0, "AXEnabled") } == "false", "Name must be fixed")
+        try select(table, 1, "Size", on: true)
+        try key(Key.space, name: "Space (hide Size)")
+        try select(table, 1, "Size", on: false)
+        try select(table, 2, "Modified", on: true)
+        _ = try tabTo(["Move Up"])
+        try key(Key.space, name: "Space (move Modified up)")
+        _ = try awaitState("Modified did not trade places with hidden Size") {
+            guard let modified = column(table, 1), let size = column(table, 2),
+                  label(modified) == "Modified", label(size) == "Size",
+                  text(size, "AXValue") == "0" else { return nil as Bool? }
+            return true
+        }
+        capture("J03-settings", frame: bounds(window))
+        try closeSettings(showing: image)
+        let visible = try headers(hidden, width: manual)
+        return ["columns": hidden, "selected": image, "manual_width": visible[1].width]
+    }
+    try step("J03 restore Size after relaunch without auto-sizing") {
+        let old = application.processIdentifier
+        try key(Key.q, .maskCommand, name: "Command-Q")
+        _ = try awaitState("Archive did not quit") { application.isRunning ? nil : true }
+        try start(source, showing: ["README.txt"])
+        try require(application.processIdentifier != old, "Expected a new process")
+        for _ in 0..<8 where !isSelected("Illustrations") { try key(Key.down, name: "Down") }
+        try require(isSelected("Illustrations"), "Missing Illustrations after launch")
+        if !shown(image) { try key(Key.right, name: "Right") }
+        _ = try awaitState("Missing image after launch") { shown(image) ? true : nil }
+        try key(Key.down, name: "Down")
+        _ = try headers(hidden, width: manual)
+        let (_, table) = try page()
+        try select(table, 2, "Size", on: false)
+        try key(Key.space, name: "Space (show Size)")
+        try select(table, 2, "Size", on: true)
+        try closeSettings(showing: image)
+        let restored = try headers(original, width: manual)
+        capture("J03-restored", frame: archiveWindow().flatMap(bounds))
+        try require(try Data(contentsOf: source) == before, "Changing columns modified the archive")
+        return ["columns": original, "selected": image, "manual_width": restored[1].width, "unchanged": true]
+    }
 }
 
 // J01, J12, J13, J18 and J21. Use a private portable profile throughout.
@@ -5717,7 +5857,7 @@ if auditTool == "--workspace-keychain" {
 }
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
-    "--workspace-moved", "--workspace-denied",
+    "--workspace-moved", "--workspace-denied", "--workspace-columns",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
     "--workspace-names", "--workspace-tools", "--workspace-recovery", "--workspace-repair", "--workspace-folders"].contains(auditTool) {
@@ -5739,6 +5879,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceHelp()
         } else if auditTool == "--workspace-settings" {
             try checkWorkspaceSettings()
+        } else if auditTool == "--workspace-columns" {
+            try checkWorkspaceColumns()
         } else if auditTool == "--workspace-folders" {
             try checkWorkspaceFolders()
         } else if auditTool == "--workspace-repair" {
