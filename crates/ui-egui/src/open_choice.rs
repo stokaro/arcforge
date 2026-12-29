@@ -5,7 +5,8 @@
 //! A file that the archive has in one piece is read where it is, and copied
 //! only when a program gets it. Any other file is copied for its program, as
 //! for every file, and the worker looks at that copy. A file that is no
-//! archive goes to its program at once. For an archive, the window asks each
+//! archive goes to its program directly, except that Windows asks before
+//! sharing a decrypted copy. For an archive, the window asks each
 //! time; nothing is remembered. The program gets the copy that was looked
 //! at, or the archive opens from it.
 //!
@@ -20,7 +21,7 @@ use arcforge_core::archive::nesting::{
     FileContents, NestedEntry, NestedOffer, is_disk_part, plain_archive_name,
 };
 use arcforge_core::archive::source::{TraversalBudget, TraversalLimits};
-use arcforge_core::archive::temporary::TemporaryCopy;
+use arcforge_core::archive::temporary::{Sensitivity, TemporaryCopy};
 use arcforge_core::archive::{
     ArchiveError, ArchiveLimits, ArchiveSnapshot, CancellationToken, EntryId, builtin_registry,
     escape_display,
@@ -66,7 +67,6 @@ pub(super) struct Look {
 }
 
 /// What the worker found.
-#[derive(Debug)]
 pub(super) enum Found {
     /// The program opens it.
     Program,
@@ -75,6 +75,8 @@ pub(super) enum Found {
     /// The user chooses between the window and this program, or the one the
     /// system starts when it cannot name it.
     Choice(Program),
+    /// The program is known, but must not receive the copy without consent.
+    Confirm(Arc<Handoff>),
 }
 
 /// The provider an application came from, which also starts it.
@@ -211,6 +213,40 @@ pub(super) struct OpenChoice {
     alert: Option<(NativeAlertFuture, Waker)>,
 }
 
+impl OpenChoice {
+    fn question(&self, appearance: Appearance) -> Option<NativeAlert> {
+        match &self.found {
+            Found::Confirm(_) => Some(NativeAlert {
+                question: "Open a decrypted copy in another app?".into(),
+                detail: "The other app can read this file without the archive password. It may keep a copy after you close the archive.".into(),
+                details: None,
+                actions: vec![AlertAction { label: "Open".into(), access_key: 'O' }],
+                // A disclosure cannot be undone. Return should keep the file private.
+                loses_data: true,
+                destructive: None,
+                document_close: false,
+                kind: AlertKind::Question,
+                dismiss: Dismiss::Cancel,
+                appearance,
+                close_requested: None,
+            }),
+            Found::Choice(program) => {
+                let program = program.as_ref().map(|(application, _)| application.name.as_str());
+                Some(choice_alert(&entry_name(&self.entry), program, appearance))
+            }
+            Found::Window | Found::Program => None,
+        }
+    }
+
+    fn canceled(&self) -> String {
+        if matches!(self.found, Found::Confirm(_)) {
+            "The decrypted copy was not shared.".into()
+        } else {
+            format!("“{}” was not opened.", entry_name(&self.entry))
+        }
+    }
+}
+
 fn choice_alert(name: &str, program: Option<&str>, appearance: Appearance) -> NativeAlert {
     let archive = platform_case("Open as Archive");
     let (open, does) = match program {
@@ -318,7 +354,11 @@ impl ArchiveWorkspace {
         else {
             return;
         };
-        self.status = format!("Choose how to open “{}”.", entry_name(&entry));
+        self.status = if matches!(found, Found::Confirm(_)) {
+            "Waiting for permission to share a decrypted copy.".into()
+        } else {
+            format!("Choose how to open “{}”.", entry_name(&entry))
+        };
         self.error = None;
         self.open_choice = Some(OpenChoice {
             entry,
@@ -372,6 +412,21 @@ impl ArchiveWorkspace {
             );
             return;
         };
+        let handoff = Arc::new(handoff);
+        if self.windows_workspace && copy.sensitivity() == Sensitivity::Sensitive {
+            self.file_looked_at(entry.entry_id, Some(copy), Found::Confirm(handoff));
+            return;
+        }
+        self.hand_over(copy, handoff, &app, context);
+    }
+
+    fn hand_over(
+        &mut self,
+        copy: TemporaryCopy,
+        handoff: Arc<Handoff>,
+        app: &str,
+        context: &egui::Context,
+    ) {
         self.submit(
             Task::HandOver {
                 copy: HeldCopy::new(copy),
@@ -397,21 +452,16 @@ impl ArchiveWorkspace {
         let Some(choice) = &mut self.open_choice else {
             return;
         };
-        let name = entry_name(&choice.entry);
-        let Found::Choice(program) = &choice.found else {
-            if let Some(choice) = self.open_choice.take().filter(|it| self.shows(it)) {
-                self.open_choice_here(choice, context);
-            }
-            return;
-        };
         if choice.alert.is_none() {
-            let program = program
-                .as_ref()
-                .map(|(application, _)| application.name.as_str());
-            let alert = choice_alert(&name, program, self.appearance);
+            let Some(alert) = choice.question(self.appearance) else {
+                if let Some(choice) = self.open_choice.take().filter(|it| self.shows(it)) {
+                    self.open_choice_here(choice, context);
+                }
+                return;
+            };
             let Some(future) = present_alert(&mut self.native_alerts, alert, parent) else {
+                self.status = choice.canceled();
                 self.open_choice = None;
-                self.status = format!("“{name}” was not opened.");
                 self.error = Some("Could not ask how to open the file.".into());
                 return;
             };
@@ -430,13 +480,21 @@ impl ArchiveWorkspace {
             return;
         };
         context.request_repaint();
-        self.status = format!("“{name}” was not opened.");
+        self.status = choice.canceled();
         // Dropping the choice removes the copy: no program has seen it.
         if !self.shows(&choice) {
             return;
         }
         match answer {
-            NativeAlertAnswer::Action(0) => self.open_choice_here(choice, context),
+            NativeAlertAnswer::Action(0) => {
+                if let Found::Confirm(handoff) = choice.found {
+                    if let Some(copy) = choice.copy {
+                        self.hand_over(copy, handoff, "another app", context);
+                    }
+                } else {
+                    self.open_choice_here(choice, context);
+                }
+            }
             NativeAlertAnswer::Action(1) => {
                 if let Found::Choice(program) = choice.found {
                     self.open_choice_in(&choice.entry, choice.copy, program, context);
@@ -458,17 +516,7 @@ impl ArchiveWorkspace {
             .open_choice
             .as_ref()
             .filter(|choice| choice.alert.is_some())?;
-        let Found::Choice(program) = &choice.found else {
-            return None;
-        };
-        let program = program
-            .as_ref()
-            .map(|(application, _)| application.name.as_str());
-        Some(choice_alert(
-            &entry_name(&choice.entry),
-            program,
-            self.appearance,
-        ))
+        choice.question(self.appearance)
     }
 
     /// Whether the window still shows the archive that the file is in.
