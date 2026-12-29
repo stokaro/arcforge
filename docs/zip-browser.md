@@ -528,7 +528,11 @@ For one selected local archive of any [registered type](release.md#application-i
 On Windows, the MSI installs the same File Explorer commands for a single
 selected file or folder. Extract and Test are available on archive types
 registered for those operations. On Windows 11, open **Show more options**
-to find the commands.
+to find the commands. **Extract with ArcForge** opens the system folder
+picker for the selected archive unless the preset supplies a destination.
+Choosing a folder opens the extraction plan for review in that archive's
+window. In the workspace, **Extract all** opens the plan directly with a
+suggested destination. Both routes wait for confirmation before writing.
 
 Choose **Help > Desktop Setup…** to check desktop integration. The report includes ZIP **Open With**, the desktop commands shipped for your platform, and completion notifications. It gives steps for missing or disabled integrations. Use **Copy Report** to share it. The check changes no associations, sends no notification, and leaves out file paths and account names. The CLI’s **doctor** command continues to report archive engine capabilities.
 

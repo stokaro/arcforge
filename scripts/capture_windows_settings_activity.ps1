@@ -505,8 +505,11 @@ function Test-SettingsRecovery {
         }
     }
     $null = Wait-For 'the settings to return to defaults' {
-        $json = [IO.File]::ReadAllText($settingsFile) | ConvertFrom-Json
-        $json -and $json.appearance -ne 'dark'
+        # Reset removes the owned key. StrictMode rejects access to a
+        # missing property, so check the dictionary for the default first.
+        $json = [IO.File]::ReadAllText($settingsFile) | ConvertFrom-Json -AsHashtable
+        $json -is [Collections.IDictionary] -and
+            (-not $json.Contains('appearance') -or $json['appearance'] -eq 'system')
     }
     Save-Frame $workspace '07-defaults'
     Press 'Escape'
@@ -526,6 +529,27 @@ function Test-SettingsRecovery {
 try {
     if ($CheckArchiveMoves) {
         Start-Workspace $good
+        # Exercise the same second-process handoff as the installed Shell
+        # command. The MSI lifecycle test also checks its registration.
+        $report.stage = 'Extract with ArcForge'
+        $before = @(Get-ChildItem -LiteralPath $work -Recurse -Force | ForEach-Object FullName)
+        $sender = Start-Process -FilePath $Application -ArgumentList ('--extract-archive -- "' + $good + '"') -PassThru
+        $picker = Wait-For 'the system folder picker owned by the original archive' {
+            $front = [ArcForgeDesktop]::GetForegroundWindow()
+            if ([ArcForgeDesktop]::Owner($front) -eq $workspace -and
+                [ArcForgeDesktop]::Title($front) -eq 'Choose a folder for extraction') { $front }
+        } 30
+        Start-Sleep -Milliseconds 700
+        Save-Frame $picker '08-explorer-extract'
+        Press 'Escape'
+        Wait-Workspace 'dismissing the destination picker'
+        if (-not $sender.WaitForExit(15000) -or $sender.ExitCode -ne 0) { throw 'The handoff process did not exit cleanly.' }
+        $after = @(Get-ChildItem -LiteralPath $work -Recurse -Force | ForEach-Object FullName)
+        if ((Compare-Object $before $after) -or
+            (Get-FileHash -LiteralPath $good).Hash.ToLowerInvariant() -cne $report.fixture_sha256['Field report.zip']) {
+            throw 'Dismissing the Explorer picker changed the fixture.'
+        }
+        $report.picker_canceled = $true
         Test-ArchiveMoves
         return
     }

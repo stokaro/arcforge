@@ -241,13 +241,15 @@ jobs:
     # Windows x64 took 133 to 134 minutes in runs 52187934231 and
     # 52215947880. Run 52224435983 reached 135 minutes during the MSI
     # checks. Leave 30 more minutes for those checks and the uploads.
+    # Windows ARM64 also reached 135 minutes in the MSI step in runs
+    # 52387753973 and 52536906145. Keep the same budget on both Windows hosts.
     # The x86_64 Linux job reached 60 minutes in runs 51984268506 and
     # 51994417042, once after all of its steps had passed. It takes 45 to 59
     # minutes, depending on the runner.
     timeout-minutes: >-
       ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135
       || matrix.target == 'x86_64-pc-windows-msvc' && 165
-      || matrix.target == 'aarch64-pc-windows-msvc' && 135
+      || matrix.target == 'aarch64-pc-windows-msvc' && 165
       || matrix.target == 'x86_64-apple-darwin' && 135
       || matrix.target == 'aarch64-apple-darwin' && 75 || 90 }}
     strategy:

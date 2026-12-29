@@ -602,6 +602,18 @@ enum ExtractionScope {
     Results,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum CommandSource {
+    Workspace,
+    FileManager,
+}
+
+#[derive(Clone, Copy)]
+enum ExtractionParent {
+    Initial(CommandSource),
+    Browse,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum NativePickerPurpose {
     OpenArchive,
@@ -962,7 +974,7 @@ pub struct ArchiveWorkspace {
     apple_double_section_height: f32,
     /// A command chosen while the inline editor was open; it runs once the
     /// typed name is staged.
-    command_after_rename: Option<WorkspaceCommand>,
+    command_after_rename: Option<(WorkspaceCommand, CommandSource)>,
     saved_filters: arcforge_core::settings::saved::SavedList<arcforge_core::archive::FilterRules>,
     /// What Select by Filter chose, until the list shows it.
     selecting: Option<filter_selection::Selecting>,
@@ -3010,6 +3022,15 @@ impl ArchiveWorkspace {
     }
 
     pub fn dispatch_command(&mut self, command: WorkspaceCommand, context: &egui::Context) {
+        self.dispatch_command_from(command, CommandSource::Workspace, context);
+    }
+
+    fn dispatch_command_from(
+        &mut self,
+        command: WorkspaceCommand,
+        source: CommandSource,
+        context: &egui::Context,
+    ) {
         if !self.offers(&command) {
             return;
         }
@@ -3055,7 +3076,7 @@ impl ArchiveWorkspace {
                 // A command ends the editor as a click elsewhere does, and
                 // runs once the typed name is staged.
                 _ if self.end_inline_rename_elsewhere(context) => {
-                    self.command_after_rename = Some(command);
+                    self.command_after_rename = Some((command, source));
                     return;
                 }
                 _ => {}
@@ -3069,7 +3090,7 @@ impl ArchiveWorkspace {
                 self.request_new_archive(Some(choice), context);
             }
             WorkspaceCommand::ExtractWith(choice) => {
-                self.open_extraction_with(ExtractionScope::All, Some(choice));
+                self.open_extraction_with(ExtractionScope::All, Some(choice), source);
             }
             WorkspaceCommand::ShowLevels => self.show_levels(),
             WorkspaceCommand::OpenPresetSettings => {
@@ -3202,7 +3223,9 @@ impl ArchiveWorkspace {
                 self.open_listing(scope, format, context)
             }
             WorkspaceCommand::ExportMessages => self.open_message_export(context),
-            WorkspaceCommand::ExtractAll => self.open_extraction(ExtractionScope::All),
+            WorkspaceCommand::ExtractAll => {
+                self.open_extraction_with(ExtractionScope::All, None, source)
+            }
             WorkspaceCommand::ExtractSelected => self.open_extraction(ExtractionScope::Selected),
             WorkspaceCommand::TestArchive => self.start_test(context),
             WorkspaceCommand::ArchivePassword => self.request_archive_password(),
@@ -4063,9 +4086,9 @@ impl ArchiveWorkspace {
         }
         if self.rename_in_flight.is_none()
             && self.workspace_idle()
-            && let Some(command) = self.command_after_rename.take()
+            && let Some((command, source)) = self.command_after_rename.take()
         {
-            self.dispatch_command(command, ui.ctx());
+            self.dispatch_command_from(command, source, ui.ctx());
         }
         self.finish_filter_selection(ui.ctx());
         self.finish_reveal(ui.ctx());
@@ -7513,12 +7536,17 @@ impl ArchiveWorkspace {
     }
 
     fn open_extraction(&mut self, scope: ExtractionScope) {
-        self.open_extraction_with(scope, None);
+        self.open_extraction_with(scope, None, CommandSource::Workspace);
     }
 
     /// Extract with the preset of `choice`, or with the default one.
-    fn open_extraction_with(&mut self, scope: ExtractionScope, choice: Option<PresetChoice>) {
-        self.open_extraction_by(scope, choice, |_| {});
+    fn open_extraction_with(
+        &mut self,
+        scope: ExtractionScope,
+        choice: Option<PresetChoice>,
+        source: CommandSource,
+    ) {
+        self.open_extraction_by(scope, choice, source, |_| {});
     }
 
     /// The same, with the preset as `change` leaves it for this extraction.
@@ -7526,6 +7554,7 @@ impl ArchiveWorkspace {
         &mut self,
         scope: ExtractionScope,
         choice: Option<PresetChoice>,
+        source: CommandSource,
         change: impl FnOnce(&mut arcforge_core::archive::preset::ExtractPreset),
     ) {
         if !self.can_open_extraction(scope) {
@@ -7543,7 +7572,7 @@ impl ArchiveWorkspace {
             change(&mut preset.values);
         }
         self.next_extraction_preset = preset;
-        self.request_extraction_parent(scope, false);
+        self.request_extraction_parent(scope, ExtractionParent::Initial(source));
     }
 
     fn can_open_extraction(&self, scope: ExtractionScope) -> bool {
@@ -7558,7 +7587,7 @@ impl ArchiveWorkspace {
             && (scope == ExtractionScope::Selected || self.toolbar_state().can_extract_all)
     }
 
-    fn request_extraction_parent(&mut self, scope: ExtractionScope, keep_name: bool) {
+    fn request_extraction_parent(&mut self, scope: ExtractionScope, request: ExtractionParent) {
         if !self.can_open_extraction(scope) {
             return;
         }
@@ -7571,14 +7600,15 @@ impl ArchiveWorkspace {
         if scope == ExtractionScope::Selected && self.archive_selection_count() == 0 {
             return;
         }
-        self.ask_extraction_parent(scope, keep_name);
-    }
-
-    /// Ask where the files go, unless the preset of this extraction says it.
-    fn ask_extraction_parent(&mut self, scope: ExtractionScope, keep_name: bool) {
-        if !keep_name {
+        // A destination chosen by a preset wins on both routes. Explorer's
+        // Extract verb otherwise starts with the owned system picker. Only
+        // the in-app pane suggests the archive's folder automatically.
+        if let ExtractionParent::Initial(source) = request {
             let parent = self.extraction_preset_parent().or_else(|| {
-                if !self.windows_workspace || self.levels.is_nested() {
+                if source == CommandSource::FileManager
+                    || !self.windows_workspace
+                    || self.levels.is_nested()
+                {
                     return None;
                 }
                 let parent = self.document.as_ref()?.source.path().parent()?;
@@ -7589,8 +7619,10 @@ impl ArchiveWorkspace {
                 return;
             }
         }
-        self.native_picker_request =
-            Some(NativePickerPurpose::ExtractionParent { scope, keep_name });
+        self.native_picker_request = Some(NativePickerPurpose::ExtractionParent {
+            scope,
+            keep_name: matches!(request, ExtractionParent::Browse),
+        });
     }
 
     fn present_extraction(&mut self, scope: ExtractionScope, parent: PathBuf, keep_name: bool) {
@@ -14164,7 +14196,7 @@ impl ArchiveWorkspace {
         }
         self.apply_conflict_step(conflict_step, context);
         if form_actions.change_parent {
-            self.request_extraction_parent(self.extraction.scope, true);
+            self.request_extraction_parent(self.extraction.scope, ExtractionParent::Browse);
         }
         if form_actions.start {
             self.submit_extraction_form(context);

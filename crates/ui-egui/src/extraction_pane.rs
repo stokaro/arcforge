@@ -1024,7 +1024,7 @@ impl ArchiveWorkspace {
         } else if cancel {
             self.close_extraction_sheet();
         } else if browse {
-            self.request_extraction_parent(self.extraction.scope, true);
+            self.request_extraction_parent(self.extraction.scope, crate::ExtractionParent::Browse);
         } else if start && let Some(entry) = locked {
             if let Some(document) = self.document.clone() {
                 self.ask_password(

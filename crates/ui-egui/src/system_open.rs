@@ -513,7 +513,7 @@ impl ArchiveWorkspace {
                 return;
             }
         };
-        self.dispatch_command(command, context);
+        self.dispatch_command_from(command, super::CommandSource::FileManager, context);
     }
 
     /// The status bar's line while a request waits.

@@ -272,7 +272,8 @@ impl ArchiveWorkspace {
             {
                 policy.set(&mut self.extraction_defaults, choice);
             }
-            Action::ChooseParent => self.request_extraction_parent(self.extraction.scope, true),
+            Action::ChooseParent => self
+                .request_extraction_parent(self.extraction.scope, crate::ExtractionParent::Browse),
             Action::Continue => self.submit_extraction_form(context),
             Action::Cancel => self.close_extraction_sheet(),
             _ => return,

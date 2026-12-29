@@ -152,6 +152,43 @@ fn a_canceled_file_manager_open_does_not_test_a_later_archive() {
 }
 
 #[test]
+fn windows_explorer_extract_asks_for_a_folder_before_opening_the_plan() {
+    let fixture = Fixture::new(b"kept.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    let original = fs::read(&fixture.path).unwrap();
+    workspace.file_manager_action_on_owned_archive(
+        &fixture.path,
+        crate::ArchiveFileAction::Extract,
+        &context,
+    );
+    assert!(matches!(
+        workspace.native_picker_request,
+        Some(NativePickerPurpose::ExtractionParent {
+            scope: ExtractionScope::All,
+            keep_name: false
+        })
+    ));
+    assert!(!workspace.extraction.open);
+    let (mut picker, result) = controlled_picker(workspace.generation, &context);
+    picker.purpose = workspace.native_picker_request.take().unwrap();
+    workspace.native_picker = Some(picker);
+    result.send(Some(fixture.directory.clone())).unwrap();
+    workspace.poll_native_picker(&context);
+    assert!(workspace.extraction.pane.is_some());
+    assert_eq!(
+        workspace.extraction.destination.parent(),
+        Some(fixture.directory.as_path())
+    );
+    workspace.close_extraction_sheet();
+    workspace.dispatch_command(WorkspaceCommand::ExtractAll, &context);
+    assert!(workspace.native_picker_request.is_none());
+    assert!(workspace.extraction.pane.is_some());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
 fn file_manager_extract_waits_for_a_destination() {
     let fixture = Fixture::new(b"unused.txt");
     let path = archive_named(&fixture, "-Selected.zip");

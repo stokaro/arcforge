@@ -6790,7 +6790,7 @@ fn assert_extraction_review_preserves_native_paths(
     );
 
     let context = egui::Context::default();
-    workspace.request_extraction_parent(ExtractionScope::Selected, true);
+    workspace.request_extraction_parent(ExtractionScope::Selected, ExtractionParent::Browse);
     let purpose = workspace
         .native_picker_request
         .take()
