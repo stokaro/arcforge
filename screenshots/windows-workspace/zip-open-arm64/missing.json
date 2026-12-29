@@ -1,0 +1,100 @@
+{
+  "product": {
+    "application_sha256": "5cb6ae1a6eb4f9a4b4407c1190b96732d45ba7802d1c0526de869bf55bf95f1e",
+    "driver_commit": "cd1e322223503d33096e9465136d533e62c9b12c",
+    "product_commit": "cd1e322223503d33096e9465136d533e62c9b12c",
+    "source_dirty": false,
+    "target": "aarch64-pc-windows-msvc"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.10251",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261213.244.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "original": "0BFA09E60D26C5B05D6A3601A469641319BB6F8128002768396027614ACE6263",
+  "sources": {
+    "Incomplete.zip": "4AE74EFC226D78165EDDFC819DDE49D2D9B26C454793351D401BC7553CCB37C1",
+    "South\\Field notes.zip": "958502B55299D5B240F0385A989169E324725531F6CC09BFCA4CDFFC072BDA14",
+    "Unknown.dat": "016771E9CE66A68D766A29F59813172A978ADDF3138C7B48D7B5AF30EF93AC40",
+    "North\\Field notes.zip": "0FA0A5EDF2A61A38B0473A36B8408778D34A96CBE8E014B75C5534FBC79A280D"
+  },
+  "frames": {
+    "missing-start": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "missing-recent": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "missing-prompt": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "missing-return": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "missing-removed": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "missing-north": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    },
+    "missing-restored": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        946,
+        689
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "retry restored path",
+  "labels": [
+    "D:\\a\\_temp\\65ffbe1d9296403d952a47efa88e1247\\South\\Field notes.zip",
+    "D:\\a\\_temp\\65ffbe1d9296403d952a47efa88e1247\\North\\Field notes.zip"
+  ],
+  "alert": [
+    "“Field notes.zip” could not be read.",
+    "The system cannot find the file specified. (os error 2).",
+    "See details",
+    "Choose file…",
+    "Remove from recents",
+    "Open file location"
+  ]
+}
