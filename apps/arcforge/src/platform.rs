@@ -93,6 +93,107 @@ pub(crate) fn place_x11_input_method_spot(context: &eframe::egui::Context, frame
     let _ = (context, frame);
 }
 
+#[cfg(any(windows, test))]
+fn discard_system_menu_input(_events: &mut Vec<eframe::egui::Event>) {}
+
+#[test]
+fn the_windows_system_menu_does_not_type_into_the_focused_editor() {
+    use eframe::egui::{Event, Key, Modifiers};
+
+    let space = |pressed, modifiers| Event::Key {
+        key: Key::Space,
+        physical_key: Some(Key::Space),
+        repeat: false,
+        pressed,
+        modifiers,
+    };
+    let text = Event::Text(" ".into());
+    let release = space(false, Modifiers::NONE);
+    let plain = space(true, Modifiers::NONE);
+    let alt_gr = space(true, Modifiers::ALT | Modifiers::CTRL);
+    let mut events = vec![
+        space(true, Modifiers::ALT),
+        text.clone(),
+        release.clone(),
+        plain.clone(),
+        text.clone(),
+        alt_gr.clone(),
+        text.clone(),
+        space(true, Modifiers::ALT),
+        Event::Text("North".into()),
+    ];
+    discard_system_menu_input(&mut events);
+    assert_eq!(
+        events,
+        [
+            release,
+            plain,
+            text.clone(),
+            alt_gr,
+            text,
+            Event::Text("North".into())
+        ]
+    );
+}
+
+/// Windows already handled Alt+Space. egui-winit also emits a printable
+/// space immediately after that press. Leave key-up and ordinary input alone.
+#[cfg(any(windows, test))]
+fn discard_system_menu_input(events: &mut Vec<eframe::egui::Event>) {
+    use eframe::egui::{Event, Key, Modifiers};
+
+    let mut system_menu = false;
+    events.retain(|event| {
+        if std::mem::take(&mut system_menu) && matches!(event, Event::Text(text) if text == " ") {
+            return false;
+        }
+        system_menu = matches!(event, Event::Key {
+            key: Key::Space, pressed: true, modifiers, ..
+        } if modifiers.matches_exact(Modifiers::ALT));
+        !system_menu
+    });
+}
+
+#[test]
+fn the_windows_system_menu_does_not_type_into_the_focused_editor() {
+    use eframe::egui::{Event, Key, Modifiers};
+
+    let space = |pressed, modifiers| Event::Key {
+        key: Key::Space,
+        physical_key: Some(Key::Space),
+        repeat: false,
+        pressed,
+        modifiers,
+    };
+    let text = Event::Text(" ".into());
+    let release = space(false, Modifiers::NONE);
+    let plain = space(true, Modifiers::NONE);
+    let alt_gr = space(true, Modifiers::ALT | Modifiers::CTRL);
+    let mut events = vec![
+        space(true, Modifiers::ALT),
+        text.clone(),
+        release.clone(),
+        plain.clone(),
+        text.clone(),
+        alt_gr.clone(),
+        text.clone(),
+        space(true, Modifiers::ALT),
+        Event::Text("North".into()),
+    ];
+    discard_system_menu_input(&mut events);
+    assert_eq!(
+        events,
+        [
+            release,
+            plain,
+            text.clone(),
+            alt_gr,
+            text,
+            Event::Text("North".into())
+        ]
+    );
+}
+
 /// The cursor rectangle collapsed to its bottom edge.
 #[cfg(any(target_os = "linux", test))]
 fn below_cursor(cursor: eframe::egui::Rect) -> eframe::egui::Rect {
@@ -1066,6 +1167,10 @@ impl NativeShell {
         context: &eframe::egui::Context,
         input: &mut eframe::egui::RawInput,
     ) {
+        #[cfg(windows)]
+        discard_system_menu_input(&mut input.events);
+        #[cfg(windows)]
+        discard_system_menu_input(&mut input.events);
         #[cfg(any(target_os = "macos", windows))]
         {
             use eframe::egui::{Event, Modifiers, PointerButton, pos2};
