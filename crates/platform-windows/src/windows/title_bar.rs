@@ -468,9 +468,6 @@ unsafe extern "system" fn window_message(
             return 0;
         }
         WM_ENTERIDLE | WM_INITMENUPOPUP | WM_UNINITMENUPOPUP | WM_MENUSELECT => {
-            if message == WM_UNINITMENUPOPUP {
-                super::menu_bar::leave_system_menu(window, wparam, lparam);
-            }
             super::caption_menu::notify(window, message, wparam);
         }
         WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => (state.repaint)(),
@@ -544,6 +541,7 @@ unsafe extern "system" fn window_message(
         }
         _ => {}
     }
+    let _menu = super::menu_bar::SystemMenu::track(message, wparam, lparam);
     // SAFETY: Forward unhandled messages using their original arguments.
     unsafe { DefSubclassProc(window, message, wparam, lparam) }
 }

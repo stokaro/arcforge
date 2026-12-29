@@ -8,7 +8,7 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DestroyMenu, DrawMenuBar, HMENU, SetMenu, WM_COMMAND, WM_ENTERMENULOOP, WM_EXITMENULOOP,
-    WM_NCDESTROY, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED, WM_UNINITMENUPOPUP,
+    WM_NCDESTROY, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED,
 };
 
 use super::{MenuImages, build_menu};
@@ -132,7 +132,6 @@ unsafe extern "system" fn on_owner_message(
     // SAFETY: The adapter's boxed state outlives the callback. Calls and
     // removal are serialized on the window thread.
     let events = unsafe { &*(reference as *const Events) };
-    observe(window, message, wparam, lparam);
     if message == WM_COMMAND
         && lparam == 0
         && wparam >> 16 == 0
@@ -145,7 +144,6 @@ unsafe extern "system" fn on_owner_message(
     match message {
         WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => (events.repaint)(),
         WM_ENTERMENULOOP => events.tracking.set(true),
-        WM_UNINITMENUPOPUP => leave_system_menu(window, wparam, lparam),
         WM_EXITMENULOOP => {
             events.tracking.set(false);
             (events.repaint)();
@@ -157,63 +155,65 @@ unsafe extern "system" fn on_owner_message(
         }
         _ => {}
     }
+    let _menu = SystemMenu::track(message, wparam, lparam);
     // SAFETY: Forward unhandled messages using the original arguments.
     unsafe { DefSubclassProc(window, message, wparam, lparam) }
 }
 
-/// After Escape from Alt+Space Windows can leave the hidden menu bar
-/// tracking. It would take the next character away from the editor.
-/// Keep arrows between menus, ordinary submenus and system commands native.
-pub(super) fn leave_system_menu(window: HWND, menu: WPARAM, _: LPARAM) {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_ESCAPE};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{EndMenu, GetSystemMenu};
+// Alt+Space can leave the hidden menu bar tracking after Escape. The
+// native popup is already gone, but Windows takes the editor's next key.
+// Limit the filter to the synchronous system menu command on this window.
+pub(super) struct SystemMenu(windows_sys::Win32::UI::WindowsAndMessaging::HHOOK);
 
-    // SAFETY: the owner is live on this menu loop's UI thread.
-    unsafe {
-        if GetKeyState(i32::from(VK_ESCAPE)) < 0 && GetSystemMenu(window, 0) == menu as HMENU {
-            EndMenu();
+impl SystemMenu {
+    pub(super) fn track(message: u32, command: WPARAM, key: LPARAM) -> Option<Self> {
+        use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_SPACE;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SC_KEYMENU, SetWindowsHookExW, WH_MSGFILTER, WM_SYSCOMMAND,
+        };
+        if message != WM_SYSCOMMAND
+            || command & 0xfff0 != SC_KEYMENU as usize
+            || key != VK_SPACE as isize
+        {
+            return None;
         }
+        // SAFETY: the callback lives in this executable and only runs on
+        // this UI thread, during the system command below.
+        let hook = unsafe {
+            SetWindowsHookExW(
+                WH_MSGFILTER,
+                Some(filter_escape),
+                null_mut(),
+                GetCurrentThreadId(),
+            )
+        };
+        (!hook.is_null()).then(|| Self(hook))
     }
 }
-pub(super) fn observe(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) {
-    use std::io::Write;
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_ESCAPE};
-    use windows_sys::Win32::UI::WindowsAndMessaging::*;
-    if matches!(
-        message,
-        WM_UNINITMENUPOPUP
-            | WM_INITMENUPOPUP
-            | WM_ENTERMENULOOP
-            | WM_EXITMENULOOP
-            | WM_MENUSELECT
-            | WM_SYSCOMMAND
-            | WM_SYSCHAR
-            | WM_ENTERIDLE
-    ) {
-        if let Some(p) = std::env::var_os("ARCFORGE_TEST_MENU") {
-            if let Ok(mut f) = std::fs::OpenOptions::new()
-                .append(true)
-                .create(true)
-                .open(p)
-            {
-                let mut info = GUITHREADINFO {
-                    cbSize: size_of::<GUITHREADINFO>() as u32,
-                    ..Default::default()
-                };
-                unsafe {
-                    GetGUIThreadInfo(
-                        windows_sys::Win32::System::Threading::GetCurrentThreadId(),
-                        &raw mut info,
-                    );
-                    let _ = writeln!(
-                        f,
-                        "msg {message:x} w {wparam:x} l {lparam:x} sys {:x} esc {} flags {:x}",
-                        GetSystemMenu(window, 0) as usize,
-                        GetKeyState(i32::from(VK_ESCAPE)),
-                        info.flags
-                    );
-                }
+
+impl Drop for SystemMenu {
+    fn drop(&mut self) {
+        // SAFETY: we own the successful registration on this thread.
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(self.0) };
+    }
+}
+
+unsafe extern "system" fn filter_escape(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, EndMenu, MSG, MSGF_MENU, WM_KEYDOWN,
+    };
+    if code == MSGF_MENU as i32 && l != 0 {
+        // SAFETY: Windows supplies a live MSG during menu filtering.
+        let msg = unsafe { &*(l as *const MSG) };
+        if msg.message == WM_KEYDOWN && msg.wParam == usize::from(VK_ESCAPE) {
+            // SAFETY: exit only the current native menu on the UI thread.
+            if unsafe { EndMenu() } != 0 {
+                return 1;
             }
         }
     }
+    // SAFETY: forward the untouched arguments, including negative codes.
+    unsafe { CallNextHookEx(null_mut(), code, w, l) }
 }

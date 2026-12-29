@@ -66,8 +66,6 @@ try {
     $start = [Diagnostics.ProcessStartInfo]::new($Application)
     $start.UseShellExecute = $false
     $start.Environment['ARCFORGE_PORTABLE_HOME'] = $profileDir
-    $trace=Join-Path $work 'standard.log'
-    $start.Environment['ARCFORGE_TEST_MENU']=$trace
     $start.ArgumentList.Add($archive)
     $app = [Diagnostics.Process]::Start($start)
     $window = Wait-For 'opened test archive' {
@@ -95,7 +93,7 @@ try {
     Press 'Alt+Space'
     Start-Sleep -Milliseconds 900
     Shot 'menu'
-    $report.actionFlags=[ArcForgeNativeFocus]::Describe($window)['flags']
+    $report.activeMenu=Get-NativeFocus $window
     $report.systemMenu = @(foreach ($label in 'Move','Size','Minimize','Maximize','Close') {
         if ([ArcForgeDesktop]::PopupContains($app.Id,$label)) { $label }
     })
@@ -111,7 +109,7 @@ try {
     $report.filter=Get-ElementValue (Find-Named $window 'Search archive')
     $report.openMenu=[ArcForgeDesktop]::PopupContains($app.Id,'Move')
     $report.focused=Describe-Element ([System.Windows.Automation.AutomationElement]::FocusedElement)
-    $report.win32=[ArcForgeNativeFocus]::Describe($window)
+    $report.win32=Get-NativeFocus $window
     [ArcForgeDesktop]::TypeText($app.Id,'.txt')
     Start-Sleep -Seconds 1
     $report.finalText=Get-ElementValue (Find-Named $window 'Search archive')
@@ -129,7 +127,6 @@ try {
     if ($app) {try {Shot 'failure';$report.labels=@(Find-NamesContaining $window ' ')} catch {}}
     throw
 } finally {
-    if(Test-Path $trace) {$report.events=@(Get-Content $trace |Get-Unique |Select-Object -Last 45)}
     $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Output 'standard.json')
     if ($app) {
         if (!$app.HasExited) { $app.Kill(); $null = $app.WaitForExit(5000) }
