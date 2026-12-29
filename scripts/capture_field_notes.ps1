@@ -204,7 +204,7 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
         }
         Save-Scene 'nested-child'
         Send-Chord $process.Id 'Ctrl+Shift+S'
-        Enter-ArchivePath 'Save ZIP As' $child
+        Enter-ArchivePath 'Save Edited Child Copy' $child
         $null = Wait-For 'a staged replacement in the parent' {
             (Test-Selected $window 'Child.zip') -and (Find-NamesContaining $window '1 pending change') -and (Test-Path -LiteralPath $child)
         } 60
