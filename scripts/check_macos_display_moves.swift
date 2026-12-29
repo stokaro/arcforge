@@ -615,17 +615,45 @@ func workspaceDisplays(_ window: AXUIElement, original: [String: Any]) throws {
             do { try setDisplay(false) } catch { problem("Could not restore the display: \(error)") }
         }
     }
+    // AppKit can discard an AXSize assignment when Reduce Transparency
+    // changes the menu bar height. Exercise a user's live resize here,
+    // independently of the fixed-size keyboard replay. Keep the width
+    // for the pane comparisons on both displays in M15.
+    raise(window)
+    guard let startFrame = bounds(window) else { throw Failure("M14: no starting frame") }
+    let bottom = CGPoint(x: startFrame.maxX - 2, y: startFrame.maxY - 2)
+    _ = drag(from: bottom, to: CGPoint(x: bottom.x, y: bottom.y - 72), steps: 24)
+    let resized: CGRect = try awaitState("M14 live resize before changing contrast") {
+        guard let frame = bounds(window), frame.width == startFrame.width,
+              frame.height < startFrame.height - 30 else { return nil }
+        return frame
+    }
+    func preservedFrame() throws -> CGRect {
+        // A one-point change in desktop origin is normal on macOS 27.
+        // Never set the size or move the window to make this comparison.
+        guard let frame = bounds(window), frame.size == resized.size,
+              frame.minX == resized.minX, abs(frame.minY - resized.minY) <= 1 else {
+            throw Failure("M14: the resized frame changed from \(box(resized)) to \(box(bounds(window)))")
+        }
+        return frame
+    }
     try setDisplay(true)
     let highContrast = try selected(report1, preview: "Entry 1", pitch: 20)
     let contrastFrame = try capture(window, "M14-contrast")
     expect(window, on: standard, "M14", frame: contrastFrame)
+    let during = try preservedFrame()
     try key(Key.down)
     _ = try selected(report2, preview: "Entry 2", pitch: 20)
     try key(Key.up)
     _ = try selected(report1, preview: "Entry 1", pitch: 20)
     try setDisplay(false)
     restoreDisplay = false
-    record("M14 contrast, reduced transparency and keyboard return", ["rows": highContrast, "frame": contrastFrame])
+    _ = try selected(report1, preview: "Entry 1", pitch: 20)
+    let restored = try preservedFrame()
+    record("M14 contrast, reduced transparency and keyboard return", [
+        "rows": highContrast, "frame": contrastFrame, "original": box(startFrame),
+        "resized": box(resized), "during": box(during), "restored": box(restored),
+    ])
 
     func setLargeIcons(_ enabled: Bool) throws {
         guard let bar = element(appElement(), "AXMenuBar"),

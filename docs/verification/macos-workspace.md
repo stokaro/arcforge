@@ -748,8 +748,9 @@ the native windows, motion preference and keyboard in both appearances.
   Wait for both effective AppKit values. Check the same path, size,
   active list, selected image and actual preview colors before turning
   the options off again. Down and Up must visit Blue hour.png and
-  return to Alpine lake.png. System Settings can change a hosted Mac's
-  display and window bounds. Record the resulting size and check that
+  return to Alpine lake.png. On macOS 27.3, switching Reduce Transparency
+  reset a size assigned with AXSize to the window's launch size even
+  when the display resolution stayed the same. Record the size and check that
   the same document, selection and keyboard focus survived. Restore
   the requested frame before measuring the panes in M04. Require the
   same size on both sides of the collapse. The shell restores both original settings
@@ -760,8 +761,12 @@ the native windows, motion preference and keyboard in both appearances.
   in an isolated Mac VM. Compile `set_hosted_macos_reduce_motion.swift`
   as `./motion` in the guest and pass `--workspace` after the output
   folder with `ARCFORGE_DISPOSABLE_MAC=1`. The two-display driver also
-  requires a virtual Mac. Check the selected report on the 1× screen
-  through the M14 changes. Choose Large List Icons, click the lower part
+  requires a virtual Mac. On the 1× screen, drag the lower right corner
+  vertically. [M14](../../screenshots/macos-workspace/README.md#m14-on-macos-27)
+  checks the selected report, preview and live resize through both changes
+  without setting the frame. The width, height and horizontal position
+  must stay unchanged. Allow one point of vertical movement as the
+  menu bar changes. Choose Large List Icons, click the lower part
   of the second row, then return to the first report with Up. Move to
   the 2× screen and repeat. Compare row pitch, toolbar and pane widths
   in points and inspect the captured text and icons at native resolution.

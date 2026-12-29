@@ -101,6 +101,23 @@ both large-row frames and the earlier Free build with both settings on.
 The click and return checks below also passed on this debug build. This
 capture does not establish the packaged result or Dark appearance.
 
+[The packaged Full window after a live resize](M14-resized-macos-27.png)
+uses the same fixture, display pair and system version with the clean
+direct package from `3ad5e6a8de53c53e188017573deea61470a9ffe9`.
+On the 1× display, drag the lower right corner up before changing
+the settings. The complete window went from 1280 × 800 to 1280 × 731
+points. Its height and width stayed fixed through both changes.
+The upper left moved from (1812, 117) to (1812, 118) and back. The
+selected report, white inset outline and Entry 1 in the Inspector
+remain visible. The pixel check detected the outline only on the
+contrast frame. Down and Up visited the second report and returned to
+the first. All fourteen display steps passed.
+
+The keyboard replay sizes the document through Accessibility. On the
+same package, toggling Reduce Transparency reset that programmatic size
+to the launch dimensions. Its later frame restoration is separate from
+the pointer check above, which never sets the frame during M14.
+
 ## M15 on two virtual displays
 
 The [direct Free package](https://github.com/stokaro/arcforge/actions/runs/52573318307)
