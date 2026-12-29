@@ -83,6 +83,13 @@ jobs:
           New-Item -ItemType Directory -Force -Path $results | Out-Null
           ./probe/check-arcforge-explorer.ps1 -StopDuringWrite -Application "target/$env:TARGET/debug/arcforge.exe" -Output (Join-Path $results 'stop-during-write') 2>&1 |
               Tee-Object -FilePath (Join-Path $results 'stop-during-write.log')
+      - name: Replace the source ZIP while the pointer is over Explorer
+        if: success()
+        timeout-minutes: 5
+        run: |
+          $results = Join-Path $env:RUNNER_TEMP 'arcforge-explorer'
+          ./probe/check-arcforge-explorer.ps1 -ChangeDuringDrag -Application "target/$env:TARGET/debug/arcforge.exe" -Output (Join-Path $results 'source-changed') 2>&1 |
+              Tee-Object -FilePath (Join-Path $results 'source-changed.log')
       - name: Remove the CI-only renderer
         if: always() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH != ''
         run: ./scripts/prepare_windows_capture_driver.ps1 -Cleanup

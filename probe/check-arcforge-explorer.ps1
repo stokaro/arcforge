@@ -1,5 +1,5 @@
 param([Parameter(Mandatory)][string]$Application, [Parameter(Mandatory)][string]$Output, [switch]$UnmarkedFolder, [switch]$VirtualFile,
-    [switch]$StopDuringWrite, [long]$PartBytes = 256MB)
+    [switch]$StopDuringWrite, [switch]$ChangeDuringDrag, [long]$PartBytes = 256MB)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if (-not $IsWindows -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true' -or -not [Environment]::UserInteractive) {
@@ -411,6 +411,19 @@ try {
         Write-Output 'Esc ended the write, the ZIP is unchanged, and a second drop delivered Guide.txt.'
         return
     }
+    if ($ChangeDuringDrag) {
+        # A second valid ZIP with the same member path but different bytes.
+        # Replace only the test ZIP created in this run's private output.
+        $replacement = Join-Path $Output 'replacement.zip'
+        $backup = Join-Path $Output 'original.zip'
+        $next = [IO.Compression.ZipFile]::Open($replacement, [IO.Compression.ZipArchiveMode]::Create)
+        try {
+            $writer = [IO.StreamWriter]::new($next.CreateEntry($path).Open())
+            try { $writer.Write('A different document with the same name.') }
+            finally { $writer.Dispose() }
+        } finally { $next.Dispose() }
+        $replacementHash = (Get-FileHash -LiteralPath $replacement).Hash
+    }
     for ($trial = 1; $trial -le 5; $trial++) {
         $conflict = $trial -ge 4
         if ($trial -eq 4) {
@@ -459,13 +472,50 @@ try {
             if ($destinationChanged -or (Test-StagedDrop)) {
                 throw 'The held gesture wrote a file before release.'
             }
-            if ($trial -eq 2) {
+            if ($ChangeDuringDrag) {
+                [IO.File]::Replace($replacement, $archive, $backup)
+            } elseif ($trial -eq 2) {
                 [DropDesktop]::keybd_event(27, 0, 0, [UIntPtr]::Zero)
                 Start-Sleep -Milliseconds 180
                 [DropDesktop]::keybd_event(27, 0, 2, [UIntPtr]::Zero)
                 Start-Sleep -Milliseconds 320
             }
         } finally { [DropDesktop]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
+        if ($ChangeDuringDrag) {
+            $record = [ordered]@{
+                status = 'failed'
+                original = $original
+                replacement = $replacementHash
+                notice = @()
+            }
+            try {
+                $record.notice = @(Wait-For 'a rejection from the original ArcForge window' {
+                    $dialog = [DropDesktop]::Find($process.Id, '', '#32770')
+                    foreach ($handle in @($dialog, $source)) {
+                        if ($handle -eq [IntPtr]::Zero) { continue }
+                        $automation::FromHandle($handle).FindAll(
+                            [System.Windows.Automation.TreeScope]::Descendants,
+                            [System.Windows.Automation.Condition]::TrueCondition) |
+                            ForEach-Object { $_.Current.Name } |
+                            Where-Object { $_ -match 'changed|reopen|could not be extracted' }
+                    }
+                })
+                $null = Wait-For 'the failed drop to release its private files' { -not (Test-StagedDrop) }
+                Start-Sleep -Milliseconds 1500
+                $record.destination_items = @(Get-ChildItem -LiteralPath $destination.FullName -Recurse -Force |
+                    ForEach-Object { [IO.Path]::GetRelativePath($destination.FullName, $_.FullName) })
+                if ($record.destination_items.Count -or (Test-StagedDrop)) { throw 'A stale drop left output or private staging.' }
+                if ($process.HasExited -or (Get-FileHash -LiteralPath $archive).Hash -cne $replacementHash -or
+                    (Get-FileHash -LiteralPath $backup).Hash -cne $original) {
+                    throw 'The source change did not preserve both ZIP files and the live window.'
+                }
+                $record.status = 'passed'
+            } finally {
+                Capture-Desktop (Join-Path $Output 'explorer-after-source-change.png')
+                $record | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $Output 'changed-source.json')
+            }
+            break
+        }
         if ($conflict) {
             try {
                 $question = Wait-For 'Explorer to ask about the preexisting file' {
