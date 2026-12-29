@@ -1483,3 +1483,8 @@ also checked a real Mousepad save, recovery after quitting, and approving
 an edit after closing the archive. Python read the resulting ZIP and
 matched the edited file and unchanged sibling. See the
 [Wayland captures and fixture details](../screenshots/wayland-archive-drop/README.md).
+
+
+### Additional Windows frames
+
+The native_scenes option in [the Windows replay](../.github/workflows/windows-type-scale.yml) sets `ARCFORGE_CAPTURE_ALL_WINDOWS=1` for `cargo xtask gui-capture`. This asks the Win32 helper for a composited window at every remaining client scene, including the archive comment, move, folder and filename steps. It keeps existing owned dialog captures. The default CI run continues to use the shorter list. Check each scene’s `native_window.status`, title, verified process, DPI and PNG digest before citing it as a native capture. A completed client scene alone supplies no evidence about the system frame.

@@ -76,6 +76,7 @@ jobs:
         if: inputs.native_scenes
         env:
           ARCFORGE_CAPTURE_NOTEPAD: "1"
+          ARCFORGE_CAPTURE_ALL_WINDOWS: "1"
         run: ./scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/evidence/gallery"
       - name: Compare the list text at 200%
         if: ${{ !inputs.live_workspace && !inputs.accessibility && !inputs.native_scenes }}

@@ -9,6 +9,11 @@ use serde_json::{Value, json};
 use super::{Result, file_sha256, logged_command, native_png_dimensions, read_json};
 
 pub(super) fn windows_scene(scene: &str) -> bool {
+    // The full Windows replay can afford an additional process per
+    // scene. GUI capture has already kept any owned sheet for this scene.
+    if std::env::var("ARCFORGE_CAPTURE_ALL_WINDOWS").as_deref() == Ok("1") {
+        return cfg!(windows);
+    }
     cfg!(windows)
         && matches!(
             scene,
