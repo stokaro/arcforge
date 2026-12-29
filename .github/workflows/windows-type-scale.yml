@@ -172,7 +172,7 @@ jobs:
         if: always() && !cancelled() && inputs.windows11_only && !inputs.accessibility
         run: ./scripts/run_windows_native_desktop.ps1 -Check Marquee -Output "$env:RUNNER_TEMP/field-notes/selection"
       - name: Follow the keyboard workflow with Windows 11 Narrator in contrast mode
-        if: inputs.windows11_only && inputs.accessibility
+        if: always() && !cancelled() && inputs.windows11_only && inputs.accessibility
         env:
           ARCFORGE_NARRATOR_CONTRAST: "1"
           ARCFORGE_NARRATOR_FIELD_NOTES: "1"
