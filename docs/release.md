@@ -1553,7 +1553,9 @@ The Windows x64 job has 165 minutes. It took nearly 134 minutes on
 and reached the previous 135-minute limit during the
 [MSI checks](https://github.com/stokaro/arcforge/actions/runs/52224435983/job/161498363286).
 Windows ARM64 and Intel macOS have 135 minutes. Unsigned Apple silicon
-packaging has 75 minutes. The Rosetta job reached
+packaging also has 135 minutes. Its [Quick Look run](https://github.com/stokaro/arcforge/actions/runs/52437021000/job/162211072385)
+reached the former 75-minute limit after 21 Finder previews, before the GUI
+scenes could start. The Rosetta job reached
 90 minutes during the [toolbar check](https://github.com/stokaro/arcforge/actions/runs/49880640649/job/153716621464)
 and again during [Quick Look](https://github.com/stokaro/arcforge/actions/runs/49890144777/job/153749587192)
 on December 16. The job limit includes the build and every desktop check.

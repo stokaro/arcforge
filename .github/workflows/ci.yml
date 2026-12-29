@@ -242,12 +242,14 @@ jobs:
     # The x86_64 Linux job reached 60 minutes in runs 51984268506 and
     # 51994417042, once after all of its steps had passed. It takes 45 to 59
     # minutes, depending on the runner.
+    # Unsigned Apple silicon reached 75 minutes partway through Quick Look
+    # in 52437021000, before the GUI scenes. Give it the same job budget
+    # as Intel. Each native observation still has its own deadline.
     timeout-minutes: >-
-      ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135
+      ${{ endsWith(matrix.target, '-apple-darwin') && 135
       || matrix.target == 'x86_64-pc-windows-msvc' && 165
       || matrix.target == 'aarch64-pc-windows-msvc' && 135
-      || matrix.target == 'x86_64-apple-darwin' && 135
-      || matrix.target == 'aarch64-apple-darwin' && 75 || 90 }}
+      || 90 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
