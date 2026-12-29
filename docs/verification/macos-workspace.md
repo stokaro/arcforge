@@ -170,6 +170,9 @@ the native windows, motion preference and keyboard in both appearances.
   repeats it with a live resize. With the inactive owner at its launch
   origin and still at its chosen size, replay both move and resize
   notifications. Only a return to the exact launch frame should revert.
+  The one-step Space close also simulates a second automatic resize after
+  the viewer has been released. A deliberate resize to that same frame
+  after closing must persist.
   A different size chosen at the same origin must stick.
   Inspect the owner frame before, during and immediately after full
   screen in the keyboard report. When the window is absent from the

@@ -3860,7 +3860,11 @@ impl DocumentMenus {
         let Some(window) = self.document.load() else {
             return;
         };
-        if since.elapsed() >= std::time::Duration::from_secs(2) || window.isKeyWindow() {
+        // Closing the preview with Space can make the owner key before
+        // AppKit applies the launch frame a second time. A real move or
+        // live resize cancels the observation in geometry_will_change.
+        if since.elapsed() >= std::time::Duration::from_secs(2) {
+            self.trace_preview("return expired");
             self.late_return.set(None);
         } else if window.frame() == self.launch_frame
             && let Some(screen) = window.screen()
@@ -4055,12 +4059,14 @@ impl ShellTarget {
         // the saved frame, so neither the second nor a later close can
         // undo a user resize.
         menu.ivars().restore_document();
-        menu.ivars().late_return.set(None);
         if let Some(old) = &old {
             menu.stop_observing_preview(old);
         }
         *self.ivars().preview_window.borrow_mut() = window.map(Weak::new);
         if let Some(window) = window {
+            // A new viewer supersedes the last Space transition. When
+            // closing, keep watching the owner without retaining its viewer.
+            menu.ivars().late_return.set(None);
             menu.observe_preview(window);
             menu.ivars().trace_preview("bound");
             if window.isKeyWindow() {

@@ -157,6 +157,22 @@ fn full_screen_owner(mtm: MainThreadMarker) {
     root.setFrame_display(changed, false);
     shell.clear_preview_window();
     assert_eq!(root.frame(), original);
+    // Space unbinds the viewer before AppKit restores the launch frame
+    // a second time. No preview registration follows that close.
+    root.setFrame_display(launch, false);
+    shell.clear_preview_window();
+    assert_eq!(root.frame(), original);
+    // A real drag after the same exit takes precedence, even if it ends
+    // exactly at the launch frame.
+    shell.preview_window_registration()(Owner(&preview).window_handle().unwrap());
+    notify(enter, &preview);
+    root.setFrame_display(launch, false);
+    shell.clear_preview_window();
+    assert_eq!(root.frame(), original);
+    notify(resizing, &root);
+    root.setFrame_display(launch, false);
+    shell.clear_preview_window();
+    assert_eq!(root.frame(), launch);
 }
 
 fn keeps_same_named_preview_controls_with_their_owners(mtm: MainThreadMarker) {
