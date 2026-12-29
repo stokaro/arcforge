@@ -315,8 +315,17 @@ targets, and package the free one, so the `arcforge-*-apple-darwin` artifacts ar
 the free edition. The job **Full edition macOS ARM64** (`macos-full`) packages the
 full variant with its ad hoc signature and disk image and runs `verify-package`
 and `verify-dmg` on them. It also runs Clippy and the tests of the code that asks
-for the variant with the cfg of the free one. It compiles all dependencies again,
-so it runs on main only, and it uploads the evidence but not the packages.
+for the variant with the cfg of the free one. The job runs on main and on
+pull requests labeled `ci-screenshots`. Only the evidence is uploaded.
+
+The direct desktop checks read the variant from the bundle. Free has four
+archive and file buttons. Check each whole group that leaves the toolbar
+against the More menu, including its enabled states. Check that Free can
+copy to Finder but cannot cut or paste into an open ZIP. It must omit New
+Folder and quit from the Dock with the archive unchanged. The separate
+`macos-full-controls` reports require the eight Full buttons, overflow at
+1,050 and 900 points, the unsaved changes prompt, and a move between two
+archives with independently verified bytes after saving.
 
 In a run with `sign_macos`, as for a version tag, the native legs package the
 full variant and sign it. The free edition is not part of that run.

@@ -11,7 +11,8 @@ one, so ArcForge has to run its commands anyway:
 - The menu bar still works after the last window that was not in the Dock has
   closed, whichever window that was.
 - Quit ends ArcForge without showing a window that has nothing to ask. A window
-  with unsaved changes comes back and asks (#968).
+  with unsaved changes in Full comes back and asks (#968). Free omits
+  New Folder and exits without modifying the ZIP.
 
 The check drives the application through its accessibility tree. Run it only in
 a disposable virtual machine or on a CI runner:
@@ -156,7 +157,7 @@ def eventually(problem, test, seconds=30):
     raise Failed(problem() if callable(problem) else problem)
 
 
-def check(arcforge, archives, step):
+def check(arcforge, archives, step, variant):
     one, two = archives
 
     with step("Settings of a window in the Dock"):
@@ -212,6 +213,27 @@ def check(arcforge, archives, step):
         arcforge.minimize(one.name)
         arcforge.closes_beside_the_dock(two.name, one.name)
 
+    check_quit(arcforge, one, step, variant)
+    check_namesakes(arcforge, one, step)
+
+
+def check_quit(arcforge, one, step, variant):
+    if variant == "free":
+        with step("Free omits New Folder and quits without editing the ZIP"):
+            before = one.read_bytes()
+            arcforge.open(one)
+            eventually("Test Archive unavailable in Free",
+                       lambda: arcforge.use("available", "Archive", "Test Archive").returncode == 0)
+            result = arcforge.use("available", "Archive", "New Folder")
+            if result.returncode != 1 or result.stderr.strip() != "No menu item New Folder":
+                raise Failed("Free must omit New Folder from the Archive menu")
+            arcforge.minimize(one.name)
+            arcforge.menu("ArcForge", "Quit ArcForge")
+            arcforge.ends(unseen=True)
+            if one.read_bytes() != before:
+                raise Failed("Quitting changed the ZIP")
+        return
+
     with step("Quit with unsaved changes"):
         arcforge.open(one)
         arcforge.menu("Archive", "New Folder")
@@ -233,6 +255,8 @@ def check(arcforge, archives, step):
         arcforge.press("Don’t Save" if arcforge.shows("Don’t Save") else "Don't Save")
         arcforge.ends()
 
+
+def check_namesakes(arcforge, one, step):
     # #1203 A20 and N02. Both document windows have the same file name.
     # Use distinct records to verify which window the menu actually targets.
     name = "Field notes.zip"
@@ -304,6 +328,11 @@ def main():
     for archive in archives:
         with zipfile.ZipFile(archive, "w") as contents:
             contents.writestr(f"{archive.stem}.txt", "text")
+    info = json.loads((args.app / "Contents/Resources/BUILD-INFO.json").read_text())
+    variant = info.get("variant")
+    revision = info.get("source_commit")
+    if variant not in ("free", "full") or not revision or revision != os.environ.get("GITHUB_SHA", revision):
+        parser.error("expected a direct package from the checked revision")
     arcforge = ArcForge(args.app.resolve(), directory)
     steps = []
 
@@ -318,10 +347,11 @@ def main():
             shot = directory / f"{len(steps) + 1:02}.png"
             subprocess.run(["screencapture", "-x", shot])
             windows = arcforge.windows() if arcforge.pid in arcforge.running() else []
-            steps.append({"step": self.name, "error": str(error) if error else None, "windows": windows})
+            steps.append({"step": self.name, "error": str(error) if error else None, "windows": windows,
+                          "variant": variant, "source_commit": revision})
 
     try:
-        check(arcforge, archives, step)
+        check(arcforge, archives, step, variant)
     except Failed as error:
         print(f"check_macos_minimized_windows: {error}", file=sys.stderr)
         return 1

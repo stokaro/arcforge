@@ -139,6 +139,8 @@ jobs:
         run: python3 -B -m unittest discover -s scripts -p test_macos_sign.py -v
       - name: Test the Quick Look check's log and provider parsing
         run: python3 -B -m unittest discover -s scripts -p test_check_macos_quicklook.py -v
+      - name: Check the Free and Full quit scenarios
+        run: python3 -B -m unittest discover -s scripts -p test_check_macos_minimized_windows.py -v
       - name: Test the disk image install check's app digest and refusal
         run: python3 -B -m unittest discover -s scripts -p test_check_macos_dmg_install.py -v
       - name: Test the Quick Look lifecycle check's pluginkit and host log parsing
@@ -1860,8 +1862,8 @@ jobs:
     if: ${{ !inputs.macos_signing_smoke && !inputs.sign_macos && (github.ref == 'refs/heads/main' || contains(github.event.pull_request.labels.*.name, 'ci-screenshots')) }}
     name: Full edition macOS ARM64
     runs-on: macos-15
-    # Include the full Quick Look corpus as well as the desktop replay.
-    timeout-minutes: 80
+    # Include the full Quick Look corpus and the editing workflows.
+    timeout-minutes: 100
     defaults:
       run:
         shell: bash
@@ -1899,6 +1901,7 @@ jobs:
           test "${#apps[@]}" -eq 1
           jq -e --arg sha "$GITHUB_SHA" '.source_commit == $sha and .variant == "full"' \
             "${apps[0]}/Contents/Resources/BUILD-INFO.json"
+          printf 'app=%s\n' "${apps[0]}" >> "$GITHUB_OUTPUT"
           python3 -B scripts/check_macos_quicklook.py --app "${apps[0]}" \
             --output "$RUNNER_TEMP/full-quicklook-evidence" --automation --open-in-app --corpus
       - name: Upload the full edition's Quick Look report and synthetic scenes
@@ -1929,6 +1932,41 @@ jobs:
             ${{ runner.temp }}/arcforge-direct-replay/dividers-*/sidebar.json
             ${{ runner.temp }}/arcforge-direct-replay/dividers-*/*.png
           if-no-files-found: warn
+          retention-days: 7
+      - name: Compare both Full toolbar groups with the overflow menu
+        if: ${{ !cancelled() && steps.full-quicklook.outputs.app != '' }}
+        env:
+          FULL_APP: ${{ steps.full-quicklook.outputs.app }}
+        run: |
+          swiftc scripts/check_macos_toolbar_overflow.swift -o "$RUNNER_TEMP/toolbar-overflow-check"
+          "$RUNNER_TEMP/toolbar-overflow-check" "$FULL_APP" "$RUNNER_TEMP/full-controls/toolbar"
+      - name: Quit with an unsaved change in a minimized Full window
+        if: ${{ !cancelled() && steps.full-quicklook.outputs.app != '' }}
+        env:
+          FULL_APP: ${{ steps.full-quicklook.outputs.app }}
+        run: python3 -B scripts/check_macos_minimized_windows.py --app "$FULL_APP" --directory "$RUNNER_TEMP/full-controls/minimized"
+      - name: Paste from Finder and commit a move between Full windows
+        if: ${{ !cancelled() && steps.full-quicklook.outputs.app != '' }}
+        env:
+          FULL_APP: ${{ steps.full-quicklook.outputs.app }}
+        run: |
+          swiftc scripts/check_macos_file_transfer.swift -o "$RUNNER_TEMP/full-transfer"
+          "$RUNNER_TEMP/full-transfer" "$FULL_APP" "$RUNNER_TEMP/full-controls/transfer"
+          jq -e --arg sha "$GITHUB_SHA" '
+            .package_source_commit == $sha and .variant == "full" and .failures == [] and .killed == []
+            and (.steps | length == 5 and all(.result == "passed"))
+            and .steps[2].source == [] and .steps[2].target == ["Outside.txt","notes.txt","target.txt"]
+            and .steps[2].verified_saved_payloads == true' "$RUNNER_TEMP/full-controls/transfer/report.json"
+      - name: Upload Full toolbar, minimized window and transfer results
+        if: ${{ !cancelled() && steps.full-quicklook.outputs.app != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-full-controls
+          path: |
+            ${{ runner.temp }}/full-controls/toolbar/report.json
+            ${{ runner.temp }}/full-controls/minimized/evidence.json
+            ${{ runner.temp }}/full-controls/transfer/report.json
+          if-no-files-found: error
           retention-days: 7
       - name: Clippy and tests of the code that asks for the variant in the free edition
         env:
