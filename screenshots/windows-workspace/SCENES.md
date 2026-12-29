@@ -2,7 +2,7 @@
 
 [Task #1200](https://github.com/stokaro/arcforge/issues/1200) · [Design source](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/README.md) · [Builds and reproduction steps](README.md) · [Regression scenarios](../../docs/verification/windows-workspace.md#regression-scenarios)
 
-Each ID opens the design and its transitions at the original design commit. 140 rows link to related application images. 2 more link to keyboard traces. 49 have no evidence linked here. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
+Each ID opens the design and its transitions at the original design commit. 142 rows link to related application images. 2 more link to keyboard traces. 47 have no evidence linked here. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
 
 ## A · Opening
 
@@ -237,10 +237,10 @@ Each ID opens the design and its transitions at the original design commit. 140 
 | [J15](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/J.md#j15-creation-preset-and-output-pattern) | Creation preset and output pattern | Open |
 | [J16](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/J.md#j16-import-review-and-duplicate-names) | Import review and duplicate names | Open |
 | [J17](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/J.md#j17-forget-every-saved-password) | Forget every saved password | Open |
-| [J18](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/J.md#j18-reset-preferences-and-layout) | Reset preferences and layout | Open |
+| [J18](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/J.md#j18-reset-preferences-and-layout) | Reset preferences and layout | [Reset confirmation focused on Cancel](repair/05-cancel.png) |
 | [J19](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/J.md#j19-extraction-preset-and-inherited-options) | Extraction preset and inherited options | Open |
 | [J20](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/J.md#j20-local-approval-for-an-imported-program) | Local approval for an imported program | Open |
-| [J21](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/J.md#j21-unreadable-preferences-and-recovery) | Unreadable preferences and recovery | Open |
+| [J21](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/J.md#j21-unreadable-preferences-and-recovery) | Unreadable preferences and recovery | [Retry on Advanced with preferences still unreadable](repair/03-before-repair.png) |
 
 ## K · Help and setup
 

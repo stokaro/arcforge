@@ -1,0 +1,206 @@
+{
+  "status": "captured",
+  "stage": "done",
+  "appearance": "light",
+  "input": "SendInput keyboard events",
+  "focus": "Microsoft Active Accessibility in the Win32 windows, UI Automation in the archive window",
+  "product": {
+    "application_sha256": "4f4a06a12a505a2790f321f11e18788508f8dbb538df42df49a05505c70b31e2",
+    "driver_commit": "9484db452cd6933069df3e6394c6a71a13be0b5e",
+    "product_commit": "9484db452cd6933069df3e6394c6a71a13be0b5e"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "fixture_sha256": {
+    "Field report.zip": "d4c7b23481a6d998abd4ad80fa55dc1240db55a6b66ee49a4d5c60c14a6f9d25",
+    "Damaged report.zip": "fc471c22896da19a37a6158de4e678c43dc23b79c0428d7c419d8088d4c3cb58"
+  },
+  "steps": [
+    {
+      "step": "edit the places",
+      "keys": [
+        "Alt+F",
+        "Move archive to",
+        "Edit places…",
+        "Enter",
+        "Escape"
+      ],
+      "focus": {
+        "name": "Field report.zip - ArcForge",
+        "control_type": "Window",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "observed": [
+        {
+          "name": "Find a setting",
+          "control_type": "Edit",
+          "automation_id": "",
+          "value": "",
+          "selected": null,
+          "keyboard_focus": true
+        }
+      ]
+    },
+    {
+      "step": "go to R&D archives in File > Move archive to",
+      "keys": [
+        "Alt+F",
+        "Down until Move archive to",
+        "Right",
+        "Down until R&D archives"
+      ],
+      "focus": null,
+      "observed": [
+        "Move to Recycle Bin Documents Desktop Downloads [R&D archives] -Old server Archive (D:\\a\\_temp\\evidence\\move-archive\\files\\Clients\\Archive) Archive (D:\\a\\_temp\\evidence\\move-archive\\files\\Personal\\Archive) Other folder Edit places",
+        "New archive New window New archive with preset Open archive Open recent Open by path -Open as Open as folder -Archive folders Close archive -Save -Save as -Revert to saved Rename archive [Move archive to] Direct mode -Collect copied files -New archive from collection -Clear collection Settings -Cancel operation Exit"
+      ]
+    },
+    {
+      "step": "move the archive to R&D archives",
+      "keys": [
+        "Enter"
+      ],
+      "focus": {
+        "name": "Field report.zip - ArcForge",
+        "control_type": "Window",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "observed": [
+        "the file is in the folder with the same bytes"
+      ]
+    },
+    {
+      "step": "move the archive to a folder with a file of the same name",
+      "keys": [
+        "Alt+F",
+        "Move archive to",
+        "Down until the first Archive",
+        "Enter"
+      ],
+      "focus": {
+        "class": "Edit",
+        "role": "editable text",
+        "name": "File name:",
+        "value": "Field report"
+      },
+      "observed": [
+        "Move to Recycle Bin Documents Desktop Downloads R&D archives -Old server [Archive (D:\\a\\_temp\\evidence\\move-archive\\files\\Clients\\Archive)] Archive (D:\\a\\_temp\\evidence\\move-archive\\files\\Personal\\Archive) Other folder Edit places",
+        "New archive New window New archive with preset Open archive Open recent Open by path -Open as Open as folder -Archive folders Close archive -Save -Save as -Revert to saved Rename archive [Move archive to] Direct mode -Collect copied files -New archive from collection -Clear collection Settings -Cancel operation Exit",
+        "Archive already has Field report.zip."
+      ]
+    },
+    {
+      "step": "give it another name",
+      "keys": [
+        "type Field report 2",
+        "Enter"
+      ],
+      "focus": {
+        "name": "Field report 2.zip - ArcForge",
+        "control_type": "Window",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "observed": [
+        "the archive is in the folder with the new name, and the file that was there is the same"
+      ]
+    },
+    {
+      "step": "move the archive to the Recycle Bin",
+      "keys": [
+        "Alt+F",
+        "Move archive to",
+        "Move to Recycle Bin",
+        "Enter"
+      ],
+      "focus": {
+        "name": "ArcForge",
+        "control_type": "Window",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "observed": [
+        "the Recycle Bin has the file from D:\\a\\_temp\\evidence\\move-archive\\files\\Clients\\Archive"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "name": "08-explorer-extract.png",
+      "pixels": [
+        946,
+        533
+      ],
+      "title": "Choose a folder for extraction",
+      "dpi": 96
+    },
+    {
+      "name": "09-places.png",
+      "pixels": [
+        962,
+        621
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "09-move-archive-to.png",
+      "pixels": [
+        962,
+        621
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "10-archive-moved.png",
+      "pixels": [
+        962,
+        621
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "11-name-taken.png",
+      "pixels": [
+        946,
+        533
+      ],
+      "title": "Rename “Field report.zip”",
+      "dpi": 96
+    },
+    {
+      "name": "12-archive-renamed.png",
+      "pixels": [
+        962,
+        621
+      ],
+      "title": "Field report 2.zip - ArcForge",
+      "dpi": 96
+    }
+  ],
+  "picker_canceled": true,
+  "moved_sha256": "d4c7b23481a6d998abd4ad80fa55dc1240db55a6b66ee49a4d5c60c14a6f9d25",
+  "renamed_sha256": "d4c7b23481a6d998abd4ad80fa55dc1240db55a6b66ee49a4d5c60c14a6f9d25"
+}
