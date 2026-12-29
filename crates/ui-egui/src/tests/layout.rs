@@ -825,6 +825,69 @@ fn toggling_side_panes_animates_the_archive_viewport() {
     assert_eq!(closed, bounds(&mut workspace, 0.72));
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn large_list_icons_keep_the_keyboard_row_above_the_footer() {
+    let fixture = Fixture::new(b"unused.txt");
+    let names = (0..14)
+        .map(|i| format!("Report {i:02}.txt"))
+        .collect::<Vec<_>>();
+    let entries = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"text".as_slice()))
+        .collect::<Vec<_>>();
+    let bytes = stored_zip_entries(&entries);
+    fs::write(&fixture.path, &bytes).unwrap();
+    for scale in [1.0, 2.0] {
+        let context = egui::Context::default();
+        configure_style(&context);
+        context.set_pixels_per_point(scale);
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.set_native_toolbar_attached(true);
+        let last = RowKey::Entry(13);
+        workspace.select_row_key(&last, egui::Modifiers::NONE, &context);
+        finish_job(&mut workspace);
+        let size = egui::vec2(1280.0, 446.0);
+        let mut font_height = None;
+        for (frame, large) in [(0, false), (2, true), (4, false)] {
+            if frame != 0 {
+                workspace.dispatch_command(WorkspaceCommand::ToggleLargeListIcons, &context);
+            }
+            native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+            let output = native_workspace_frame(&context, &mut workspace, size, frame + 1, vec![]);
+            assert_eq!(context.pixels_per_point(), scale);
+            assert_eq!(workspace.keyboard_row_key().as_ref(), Some(&last));
+            assert!(workspace.row_selected(&last));
+            let lane = &workspace.marquee_lanes[0];
+            let (entry, icon) = workspace.quick_look_anchor.expect("visible file icon");
+            assert_eq!(Some(entry), workspace.selected);
+            assert_eq!(
+                icon.size(),
+                egui::Vec2::splat(if large { 32.0 } else { 16.0 })
+            );
+            assert!(lane.viewport.contains_rect(icon));
+            let height = lane.footprint().height() / names.len() as f32;
+            assert_eq!(height, if large { 36.0 } else { METRICS.list_row });
+            let bottom = lane.footprint().bottom();
+            assert!(
+                bottom <= lane.viewport.bottom() + 0.5
+                    && bottom - height >= lane.viewport.top() - 0.5,
+                "large={large}, scale={scale}, row bottom {bottom} outside {:?}",
+                lane.viewport
+            );
+            let label = painted_text_rects(&output, &names[13])
+                .into_iter()
+                .find(|(rect, clip)| {
+                    lane.viewport.contains(rect.center()) && clip.contains_rect(*rect)
+                })
+                .expect("fully visible last filename in the archive list")
+                .0;
+            assert_eq!(*font_height.get_or_insert(label.height()), label.height());
+        }
+    }
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+}
+
 #[test]
 fn the_three_scrolled_lists_keep_their_rows_when_each_pane_slides() {
     let fixture = Fixture::new(b"unused.txt");

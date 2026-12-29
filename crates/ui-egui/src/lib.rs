@@ -2800,9 +2800,23 @@ impl ArchiveWorkspace {
         self.native_input_review = Some(presenter);
     }
 
-    /// Hide the portable header only after the host has installed its native one.
+    /// Change the table's row and icon size without changing text size.
     pub fn set_large_list_icons(&mut self, large: bool, context: &egui::Context) {
         if self.large_list_icons != large {
+            #[cfg(target_os = "macos")]
+            if self.applied_view_mode != ViewMode::Icons
+                && (self.applied_view_mode != ViewMode::Columns
+                    || !self.applied_query.is_empty()
+                    || self.applied_show_changes)
+                && let Some(document) = &self.document
+                && let Some(index) = self.keyboard_row_index(document)
+                && self.visible_rows.contains(&index)
+            {
+                // The old visible range used the previous row height. Let
+                // the table reveal the lead again, even at the last row.
+                self.visible_rows = 0..0;
+                self.reveal_keyboard_row = Some(index);
+            }
             self.large_list_icons = large;
             self.save_setting(preferences::Change::LargeListIcons(large), context);
             context.request_repaint();

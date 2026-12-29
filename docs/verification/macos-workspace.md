@@ -399,6 +399,15 @@ the native windows, motion preference and keyboard in both appearances.
   The [AppKit check](../../crates/platform-macos/tests/form_window/menus.rs)
   also resizes the active field beside Refresh. It checks the full,
   short and icon-only states, the editor, query and accessibility label.
+- B26 toggles Large List Icons twice, with Illustrations expanded and
+  Alpine lake selected. Check the menu mark, the outline row spacing
+  (20, 36, then 20 points), keyboard focus and the selected image in
+  both appearances. The [pixel check](../../scripts/check_macos_workspace_pixels.swift)
+  also requires the Alpine lake grid in the enlarged view. The
+  [layout test](../../crates/ui-egui/src/tests/layout.rs) puts the lead
+  on the last row in a short window. At simulated 1× and 2× scales the
+  icon rectangle changes from 16 to 32 points and back, the font height
+  stays fixed and the full row must remain above the footer.
 - B17 and D01 show a bounded sample of the selection. The
   [layout tests](../../crates/ui-egui/src/tests/layout.rs) check three
   images in one folder, a mixed selection and a return to the archive.

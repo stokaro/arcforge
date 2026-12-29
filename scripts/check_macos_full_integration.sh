@@ -153,6 +153,12 @@ check_workspace() (
       archive: "alpine", files: "maps", before_refresh: ["Maps.zip"],
       after_refresh: ["Maps.zip", "New maps.zip"], restored: "toolbar search"
     }])
+    and (.frames | index("B26") != null)
+    and ([.steps[] | select(.ok and (.name | startswith("B26 "))) | .detail] | length == 1
+      and .[0].keyboard == "archive list" and .[0].mode == "Outline" and .[0].inspector == "image"
+      and (.[0].pitch_points | length == 3 and all(.[]; type == "number")
+        and (.[0] >= 19 and .[0] <= 21) and (.[1] >= 35 and .[1] <= 37)
+        and ((.[2] - .[0]) | if . < 0 then -. else . end) <= 0.5))
   ' "$run/replay.json"
   "$work/preview-pixels" "$run"
   python3 -B scripts/macos_workspace.py before "$run/Archive fixtures"

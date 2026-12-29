@@ -1291,22 +1291,48 @@ func checkPaneReversal(_ window: AXUIElement, path: AXUIElement, count: AXUIElem
     return trace
 }
 
+// An accepted AX write can still leave the previous dimensions on screen.
+// Wait for one change at a time and require two consecutive observations.
+func placeWorkspace(size: CGSize, on screen: CGRect, read: () -> CGRect?,
+                    resize: () throws -> Void, move: () throws -> Void) throws -> CGRect {
+    var previous: CGRect?
+    for _ in 0..<6 {
+        if let frame = read() {
+            if frame.size != size {
+                try resize()
+            } else if !screen.contains(frame) {
+                try move()
+            } else if frame == previous {
+                return frame
+            }
+            previous = frame
+        } else {
+            previous = nil
+        }
+        pause(0.55)
+    }
+    throw Failure("Expected a visible \(size) AppKit window, observed \(String(describing: previous))")
+}
+
 func sizeWorkspace(_ appearance: String) throws -> CGSize {
     guard let document = archiveWindow() else { throw Failure("Field notes has no document window") }
     var size = CGSize(width: appearance == "dark" ? 900 : 1092, height: appearance == "dark" ? 580 : 666)
     var origin = CGPoint(x: floor(display.midX - size.width / 2), y: floor(display.midY - size.height / 2))
     guard display.width >= size.width, display.height >= size.height,
           let dimensions = AXValueCreate(.cgSize, &size), let position = AXValueCreate(.cgPoint, &origin),
-          AXUIElementSetAttributeValue(document, "AXSize" as CFString, dimensions) == .success,
           AXUIElementSetAttributeValue(document, "AXPosition" as CFString, position) == .success else {
         throw Failure("Could not place the requested workspace size on this display")
     }
-    _ = try awaitState("The requested AppKit frame did not settle") {
-        guard let frame = bounds(document), frame.size == size, display.contains(frame) else { return nil as Bool? }
-        return true
-    }
-    report["window_points"] = [size.width, size.height]
-    return size
+    pause(0.5)
+    let frame = try placeWorkspace(size: size, on: display, read: { bounds(document) }, resize: {
+        try require(AXUIElementSetAttributeValue(document, "AXSize" as CFString, dimensions) == .success,
+                    "AppKit rejected the workspace size")
+    }, move: {
+        try require(AXUIElementSetAttributeValue(document, "AXPosition" as CFString, position) == .success,
+                    "AppKit rejected the workspace position")
+    })
+    report["window_points"] = [frame.width, frame.height]
+    return frame.size
 }
 
 let assisted = environment["ARCFORGE_ASSISTED_WORKSPACE"] == "1"
@@ -4824,6 +4850,45 @@ func checkWorkspace(_ appearance: String) throws {
             try require(summary(1) == initial, "The selected member size changed in \(mode)")
             return detail
         }
+    }
+    try step("B26 enlarge list icons without moving the lead to another image") {
+        func pitch() -> CGFloat? {
+            let rows = archiveRows()
+            func center(_ file: String) -> CGFloat? {
+                rows.first { node in
+                    let value = label(node) ?? ""
+                    return value == file || value.hasPrefix(file + ", ")
+                }.flatMap(bounds)?.midY
+            }
+            guard let first = center(name), let second = center("Blue hour.png") else { return nil }
+            return second - first
+        }
+        func toggle(from large: Bool) throws {
+            let title = "Large List Icons"
+            _ = try highlightViewItem(title)
+            let mark = marks(menuItems(of: menuBarItem("View")))[title]
+            try require(mark?.isEmpty == !large, "The menu did not reflect the icon size")
+            try key(Key.returnKey, name: "Return (Large List Icons)")
+        }
+        guard let normal = pitch(), (19...21).contains(normal) else {
+            throw Failure("Expected two adjacent standard rows before enlarging the icons")
+        }
+        try toggle(from: false)
+        let large: CGFloat = try awaitState("The selected outline row did not enlarge") {
+            guard let height = pitch(), (35...37).contains(height), focusPlace() == "archive list",
+                  summary(1) == initial else { return nil }
+            return height
+        }
+        var detail = try scene("B26", "Outline")
+        try toggle(from: true)
+        _ = try awaitState("The expanded branch, image or keyboard position did not return") {
+            guard let height = pitch(), abs(height - normal) <= 0.5,
+                  observation("Outline", 1, hidden: false) != nil,
+                  focusPlace() == "archive list", summary(1) == initial else { return nil as Bool? }
+            return true
+        }
+        detail["pitch_points"] = [normal, large, pitch() ?? 0]
+        return detail
     }
     try step("M06 use toolbar search and return to the archive") {
         try key(Key.f, .maskCommand, name: "Command-F")
