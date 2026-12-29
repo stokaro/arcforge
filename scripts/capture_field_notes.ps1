@@ -45,6 +45,88 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
         $bounds = $control.Current.BoundingRectangle
         [ArcForgeDesktop]::ClickAt($window, ($bounds.Left + $bounds.Width / 2), ($bounds.Top + $bounds.Height / 2))
     }
+    function Test-ProjectsDrop {
+        $names = @('Alpine lake.png', 'Blue hour.png', 'First light.png')
+        $manifest.projects = [ordered]@{}
+        function Assert-Originals([int]$Entries) {
+            # Include directories so an empty wrapper is also a premature write.
+            if (@(Get-ChildItem -LiteralPath $projects -Recurse -Force).Count -ne $Entries) {
+                throw 'Unexpected entries under Projects.'
+            }
+            foreach ($name in $names[0..1]) {
+                if ([IO.File]::ReadAllText((Join-Path $projects "Illustrations\$name")) -cne "existing file`n") {
+                    throw "Review changed the original $name."
+                }
+            }
+            if ((Get-FileHash -LiteralPath $archive).Hash -cne $hash) { throw 'Input ZIP changed.' }
+        }
+        function Toggle-Option([string]$Label) {
+            $bounds = Wait-For $Label {
+                $item = Find-Typed $window $Label ([System.Windows.Automation.ControlType]::CheckBox)
+                if ((Test-Shown $item) -and $item.Current.IsEnabled) { $item.Current.BoundingRectangle }
+            }
+            [ArcForgeDesktop]::ClickAt($window, ($bounds.Left + 7), ($bounds.Top + $bounds.Height / 2))
+        }
+        function Confirm-Plan([string]$Stage, [string]$Folder, [switch]$Conflicts) {
+            $paths = @($names | ForEach-Object { Join-Path $Folder $_ })
+            $labels = Wait-For "three planned paths at $Stage" {
+                $visible = @(Find-NamesContaining $window $projects)
+                foreach ($path in $paths) {
+                    if (-not ($visible | Where-Object { $_ -ceq $path -or $_.StartsWith("$path · ") })) { return }
+                }
+                if ($Conflicts) {
+                    if (-not (Find-Named $window '2 conflicts')) { return }
+                } elseif (-not (Find-Typed $window 'Extract' ([System.Windows.Automation.ControlType]::Button))) { return }
+                if (Find-NamesContaining $window '3 files · 7.6 MiB') { $visible }
+            } 30
+            Assert-Originals 3
+            $manifest.projects[$Stage] = @($labels)
+            Save-Scene "projects-$Stage"
+        }
+        $from = (Find-Row $window 'First light.png').Current.BoundingRectangle
+        $to = Wait-For 'Projects pin' {
+            $item = Get-FilesItems $window | Where-Object { Test-RowName $_.Current.Name 'Projects' } | Select-Object -First 1
+            if ($item) { $item.Current.BoundingRectangle }
+        }
+        [ArcForgeDesktop]::DragWithin($window, ($from.Left + 108), ($from.Top + $from.Height / 2),
+            ($to.Left + 70), ($to.Top + $to.Height / 2), $false)
+        Confirm-Plan 'drop' (Join-Path $projects 'Illustrations') -Conflicts
+        Toggle-Option 'Create a subfolder'
+        $wrapper = Wait-For 'suggested subfolder name' {
+            $edit = Find-Typed $window 'Folder name' ([System.Windows.Automation.ControlType]::Edit)
+            if ($edit) { Get-ElementValue $edit }
+        }
+        $wrapped = Join-Path $projects $wrapper
+        Confirm-Plan 'nested' (Join-Path $wrapped 'Illustrations')
+        Toggle-Option 'Keep folder structure'
+        Confirm-Plan 'wrapped' $wrapped
+        Press-Control 'More options'
+        $null = Wait-For 'expanded plan' { Find-Named $window 'Fewer options' }
+        Confirm-Plan 'more' $wrapped
+        Press-Control 'Fewer options'
+        $null = Wait-For 'short plan' { Find-Named $window 'More options' }
+        Confirm-Plan 'short' $wrapped
+        Toggle-Option 'Create a subfolder'
+        Confirm-Plan 'flat' $projects
+        Press-Control 'Extract'
+        $null = Wait-For 'three flattened files in Projects' {
+            $front = [ArcForgeDesktop]::GetForegroundWindow()
+            [ArcForgeDesktop]::ProcessOf($front) -eq $process.Id -and (Find-Named $front 'Done')
+        } 60
+        Save-Scene 'projects-done'
+        Assert-Originals 6
+        $manifest.projects.written = [ordered]@{}
+        foreach ($name in $names) {
+            $actual = (Get-FileHash -LiteralPath (Join-Path $projects $name)).Hash
+            if ($manifest.written[$name] -cne $actual) { throw "Projects output differs from the ZIP for $name." }
+            $manifest.projects.written[$name] = $actual
+        }
+        $null = Move-FocusTo $process.Id @('Done') -Maximum 10
+        Send-Chord $process.Id 'Enter'
+        $null = Wait-For 'same selection after Projects' {
+            [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Find-Named $window 'Extract 3 files')
+        }
+    }
     function Test-FieldNotesEdits {
         # The light run ends in the .png search edit. Verify a selected match
         # cannot survive a query that hides it or a disclosure that hides it.
@@ -181,8 +263,15 @@ print(json.dumps(expected, ensure_ascii=True))
         $screen = [ArcForgeDesktop]::Screen()
         $width = [Math]::Min(1100, $screen[0] - 80)
         $height = [Math]::Min(700, $screen[1] - 90)
-        @{ appearance = $theme; window = @{ width = $width; height = $height } } |
-            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $portable 'settings.json')
+        $settings = @{ appearance = $theme; window = @{ width = $width; height = $height } }
+        if ($theme -eq 'light') {
+            $projects = Join-Path $fixture 'Projects'
+            $settings.favorite_places = @(@{ label = 'Projects'; path = @{
+                encoding = 'windows-wide-le-hex'
+                value = [Convert]::ToHexString([Text.Encoding]::Unicode.GetBytes($projects)).ToLowerInvariant()
+            } })
+        }
+        $settings | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $portable 'settings.json')
         $start = [Diagnostics.ProcessStartInfo]::new($Application)
         $start.UseShellExecute = $false
         $start.RedirectStandardError = $true
@@ -256,6 +345,7 @@ print(json.dumps(expected, ensure_ascii=True))
             $manifest["$theme-cancel"] = 'unchanged'
             Save-Scene "$theme-cancel"
             if ($theme -eq 'light') {
+                Test-ProjectsDrop
                 Send-Chord $process.Id 'Ctrl+Comma'
                 $null = Wait-For 'Settings inside the archive window' {
                     (Find-Named $window 'Back to archive') -and (Find-Named $window 'Find a setting')
