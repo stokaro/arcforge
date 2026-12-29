@@ -4814,11 +4814,14 @@ func checkInspectorKeyboard() throws {
             focusPlace() == "AXGroup: Inspector" ? true : nil
         }
         var stops = [focusPlace()]
-        for _ in 0..<2 where !buttonFocused() {
-            try key(Key.tab, name: "Tab")
-            stops.append(focusPlace())
+        try key(Key.tab, name: "Tab (Overview)")
+        _ = try awaitState("The first Tab did not reach the selected Overview page") {
+            active() && focusPlace() == "AXRadioButton: Overview" && selectedPage(appKitControls()) == "Overview" ? true : nil
         }
-        try require(buttonFocused(), "No Inspector preview button in \(stops)")
+        stops.append(focusPlace())
+        try key(Key.tab, name: "Tab (Open Preview Window)")
+        _ = try awaitState("The second Tab did not reach the preview button") { buttonFocused() ? true : nil }
+        stops.append(focusPlace())
         try captureDocument("M09-before")
         try key(Key.space, name: "Space (Open Preview Window)")
         let preview = try awaitState("Guide.txt did not open in Preview") { () -> AXUIElement? in
@@ -4827,8 +4830,11 @@ func checkInspectorKeyboard() throws {
             return current
         }
         try key(Key.escape, name: "Escape (close Preview)")
-        _ = try awaitState("The button did not regain the keyboard") {
-            !children(appElement, "AXWindows").contains { CFEqual($0, preview) } && buttonFocused() ? true : nil
+        _ = try awaitState("The button did not regain the keyboard after Preview closed") { () -> Bool? in
+            guard let windows = attribute(appElement, "AXWindows") as? [AXUIElement],
+                  windows.contains(where: { CFEqual($0, window) }),
+                  !windows.contains(where: { CFEqual($0, preview) }) else { return nil }
+            return buttonFocused() ? true : nil
         }
         try captureDocument("M09-return")
         return ["stops": stops, "returned": focusPlace(), "selected": guide]
