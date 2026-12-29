@@ -1,0 +1,127 @@
+{
+  "product": {
+    "application_sha256": "bd3b69e14b4fd2b6d76985cb458d5beb0563635c8970217628070436dda4b9df",
+    "driver_commit": "402bb7fe37ee8c32315ebfd7ba044bfc17b6ea83",
+    "product_commit": "402bb7fe37ee8c32315ebfd7ba044bfc17b6ea83"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+  "frames": {
+    "inspect-start": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        902,
+        981
+      ]
+    },
+    "zoom-selected": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        902,
+        981
+      ]
+    },
+    "zoom-narrow": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        902,
+        981
+      ]
+    },
+    "zoom-info": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        902,
+        981
+      ]
+    },
+    "zoom-hex": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        902,
+        981
+      ]
+    },
+    "zoom-preview": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        902,
+        981
+      ]
+    },
+    "zoom-back": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        902,
+        981
+      ]
+    },
+    "zoom-expand": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        902,
+        981
+      ]
+    },
+    "zoom-escape": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        902,
+        981
+      ]
+    },
+    "zoom-restored": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        902,
+        981
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "expand and Escape",
+  "widths": [
+    578.0,
+    549.0,
+    549.0,
+    565.0,
+    582.0,
+    598.0,
+    614.0,
+    630.0,
+    647.0,
+    663.0
+  ],
+  "position_before": 409.0,
+  "back": true,
+  "position_after": 409.0,
+  "focus_after": {
+    "name": "Alpine lake.png",
+    "control_type": "TreeItem",
+    "automation_id": "",
+    "value": null,
+    "selected": true,
+    "keyboard_focus": true
+  }
+}
