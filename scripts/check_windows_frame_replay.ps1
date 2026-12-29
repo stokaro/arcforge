@@ -105,13 +105,21 @@ try {
     $report.after=Get-ElementValue (Get-Focused $app.Id)
     $report.retained = $report.after -ceq 'North'
     Shot 'settled'
-    if (!$report.retained) { throw 'Focus lost after closing system menu.' }
+    $report.filter=Get-ElementValue (Find-Named $window 'Search archive')
+    $report.openMenu=[ArcForgeDesktop]::PopupContains($app.Id,'Move')
+    $report.focused=Describe-Element ([System.Windows.Automation.AutomationElement]::FocusedElement)
+    $report.win32=Get-NativeFocus $window
     [ArcForgeDesktop]::TypeText($app.Id,'.txt')
-    $null=Wait-For 'typed into the restored field' { (Get-ElementValue (Get-Focused $app.Id)) -ceq 'North.txt' }
+    Start-Sleep -Seconds 1
+    $report.finalText=Get-ElementValue (Find-Named $window 'Search archive')
+    $report.finalFocus=Describe-Element (Get-Focused $app.Id)
+    $report.retained= $report.finalText -ceq 'North.txt' -and !$report.openMenu
+
     Shot 'typed'
     $report.sourceUnchanged = (Get-FileHash -LiteralPath $archive).Hash -ceq $report.original
     if (!$report.sourceUnchanged) { throw 'Archive changed.' }
-    $report.status='observed'
+    if (!$report.retained) {throw 'Could not continue typing in the exact filter.'}
+    $report.status='passed'
 } catch {
     $report.error = $_.Exception.Message
     $report.trace = $_.ScriptStackTrace
