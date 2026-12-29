@@ -116,6 +116,8 @@ fn damaged_entries_are_reported_in_an_error_alert_that_can_select_them() {
     assert!(details.starts_with("docs/b.txt: "), "{details}");
 
     // The answer selects the damaged entry and opens its folder.
+    #[cfg(target_os = "macos")]
+    finish_job(&mut workspace);
     let damaged = workspace
         .document
         .as_ref()
@@ -226,6 +228,188 @@ fn damaged_report() -> arcforge_core::archive::TestReport {
     .unwrap()
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_damage_summary_names_the_member_and_reason_before_opening_details() {
+    use arcforge_core::archive::EntryVerdict;
+
+    let mut report = damaged_report();
+    let issue = report
+        .entries
+        .iter_mut()
+        .find(|item| matches!(item.verdict, EntryVerdict::Damaged { .. }))
+        .unwrap();
+    let id = issue.entry_id;
+    issue.verdict = EntryVerdict::Damaged {
+        reason: "CRC32 mismatch".to_owned(),
+    };
+    let finding = crate::testing::finding(&report, "a.zip", 1, Default::default()).unwrap();
+    assert_eq!(finding.select, vec![id]);
+    assert!(
+        finding.alert.detail.contains("docs/b.txt"),
+        "{}",
+        finding.alert.detail
+    );
+    assert!(finding.alert.detail.contains("CRC32 mismatch"));
+    let issue = report
+        .entries
+        .iter_mut()
+        .find(|item| item.entry_id == id)
+        .unwrap();
+    issue.name = format!("{}\nfile.txt", "資料/".repeat(200));
+    let finding = crate::testing::finding(&report, "a.zip", 1, Default::default()).unwrap();
+    assert!(finding.alert.detail.chars().count() < 400);
+    assert!(finding.alert.detail.contains("\\nfile.txt"));
+    assert!(finding.alert.detail.contains('…'));
+    assert!(
+        finding
+            .alert
+            .details
+            .unwrap()
+            .contains(&"資料/".repeat(200))
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_damage_after_fifty_unchecked_records_still_has_complete_details() {
+    use arcforge_core::archive::{EntryVerdict, TestedEntry};
+
+    let mut report = damaged_report();
+    let mut damaged = report.entries.remove(1);
+    let path = format!("{}Third.txt", "folder/".repeat(32));
+    let reason = "detailed explanation ".repeat(12) + "in full";
+    damaged.name = path.clone();
+    damaged.verdict = EntryVerdict::Damaged {
+        reason: reason.clone(),
+    };
+    report.unverified = 50;
+    report.entries.extend((3..53).map(|id| TestedEntry {
+        entry_id: id,
+        name: format!("private-{id}.bin"),
+        verdict: EntryVerdict::Encrypted,
+        sha256: None,
+    }));
+    report.entries.push(damaged);
+    let finding = crate::testing::finding(&report, "a.zip", 1, Default::default()).unwrap();
+    assert!(finding.alert.detail.contains("Third.txt"));
+    assert!(!finding.alert.detail.contains("in full"));
+    let details = finding.alert.details.unwrap();
+    assert!(details.contains(&format!("{path}: {reason}")));
+    assert_eq!(details.matches("private-").count(), 49);
+    assert!(details.contains("and 1 more"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_damage_reason_wraps_above_the_next_property() {
+    let rows = [
+        (
+            "Test",
+            "Damaged: the CRC32 does not match the saved value".to_owned(),
+        ),
+        ("Path", "Illustrations".to_owned()),
+    ];
+    let context = egui::Context::default();
+    configure_style(&context);
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(254.0, 360.0),
+        )),
+        ..Default::default()
+    };
+    let mut output = context.run_ui(input, |ui| {
+        let card = InspectorCardLayout::measure(ui, &rows);
+        assert!(card.stacked_rows.is_none());
+        assert!(card.inline_rows[0].extra_height > 0.0);
+        assert_eq!(card.inline_rows[1].extra_height, 0.0);
+        assert!(card.show(ui, &rows, 22.0).height() > 44.0);
+    });
+    output.textures_delta.clear();
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_replacing_the_source_while_the_report_is_open_rejects_the_answer() {
+    let fixture = damaged_fixture();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(2), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let reply = answer.clone();
+    workspace.set_native_alerts(Box::new(move |_, _| {
+        crate::answer_from_callback(|callback| {
+            *reply.borrow_mut() = Some(callback);
+            Ok(())
+        })
+    }));
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    finish_job(&mut workspace);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(workspace.test_verdict(1).unwrap().damaged());
+    let other = fixture.directory.join("replacement.zip");
+    fs::copy(&fixture.path, &other).unwrap();
+    fs::rename(other, &fixture.path).unwrap();
+    answer.borrow_mut().take().unwrap()(NativeAlertAnswer::Action(0));
+    workspace.service_native_picker(&NoNativeParent, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.source_changed);
+    assert!(workspace.test_verdict(1).is_none());
+    assert_eq!(workspace.selected, Some(2));
+    assert!(!workspace.expanded_folders.contains("docs/"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_damage_in_a_staged_deletion_does_not_offer_an_invisible_selection() {
+    let fixture = damaged_fixture();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.edit(
+        EditAction::Delete {
+            ids: BTreeSet::from([1]),
+            folders: BTreeSet::new(),
+            staged: BTreeSet::new(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert!(workspace.document.as_ref().unwrap().entry(1).is_none());
+    workspace.select_row_key(&RowKey::Entry(2), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let asked = recorded_alerts(&mut workspace, NativeAlertAnswer::Cancel);
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    finish_job(&mut workspace);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    let alert = &asked.lock().unwrap()[0];
+    assert!(alert.actions.is_empty());
+    assert!(alert.detail.contains("marked for deletion"));
+    assert_eq!(workspace.selected, Some(2));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_damage_selection_cannot_reuse_a_test_after_the_source_changed() {
+    let fixture = damaged_fixture();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let finding = crate::testing::finding(
+        &damaged_report(),
+        "fixture.zip",
+        workspace.generation,
+        Default::default(),
+    )
+    .unwrap();
+    let before = workspace.selected_entries.clone();
+    assert!(before.is_empty());
+    workspace.source_changed = true;
+    workspace.select_tested(&finding, &context);
+    assert_eq!(workspace.selected_entries, before);
+    assert!(workspace.status.contains("changed on disk"));
+}
+
 /// A disk that cannot be read says nothing about what the archive holds.
 #[test]
 fn entries_that_could_not_be_read_are_not_called_damaged() {
@@ -266,6 +450,26 @@ fn entries_that_could_not_be_read_are_not_called_damaged() {
         crate::testing::status_line(&report, "a.zip"),
         "Tested “a.zip”: 1 damaged entry · 1 entry could not be read · 1 intact"
     );
+    #[cfg(target_os = "macos")]
+    {
+        let finding = crate::testing::finding(&report, "a.zip", 1, Default::default()).unwrap();
+        assert_eq!(finding.alert.question, "“a.zip” has a damaged entry.");
+        assert_eq!(finding.select, vec![0]);
+        assert!(
+            finding
+                .alert
+                .detail
+                .contains("docs/a.txt: its CRC32 does not match")
+        );
+        assert!(finding.alert.detail.contains("1 entry could not be read"));
+        assert!(
+            finding
+                .alert
+                .details
+                .unwrap()
+                .contains("docs/b.txt: Input/output error")
+        );
+    }
 }
 
 #[test]
@@ -540,6 +744,8 @@ fn a_native_test_report_blocks_archive_input_until_answered() {
 
     completion.borrow_mut().take().unwrap()(NativeAlertAnswer::Action(0));
     workspace.service_native_picker(&NoNativeParent, &context);
+    #[cfg(target_os = "macos")]
+    finish_job(&mut workspace);
     assert_eq!(
         workspace.selected_entries,
         std::collections::BTreeSet::from([1])

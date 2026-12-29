@@ -278,6 +278,13 @@ On Windows, attaching the integrated caption compensates for the newly extended 
 
 ## Document generations and background results
 
+When a Mac test report asks to select entries, keep the current selection
+until the archive worker checks the tested session again. A new request
+supersedes this check. Only a reply for the current request and document
+generation can expand ancestors and move the Inspector. The saved archive
+can include entries already staged for deletion. Keep them in the report
+and exclude them from the reveal action.
+
 The Mac extraction form's Show All command pins the full output review and
 the outstanding metadata question to the queued extraction request. The
 worker optionally retains the new paths from the same preflight as the

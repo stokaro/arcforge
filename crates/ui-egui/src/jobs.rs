@@ -1514,6 +1514,11 @@ pub(super) enum Task {
         document: Arc<PreparedDocument>,
         hash_entry: Option<EntryId>,
     },
+    #[cfg(target_os = "macos")]
+    CheckTestSelection {
+        document: Arc<PreparedDocument>,
+        entries: Arc<[EntryId]>,
+    },
     /// Open and test an archive no window has open: one dropped on Test in
     /// the Drop Bar (#103). Nothing is written, and an archive that needs a
     /// password ends with that error rather than a question.
@@ -1635,7 +1640,7 @@ impl Task {
             | Self::PrepareTransfer { .. }
             | Self::Integrity { .. } => {}
             #[cfg(target_os = "macos")]
-            Self::PreviewSystemPdf { .. } => {}
+            Self::PreviewSystemPdf { .. } | Self::CheckTestSelection { .. } => {}
         }
         paths
     }
@@ -1756,6 +1761,8 @@ pub(super) enum Completed {
     Extraction(Box<ExtractionReport>),
     ExtractionPreview(Box<ExtractionPreview>),
     Tested(Box<arcforge_core::archive::TestReport>),
+    #[cfg(target_os = "macos")]
+    TestSelection(Arc<[EntryId]>),
     Recovery(super::recovery::RecoveryCompleted),
     Edited {
         document: Arc<PreparedDocument>,
@@ -3838,6 +3845,11 @@ pub(super) fn execute(
             };
             // Preserve the actual filesystem outcome if cancellation races completion.
             return job.run(ReviewPoint::OnConflicts, request, progress);
+        }
+        #[cfg(target_os = "macos")]
+        Task::CheckTestSelection { document, entries } => {
+            document.snapshot.check_test_source(&request.cancel)?;
+            Ok(Completed::TestSelection(entries.clone()))
         }
         Task::Integrity {
             document,

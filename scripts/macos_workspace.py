@@ -198,6 +198,34 @@ def check_recovery(root):
         raise ValueError("Discard left a stage or another recovered archive behind")
 
 
+def damaged_notes():
+    """Keep both headers intact and damage a byte in a stored member."""
+    data = io.BytesIO()
+    with ZipFile(io.BytesIO(notes())) as original, ZipFile(data, "w") as copy:
+        for name in original.namelist():
+            info = entry(name, ZIP_STORED) if name == THIRD else entry(name)
+            copy.writestr(info, original.read(name))
+        offset = copy.getinfo(THIRD).header_offset
+    result = bytearray(data.getvalue())
+    name_size, extra_size = struct.unpack_from("<HH", result, offset + 26)
+    result[offset + 30 + name_size + extra_size] ^= 1
+    return bytes(result)
+
+
+def prepare_damage(root):
+    with (root / "Field damage.zip").open("xb") as target:
+        target.write(damaged_notes())
+
+
+def check_damage(root):
+    path = root / "Field damage.zip"
+    if path.is_symlink() or path.read_bytes() != damaged_notes():
+        raise ValueError("Testing or selecting a damaged member changed the source")
+    with ZipFile(path) as archive:
+        if archive.testzip() != THIRD:
+            raise ValueError("The test input did not have the expected CRC failure")
+
+
 def check_save(root):
     expected = members(io.BytesIO(notes()))
     if members(root / SOURCE) != {**expected, "Concurrent.txt": b"Keep my work.\n"}:
@@ -491,7 +519,7 @@ def main():
     parser.add_argument("step", choices=(
         "prepare", "documents", "before", "canceled", "completed", "written", "saved", "batch", "recovered",
         "prepare-move", "moved", "nested", "prepare-mail", "mail", "prepare-listing", "listing",
-        "prepare-names", "names", "prepare-tools", "tools",
+        "prepare-names", "names", "prepare-tools", "tools", "prepare-damage",
     ))
     parser.add_argument("root", type=Path)
     args = parser.parse_args()
@@ -501,6 +529,9 @@ def main():
         documents(args.root)
     elif args.step == "saved":
         check_save(args.root)
+        check_damage(args.root)
+    elif args.step == "prepare-damage":
+        prepare_damage(args.root)
     elif args.step == "recovered":
         check_recovery(args.root)
     elif args.step == "prepare-move":

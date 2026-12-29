@@ -5347,6 +5347,15 @@ impl ArchiveWorkspace {
                 self.error =
                     (error != ArchiveError::Cancelled).then(|| native_path::archive_error(&error));
             }
+            #[cfg(target_os = "macos")]
+            Ok(Completed::TestSelection(entries)) => {
+                if reply.ticket.generation == self.generation
+                    && !self.source_changed
+                    && let Some(context) = self.repaint.clone()
+                {
+                    self.reveal_tested(&entries, &context);
+                }
+            }
             Ok(Completed::Tested(report)) => {
                 if let Some(entry) = hash_entry {
                     self.finish_entry_hash(entry, *report);
@@ -13170,7 +13179,12 @@ impl ArchiveWorkspace {
             if totals.is_none()
                 && let Some(verdict) = self.test_verdict(entry.id)
             {
-                rows.push(("Test", testing::verdict_text(verdict)));
+                let result = testing::verdict_text(verdict);
+                if cfg!(target_os = "macos") {
+                    rows.insert(0, ("Test", bounded_display(&result)));
+                } else {
+                    rows.push(("Test", result));
+                }
             }
             let tabbed_overview = self.uses_inspector_tabs();
             let card = tabbed_overview.then(|| InspectorCardLayout::measure(ui, &rows));
@@ -16278,12 +16292,13 @@ impl InspectorCardLayout {
                             list_heights,
                         };
                     }
-                    // Exact sizes and the provider's short description wrap.
+                    // Wrap sizes, provider descriptions and Mac test results.
                     // Other metadata, such as a path, can elide on one line.
                     if matches!(
                         name.as_ref(),
                         "Size" | "Compressed" | "Size of all volumes" | "Implementation"
-                    ) {
+                    ) || (cfg!(target_os = "macos") && name.as_ref() == "Test")
+                    {
                         let wrapped = wrap(value, value_width);
                         if wrapped.rows.len() > 1 {
                             return InspectorInlineRow {

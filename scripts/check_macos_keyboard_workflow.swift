@@ -346,7 +346,7 @@ func archiveWindow() -> AXUIElement? {
         // Extract can be in AppKit's overflow menu at the compact width.
         if auditTool.hasPrefix("--workspace-") &&
             ["Field notes.zip", "Field mail.pst", "Field list.zip", "Headings.zip", "Postcards.zip",
-                "Routes.zip", "Delivery.zip"].contains(text(window, "AXTitle") ?? "") { return true }
+                "Routes.zip", "Delivery.zip", "Field damage.zip"].contains(text(window, "AXTitle") ?? "") { return true }
         return descendants(toolbar).contains { label($0) == "Extract" }
     }
     return knownArchiveWindow
@@ -2938,6 +2938,79 @@ func checkWorkspaceSave() throws {
         try require(try Data(contentsOf: source) == changed, "The other editor's source changed")
         report["tested_entries"] = count
         return ["verified": count]
+    }
+    try checkWorkspaceDamage()
+}
+
+func checkWorkspaceDamage() throws {
+    let damaged = fixtures.appendingPathComponent("Field damage.zip")
+    let original = try Data(contentsOf: damaged)
+    let member = "Illustrations/First light.png"
+    let file = "First light.png"
+    let select = "Select Damaged Entries"
+    report["fixture"] = ["Field notes.zip", damaged.lastPathComponent]
+    try start(damaged, showing: ["Illustrations", "README.txt"])
+
+    func selectedRows() -> [String] {
+        rows().compactMap { name, row in
+            ["selected", "value"].contains { ["true", "1"].contains(row[$0] as? String ?? "") } ? name : nil
+        }.sorted()
+    }
+
+    func inspectorValues() -> [String] {
+        guard let window = archiveWindow(), let frame = bounds(window) else { return [] }
+        return descendants(window).filter { node in
+            guard text(node, "AXRole") == "AXStaticText", let rect = bounds(node) else { return false }
+            return rect.midX > frame.minX + frame.width * 0.67 && frame.intersects(rect)
+        }.compactMap(label)
+    }
+
+    func testDamage() throws -> AXUIElement {
+        try key(17, .maskCommand, name: "Command-T")
+        let alert = try awaitState("The failed test did not offer to select the damaged member") {
+            sheet(withButton: [select])
+        }
+        let words = formText(alert)
+        try require(words.contains("“Field damage.zip” has a damaged entry.") && words.contains {
+            $0.contains("88 other entries are intact.") && $0.contains(member + ": Invalid checksum")
+        }, "The alert did not identify the exact member, reason and intact count")
+        let actions = buttons(alert)
+        try require(actions.contains("OK") && !actions.contains("Cancel") &&
+                    !actions.contains(where: { $0.hasPrefix("Repair") }), "Unexpected actions for a damaged ZIP")
+        return alert
+    }
+    try step("H02 report one damaged member and accept OK with Return") {
+        for _ in 0..<8 where !isSelected("README.txt") { try key(Key.down, name: "Down") }
+        try require(isSelected("README.txt") && selectedRows().count == 1, "Could not select the intact file")
+        try require(!shown(file), "The damaged image should start inside a collapsed folder")
+        let alert = try testDamage()
+        try key(Key.escape, name: "Escape (no Cancel button)")
+        try require(sheets().contains { CFEqual($0, alert) }, "Escape dismissed the damage report")
+        capture("H02")
+        try key(Key.returnKey, name: "Return (OK)")
+        _ = try awaitState("Return did not leave the intact file selected with its verdict") {
+            guard sheets().isEmpty, archiveHasKeyboard(), isSelected("README.txt"),
+                  selectedRows().count == 1, !shown(file) else { return nil as Bool? }
+            let inspector = inspectorValues()
+            return inspector.contains("README.txt") && inspector.contains("Intact") ? true : nil
+        }
+        capture("H02-intact")
+        return ["member": member, "other_intact": 88, "escape_kept_alert": true,
+                "return_kept_selection": true, "previous": "README.txt", "verdict": "Intact"]
+    }
+    try step("H22 reveal the member and the failed checksum in the Inspector") {
+        let alert = try testDamage()
+        try pressFormButton(select, on: alert)
+        let verdict = try awaitState("The damaged row or its Inspector result is missing") {
+            guard sheets().isEmpty, archiveHasKeyboard(), isSelected(file), selectedRows().count == 1
+                else { return nil as String? }
+            let inspector = inspectorValues()
+            guard inspector.contains(file), !inspector.contains("Intact") else { return nil }
+            return inspector.first { $0 == "Damaged: Invalid checksum" }
+        }
+        capture("H22")
+        try require(try Data(contentsOf: damaged) == original, "Test Archive changed the damaged file")
+        return ["selected": file, "verdict": verdict, "untouched": true]
     }
 }
 

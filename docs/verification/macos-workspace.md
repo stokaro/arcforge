@@ -413,7 +413,15 @@ the native windows, motion preference and keyboard in both appearances.
   remain byte-identical. The [Mac test](../../crates/ui-egui/src/tests/message_export.rs)
   also stops the job just after Page. The [export tests](../../crates/core/src/archive/outlook/tests/export.rs)
   stop during a write and check that only complete files remain.
-- H22 starts with a preview of the intact second Report.txt. In the
+- H02 and H22 continue the packaged save run with Field damage.zip.
+  Flip one payload byte in Illustrations/First light.png and keep both
+  headers intact. Check the name, failed checksum, 88 intact entries and
+  absence of Repair. Escape must leave the report open. Return dismisses
+  it with README.txt still selected and Intact visible. Test again and choose Select Damaged
+  Entries. Check the only selected row in the expanded folder and the
+  visible Inspector verdict. Compare the original bytes and independently
+  reproduce the CRC failure with Python.
+- H22 also starts with a preview of the intact second Report.txt. In the
   [archive test](../../crates/ui-egui/src/tests/testing.rs), Select Damaged
   Entries must reveal the first Report.txt and retire the other preview.
   Check the hidden member too. If a folder has to open, reveal the row

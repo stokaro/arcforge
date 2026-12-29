@@ -357,12 +357,19 @@ check_save() (
   isolate_recovery
   mkdir "$run"
   prepare_private_fixture
+  python3 -B scripts/macos_workspace.py prepare-damage "$REPLAY_FIXTURES"
   REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-save "$run"
   jq -e --arg sha "$PACKAGE_COMMIT" '
     .source_commit == $sha and .refused_overwrite and .tested_entries == 89
     and .status == "passed" and .failures == []
     and .steps[0].detail.canceled and (.steps[0].detail.help | contains("Blue hour.png") and contains("already in use"))
-    and (["G25", "G03", "G04", "G05", "G07", "G07-revert", "G15", "H01"] - .frames == [])
+    and .steps[5].detail.member == "Illustrations/First light.png" and .steps[5].detail.other_intact == 88
+    and .steps[5].detail.escape_kept_alert and .steps[5].detail.return_kept_selection
+    and .fixture == ["Field notes.zip", "Field damage.zip"]
+    and .steps[5].detail.previous == "README.txt" and .steps[5].detail.verdict == "Intact"
+    and .steps[6].detail.selected == "First light.png" and .steps[6].detail.untouched
+    and .steps[6].detail.verdict == "Damaged: Invalid checksum"
+    and (["G25", "G03", "G04", "G05", "G07", "G07-revert", "G15", "H01", "H02", "H02-intact", "H22"] - .frames == [])
   ' "$run/replay.json"
   python3 -B scripts/macos_workspace.py saved "$REPLAY_FIXTURES"
 )

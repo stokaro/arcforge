@@ -1013,6 +1013,18 @@ The alert ends with OK, its default. The Windows task dialog lists the entries a
 
 Escape and the close button choose OK on Windows and Linux. AppKit gives Escape only to a button named Cancel, so on macOS the alert closes with Return or a click.
 
+On macOS, if a single entry is damaged, the alert shows its name and
+the reason even with Details collapsed. Long paths keep their filename
+visible. Details retains the full path and reason. **Select Damaged
+Entries** reveals the exact record and shows the failed test first in
+the Inspector. If ArcForge detects that the archive has changed on disk,
+it discards the old selection request.
+
+The Mac report counts read errors separately from confirmed damage.
+Test Archive checks the saved file. If all affected records are already
+marked for deletion, the alert explains how to undo the deletion and
+leaves the selection alone.
+
 A listing from Scan for Entries can be tested too. Its entries are checked against their own headers, and even when all of them are intact the result says the archive is still damaged, because its directory is missing.
 
 Windows shows the error or warning icon in alerts that report a problem, and none in a question such as the unsaved-changes alert, following the Windows guidelines. The GNOME message dialog on Linux has no icon, as the GNOME guidelines and libadwaita intend; the zenity fallback shows its error or warning icon for the same alerts and its question icon for questions. macOS alerts keep the application icon, which is what AppKit shows for every alert that does not risk data loss.

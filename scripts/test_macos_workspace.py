@@ -349,6 +349,20 @@ class WorkspaceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             workspace.check_recovery(self.root)
 
+    def test_damage_is_limited_to_the_third_image_and_cannot_be_repaired_in_place(self):
+        workspace.prepare_damage(self.root)
+        path = self.root / "Field damage.zip"
+        with ZipFile(path) as bad, ZipFile(self.root / workspace.SOURCE) as good:
+            self.assertEqual(bad.namelist(), good.namelist())
+            self.assertEqual(bad.testzip(), workspace.THIRD)
+            for name in good.namelist():
+                if name != workspace.THIRD:
+                    self.assertEqual(bad.read(name), good.read(name))
+        workspace.check_damage(self.root)
+        path.write_bytes(workspace.notes())
+        with self.assertRaises(ValueError):
+            workspace.check_damage(self.root)
+
     def test_save_as_reopens_and_compares_every_member(self):
         with ZipFile(self.root / "Delivery.zip") as delivery:
             original = delivery.read("Field notes.zip")
