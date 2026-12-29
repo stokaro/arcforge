@@ -124,6 +124,14 @@ On Server 2025 x64, [all 175 gallery windows](../../screenshots/windows-workspac
 
 The [second column and detached preview](../../screenshots/windows-workspace/README.md#preview-from-a-second-column) retained Alpine lake.png through Icons and Outline. At 7754b47, [two release ZIPs](../../screenshots/windows-workspace/README.md#full-release-zips-on-two-windows-hosts) passed the desktop scenarios with matching output on Windows 11 ARM64 and Server 2025 x64. The x64 package also passed the live 100%, 150%, 100%, 125%, 100% sequence. The later Rust changes in the application and libraries through 24ac119 only add tests.
 
+### Full suite after the filter and late Stop changes
+
+Debian 13.7 x64, Rust 1.100.1, Rust sources at 3ecff64828866ea31992d4071dc6a3b5b6fccbbc. The subsequent input-driver and evidence changes through 5eb4fc5 leave these sources, manifests, xtask and lockfile unchanged.
+
+- `cargo xtask check` completed with exit code 0, 6,919 passed, 0 failed and 38 ignored. This includes the all-feature UI library run with 1,529 passed and four ignored, workspace Clippy with warnings denied and the final all-feature build. An earlier run in the restricted environment had seven failures involving POSIX ACLs, a directory already created with mode 0700, and a synthetic .git parent. I reproduced and then passed those tests in a private directory on a filesystem with ACLs. The successful full run used `export TMPDIR=$(mktemp -d /var/tmp/arcforge-full.XXXXXX)` and `umask 022`. No test was removed.
+- After the build, `python3 -B scripts/check_workspace_outputs.py --cli target/debug/afc` reproduced [the Linux record](../../screenshots/windows-workspace/linux/outputs.json) byte for byte. `python3 scripts/check_windows_workspace_inventory.py` accounted for 149 Mac and 132 Windows static routes. `git diff --check origin/main` passed against 1106d2c.
+- The [Windows 11 input report](../../screenshots/windows-workspace/README.md#windows-11-pane-transitions) and [full-screen and clipboard checks](../../screenshots/windows-workspace/README.md#image-order-full-screen-and-adjacent-tiles) are separate from compiled test counts. The [screen index](../../screenshots/windows-workspace/SCENES.md) distinguishes related captures from unverified steps.
+
 ## Reproduction and follow-up
 
 Create a new fixture directory with `python3 scripts/windows_workspace_fixtures.py /tmp/field-notes --large`. Keep the existing workspace-demo.zip control. The new scene includes four 2400 × 1800 PNGs, a PDF, text and two already occupied names under Projects. Nested.zip contains an editable child. Collisions.zip puts two basenames in distinct folders. Duplicates.zip repeats the same name with different bytes. Names.zip and Protected.7z use the repository's name evidence and AES header fixtures. Large.zip has 100,000 numbered entries.
