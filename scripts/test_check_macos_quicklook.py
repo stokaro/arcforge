@@ -618,6 +618,36 @@ class QuickSelectionTests(unittest.TestCase):
     def title(self, *texts, status="observed"):
         return {"status": status, "texts": list(texts)}
 
+    def test_prefetch_controllers_can_both_start_at_request_one(self):
+        version = "0.1.0 (0.1.0)"
+        neighbor = SHOWN.replace("11 rows", "4 rows")
+        # Two controllers in one process prepared before either replied.
+        pair = [PREPARING, PREPARING, neighbor, SHOWN]
+        dropped = PREPARING.split("preparing")[0] + "dropped request 1: no longer current"
+        excluded = PREPARING.split("preparing")[0] + "declining request 1: excluded by settings"
+        self.assertTrue(check.shows_outline(pair, version, 11))
+        self.assertTrue(check.shows_outline(pair, version, 4))
+        self.assertTrue(check.shows_outline([PREPARING, PREPARING, dropped, SHOWN], version, 11))
+        self.assertEqual(check.preview_responses(pair), [])  # Single-file check stays strict.
+        for log in [
+            [PREPARING, neighbor, SHOWN],
+            [PREPARING, PREPARING.replace("[33976:", "[101:"), neighbor, SHOWN],
+            [PREPARING, PREPARING.replace("request 1", "request 2"), neighbor, SHOWN],
+            [PREPARING, PREPARING, neighbor, neighbor, SHOWN],
+            [PREPARING, PREPARING, dropped, neighbor, SHOWN],
+            [PREPARING, PREPARING, excluded, neighbor, SHOWN],
+        ]:
+            self.assertFalse(check.shows_outline(log, version, 11), log)
+
+    def test_last_panel_needs_the_expected_rows_as_well_as_its_title(self):
+        texts = ["[DEBUG] Trip Photos.zip", "> empty|", "÷ Readme.txt |", "> Trip Photos"]
+        self.assertTrue(check.shows_trip_photos(self.title(*texts)))
+        for index in range(len(texts)):
+            self.assertFalse(check.shows_trip_photos(self.title(*texts[:index], *texts[index + 1:])))
+        # A stale Solid.7z outline also contains Empty and README.txt.
+        self.assertFalse(check.shows_trip_photos(self.title("Trip Photos.zip", "Empty", "README.txt", "Solid")))
+        self.assertFalse(check.shows_trip_photos(self.title(*texts, status="unavailable")))
+
     def test_two_titles_and_two_outlines_are_required_even_with_prefetch(self):
         second = SHOWN.replace("11 rows", "8 rows")
         for variant, name in [("free", "Sample.tar.gz"), ("full", "Sample.7z")]:

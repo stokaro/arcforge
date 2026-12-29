@@ -273,6 +273,14 @@ full edition must show every expected state. Finder must also report the
 close when automation is requested. The second item after ZIP in the
 reselect check is TAR.GZ for Free and 7z for the full edition.
 
+During rapid selection the panel prefetches adjacent files. Multiple
+controllers in one extension process can each start at request 1 before
+either replies. Count each preparation once and consume it on the matching
+response. A single-file check still rejects overlapping identical request
+numbers. The final panel must show Trip Photos.zip, a separate Trip Photos
+folder, the empty folder and Readme.txt. An outline in the log alone could
+be a prefetched file.
+
 Before the judged previews it previews a copy of one fixture that is not
 judged: the first preview after registration starts Quick Look in the
 host and the extension for the first time and is the slowest, in Finder

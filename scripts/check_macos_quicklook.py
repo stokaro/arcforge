@@ -89,6 +89,7 @@ Python 3.8 or later, as macOS 12 has it; no third-party modules.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
 import lzma
 import os
@@ -121,7 +122,8 @@ LOG_PREFIX = "ArcForge Quick Look:"
 OPEN_LABEL = "Open in ArcForge"
 PASSWORD = "fixture-password"
 SHOWING = re.compile(r"showing request (\d+): state (\S+), (\d+) rows, (\d+) ms, focus (.+)$")
-DECLINED = re.compile(r"declining request \d+: excluded by settings$")
+DECLINED = re.compile(r"declining request (\d+): excluded by settings$")
+DROPPED = re.compile(r"dropped request (\d+): ")
 LEVEL_DECLINE = re.compile(r"declining request (\d+): above the level$")
 DECLINED_STATE = "Declined(Level)"
 EXTENSION_PID = re.compile(r"arcforge-quicklook\[(\d+):")
@@ -527,7 +529,10 @@ def preview_responses(lines: list, *, panel: bool = False) -> list:
     """Match a preparation and response in the same process, in order.
     A panel can prefetch neighbors and cancel outstanding requests. A
     single file needs a response to every preparation."""
-    pending = set()
+    # Generations belong to preview controllers. In a multi-file panel,
+    # two controllers in the same process can both prepare request 1
+    # before either replies. Consume one preparation per reply.
+    pending = Counter()
     responses = []
     for line in lines:
         process = EXTENSION_PID.search(line)
@@ -543,18 +548,25 @@ def preview_responses(lines: list, *, panel: bool = False) -> list:
         prepared = PREPARING.search(line)
         refused = LEVEL_DECLINE.search(line)
         shown = SHOWING.search(line)
-        event = prepared or refused or shown
+        canceled = DROPPED.search(line) or DECLINED.search(line)
+        if canceled and not panel:
+            return []
+        event = prepared or refused or shown or canceled
         if not event:
             if not panel and ("showing request " in line or "declining request " in line):
                 return []
             continue
         key = (pid, event.group(1))
         if prepared:
-            if key in pending and not panel:
+            if pending[key] and not panel:
                 return []
-            pending.add(key)
-        elif key in pending:
-            pending.remove(key)
+            pending[key] += 1
+        elif pending[key]:
+            pending[key] -= 1
+            if not pending[key]:
+                del pending[key]
+            if canceled:
+                continue
             responses.append({
                 "pid": pid, "closed": False,
                 "state": shown.group(2) if shown else DECLINED_STATE,
@@ -1441,6 +1453,16 @@ def selection_cases() -> list:
     return [start, *(case for case in cases if case not in (start, end)), end]
 
 
+def shows_trip_photos(texts: dict) -> bool:
+    # A neighbor can prefetch the target even before the first keypress.
+    # Solid.7z also has Empty and README.txt. Require the separate folder
+    # row without counting the title or its debug prefix as a match.
+    folder = any(re.sub(r"[^a-z0-9]", "", text.casefold()) == "tripphotos" for text in texts.get("texts", []))
+    return texts.get("status") == "observed" and folder and all(
+        names(texts, expected) for expected in ("Trip Photos.zip", "empty", "Readme.txt")
+    )
+
+
 def rapid_selection(fixtures: Path, output: Path, helper: Path | None, options, version: str) -> dict:
     """Press through the whole corpus 80 ms apart. Record and repeat up
     to MAX_LOST_PRESSES if the panel stops just short of the last file."""
@@ -1501,7 +1523,11 @@ def rapid_selection(fixtures: Path, output: Path, helper: Path | None, options, 
         if result["title"].get("status") != "observed" or not result["title"].get("shows"):
             problems.append(f"the panel did not end at {last['file']}")
         time.sleep(options.settle)
-        result["capture"] = capture(png, helper, viewer.pid)
+        final = panel_title(helper, viewer.pid, png, last["file"])
+        result["capture"] = final["capture"]
+        result["final_panel"] = final
+        if not shows_trip_photos(final):
+            problems.append(f"the final capture did not show the contents of {last['file']}")
         result["held_open"] = sorted({
             Path(file).name for pid in extension_processes() for file in descriptors(pid)
             if Path(file).resolve().is_relative_to(fixtures.resolve())
