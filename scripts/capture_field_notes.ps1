@@ -1,6 +1,6 @@
 # Runs inside check_windows_workspace_scale.ps1's disposable interactive session.
 # Use the product EXE, Windows UI Automation and actual keyboard/pointer input.
-function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
+function Save-FieldNotesWorkspace([string]$Application, [string]$Output, [scriptblock]$ObserveSpeech) {
     $fixture = Join-Path $env:RUNNER_TEMP ("notes-" + [guid]::NewGuid())
     python "$PSScriptRoot/windows_workspace_fixtures.py" $fixture
     if ($LASTEXITCODE) { throw 'Field notes generation failed.' }
@@ -38,6 +38,7 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
             dpi = [ArcForgeDesktop]::GetDpiForWindow($window)
             pixels = [ArcForgeDesktop]::Capture($window, $process.Id, (Join-Path $Output "$Scene.png"))
         }
+        if ($ObserveSpeech) { & $ObserveSpeech $Scene $process.Id }
     }
     function Press-Control([string]$Name) {
         $control = Wait-For $Name {
@@ -698,5 +699,6 @@ print(json.dumps(expected, ensure_ascii=True))
             $process.Dispose()
             $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $Output 'field-notes.json')
         }
+        if ($ObserveSpeech) { break } # Only the keyboard workflow runs under Narrator.
     }
 }

@@ -141,6 +141,55 @@ try {
         ForEach-Object { [ArcForgeDesktop]::Describe($_.Id) })
     Clear-NarratorWindows
 
+    if ($env:ARCFORGE_NARRATOR_FIELD_NOTES -eq '1') {
+        . "$PSScriptRoot/capture_field_notes.ps1"
+        # Let the unsolicited Narrator updates dialog finish before typing.
+        1..12 | ForEach-Object { Start-Sleep -Seconds 1; Clear-NarratorWindows }
+        $report.stage = 'keyboard search, extraction, retry, rename and reopening'
+        $report.speech = [ordered]@{}
+        $observe = {
+            param([string]$SceneName, [int]$AppId)
+            if ($SceneName -notin @('dark-three', 'dark-options', 'dark-complete', 'conflicts-partial',
+                'conflicts-late', 'conflicts-complete', 'keys-sorted', 'keys-redo', 'keys-reopened')) { return }
+            $owner = [ArcForgeDesktop]::GetForegroundWindow()
+            if ([ArcForgeDesktop]::ProcessOf($owner) -ne $AppId) { throw "Lost the active document at $SceneName." }
+            $report.stage = "speech at $SceneName"
+            Start-Sleep -Milliseconds 1800
+            Send-Chord $AppId 'Insert+Tab'
+            Start-Sleep -Milliseconds 2200
+            Send-Chord $AppId 'Insert+Alt+X'
+            $recap = Read-Recap
+            $report.speech[$SceneName] = $recap
+            if (-not $recap.recap_window) { throw "Missing Speech recap at $SceneName." }
+            # Return to the same window, including an owned review, before
+            # continuing with the next key. Do not set focus to a UIA control.
+            $script:target = $owner
+            Clear-NarratorWindows
+            $script:target = [IntPtr]::Zero
+        }
+        Save-FieldNotesWorkspace $Application $Output -ObserveSpeech $observe
+        $report.stage = 'check spoken names, scope, conflict, result and edited archive'
+        $report.heard = [ordered]@{}
+        $expected = [ordered]@{
+            'dark-three' = 'First light\.png'
+            'dark-options' = 'Extract 3 files'
+            'dark-complete' = 'Extraction complete'
+            'conflicts-partial' = 'Keep both|If .* exists|conflicts'
+            'conflicts-late' = 'First light\.png|conflict'
+            'conflicts-complete' = 'Extraction complete'
+            'keys-sorted' = 'Braies\.png'
+            'keys-redo' = 'Braies\.png'
+            'keys-reopened' = 'Braies\.zip'
+        }
+        foreach ($name in $expected.Keys) {
+            $report.heard[$name] = ($report.speech[$name].text -join "`n") -match $expected[$name]
+        }
+        $missing = @($expected.Keys | Where-Object { -not $report.heard[$_] })
+        if ($missing.Count) { throw "Missing speech at $($missing -join ', ')." }
+        $report.status = 'passed'
+        return
+    }
+
     if ($env:ARCFORGE_NARRATOR_NEW_ARCHIVE -eq '1') {
         # Start from an Explorer selection. Use the actual focused edit and
         # Narrator's recap, rather than accepting a control name from UIA.

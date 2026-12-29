@@ -118,6 +118,12 @@ jobs:
         env:
           ARCFORGE_NARRATOR_CONTRAST: "1"
         run: ./scripts/run_windows_native_desktop.ps1 -Check NarratorReading -Output "$env:RUNNER_TEMP/evidence/narrator"
+      - name: Hear the three-file keyboard workflow and the edited ZIP in contrast mode
+        if: always() && !cancelled() && inputs.accessibility
+        env:
+          ARCFORGE_NARRATOR_CONTRAST: "1"
+          ARCFORGE_NARRATOR_FIELD_NOTES: "1"
+        run: ./scripts/run_windows_native_desktop.ps1 -Check NarratorReading -Output "$env:RUNNER_TEMP/evidence/narrator-field-notes"
       - name: Restore the original Windows display mode
         if: always() && (inputs.live_workspace || inputs.accessibility)
         shell: powershell
