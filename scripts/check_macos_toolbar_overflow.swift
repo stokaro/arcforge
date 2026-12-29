@@ -318,8 +318,16 @@ func start() throws {
 
 func quit() {
     guard process.isRunning else { return }
-    NSRunningApplication(processIdentifier: process.processIdentifier)?.terminate()
-    _ = try? awaitState("ArcForge does not quit", timeout: 8) { process.isRunning ? nil : true }
+    if NSWorkspace.shared.frontmostApplication?.processIdentifier == process.processIdentifier {
+        key(12, .maskCommand)
+    } else {
+        NSRunningApplication(processIdentifier: process.processIdentifier)?.terminate()
+    }
+    // Let Foundation deliver Process termination on this run loop.
+    let deadline = Date().addingTimeInterval(12)
+    while process.isRunning && Date() < deadline {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    }
     if process.isRunning {
         let windows = (attribute(arcforge, "AXWindows") as? [AXUIElement] ?? []).map { root in
             let sheets = attribute(root, "AXSheets") as? [AXUIElement] ?? []
