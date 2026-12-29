@@ -71,10 +71,12 @@ fn capture_options() -> eframe::NativeOptions {
     #[cfg(windows)]
     let options = eframe::NativeOptions {
         // The hosted Windows desktop is smaller than the default workspace.
-        // Keep the entire frame on screen, including the native caption.
+        // Fit the whole frame on 1024 × 768 and leave room for all 14
+        // Files rows between the XZ stream and locked RAR in scene 79.
+        // At 640 points the list had only 376 of the 392 points needed.
         viewport: options
             .viewport
-            .with_inner_size([960.0, 640.0])
+            .with_inner_size([960.0, 680.0])
             .with_position([24.0, 24.0]),
         ..options
     };
