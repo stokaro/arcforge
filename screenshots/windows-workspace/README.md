@@ -58,7 +58,7 @@ Use the Windows title menus and short forms workflow, including the interactive 
 
 - In Field notes.zip select the first three images as above. Expanding More options now keeps all three preview paths above the policy controls in [light](desktop/light-options.png) and [dark](desktop/dark-options.png) at 96 DPI, 1102 × 701. The last options scroll separately from the action row.
 - The same Live display scale.zip window went from 100% to 150%, back to 100%, then to [125%](desktop/04-scaled-125.png) (1902 × 1010) and [100%](desktop/05-restored-100.png) (1850 × 981). Alt+F opens the native File menu at [125%](desktop/04-scaled-125-file-menu.png) and [100%](desktop/05-restored-100-file-menu.png).
-- At 96 DPI resize to [706 × 563](desktop/06-narrow.png) and open [File](desktop/06-narrow-file-menu.png). The Files pane collapses, the Inspector stays visible and the Modified column requires horizontal scrolling. Switch Windows to [high contrast](desktop/07-contrast.png) and check the [native menu](desktop/07-contrast-file-menu.png) at 720 × 570. The yellow caption, cyan focus and system borders are visible. Restore the original Windows theme.
+- At 96 DPI resize to [706 × 563](desktop/06-narrow.png) and open [File](desktop/06-narrow-file-menu.png). The Files pane collapses, the Inspector stays visible and the default automatic layout drops the Modified column. Switch Windows to [high contrast](desktop/07-contrast.png) and check the [native menu](desktop/07-contrast-file-menu.png) at 720 × 570. The yellow caption, cyan focus and system borders are visible. Restore the original Windows theme.
 - Select Guide.txt, F2, Ctrl+A, type Trip.txt and press Enter. [The pending bar](desktop/08-pending.png) offers Undo and Save. Ctrl+Z, Ctrl+Y and Ctrl+Z follow the selected name and [remove the pending state](desktop/09-undone.png). The ZIP hash stayed unchanged. This sequence stops before Save.
 
 ## Linux peer and file comparison
@@ -76,3 +76,22 @@ Debian 13.7 x86_64, source 4ca8f9a, debug desktop built with `cargo build --lock
 [Filter](macos/159-filtered-workspace-native-window.png) · [PNG preview](macos/02-image-preview-native-window.png) · [Staged rename](macos/13-staged-rename-native-window.png) · [One of two conflicts resolved](macos/36-extract-conflicts-native-window.png) · [Writing](macos/127-extract-writing-progress-native-window.png) · [Cancellation](macos/113-extract-progress-canceled-native-window.png) · [Editor extraction report](macos/126-editor-extract-report-native-window.png) · [Nested save](macos/131-nested-parent-saved-native-window.png)
 
 The conflict sheet keeps Extract disabled with only one choice made. The preview and status fit alongside the outline. The GUI job completed, including an independently verified external edit and extraction. The separate packaged App Store split WIM and VoiceOver New archive probes failed in this CI run. These Mac controls use different data from the three-image Windows and Linux comparison.
+
+## 200% Windows text
+
+[Run 52476931449](https://github.com/stokaro/arcforge/actions/runs/52476931449) built fec2d9ec35887c10d106da116bca5150e8dd36a7 for Windows Server 2025 x64. Dispatch the Windows list text workflow at 192 DPI with type-demo.zip. [Build and scene](dpi200/capture-run.json) · [Comparison](dpi200/desktop/comparison.json). These are original client-area captures including the app-drawn caption, without the outer native frame.
+
+| Theme | Arcforge | Native reference | Measured comparison |
+| --- | --- | --- | --- |
+| Light | [Client](dpi200/desktop/arcforge/arcforge-light.png) | [List view](dpi200/desktop/native-light.png) | [Stems 1.00 and 0.98](dpi200/desktop/compare-light.png) |
+| Dark | [Client](dpi200/desktop/arcforge/arcforge-dark.png) | [List view](dpi200/desktop/native-dark.png) | [Stems 1.00 and 0.99](dpi200/desktop/compare-dark.png) |
+
+The two pairs match the [main control](https://github.com/stokaro/arcforge/actions/runs/52476523554). In [the earlier run](https://github.com/stokaro/arcforge/actions/runs/52398199498) a Data tooltip overlapped the Documents sample in dark mode. The driver now parks the pointer outside the samples. The thresholds are unchanged.
+
+## Conflict decisions and Save As
+
+[Run 52477582793](https://github.com/stokaro/arcforge/actions/runs/52477582793) used 1988073d50ce48ee2065f3371dee138f8678781f and the live workspace option on Windows Server 2025 x64 24H2. Native chrome, 100%, debug with native capture. The [Field notes](conflicts/field-notes.json) and [live replay](conflicts/replay.json) probes completed. The separate keyboard probe stopped at its F10 assertion and the header unit test matched the Inspector label.
+
+1. In dark mode, extract the three illustrations, dismiss Done, then repeat against the same directory. [Review the three conflicts](conflicts/conflicts-cancel-plan.png). Choose Skip for one file. [One decision](conflicts/conflicts-partial.png) leaves Extract disabled. Escape preserves all three files.
+2. [Review again](conflicts/conflicts-resolve-plan.png). The old decision is gone. [Apply Keep both to all](conflicts/conflicts-ready.png) and extract. [Done](conflicts/conflicts-complete.png) reports the new writes. The driver checked names and bytes of all six files, including the three numbered copies.
+3. In Live display scale.zip, rename Guide.txt to Trip.txt, undo, redo, undo, then rename it to Notes.txt. Ctrl+Shift+S opens the [system picker](conflicts/10-save-as.png). [Saved notes.zip](conflicts/11-saved.png) contains only Notes.txt. Independent Python zipfile reads of both downloaded ZIPs passed CRC checks and confirmed identical member bytes and both recorded archive hashes.

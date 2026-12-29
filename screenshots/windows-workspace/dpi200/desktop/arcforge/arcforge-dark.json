@@ -1,0 +1,102 @@
+{
+  "appearance": "dark",
+  "architecture": "x86_64",
+  "capture_api": "egui::Context::request_screenshot",
+  "file_type_icons": {
+    "empty_folder": {
+      "bounds_px": [
+        56.0,
+        433.0,
+        88.0,
+        465.0
+      ],
+      "native": true
+    },
+    "files_only_folder": {
+      "bounds_px": [
+        56.0,
+        309.0,
+        88.0,
+        341.0
+      ],
+      "native": true
+    },
+    "folder": {
+      "bounds_px": [
+        56.0,
+        371.0,
+        88.0,
+        403.0
+      ],
+      "native": true
+    },
+    "image": {
+      "bounds_px": [
+        56.0,
+        495.0,
+        88.0,
+        527.0
+      ],
+      "native": true
+    },
+    "text": {
+      "bounds_px": [
+        56.0,
+        557.0,
+        88.0,
+        589.0
+      ],
+      "native": true
+    },
+    "unknown": {
+      "bounds_px": [
+        56.0,
+        681.0,
+        88.0,
+        713.0
+      ],
+      "native": true
+    }
+  },
+  "font": {
+    "embedded": false,
+    "name": "Segoe UI",
+    "points": 12.0,
+    "source_path": "C:\\Windows\\Fonts\\segoeui.ttf",
+    "weight": 400.0
+  },
+  "icon_points": 16.0,
+  "label": "Documents",
+  "label_rect": [
+    100.0,
+    371.0,
+    120.6875,
+    32.0
+  ],
+  "native_pixels_per_point": 2.0,
+  "os": "windows",
+  "pixel_dimensions": [
+    2558,
+    1502
+  ],
+  "png": "arcforge-dark.png",
+  "readme_modified": {
+    "clip_bounds_px": [
+      1462.0,
+      542.0,
+      1766.0,
+      604.0
+    ],
+    "text": "1970-01-01 00:16:40",
+    "text_bounds_px": [
+      1462.0,
+      557.0,
+      1679.3125,
+      589.0
+    ]
+  },
+  "row_points": 24.0,
+  "scale": 2.0,
+  "schema_version": 1,
+  "toolkit": "ArcForge (egui)"
+}
