@@ -8,7 +8,7 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     DestroyMenu, DrawMenuBar, HMENU, SetMenu, WM_COMMAND, WM_ENTERMENULOOP, WM_EXITMENULOOP,
-    WM_NCDESTROY, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED,
+    WM_NCDESTROY, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED, WM_UNINITMENUPOPUP,
 };
 
 use super::{MenuImages, build_menu};
@@ -144,21 +144,7 @@ unsafe extern "system" fn on_owner_message(
     match message {
         WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => (events.repaint)(),
         WM_ENTERMENULOOP => events.tracking.set(true),
-        windows_sys::Win32::UI::WindowsAndMessaging::WM_UNINITMENUPOPUP => {
-            use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_ESCAPE};
-            use windows_sys::Win32::UI::WindowsAndMessaging::{EndMenu, GetSystemMenu};
-
-            // Escape from Alt+Space can leave the attached menu bar active,
-            // consuming the editor's next key. Only exit the system popup.
-            // SAFETY: the owner is live on this menu loop's UI thread.
-            unsafe {
-                if GetKeyState(i32::from(VK_ESCAPE)) < 0
-                    && GetSystemMenu(window, 0) == wparam as HMENU
-                {
-                    EndMenu();
-                }
-            }
-        }
+        WM_UNINITMENUPOPUP => leave_system_menu(window, wparam, lparam),
         WM_EXITMENULOOP => {
             events.tracking.set(false);
             (events.repaint)();
@@ -172,4 +158,19 @@ unsafe extern "system" fn on_owner_message(
     }
     // SAFETY: Forward unhandled messages using the original arguments.
     unsafe { DefSubclassProc(window, message, wparam, lparam) }
+}
+
+/// After Escape from Alt+Space Windows can leave the hidden menu bar
+/// tracking. It would take the next character away from the editor.
+/// Keep arrows between menus, ordinary submenus and system commands native.
+pub(super) fn leave_system_menu(window: HWND, menu: WPARAM, _: LPARAM) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_ESCAPE};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EndMenu, GetSystemMenu};
+
+    // SAFETY: the owner is live on this menu loop's UI thread.
+    unsafe {
+        if GetKeyState(i32::from(VK_ESCAPE)) < 0 && GetSystemMenu(window, 0) == menu as HMENU {
+            EndMenu();
+        }
+    }
 }

@@ -468,6 +468,9 @@ unsafe extern "system" fn window_message(
             return 0;
         }
         WM_ENTERIDLE | WM_INITMENUPOPUP | WM_UNINITMENUPOPUP | WM_MENUSELECT => {
+            if message == WM_UNINITMENUPOPUP {
+                super::menu_bar::leave_system_menu(window, wparam, lparam);
+            }
             super::caption_menu::notify(window, message, wparam);
         }
         WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => (state.repaint)(),
