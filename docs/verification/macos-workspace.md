@@ -330,8 +330,12 @@ the native windows, motion preference and keyboard in both appearances.
   on the same package in a fresh process. Expand Illustrations, extend
   the selection through First light.png and move the VoiceOver cursor to
   Blue hour.png. Require the name and selection in speech, all three accessible
-  identities and keyboard focus in Archive contents afterward. This
-  test does not establish that the entire extraction route is spoken.
+  identities and keyboard focus in Archive contents afterward. Keep the
+  reader on and press Shift-Command-R. Read the Cancel button in the
+  attached system panel, press Escape and require the original window,
+  outline focus and all three selected images. Keep only the speech
+  verdict from the file panel to avoid retaining recent paths. This
+  checks the return from a canceled destination, without placing files.
 - Keep the input, accessibility and display changes on the disposable
   desktop. Record missing permissions, skipped steps and missing phrases
   separately from a successful capture.

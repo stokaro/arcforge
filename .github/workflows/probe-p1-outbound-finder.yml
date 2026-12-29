@@ -195,7 +195,7 @@ jobs:
         env:
           PROGRAM: ${{ steps.desktop.outputs.program }}
         run: bash scripts/check_macos_workspace_documents.sh "$PROGRAM"
-      - name: Read the middle selected row with VoiceOver
+      - name: Read the selected row and cancel the destination with VoiceOver
         if: ${{ !cancelled() && steps.desktop.outputs.program != '' }}
         env:
           PROGRAM: ${{ steps.desktop.outputs.program }}
@@ -210,6 +210,7 @@ jobs:
             .source_commit == $sha and .status == "spoken" and .problems == []
             and .archive_focus and .range_before == ["Alpine lake.png", "Blue hour.png", "First light.png"]
             and .range_after == .range_before
+            and .cancel_spoken == true and .focus_restored == true and .range_restored == .range_before
           ' "$evidence"
           python3 -B scripts/macos_workspace.py before "$root/fixtures"
       - name: Invoke Test from the compact toolbar with the keyboard

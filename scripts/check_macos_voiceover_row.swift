@@ -655,8 +655,63 @@ func readWorkspaceRange(_ app: AXUIElement) {
     report["archive_focus"] = focusIsIn(app, "Archive contents")
     if !active() || !focusIsIn(app, "Archive contents") || after != names {
         problems.append("The reader changed the archive range or left the list.")
+        return
     }
     spokeRow = problems.isEmpty
+    guard spokeRow else { return }
+
+    // Keep VoiceOver running while the document lends focus to the
+    // system panel. Only inspect the sheet belonging to this archive.
+    func sheets() -> [AXUIElement] {
+        let attached = attribute(window, "AXSheets") as? [AXUIElement] ?? []
+        if !attached.isEmpty { return attached }
+        return kids(window).filter { string($0, "AXRole") == "AXSheet" }
+    }
+    func destinationCancel() -> CGRect? {
+        for sheet in sheets() {
+            let buttons = tree(sheet).filter { string($0, "AXRole") == "AXButton" }
+            guard buttons.contains(where: { ["Open", "Choose"].contains(name($0) ?? "") }),
+                  let cancel = buttons.first(where: { name($0) == "Cancel" }),
+                  let bounds = frame(cancel), !bounds.isEmpty else { continue }
+            return bounds
+        }
+        return nil
+    }
+    guard sheets().isEmpty else { problems.append("A sheet was already open."); return }
+    send(15, [.maskCommand, .maskShift]) // Extract Selected
+    guard waitFor({ active() && destinationCancel() != nil }),
+          let cancel = destinationCancel() else {
+        problems.append("Shift-Command-R did not open the system destination panel.")
+        return
+    }
+    let button = CGPoint(x: cancel.midX, y: cancel.midY)
+    CGWarpMouseCursorPosition(button)
+    CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: button, mouseButton: .left)?
+        .post(tap: .cghidEventTap)
+    pause(1)
+    _ = spoken.take()
+    guard active() else { problems.append("Lost the destination before reading Cancel."); return }
+    send(96, [.maskControl, .maskAlternate, .maskShift], extra: .maskSecondaryFn)
+    pause(5)
+    // Do not publish file panel paths, volume names or recent folders.
+    let heard = spoken.take().map { $0.phrase }.joined(separator: " ").lowercased()
+    let readCancel = heard.contains("cancel") && heard.contains("button")
+    report["cancel_spoken"] = readCancel
+    if !readCancel { problems.append("VoiceOver did not name the Cancel button.") }
+    guard active(), destinationCancel() != nil else {
+        problems.append("Moving the VoiceOver cursor dismissed the destination panel.")
+        return
+    }
+    send(53, []) // Escape
+    let returned = waitFor {
+        guard active(), let current = mainWindow(app), CFEqual(current, window) else { return false }
+        return sheets().isEmpty && focusIsIn(app, "Archive contents")
+    }
+    report["focus_restored"] = returned
+    report["range_restored"] = selection(app)
+    if !returned || selection(app) != names {
+        problems.append("Cancel did not restore the same archive, focus and three selected images.")
+    }
 }
 
 
