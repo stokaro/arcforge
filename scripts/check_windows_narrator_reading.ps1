@@ -87,53 +87,7 @@ function Press([string]$Chord) {
     Send-Chord $app.Id $Chord
 }
 
-function Read-Recap {
-    $result = [ordered]@{ recap_window = $null; text = @() }
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    while ($clock.Elapsed.TotalSeconds -lt 12) {
-        $foreground = [ArcForgeDesktop]::GetForegroundWindow()
-        $NarratorId = [int][ArcForgeDesktop]::ProcessOf($foreground)
-        if (@(Get-Process -Name Narrator -ErrorAction SilentlyContinue | ForEach-Object Id) -contains $NarratorId -and
-            [ArcForgeDesktop]::Title($foreground) -match 'Speech recap') {
-            $result.recap_window = [ArcForgeDesktop]::Title($foreground)
-            Start-Sleep -Milliseconds 800
-            $lines = [Collections.Generic.List[string]]::new()
-            $root = $null
-            try {
-                $root = Get-Root $foreground
-                $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-                    [System.Windows.Automation.Condition]::TrueCondition)
-                foreach ($node in $all) {
-                    if ($node.Current.ProcessId -ne $NarratorId) { continue }
-                    if ($node.Current.Name) { $lines.Add($node.Current.Name) }
-                    $pattern = $null
-                    if ($node.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) {
-                        $lines.Add($pattern.DocumentRange.GetText(32768))
-                    }
-                    $pattern = $null
-                    if ($node.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
-                        $lines.Add($pattern.Current.Value)
-                    }
-                }
-            } catch {
-                # The Speech recap HWND can be in front before UIA serves
-                # its root. Retry only the read, never the key or the job.
-                $cause = $_.Exception.GetBaseException()
-                if (-not $root -or $cause -is [System.TimeoutException] -or
-                    $cause -is [System.Windows.Automation.ElementNotAvailableException]) {
-                    $result.last_read_error = $cause.GetType().FullName
-                    continue
-                }
-                throw
-            }
-            $result.text = @($lines | Where-Object { $_ } | Select-Object -Unique)
-            if ($result.text.Count) { return $result }
-        }
-        Start-Sleep -Milliseconds 150
-    }
-    $result.foreground = [ArcForgeDesktop]::Title([ArcForgeDesktop]::GetForegroundWindow())
-    return $result
-}
+. "$PSScriptRoot/read_windows_narrator_recap.ps1"
 
 $restoreContrast = $null
 try {
@@ -170,6 +124,10 @@ try {
             # "Extraction complete" and before the count and byte total.
             if ($SceneName -in @('dark-complete', 'conflicts-complete')) {
                 Start-Sleep -Milliseconds 6500
+                # Ask Narrator to read the owned report as well as the
+                # focused button. Its text carries the same output facts.
+                Send-Chord $AppId 'Insert+W'
+                Start-Sleep -Milliseconds 5000
             } else {
                 Start-Sleep -Milliseconds 1800
             }
@@ -180,7 +138,14 @@ try {
             # Never repeat an archive action or replace nonempty speech.
             for ($read = 1; $read -le 2; $read++) {
                 Send-Chord $AppId 'Insert+Alt+X'
-                $recap = Read-Recap
+                if ($read -eq 1) {
+                    $recap = Read-Recap
+                } else {
+                    $json = & "$PSHOME/pwsh.exe" -NoLogo -NoProfile -NonInteractive -File `
+                        "$PSScriptRoot/read_windows_narrator_recap.ps1" -FreshClient
+                    if ($LASTEXITCODE) { throw 'The fresh Speech recap reader failed.' }
+                    $recap = $json | ConvertFrom-Json -AsHashtable
+                }
                 $recap.attempts = $read
                 $report.speech[$SceneName] = $recap
                 # Return to the same window, including an owned review,
