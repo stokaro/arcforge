@@ -1,0 +1,93 @@
+{
+  "product": {
+    "application_sha256": "c69daac4af917e1565d892131fb48b0b17f61f9a9e9b6ab92ba119bf0dda1310",
+    "driver_commit": "f37300a044165c753419778ee0189431cb3349de",
+    "product_commit": "f37300a044165c753419778ee0189431cb3349de"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "frames": {
+    "initial": {
+      "dpi": 96,
+      "fields": [],
+      "pixels": [
+        632,
+        366
+      ]
+    },
+    "confirmation": {
+      "dpi": 96,
+      "fields": [
+        {
+          "Left": 558,
+          "Top": 580,
+          "Right": 873,
+          "Bottom": 603
+        },
+        {
+          "Left": 558,
+          "Top": 611,
+          "Right": 873,
+          "Bottom": 634
+        }
+      ],
+      "pixels": [
+        632,
+        366
+      ]
+    },
+    "full": {
+      "dpi": 96,
+      "fields": [],
+      "pixels": [
+        842,
+        613
+      ]
+    },
+    "short": {
+      "dpi": 96,
+      "fields": [
+        {
+          "Left": 558,
+          "Top": 579,
+          "Right": 873,
+          "Bottom": 602
+        },
+        {
+          "Left": 558,
+          "Top": 610,
+          "Right": 873,
+          "Bottom": 633
+        }
+      ],
+      "pixels": [
+        632,
+        366
+      ]
+    }
+  },
+  "status": "passed",
+  "input_sha256": "EECB738879E565D763FB84A68276199E6FD3E6235ECFEAC3B3ECF7DC925E22A9",
+  "initial_focus": {
+    "class": "Edit",
+    "role": "editable text",
+    "name": "Name",
+    "value": "Field notes.txt.zip"
+  },
+  "trail": [
+    "Field notes.txt.zip",
+    "c6c072a7-8249-4e16-960e-0645e43981e4",
+    "Send it to anyone",
+    "Password"
+  ]
+}

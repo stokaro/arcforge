@@ -2,7 +2,7 @@
 
 [Task #1200](https://github.com/stokaro/arcforge/issues/1200) · [Design source](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/README.md) · [Builds and reproduction steps](README.md) · [Regression scenarios](../../docs/verification/windows-workspace.md#regression-scenarios)
 
-Each ID opens the design and its transitions at the original design commit. 129 rows link to related application images. 2 more link to keyboard traces. 60 have no evidence linked here. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
+Each ID opens the design and its transitions at the original design commit. 130 rows link to related application images. 2 more link to keyboard traces. 59 have no evidence linked here. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
 
 ## A · Opening
 
@@ -129,7 +129,7 @@ Each ID opens the design and its transitions at the original design commit. 129 
 | Design | Task | Running application |
 | --- | --- | --- |
 | [F01](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/F.md#f01-new-archive-in-one-step) | New archive in one step | [Short form](menus/short.png) |
-| [F02](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/F.md#f02-password-confirmation) | Password confirmation | Open |
+| [F02](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/F.md#f02-password-confirmation) | Password confirmation | [Toggle and both masked edits in view](protect/confirmation.png) |
 | [F03](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/F.md#f03-files-and-exclusions) | Files and exclusions | [Expanded form](menus/full.png) |
 | [F04](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/F.md#f04-purpose-and-format) | Purpose and format | [Purpose](creation/173-new-archive-purpose-native-window.png) |
 | [F05](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/F.md#f05-compression-and-zip-limits) | Compression and ZIP limits | [Compression](creation/174-new-archive-compression-native-window.png) |
