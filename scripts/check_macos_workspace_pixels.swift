@@ -29,7 +29,7 @@ let study = [
     (173, 92, 72), (217, 156, 83), (232, 205, 145),
 ]
 
-func check(_ url: URL, inspector: Bool, blue: Bool) throws -> [Int] {
+func check(_ url: URL, inspector: Bool, blue: Bool, folder: Bool = false) throws -> [Int] {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
           let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
           image.width > 0, image.height > 0, image.width <= 8192, image.height <= 8192,
@@ -37,7 +37,7 @@ func check(_ url: URL, inspector: Bool, blue: Bool) throws -> [Int] {
         throw Failure("Could not read \(url.lastPathComponent)")
     }
     let width = image.width, height = image.height
-    let colors = blue ? [(30, 50, 201)] : study
+    let colors = folder ? study + [(30, 50, 201), (237, 167, 63)] : (blue ? [(30, 50, 201)] : study)
     var samples = [Sample](repeating: Sample(), count: colors.count)
     var rgba = [UInt8](repeating: 0, count: width * height * 4)
     try rgba.withUnsafeMutableBytes { raw in
@@ -63,7 +63,7 @@ func check(_ url: URL, inspector: Bool, blue: Bool) throws -> [Int] {
         }
     }
     let counts = samples.map(\.count)
-    guard samples.allSatisfy({ $0.count >= (blue ? 1000 : 50) }) else {
+    guard samples.allSatisfy({ $0.count >= (folder ? 12 : (blue ? 1000 : 50)) }) else {
         throw Failure("\(url.lastPathComponent) lacks the expected colors, samples \(counts)")
     }
     if !blue {
@@ -75,8 +75,15 @@ func check(_ url: URL, inspector: Bool, blue: Bool) throws -> [Int] {
                   samples[row + 1].centerX < samples[row + 2].centerX,
                   samples[i].centerY < samples[i + 3].centerY,
                   samples[i + 3].centerY < samples[i + 6].centerY,
-                  samples[row + 2].centerX - samples[row].centerX >= 65
+                  samples[row + 2].centerX - samples[row].centerX >= (folder ? 28 : 65)
             else { throw Failure("\(url.lastPathComponent) has no full-size color study grid") }
+        }
+    }
+    if folder {
+        guard samples[9].count >= 300, samples[10].count >= 300,
+              samples[9].centerX > samples[4].centerX + 40,
+              samples[10].centerY > samples[4].centerY + 40 else {
+            throw Failure("The folder must show Blue hour beside Alpine lake and First light below it")
         }
     }
     return counts
@@ -86,6 +93,7 @@ do {
     guard CommandLine.arguments.count == 2 else { throw Failure("Pass a workspace replay directory") }
     let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
     var results = [String: [Int]]()
+    results["C20"] = try check(root.appendingPathComponent("C20.png"),inspector: true, blue: false, folder: true)
     for scene in ["B02", "B04", "B05", "B06", "B07", "B02-return", "C10", "C11"] {
         results[scene] = try check(root.appendingPathComponent(scene + ".png"),
                                    inspector: scene.hasPrefix("B"), blue: scene == "C11")

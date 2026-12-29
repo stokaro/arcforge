@@ -322,6 +322,31 @@ impl PreparedDocument {
         self.outline[start..].partition_point(|row| super::columns::path(self, *row) == path)
     }
 
+    /// Sample only the leading rows of this subtree. A folder with a
+    /// million entries must cost no more to paint than a small one.
+    #[cfg(target_os = "macos")]
+    pub fn folder_images<'a>(
+        &'a self,
+        folder: &'a str,
+        filter: super::columns::RowFilter,
+    ) -> impl Iterator<Item = &'a ArchiveEntry> {
+        let start = self
+            .outline
+            .partition_point(|row| super::columns::path(self, *row) < folder);
+        self.outline[start..]
+            .iter()
+            .take(64)
+            .take_while(move |row| super::columns::path(self, **row).starts_with(folder))
+            .filter_map(|row| self.snapshot.entries.get(row.entry?))
+            .filter(move |entry| {
+                !entry.is_directory
+                    && filter.includes(&entry.name.display)
+                    && !self.edits.files().replaced.contains_key(&entry.id)
+                    && super::preview_image::has_image_name(&entry.name.display)
+                    && !super::password_prompt::locked(self, entry.id)
+            })
+    }
+
     /// Central directory sizes suffice to count a conventionally named
     /// AppleDouble companion. This lookup never opens the companion payload.
     pub fn apple_double_size(&self, path: &str) -> u64 {
@@ -1540,7 +1565,7 @@ pub(super) enum Task {
         /// instead of the choice in `options` (#1108).
         ask_mac_metadata: bool,
         /// Of the selection only what this takes.
-        filter: Option<arcforge_core::archive::FilterRules>,
+        filter: Option<super::ExtractionFilter>,
         /// What follows once everything is extracted (#64).
         after: Option<FollowUp>,
     },
@@ -1572,7 +1597,7 @@ pub(super) enum Task {
         destination: PathBuf,
         options: ExtractionOptions,
         ask_mac_metadata: bool,
-        filter: Option<arcforge_core::archive::FilterRules>,
+        filter: Option<super::ExtractionFilter>,
         after: Option<FollowUp>,
         #[cfg(feature = "native-capture")]
         capture_checkpoint: Option<Arc<super::native_capture::DestinationCheck>>,
@@ -3997,7 +4022,7 @@ struct ExtractionJob<'a> {
     options: &'a ExtractionOptions,
     /// The user chooses what happens to macOS metadata, once some is found.
     ask_mac_metadata: bool,
-    filter: Option<&'a arcforge_core::archive::FilterRules>,
+    filter: Option<&'a super::ExtractionFilter>,
     after: Option<&'a FollowUp>,
 }
 
@@ -4301,12 +4326,30 @@ fn written_items(
 fn filtered_selection(
     document: &PreparedDocument,
     selection: ExtractionSelection,
-    rules: Option<&arcforge_core::archive::FilterRules>,
+    filter: Option<&super::ExtractionFilter>,
     request: &Request,
 ) -> Result<(ExtractionSelection, usize), ArchiveError> {
-    let Some(rules) = rules else {
-        return Ok((selection, 0));
+    let rules = match filter {
+        None => return Ok((selection, 0)),
+        #[cfg(target_os = "macos")]
+        Some(super::ExtractionFilter::Reviewed { undecided }) => {
+            return Ok((selection, *undecided));
+        }
+        Some(super::ExtractionFilter::Rules(rules)) => rules,
     };
+    let (entries, undecided) = filter_entries(document, selection, rules, &request.cancel)?;
+    if entries.is_empty() {
+        return Err(ArchiveError::FilterTakesNothing);
+    }
+    Ok((ExtractionSelection::ExactEntries(entries), undecided))
+}
+
+pub(super) fn filter_entries(
+    document: &PreparedDocument,
+    selection: ExtractionSelection,
+    rules: &arcforge_core::archive::FilterRules,
+    cancel: &CancellationToken,
+) -> Result<(Vec<EntryId>, usize), ArchiveError> {
     let program = super::preset_use::compile(rules)?;
     let found = arcforge_core::archive::filter_archive(
         &program,
@@ -4314,7 +4357,7 @@ fn filtered_selection(
         document.edits.changes(),
         &arcforge_core::archive::FilterClock::system(),
         0,
-        &request.cancel,
+        cancel,
     )?;
     let taken = found.entries(&arcforge_core::archive::FilterScope::new(
         &document.source,
@@ -4328,9 +4371,6 @@ fn filtered_selection(
     };
     let is_chosen = |id: &EntryId| chosen.as_ref().is_none_or(|chosen| chosen.contains(id));
     let entries: Vec<EntryId> = taken.into_iter().filter(is_chosen).collect();
-    if entries.is_empty() {
-        return Err(ArchiveError::FilterTakesNothing);
-    }
     let undecided = found
         .undecided()
         .iter()
@@ -4339,7 +4379,7 @@ fn filtered_selection(
             _ => false,
         })
         .count();
-    Ok((ExtractionSelection::ExactEntries(entries), undecided))
+    Ok((entries, undecided))
 }
 
 /// An extraction's limits, with the memory the user agreed `document`'s
@@ -4384,7 +4424,7 @@ fn prepare_clean_view(
 
 /// The entries an extraction reads: selected folders expanded to their
 /// entries, and entries removed by staged edits left out.
-fn exact_selection(
+pub(super) fn exact_selection(
     document: &PreparedDocument,
     selection: &ExtractionSelection,
     folders: &BTreeSet<String>,

@@ -929,6 +929,46 @@ fn a_preset_fills_in_the_extraction_form_and_narrows_what_is_extracted() {
     assert!(!stage.workspace.extraction_defaults.skip_empty_folders);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_empty_preset_filter_blocks_both_output_routes_before_writing() {
+    let mut stage = Stage::new(|settings, folder| {
+        add(settings, "Unpack", Preset::Extract(unpack(folder)));
+    });
+    let archive = stage.folder.path().join("logs.zip");
+    fs::write(&archive, stored_zip(b"debug.log", b"noise")).unwrap();
+    let workspace = &mut stage.workspace;
+    workspace.set_native_extraction_form_attached(true);
+    workspace.open(archive, &stage.context);
+    finish_job(workspace);
+    workspace.dispatch_command(C::ExtractWith(PresetChoice::Listed(0)), &stage.context);
+    let form = workspace.native_extraction_form().unwrap();
+    assert!(
+        !form.can_continue,
+        "the preset must be checked before approval"
+    );
+    for action in [
+        ExtractionFormAction::ShowAll,
+        ExtractionFormAction::Continue,
+    ] {
+        workspace.answer_native_extraction_form(form.serial, action, &stage.context);
+        assert!(workspace.extraction.request.is_none());
+    }
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        workspace.poll_background(&stage.context);
+        let form = workspace.native_extraction_form().unwrap();
+        assert!(!form.can_continue);
+        if form.note.contains("0 to extract") {
+            break;
+        }
+        assert!(std::time::Instant::now() < until, "{}", form.note);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(workspace.actions_ready.is_empty());
+    assert_eq!(fs::read_dir(stage.archives()).unwrap().count(), 0);
+}
+
 #[test]
 fn a_filter_that_takes_nothing_extracts_nothing() {
     let mut stage = Stage::new(|settings, folder| {
@@ -1096,7 +1136,7 @@ fn an_entry_left_out_for_a_value_it_does_not_have_is_counted_in_the_result() {
             { "name": { "test": "ends_with", "value": ".log" } },
             { "modified": { "test": "since", "value": "2020-01-01" } }
         ] } ] } }"#;
-    let extract = |names: &[&[u8]], selected: &[EntryId]| {
+    let extract = |names: &[&[u8]], selected: &[EntryId], native: bool| {
         let mut stage = Stage::new(|settings, folder| {
             let mut preset = unpack(folder);
             preset.filter = Some(FilterRules::from_json(rules.as_bytes()).unwrap());
@@ -1109,6 +1149,7 @@ fn an_entry_left_out_for_a_value_it_does_not_have_is_counted_in_the_result() {
         fs::write(&archive, stored_zip_records(&entries, None)).unwrap();
         stage.workspace.open(archive, &stage.context);
         finish_job(&mut stage.workspace);
+        stage.workspace.set_native_extraction_form_attached(native);
         stage
             .workspace
             .dispatch_command(C::ExtractWith(PresetChoice::Listed(0)), &stage.context);
@@ -1116,13 +1157,30 @@ fn an_entry_left_out_for_a_value_it_does_not_have_is_counted_in_the_result() {
             stage.workspace.selected_entries = selected.iter().copied().collect();
             stage.workspace.extraction.scope = ExtractionScope::Selected;
         }
+        #[cfg(target_os = "macos")]
+        if native {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while !stage
+                .workspace
+                .native_extraction_form()
+                .unwrap()
+                .can_continue
+            {
+                stage.workspace.poll_background(&stage.context);
+                assert!(
+                    std::time::Instant::now() < until,
+                    "the native filter never finished"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
         stage.workspace.start_extraction(&stage.context);
         finish_job(&mut stage.workspace);
         assert_eq!(stage.extraction_error(), None);
         stage
     };
     let names: [&[u8]; 4] = [b"notes.txt", b"one.log", b"two.log", b"picture.png"];
-    let stage = extract(&names, &[]);
+    let stage = extract(&names, &[], false);
     assert_eq!(
         stage.workspace.error.as_deref(),
         Some("2 entries were left out: the filter needs a value the archive does not have.")
@@ -1133,14 +1191,22 @@ fn an_entry_left_out_for_a_value_it_does_not_have_is_counted_in_the_result() {
         stage.workspace.status
     );
     // Of a selection only what is in it counts.
-    let stage = extract(&names, &[0, 1]);
+    let stage = extract(&names, &[0, 1], false);
     assert_eq!(
         stage.workspace.error.as_deref(),
         Some("1 entry was left out: the filter needs a value the archive does not have.")
     );
     // What the rules do not want is no problem.
-    let stage = extract(&[b"notes.txt", b"picture.png"], &[]);
+    let stage = extract(&[b"notes.txt", b"picture.png"], &[], false);
     assert_eq!(stage.workspace.error, None);
+    #[cfg(target_os = "macos")]
+    {
+        let stage = extract(&names, &[0, 1], true);
+        assert_eq!(
+            stage.workspace.error.as_deref(),
+            Some("1 entry was left out: the filter needs a value the archive does not have.")
+        );
+    }
 }
 
 /// A store with a password for the archive itself and one for the preset,

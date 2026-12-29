@@ -272,7 +272,11 @@ impl Thumbnails {
 
     /// Give the thread the images this frame missed, in the order on screen.
     pub fn finish(&mut self) {
-        while self.recent.len() > MAX_KEPT + self.visible {
+        self.finish_with_limit(MAX_KEPT);
+    }
+
+    pub fn finish_with_limit(&mut self, keep: usize) {
+        while self.recent.len() > keep + self.visible {
             if let Some(oldest) = self.recent.pop_front() {
                 self.pictures.remove(&oldest);
             }

@@ -182,6 +182,11 @@ impl ArchiveWorkspace {
                 && request.destination == self.extraction.target()
                 && match (&request.selection, scope) {
                     (super::ExtractionSelection::All, super::ExtractionScope::All) => true,
+                    (super::ExtractionSelection::ExactEntries(ids), _) => {
+                        self.extraction.filters.active()
+                            && !self.extraction.filters.editing()
+                            && self.extraction.filters.ids(self) == Some(ids.as_slice())
+                    }
                     (
                         super::ExtractionSelection::Entries(ids),
                         super::ExtractionScope::Selected,

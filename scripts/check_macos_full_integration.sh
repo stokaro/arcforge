@@ -144,7 +144,7 @@ check_workspace() (
     .source_commit == $sha and .appearance == $appearance and .untouched
     and .sidebar_reversal.reduce_motion == $reduced and .inspector_reversal.reduce_motion == $reduced
     and .status == "passed" and .failures == []
-    and (["B02", "B04", "B05", "B06", "B07", "B02-return", "M04", "M06-search", "C10", "C11", "D01-selection"] - .frames == [])
+    and (["C20", "B02", "B04", "B05", "B06", "B07", "B02-return", "M04", "M06-search", "C10", "C11", "D01-selection"] - .frames == [])
   ' "$run/replay.json"
   "$work/preview-pixels" "$run"
   python3 -B scripts/macos_workspace.py before "$run/Archive fixtures"
@@ -172,7 +172,7 @@ check_extraction() (
     and .status == "passed" and .failures == []
     and (["D02", "D03", "D06", "D07", "D08", "D09"] - .frames == [])
     and (if $canceled then (.frames | index("D09-canceled") != null)
-         else (["D09-resolved", "extraction-complete", "E08-finder", "E11-report", "E11", "E11-cleared"] - .frames == [])
+         else (["D11", "D15", "D20", "D09-resolved", "extraction-complete", "E08-finder", "E11-report", "E11", "E11-cleared"] - .frames == [])
             and .steps[-1].detail.reported == ["Alpine lake 2.png", "Blue hour.png", "First light 2.png"]
             and .steps[-1].detail.finder_selected == .steps[-1].detail.reported
             and .steps[-1].detail.cancel_preserved_report == true

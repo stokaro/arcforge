@@ -637,6 +637,14 @@ pub(super) struct ExtractionPreset {
 }
 
 impl ExtractionPreset {
+    /// The Mac sheet applies a filter to its own draft and reviews the
+    /// resulting IDs. Leave the saved preset and its other choices intact.
+    #[cfg(target_os = "macos")]
+    pub fn take_filter(&mut self) -> Option<FilterRules> {
+        self.resolved.filter = None;
+        self.used.values.filter.take()
+    }
+
     pub fn plan(&self) -> PostActionPlan {
         let mut plan = self.resolved.after.clone();
         if self.nested {

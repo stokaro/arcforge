@@ -975,6 +975,59 @@ fn side_pane_contents_stay_attached_to_their_window_edges_during_motion() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn macos_folder_overview_samples_visible_images_without_losing_hidden_totals() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"Art/.private.png", b"hidden"),
+            (b"Art/a.png", b"one"),
+            (b"Art/b.png", b"other"),
+            (b"Art/sub/c.jpg", b"four"),
+            (b"Art/sub/notes.txt", b"two"),
+            (b"Artist/d.png", b"outside"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let document = fixture.document();
+    let mut workspace = ArchiveWorkspace {
+        document: Some(document.clone()),
+        selected_folder: Some("Art/".to_owned()),
+        ..Default::default()
+    };
+    workspace.mark_row(&RowKey::Folder("Art/".into()), true);
+    let paint = |workspace: &mut ArchiveWorkspace| {
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            ui.set_width(260.0);
+            workspace.inspector_overview(ui, &document);
+        });
+        output.textures_delta.clear();
+        painted_texts(&output)
+    };
+    let hidden = paint(&mut workspace);
+    for expected in ["Art", "3 sample images", "21 bytes", "5"] {
+        assert!(
+            hidden.iter().any(|label| label == expected),
+            "{expected}: {hidden:?}"
+        );
+    }
+    workspace.applied_list_order.show_hidden = true;
+    assert!(
+        paint(&mut workspace)
+            .iter()
+            .any(|label| label == "4 sample images")
+    );
+    workspace.source_changed = true;
+    assert!(
+        !paint(&mut workspace)
+            .iter()
+            .any(|label| label.contains("sample images"))
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn macos_overview_summarizes_the_entire_selection() {
     let fixture = Fixture::new(b"unused.txt");
     fs::write(

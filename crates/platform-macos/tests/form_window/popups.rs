@@ -1,12 +1,15 @@
 //! Run the sheet menus through AppKit validation before selecting an item.
 //! Sending the control action alone bypasses disabled menu items.
 use arcforge_platform_macos::{
-    Command, Edition, ExtractionForm, ExtractionFormAction, ExtractionPolicyControl,
-    FilenameReviewAction, FilenameReviewForm, FilenameReviewRows, NativeShell,
+    Command, Edition, ExtractionFilter, ExtractionForm, ExtractionFormAction,
+    ExtractionPolicyControl, FilenameReviewAction, FilenameReviewForm, FilenameReviewRows,
+    NativeShell,
 };
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSAccessibility, NSAppearanceNameAqua, NSButton, NSPopUpButton, NSView};
+use objc2_app_kit::{
+    NSAccessibility, NSAppearanceNameAqua, NSButton, NSPopUpButton, NSTextField, NSView,
+};
 use raw_window_handle::WindowHandle;
 
 use super::{Test, drive, pictures};
@@ -122,35 +125,45 @@ fn filenames(mtm: MainThreadMarker) {
 }
 
 fn extraction(mtm: MainThreadMarker) {
+    let names = ["Custom".to_owned(), "Saved – Custom".to_owned()];
+    let show = |shell: &NativeShell, selected: Option<usize>, can_filter| {
+        shell.update_extraction_form(Some(ExtractionForm {
+            filter: selected.map(|selected| ExtractionFilter {
+                names: &names,
+                selected,
+                include: "*.png",
+                exclude: "First light.png",
+            }),
+            filter_active: false,
+            can_filter,
+            expanded: true,
+            serial: 12,
+            title: "Extract",
+            parent: "Documents",
+            parent_name: "Documents",
+            all: true,
+            selected: 0,
+            total: 3,
+            new_folder: false,
+            folder_name: "Notes",
+            flatten: false,
+            skip_empty_folders: false,
+            policies: &[ExtractionPolicyControl {
+                slot: 0,
+                title: "Files",
+                choices: &["Keep Both", "Skip"],
+                selected: 0,
+            }],
+            note: "",
+            folder_error: None,
+            limits: "",
+            action: "Extract",
+            can_continue: true,
+        }));
+    };
     with_sheet(
         mtm,
-        |shell| {
-            shell.update_extraction_form(Some(ExtractionForm {
-                expanded: true,
-                serial: 12,
-                title: "Extract",
-                parent: "Documents",
-                parent_name: "Documents",
-                all: true,
-                selected: 0,
-                total: 3,
-                new_folder: false,
-                folder_name: "Notes",
-                flatten: false,
-                skip_empty_folders: false,
-                policies: &[ExtractionPolicyControl {
-                    slot: 0,
-                    title: "Files",
-                    choices: &["Keep Both", "Skip"],
-                    selected: 0,
-                }],
-                note: "",
-                folder_error: None,
-                limits: "",
-                action: "Extract",
-                can_continue: true,
-            }));
-        },
+        |shell| show(shell, None, true),
         |shell, root| {
             validated(root, "Scope", &[false, true]);
             validated(root, "Placement", &[true, true]);
@@ -162,6 +175,17 @@ fn extraction(mtm: MainThreadMarker) {
                     .unwrap_or_else(|| panic!("missing {title}"))
             };
             let all = button("Show All…");
+            let filters = button("Filters…");
+            let limits = button("Show Extraction Limits");
+            assert!(
+                limits.frame().origin.x + limits.frame().size.width <= filters.frame().origin.x
+            );
+            assert!(filters.frame().origin.y >= all.frame().origin.y + all.frame().size.height);
+            drive::send(&filters);
+            assert!(shell.drain_commands().contains(&Command::ExtractionForm {
+                serial: 12,
+                action: ExtractionFormAction::EditFilter,
+            }));
             let left = button("Fewer Options").frame();
             let right = button("Cancel").frame();
             assert!(all.isEnabled());
@@ -179,6 +203,46 @@ fn extraction(mtm: MainThreadMarker) {
                 serial: 12,
                 action: ExtractionFormAction::ConflictChoice { slot: 0, choice: 1 },
             }));
+            show(shell, Some(0), true);
+            let field = |name: &str| {
+                root.subviews()
+                    .into_iter()
+                    .filter_map(|view| view.downcast::<NSTextField>().ok())
+                    .find(|view| {
+                        view.accessibilityLabel()
+                            .is_some_and(|label| label.to_string() == name)
+                            && view.isEditable()
+                    })
+                    .unwrap_or_else(|| panic!("missing {name}"))
+            };
+            let include = field("Include");
+            let exclude = field("Exclude");
+            assert!(!include.isHidden() && !exclude.isHidden());
+            assert!(all.isHidden() && policy.isHidden() && filters.isHidden());
+            assert_eq!(include.stringValue().to_string(), "*.png");
+            let saved = validated(root, "Saved filter", &[true, true]);
+            assert!(!saved.isHidden());
+            saved.selectItemAtIndex(1);
+            drive::send(&saved);
+            assert!(shell.drain_commands().contains(&Command::ExtractionForm {
+                serial: 12,
+                action: ExtractionFormAction::FilterChoice(1),
+            }));
+            show(shell, Some(1), true);
+            assert!(!include.isEnabled() && !exclude.isEnabled());
+            assert_eq!(exclude.stringValue().to_string(), "");
+            show(shell, Some(0), true);
+            assert!(include.isEnabled() && exclude.isEnabled());
+            assert_eq!(exclude.stringValue().to_string(), "First light.png");
+            drive::send(&button("Apply"));
+            assert!(shell.drain_commands().contains(&Command::ExtractionForm {
+                serial: 12,
+                action: ExtractionFormAction::ApplyFilter,
+            }));
+            show(shell, None, false);
+            assert!(filters.isHidden());
+            assert!(include.isHidden() && exclude.isHidden() && saved.isHidden());
+            assert!(!all.isHidden() && !policy.isHidden());
             shell.update_extraction_form(None);
         },
     );

@@ -23,6 +23,92 @@ impl Item<'_> {
 }
 
 impl ArchiveWorkspace {
+    /// Overview shares the existing bounded decoder with Icons. Reading
+    /// a sample never changes which descendants extraction will include.
+    pub(super) fn folder_pictures(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
+        let Some(folder) = self.selected_folder.as_deref() else {
+            return;
+        };
+        if self.source_changed
+            || self.inspector_tab != 0
+            || self.selection_count() != 1
+            || ui.available_width() < 112.0
+        {
+            return;
+        }
+        let examples: Vec<_> = document
+            .folder_images(folder, self.applied_list_order.filter(false))
+            .take(SHOW)
+            .collect();
+        if examples.is_empty() {
+            return;
+        }
+        let gap = 6.0;
+        let grid = self.applied_view_mode == ViewMode::Icons;
+        let side =
+            ((ui.available_width() - gap) * 0.5)
+                .floor()
+                .min(if grid { SIDE } else { 112.0 });
+        if !grid {
+            if self.thumbnails.is_none() {
+                self.thumbnails = thumbnails::Thumbnails::start(ui.ctx());
+            }
+            if let Some(cache) = &mut self.thumbnails {
+                cache.begin(document, side, ui.ctx().pixels_per_point());
+            }
+        }
+        let width = if examples.len() == 1 {
+            side
+        } else {
+            side * 2.0 + gap
+        };
+        let height = if examples.len() <= 2 {
+            side
+        } else {
+            side * 2.0 + gap
+        };
+        let area = ui
+            .allocate_space(egui::vec2(ui.available_width(), height))
+            .1;
+        for (index, entry) in examples.iter().enumerate() {
+            let origin = egui::pos2(
+                area.center().x - width * 0.5 + (index % 2) as f32 * (side + gap),
+                area.top() + (index / 2) as f32 * (side + gap),
+            );
+            let rect = egui::Rect::from_min_size(origin, egui::Vec2::splat(side));
+            if !ui.is_rect_visible(rect) {
+                continue;
+            }
+            let painted = self.thumbnails.as_mut().is_some_and(|cache| {
+                (!grid || cache.contains(document, entry.id))
+                    && cache.paint(ui, rect, document, entry)
+            });
+            if !painted {
+                paint_file_type_icon(
+                    &mut self.file_icons,
+                    ui,
+                    egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(SIDE)),
+                    Some(&entry.name.display),
+                    None,
+                    false,
+                    ui.visuals().text_color(),
+                );
+            }
+        }
+        if !grid && let Some(cache) = &mut self.thumbnails {
+            // These thumbnails are larger than the tiles in Icons.
+            cache.finish_with_limit(SHOW);
+        }
+        ui.vertical_centered(|ui| {
+            ui.weak(counted(
+                examples.len() as u64,
+                "sample image",
+                "sample images",
+            ));
+        });
+        ui.add_space(12.0);
+    }
+
     pub(super) const MAX_SELECTION_SUMMARY: usize = 512;
     fn selection_items<'a>(
         &'a self,

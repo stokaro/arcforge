@@ -360,6 +360,27 @@ totals stay intact. The inspector counts identical full paths by searching
 the sorted outline, independent of the visible sort. Only the record ID
 within that document generation identifies a preview, checksum or edit.
 
+The Mac folder Overview looks up the folder in that same sorted outline.
+It samples up to four images from the first 64 rows in the subtree and
+uses the existing thumbnail worker and preview limits. Hidden descendants
+respect the current view. An image waiting for a password or a staged
+replacement keeps its original bytes out of the sample. In Icons the
+overview uses only cached pictures so it cannot replace the grid's queue.
+Folder totals and extraction still include the complete subtree.
+
+The Mac extraction sheet evaluates a preset or one-time filter on a
+worker bound to the prepared document, scope and selected record IDs
+and folders. A rule change drops the pending job and its private reply
+channel. The workspace checks the document and scope again before
+accepting a result and submitting an extraction. The worker expands
+folders, removes overlapping IDs and intersects the result with the
+filter. Only a nonempty answer can start path review or extraction.
+Both consume the same exact IDs, including when a relative date rule
+would yield different results if evaluated later. The extraction task
+retains the Automation requirement and the count excluded for missing
+metadata. Password checks use only the reviewed records. A destination
+retry requires the original scope and a matching result in that document.
+
 On macOS, Open Recent stages an inline rename before routing to an
 existing window. If no window owns the path, the document worker checks
 it under the usual access grants before a document transition. A check

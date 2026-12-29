@@ -384,6 +384,25 @@ the native windows, motion preference and keyboard in both appearances.
   cancel and complete passes in fresh folders. It checks the short form,
   both decisions, the late directory and the final paths. The shell
   compares all output bytes and directories independently.
+- C20 uses the [layout tests](../../crates/ui-egui/src/tests/layout.rs)
+  to check the folder size and count with a hidden image, a visible
+  subfolder and another folder with a similar name. In the packaged
+  replay select Illustrations. The [pixel check](../../scripts/check_macos_workspace_pixels.swift)
+  requires the nine tiles of Alpine lake, the blue sample to its right
+  and the yellow sample below it.
+- D11, D15 and D20 use the [scope tests](../../crates/ui-egui/src/tests/extraction_sheet/macos_workspace.rs)
+  and [empty preset test](../../crates/ui-egui/src/tests/preset_use.rs).
+  Count a selected child of a selected folder once. Replace the selection
+  while the sheet has an answer and reject the previous IDs. The packaged
+  completion pass starts with three PNGs. Include only PDFs and check that
+  both Continue and Show All are disabled. Switch to PNGs, exclude First
+  light.png and check the remaining names. Collapse the sheet, remove the
+  filter and complete the original three-file extraction. In an isolated
+  folder, retry a filtered extraction after a low-space warning and
+  check that only the two approved files reach the second destination.
+  A mixed ZIP with an excluded encrypted entry needs no password for its
+  plain sibling. Check that the warning for a missing date survives
+  extraction and that the Free edition refuses a filtered task.
 - D09 exercises two different policies followed by a late directory. The
   [extraction regression](../../crates/ui-egui/src/tests/extraction_sheet.rs)
   inspects the actual conflict list, output bytes and untouched source.

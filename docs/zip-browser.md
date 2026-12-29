@@ -2881,6 +2881,11 @@ Opening a standalone AppleDouble file shows its only record. Its
 inside a ZIP follows Show Hidden Files. Opening the standalone file
 leaves this preference unchanged.
 
+Select a folder and open Overview to see a sample of up to four images
+near the start of the folder. The sample follows Show Hidden Files and
+skips password prompts. A file icon takes the place of an unavailable
+thumbnail. The folder size and entry count cover the entire folder.
+
 When files share an exact path, the Mac Inspector shows the number of
 matches and the selected record's Index. Turn on **View > Columns > Index**
 to distinguish the rows. Changing views or sorting keeps the selected
@@ -3331,6 +3336,23 @@ On Mac, if the destination has too little space before writing, choose
 items, folder name, layout and other form choices stay in the draft.
 Check the new destination before extracting. If space runs out after
 writing starts, inspect the report for the files already there.
+
+On macOS, editions with Automation offer **More Options > Filters…**
+for a single extraction.
+Use a saved filter or enter name patterns in Include and Exclude.
+For example, include `*.png` and exclude `First light.png`. The preview
+uses only the chosen scope. Selecting a folder and one of its members
+includes the member once. Apply keeps the matching records for this
+extraction. Cancel returns to the previous rules. Neither changes a
+saved filter, a preset or the selection in the archive window.
+
+The short form also reports the number of matches. **Edit Filters…**
+and **Remove Filter** remain available there. When nothing matches,
+extraction and path review stay disabled. Removing the filter returns to the same
+scope. Changing scope checks the rules again before either action is
+available. A folder that matches includes its descendants. When a rule
+needs a value the archive lacks, both the preview and the final report
+give the number of records left out for that reason.
 
 On macOS, **Show All…** in either extraction form checks the selected
 destination without writing the files. **Review Extraction Paths** lists

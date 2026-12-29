@@ -33,6 +33,8 @@ mod edits;
 mod entry_views;
 mod extract_into;
 mod extraction_conflicts;
+#[cfg(target_os = "macos")]
+mod extraction_filter;
 mod extraction_form;
 mod extraction_job;
 mod extraction_metadata;
@@ -677,6 +679,8 @@ struct ExtractionDialog {
     /// Keep the request to inspect all paths through permission and password prompts.
     #[cfg(target_os = "macos")]
     show_all: bool,
+    #[cfg(target_os = "macos")]
+    filters: extraction_filter::Filters,
     open: bool,
     /// Activity is showing a question from the pinned background request.
     background_review: bool,
@@ -736,6 +740,17 @@ impl ExtractionDialog {
     }
 }
 
+/// A reviewed filter still requires Automation and carries its warning
+/// through every review and retry. The selection already holds its IDs.
+#[derive(Clone)]
+enum ExtractionFilter {
+    Rules(arcforge_core::archive::FilterRules),
+    #[cfg(target_os = "macos")]
+    Reviewed {
+        undecided: usize,
+    },
+}
+
 #[derive(Clone)]
 struct ExtractionRequest {
     /// Ask only once, even if this job is resumed from Activity or a late conflict.
@@ -751,7 +766,7 @@ struct ExtractionRequest {
     /// Who made the choice for the macOS metadata in `options`.
     mac_metadata: MacMetadataAnswer,
     /// Of these only what the preset's filter takes (#48).
-    filter: Option<arcforge_core::archive::FilterRules>,
+    filter: Option<ExtractionFilter>,
     /// What follows once everything is extracted (#64).
     after: Option<preset_use::FollowUp>,
 }
@@ -2018,6 +2033,8 @@ impl ArchiveWorkspace {
         self.poll();
         #[cfg(target_os = "macos")]
         self.refresh_archive_visibility(context);
+        #[cfg(target_os = "macos")]
+        self.poll_extraction_filter(context);
         // A minimized window gets only this pass, and the user who hid it
         // waits for the notification of the actions (#785).
         for actions in std::mem::take(&mut self.actions_ready) {
@@ -8019,9 +8036,24 @@ impl ArchiveWorkspace {
         };
         self.dismiss_extraction_options_menu();
         self.extraction_form_serial = self.extraction_form_serial.wrapping_add(1);
+        #[cfg(target_os = "macos")]
+        let mut preset = preset;
         self.extraction = ExtractionDialog {
             expanded: keep_name && self.extraction.expanded,
             open: true,
+            #[cfg(target_os = "macos")]
+            filters: if keep_name {
+                std::mem::take(&mut self.extraction.filters)
+            } else if self.native_extraction_form_attached {
+                extraction_filter::Filters::from_preset(
+                    preset
+                        .as_mut()
+                        .and_then(|preset| preset.take_filter())
+                        .as_ref(),
+                )
+            } else {
+                Default::default()
+            },
             preset,
             scope,
             name_input: name.to_string_lossy().into_owned(),
@@ -8072,6 +8104,19 @@ impl ArchiveWorkspace {
 
     /// Whether an extraction or its check can start now.
     fn can_run_extraction(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if matches!(self.extraction.state, ExtractionState::Editing)
+            && (self.extraction.filters.editing()
+                || (self.extraction.filters.active()
+                    && (!self.has(EditionFeature::Automation)
+                        || self
+                            .extraction
+                            .filters
+                            .ids(self)
+                            .is_none_or(|ids| ids.is_empty()))))
+        {
+            return false;
+        }
         if self.extraction.background_review {
             return self.extraction.job.is_some_and(|(id, _)| {
                 self.operations.state(id) == Some(arcforge_core::jobs::JobState::WaitingForInput)
@@ -8097,6 +8142,10 @@ impl ArchiveWorkspace {
             return;
         }
         self.extraction.open = false;
+        #[cfg(target_os = "macos")]
+        {
+            self.extraction.filters = Default::default();
+        }
         self.extraction.report_presentation = extraction_report::Presentation::default();
         if matches!(self.extraction.state, ExtractionState::Conflicts(_)) {
             self.release_held_extraction();
@@ -8172,10 +8221,36 @@ impl ArchiveWorkspace {
                 ExtractionSelection::Entries(self.selected_entries.iter().copied().collect())
             }
         };
+        let filter = self
+            .extraction
+            .preset
+            .as_ref()
+            .and_then(|preset| preset.used.values.filter.clone())
+            .map(ExtractionFilter::Rules);
+        #[cfg(target_os = "macos")]
+        let (selection, filter) = if self.extraction.filters.active() {
+            let Some((ids, undecided)) = self
+                .extraction
+                .filters
+                .reviewed(self)
+                .filter(|(ids, _)| !ids.is_empty())
+            else {
+                return;
+            };
+            (
+                ExtractionSelection::ExactEntries(ids.to_vec()),
+                Some(ExtractionFilter::Reviewed { undecided }),
+            )
+        } else {
+            (selection, filter)
+        };
         self.dismiss_extraction_options_menu();
         // A selected folder holds entries the selection does not list, so
         // any encrypted entry then asks, as extracting everything does.
         let encrypted = match &selection {
+            ExtractionSelection::ExactEntries(ids) => {
+                password_prompt::needed(&document, ids.iter().filter_map(|id| document.entry(*id)))
+            }
             ExtractionSelection::Entries(ids)
                 if self.selected_folders.is_empty()
                     && ids
@@ -8188,7 +8263,9 @@ impl ArchiveWorkspace {
         };
         if encrypted {
             let entry = match &selection {
-                ExtractionSelection::Entries(ids) => ids.first().copied(),
+                ExtractionSelection::Entries(ids) | ExtractionSelection::ExactEntries(ids) => {
+                    ids.first().copied()
+                }
                 _ => None,
             };
             self.ask_password(
@@ -8221,7 +8298,6 @@ impl ArchiveWorkspace {
                 .extraction_defaults
                 .options(self.extraction.placement, apple_double.without_asking())
         };
-        let filter = choices.and_then(|values| values.filter.clone());
         let after = match preset.map(|preset| self.follow_up(&preset.plan(), &[])) {
             Some(Err(reason)) => {
                 self.error = Some(reason);
@@ -13219,6 +13295,10 @@ impl ArchiveWorkspace {
             let has_preview = self.uses_inspector_tabs() && !entry.is_directory && totals.is_none();
             self.inspector_file_heading(ui, entry, has_preview);
             #[cfg(target_os = "macos")]
+            if totals.is_some() {
+                self.folder_pictures(ui, document);
+            }
+            #[cfg(target_os = "macos")]
             if totals.is_none() && !entry.is_directory {
                 Self::inspector_record(ui, document, entry);
             }
@@ -13495,6 +13575,12 @@ impl ArchiveWorkspace {
                 ),
             );
             ui.add_space(22.0);
+            #[cfg(target_os = "macos")]
+            let owned = folder.clone();
+            #[cfg(target_os = "macos")]
+            self.folder_pictures(ui, document);
+            #[cfg(target_os = "macos")]
+            let folder = &owned;
             let parent = folder
                 .trim_end_matches('/')
                 .rsplit_once('/')

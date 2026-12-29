@@ -143,7 +143,7 @@ let keyCodes: [Character: (CGKeyCode, Bool)] = {
     for (character, code) in digits { map[character] = (code, false) }
     for (character, code, shift) in [
         (Character(" "), CGKeyCode(49), false), (".", 47, false), ("-", 27, false), ("_", 27, true),
-        ("/", 44, false), (",", 43, false),
+        ("/", 44, false), (",", 43, false), ("*", 28, true),
     ] as [(Character, CGKeyCode, Bool)] {
         map[character] = (code, shift)
     }
@@ -1495,6 +1495,55 @@ func checkWorkspaceHistory() throws {
     }
 }
 
+func checkExtractionFilter(_ panel: AXUIElement) throws {
+    func waitFor(_ value: String) throws {
+        _ = try awaitState("The filter did not report \(value)") {
+            formText(panel).contains { $0.contains(value) } ? true : nil
+        }
+    }
+    func edit(_ button: String) throws {
+        try pressFormButton(button, on: panel)
+        _ = try awaitState("The filter did not focus Include") {
+            buttons(panel).contains("Apply") && focusIsTextField() ? true : nil
+        }
+    }
+    try pressFormButton("More Options", on: panel)
+    try edit("Filters…")
+    try replaceField("*.pdf")
+    try waitFor("0 to extract")
+    try pressFormButton("Apply", on: panel)
+    try waitFor("No files match")
+    _ = try awaitState("A zero-match filter still allows extraction or path review") {
+        let routes = descendants(panel).filter {
+            text($0, "AXRole") == "AXButton" && ["Continue…", "Show All…"].contains(label($0) ?? "")
+        }
+        return routes.count == 2 && routes.allSatisfy {
+            ["0", "false"].contains(text($0, "AXEnabled") ?? "")
+        } ? true : nil
+    }
+    capture("D11")
+    try edit("Edit Filters…")
+    try replaceField("*.png")
+    try waitFor("3 to extract")
+    try key(Key.tab, name: "Tab (Exclude)")
+    try replaceField("First light.png")
+    try waitFor("2 to extract")
+    try waitFor("Alpine lake.png")
+    try waitFor("Blue hour.png")
+    capture("D15")
+    try pressFormButton("Apply", on: panel)
+    try pressFormButton("Fewer Options", on: panel)
+    try waitFor("2 to extract")
+    try waitFor("Extract 3 Selected Items")
+    capture("D20")
+    try pressFormButton("Remove Filter", on: panel)
+    _ = try awaitState("Removing the filter lost the original extraction scope") {
+        let values = formText(panel)
+        return !buttons(panel).contains("Remove Filter") && values.contains("Extract 3 Selected Items")
+            && !values.contains(where: { $0.contains("2 to extract") }) ? true : nil
+    }
+}
+
 func checkWorkspaceExtraction(cancel: Bool) throws {
     let source = try startFieldNotes(range: true)
     let original = try Data(contentsOf: source)
@@ -1522,6 +1571,7 @@ func checkWorkspaceExtraction(cancel: Bool) throws {
         try require(values.contains("Extract 3 Selected Items") && values.contains("Directly in “Projects”")
                     && buttons(short).contains("Extract"), "Wrong extraction scope or placement")
         capture("D03")
+        if !cancel { try checkExtractionFilter(short) }
         try pressFormButton("Show All…", on: short)
         return navigation
     }
@@ -4486,6 +4536,13 @@ func checkWorkspace(_ appearance: String) throws {
             try key(Key.down, name: "Down")
         }
         try require(isSelected("Illustrations"), "The arrow keys did not reach Illustrations")
+        _ = try awaitState("The selected folder has no three-image sample") {
+            guard let window = archiveWindow() else { return nil as Bool? }
+            return formText(window).contains("3 sample images") ? true : nil
+        }
+        // The separate pixel check compares the actual completed thumbnails.
+        pause(1.5)
+        capture("C20")
         try key(Key.right, name: "Right")
         _ = try awaitState("The disclosure did not show Alpine lake.png") { shown(name) ? true : nil }
         try key(Key.down, name: "Down")

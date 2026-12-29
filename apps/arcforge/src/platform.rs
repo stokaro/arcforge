@@ -1660,6 +1660,17 @@ impl NativeShell {
             })
             .collect();
         shell.update_extraction_form(Some(ExtractionForm {
+            filter_active: view.filter_active,
+            can_filter: view.can_filter,
+            filter: view
+                .filter
+                .as_ref()
+                .map(|filter| arcforge_platform_macos::ExtractionFilter {
+                    names: &filter.names,
+                    selected: filter.selected,
+                    include: &filter.include,
+                    exclude: &filter.exclude,
+                }),
             expanded: view.expanded,
             serial: view.serial,
             title: &view.title,
@@ -2710,6 +2721,12 @@ fn extraction_form_action(
         },
         Native::ChooseParent => Workspace::ChooseParent,
         Native::ShowAll => Workspace::ShowAll,
+        Native::EditFilter => Workspace::EditFilter,
+        Native::RemoveFilter => Workspace::RemoveFilter,
+        Native::FilterChoice(index) => Workspace::FilterChoice(index),
+        Native::Include(value) => Workspace::Include(value),
+        Native::Exclude(value) => Workspace::Exclude(value),
+        Native::ApplyFilter => Workspace::ApplyFilter,
         Native::Continue => Workspace::Continue,
         Native::Cancel => Workspace::Cancel,
     })

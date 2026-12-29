@@ -5,6 +5,206 @@
 use super::*;
 use std::process::Command;
 
+fn wait_for_filter(workspace: &mut ArchiveWorkspace, context: &egui::Context, message: &str) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        workspace.poll_background(context);
+        let form = workspace.native_extraction_form().unwrap();
+        if form.note.contains(message) {
+            break;
+        }
+        assert!(std::time::Instant::now() < until, "{}", form.note);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn macos_extraction_without_automation_does_not_offer_or_edit_a_filter() {
+    use ExtractionFormAction as A;
+    let fixture = archive(&[(b"one.txt", b"one")]);
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.edition = arcforge_core::BuildVariant::Free.into();
+    workspace.set_native_extraction_form_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::All, folder(&fixture), false);
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    for action in [
+        A::Options(true),
+        A::EditFilter,
+        A::Include("*.png".into()),
+        A::ApplyFilter,
+    ] {
+        workspace.answer_native_extraction_form(serial, action, &context);
+    }
+    let form = workspace.native_extraction_form().unwrap();
+    assert!(!form.can_filter && !form.filter_active && form.filter.is_none());
+    assert!(form.can_continue);
+}
+
+#[test]
+fn macos_filtered_folder_skips_a_password_for_an_excluded_file() {
+    use ExtractionFormAction as A;
+    let fixture = Fixture::new(b"placeholder.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries_with_flags(&[
+            (b"Art/lake.png", b"lake", 0),
+            (b"Art/private.txt", b"locked payload placeholder", 1),
+        ]),
+    )
+    .unwrap();
+    let mut workspace = open(&fixture);
+    let doc = workspace.document.as_ref().unwrap();
+    assert!(password_prompt::needed(doc, doc.snapshot.entries.iter()));
+    let context = egui::Context::default();
+    workspace.set_native_extraction_form_attached(true);
+    workspace.mark_row(&RowKey::Folder("Art/".into()), true);
+    workspace.review_extraction_parent(ExtractionScope::Selected, folder(&fixture), false);
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    for action in [A::Options(true), A::EditFilter, A::Include("*.png".into())] {
+        workspace.answer_native_extraction_form(serial, action, &context);
+    }
+    wait_for_filter(&mut workspace, &context, "1 to extract");
+    workspace.answer_native_extraction_form(serial, A::ApplyFilter, &context);
+    let target = workspace.extraction.target();
+    start_default_extraction(&mut workspace, &context);
+    finish_job(&mut workspace);
+    assert_eq!(fs::read(target.join("Art/lake.png")).unwrap(), b"lake");
+    assert!(!target.join("Art/private.txt").exists());
+}
+
+#[test]
+fn macos_filter_titles_remain_distinct_when_a_saved_name_matches_a_builtin() {
+    use ExtractionFormAction as A;
+    use arcforge_core::archive::{FilterRule, FilterRules};
+    let fixture = archive(&[(b"one.txt", b"one")]);
+    let mut workspace = open(&fixture);
+    let context = egui::Context::default();
+    workspace.set_native_extraction_form_attached(true);
+    let all = FilterRules::new(FilterRule::Everything, None);
+    for name in ["Custom", "Preset filter"] {
+        workspace.saved_filters.add(name, all.clone()).unwrap();
+    }
+    workspace.review_extraction_parent(ExtractionScope::All, folder(&fixture), false);
+    workspace.extraction.filters = extraction_filter::Filters::from_preset(Some(&all));
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    workspace.answer_native_extraction_form(serial, A::EditFilter, &context);
+    let fields = workspace.native_extraction_form().unwrap().filter.unwrap();
+    assert_eq!(
+        fields.names.len(),
+        fields.names.iter().collect::<BTreeSet<_>>().len()
+    );
+    assert_eq!(fields.names[fields.selected], "Preset filter");
+    assert!(
+        fields
+            .names
+            .iter()
+            .any(|label| label.ends_with("Custom") && label != "Custom")
+    );
+    assert!(
+        fields
+            .names
+            .iter()
+            .any(|label| label.ends_with("Preset filter") && label != "Preset filter")
+    );
+}
+
+#[test]
+fn macos_extraction_intersects_the_draft_with_the_original_selection() {
+    use ExtractionFormAction as A;
+    let context = egui::Context::default();
+    let fixture = archive(&[
+        (b"Alpine lake.png", b"lake"),
+        (b"Blue hour.png", b"blue"),
+        (b"First light.png", b"dawn"),
+        (b"Outside.png", b"unselected"),
+        (b"Other.pdf", b"unselected PDF"),
+    ]);
+    let out = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.set_native_extraction_form_attached(true);
+    for id in 0..3 {
+        workspace.mark_row(&RowKey::Entry(id), true);
+    }
+    workspace.review_extraction_parent(ExtractionScope::Selected, out.clone(), false);
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    let send = |w: &mut ArchiveWorkspace, action| {
+        w.answer_native_extraction_form(serial, action, &context)
+    };
+    send(&mut workspace, A::Options(true));
+    send(&mut workspace, A::EditFilter);
+    send(&mut workspace, A::Include("*.pdf".into()));
+    wait_for_filter(&mut workspace, &context, "0 to extract");
+    send(&mut workspace, A::ApplyFilter);
+    assert!(!workspace.native_extraction_form().unwrap().can_continue);
+    send(&mut workspace, A::Continue);
+    assert!(workspace.extraction.request.is_none());
+    assert_eq!(fs::read_dir(&out).unwrap().count(), 0);
+
+    send(&mut workspace, A::EditFilter);
+    send(&mut workspace, A::Include("*.png".into()));
+    wait_for_filter(&mut workspace, &context, "3 to extract");
+    send(&mut workspace, A::Cancel);
+    assert!(!workspace.native_extraction_form().unwrap().can_continue);
+    send(&mut workspace, A::RemoveFilter);
+    assert_eq!(workspace.selected_entries, BTreeSet::from([0, 1, 2]));
+    assert!(workspace.native_extraction_form().unwrap().can_continue);
+
+    send(&mut workspace, A::EditFilter);
+    send(&mut workspace, A::Include("*.png".into()));
+    send(&mut workspace, A::Exclude("First light.png".into()));
+    wait_for_filter(&mut workspace, &context, "2 to extract");
+    let draft = workspace.native_extraction_form().unwrap();
+    assert!(draft.note.contains("Blue hour.png") && draft.note.contains("Alpine lake.png"));
+    assert!(!draft.note.contains("Outside.png"));
+    send(&mut workspace, A::ApplyFilter);
+    send(&mut workspace, A::ScopeAll(true));
+    assert!(!workspace.native_extraction_form().unwrap().can_continue);
+    wait_for_filter(&mut workspace, &context, "3 to extract");
+    send(&mut workspace, A::ScopeAll(false));
+    send(&mut workspace, A::Options(false));
+    wait_for_filter(&mut workspace, &context, "2 to extract");
+    let target = workspace.extraction.target();
+    send(&mut workspace, A::Continue);
+    finish_job(&mut workspace);
+    assert_eq!(fs::read(target.join("Alpine lake.png")).unwrap(), b"lake");
+    assert_eq!(fs::read(target.join("Blue hour.png")).unwrap(), b"blue");
+    assert_eq!(fs::read_dir(&target).unwrap().count(), 2);
+}
+
+#[test]
+fn macos_overlapping_folder_and_child_are_counted_once_and_stale_answers_cannot_extract() {
+    use ExtractionFormAction as A;
+    let fixture = archive(&[
+        (b"Art/one.png", b"one"),
+        (b"Art/sub/two.png", b"two"),
+        (b"Art/other.txt", b"other"),
+        (b"Artist/three.png", b"outside"),
+    ]);
+    let out = folder(&fixture);
+    let mut workspace = open(&fixture);
+    let context = egui::Context::default();
+    workspace.set_native_extraction_form_attached(true);
+    workspace.mark_row(&RowKey::Folder("Art/".into()), true);
+    workspace.mark_row(&RowKey::Entry(1), true);
+    workspace.review_extraction_parent(ExtractionScope::Selected, out.clone(), false);
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    for action in [A::Options(true), A::EditFilter, A::Include("*.png".into())] {
+        workspace.answer_native_extraction_form(serial, action, &context);
+    }
+    wait_for_filter(&mut workspace, &context, "2 to extract");
+    workspace.answer_native_extraction_form(serial, A::ApplyFilter, &context);
+    workspace.clear_selection();
+    workspace.mark_row(&RowKey::Entry(3), true);
+    workspace.answer_native_extraction_form(serial, A::Continue, &context);
+    assert!(workspace.extraction.request.is_none());
+    wait_for_filter(&mut workspace, &context, "1 to extract");
+    workspace.review_extraction_parent(ExtractionScope::Selected, out.clone(), true);
+    workspace.answer_native_extraction_form(serial, A::RemoveFilter, &context);
+    assert!(workspace.native_extraction_form().unwrap().filter_active);
+    assert_eq!(fs::read_dir(out).unwrap().count(), 0);
+}
+
 fn proposals(workspace: &ArchiveWorkspace) -> NativeAlert {
     let form = &workspace.extraction;
     form.metadata_review
@@ -443,7 +643,7 @@ fn macos_shortage_before_writing_reopens_the_folder_panel_with_the_selected_draf
     use crate::tests::temporary_copies::script_alerts;
     use ExtractionFormAction as Action;
 
-    for cancel in [true, false] {
+    for (cancel, filtered) in [(true, false), (false, false), (false, true)] {
         let context = egui::Context::default();
         let (_fixture, root, mut workspace) = field_notes(&context);
         workspace.select_row_key(&RowKey::Entry(2), egui::Modifiers::SHIFT, &context);
@@ -462,9 +662,25 @@ fn macos_shortage_before_writing_reopens_the_folder_panel_with_the_selected_draf
         ] {
             workspace.answer_native_extraction_form(serial, action, &context);
         }
+        if filtered {
+            for action in [
+                Action::EditFilter,
+                Action::Exclude("First light.png".into()),
+            ] {
+                workspace.answer_native_extraction_form(serial, action, &context);
+            }
+            wait_for_filter(&mut workspace, &context, "2 to extract");
+            workspace.answer_native_extraction_form(serial, Action::ApplyFilter, &context);
+        }
         let jobs = hold_jobs(&mut workspace);
         start_default_extraction(&mut workspace, &context);
         let write = jobs.try_recv().unwrap();
+        if filtered {
+            assert!(
+                crate::edition::check(arcforge_core::BuildVariant::Free.into(), &write.task)
+                    .is_err()
+            );
+        }
         jobs.send(Reply {
             ticket: write.ticket,
             result: Err(low_space()),
@@ -510,6 +726,7 @@ fn macos_shortage_before_writing_reopens_the_folder_panel_with_the_selected_draf
         assert_eq!(view.selected, 3);
         assert!(workspace.extraction_defaults.flatten);
         assert_eq!(view.folder_name, "Keep these");
+        assert_eq!(view.filter_active, filtered);
         let target = alternative.join("Keep these");
         assert_eq!(workspace.extraction.target(), target);
         assert!(workspace.extraction.request.is_none());
@@ -518,8 +735,12 @@ fn macos_shortage_before_writing_reopens_the_folder_panel_with_the_selected_draf
         jobs.run(&jobs.try_recv().unwrap(), &context);
         workspace.poll();
         assert!(report(&workspace).is_complete());
-        assert_eq!(fs::read_dir(&target).unwrap().count(), 3);
-        for name in ["Alpine lake.png", "Blue hour.png", "First light.png"] {
+        assert_eq!(
+            fs::read_dir(&target).unwrap().count(),
+            if filtered { 2 } else { 3 }
+        );
+        assert_eq!(target.join("First light.png").is_file(), !filtered);
+        for name in ["Alpine lake.png", "Blue hour.png"] {
             assert!(target.join(name).is_file());
         }
         check(&root, "before");

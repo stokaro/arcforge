@@ -866,6 +866,12 @@ pub struct FilenameReviewForm<'a> {
 /// Selector values are interpreted by the host that supplied the form.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ExtractionFormAction {
+    EditFilter,
+    RemoveFilter,
+    FilterChoice(usize),
+    Include(String),
+    Exclude(String),
+    ApplyFilter,
     Options(bool),
     ScopeAll(bool),
     NewFolder(bool),
@@ -886,7 +892,17 @@ pub struct ExtractionPolicyControl<'a> {
     pub selected: usize,
 }
 
+pub struct ExtractionFilter<'a> {
+    pub names: &'a [String],
+    pub selected: usize,
+    pub include: &'a str,
+    pub exclude: &'a str,
+}
+
 pub struct ExtractionForm<'a> {
+    pub filter_active: bool,
+    pub can_filter: bool,
+    pub filter: Option<ExtractionFilter<'a>>,
     pub expanded: bool,
     pub serial: u64,
     pub title: &'a str,
