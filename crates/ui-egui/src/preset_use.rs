@@ -646,6 +646,13 @@ pub(super) struct ExtractionPreset {
 }
 
 impl ExtractionPreset {
+    /// Check the resolved actions before a nested or filtered extraction
+    /// replaces an instruction to move or trash the source with Keep.
+    #[cfg(target_os = "macos")]
+    pub fn has_post_actions(&self) -> bool {
+        !self.resolved.after.is_empty()
+    }
+
     /// The Mac sheet applies a filter to its own draft and reviews the
     /// resulting IDs. Leave the saved preset and its other choices intact.
     #[cfg(target_os = "macos")]

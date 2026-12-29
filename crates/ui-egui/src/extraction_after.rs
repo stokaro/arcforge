@@ -65,7 +65,13 @@ impl ArchiveWorkspace {
     pub(super) fn after_note(&self) -> Option<String> {
         let form = &self.extraction;
         let editing = form.after.draft.is_some();
-        if !editing && form.after.applied.is_none() && form.preset.is_none() {
+        if !editing
+            && form.after.applied.is_none()
+            && !form
+                .preset
+                .as_ref()
+                .is_some_and(|preset| preset.has_post_actions())
+        {
             return None;
         }
         let mut plan = self.extraction_plan();
