@@ -1,0 +1,163 @@
+{
+  "product": {
+    "application_sha256": "fbf773bad433d11dfabcab24087bf09be1778d7521b01e4b92c87498dad1c1ed",
+    "driver_commit": "c99a1ad1ee7092f6d906a710c9cc59702d60fdfc",
+    "product_commit": "c99a1ad1ee7092f6d906a710c9cc59702d60fdfc"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.10251",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261213.244.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "frames": {
+    "four": {
+      "dpi": 96,
+      "fields": [],
+      "pixels": [
+        632,
+        366
+      ]
+    },
+    "list": {
+      "dpi": 96,
+      "fields": [],
+      "pixels": [
+        842,
+        613
+      ]
+    },
+    "one": {
+      "dpi": 96,
+      "fields": [],
+      "pixels": [
+        842,
+        613
+      ]
+    },
+    "down": {
+      "dpi": 96,
+      "fields": [],
+      "pixels": [
+        842,
+        613
+      ]
+    },
+    "parts": {
+      "dpi": 96,
+      "fields": [],
+      "pixels": [
+        842,
+        613
+      ]
+    },
+    "save": {
+      "dpi": 96,
+      "fields": [],
+      "pixels": [
+        842,
+        613
+      ]
+    },
+    "name": {
+      "dpi": 96,
+      "fields": [],
+      "pixels": [
+        842,
+        613
+      ]
+    },
+    "saved": {
+      "dpi": 96,
+      "fields": [],
+      "pixels": [
+        842,
+        613
+      ]
+    },
+    "short": {
+      "dpi": 96,
+      "fields": [],
+      "pixels": [
+        632,
+        366
+      ]
+    },
+    "protected": {
+      "dpi": 96,
+      "fields": [
+        {
+          "Left": 318,
+          "Top": 435,
+          "Right": 633,
+          "Bottom": 458
+        },
+        {
+          "Left": 318,
+          "Top": 466,
+          "Right": 633,
+          "Bottom": 489
+        }
+      ],
+      "pixels": [
+        632,
+        366
+      ]
+    },
+    "returned": {
+      "dpi": 96,
+      "fields": [],
+      "pixels": [
+        842,
+        613
+      ]
+    },
+    "again": {
+      "dpi": 96,
+      "fields": [
+        {
+          "Left": 318,
+          "Top": 434,
+          "Right": 633,
+          "Bottom": 457
+        },
+        {
+          "Left": 318,
+          "Top": 465,
+          "Right": 633,
+          "Bottom": 488
+        }
+      ],
+      "pixels": [
+        632,
+        366
+      ]
+    }
+  },
+  "status": "passed",
+  "inputs": {
+    "Agenda.txt": "177BC2122AAE863F44351DC7CD5F7DAFC8C8B08C59797E0A22A4EC9F8039DBFC",
+    "Report.txt": "4A3E9E9DC1D267FE60113136471BE68D4B68EE3C8D95C76DF8DF7C1DD18E5407",
+    "Notes.txt": "8898E16C852EF70E812DA28E1CD44C71A7798A082A3AD1A5811BE5F65CC148D9",
+    "Map.txt": "96672320CD6C62C093265E6DCA88E423CB3A8C48282876252FAD60E2BCA30AD2"
+  },
+  "stage": "Password",
+  "initial": {
+    "class": "Button",
+    "role": "radio button",
+    "name": "One file"
+  },
+  "destination": {
+    "class": "Button",
+    "role": "radio button",
+    "name": "Several parts"
+  },
+  "saved": true,
+  "has_part_size": true
+}
