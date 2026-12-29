@@ -700,9 +700,16 @@ print(json.dumps(expected, ensure_ascii=True))
                                 # End is idempotent. Only repeat the navigation
                                 # key if the same untouched combo still owns focus.
                                 Start-Sleep -Milliseconds 1400
-                                if ([ArcForgeDesktop]::GetForegroundWindow() -eq $review -and
-                                    [ArcForgeNativeFocus]::FocusedCombo($review, 108) -and
-                                    (Get-ElementValue (Get-Focused $process.Id)) -eq 'Choose an action') {
+                                # UIA may expose a Win32 combo as a Pane with
+                                # its current choice in Name and no ValuePattern.
+                                $choice = Describe-Element (Get-Focused $process.Id)
+                                $manifest["after-end-$remaining"] = $choice
+                                if ($choice -and $choice.automation_id -eq '108' -and $choice.keyboard_focus -and
+                                    ($choice.value -eq 'Choose an action' -or
+                                        (-not $choice.value -and $choice.name -eq 'Choose an action')) -and
+                                    [ArcForgeDesktop]::GetForegroundWindow() -eq $review -and
+                                    [ArcForgeNativeFocus]::FocusedCombo($review, 108)) {
+                                    $manifest["repeat-end-$remaining"] = $true
                                     Send-Chord $process.Id 'End'
                                 }
                             }
