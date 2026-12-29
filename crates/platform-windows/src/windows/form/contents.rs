@@ -6,7 +6,6 @@ use std::rc::Rc;
 
 use arcforge_form::{Form, Page, Table};
 use windows_sys::Win32::Foundation::RECT;
-use windows_sys::Win32::Graphics::Gdi::{RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RedrawWindow};
 use windows_sys::Win32::UI::Controls::{EM_SETCUEBANNER, SetScrollInfo};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, GetKeyState, VK_LBUTTON};
@@ -188,15 +187,11 @@ impl Session<'_> {
         if let Some(kept) = kept {
             self.restore(&kept);
             pane.hold(false);
-            // SAFETY: Paints the pane and its new controls once.
-            unsafe {
-                RedrawWindow(
-                    pane.0,
-                    null(),
-                    null_mut(),
-                    RDW_ERASE | RDW_INVALIDATE | RDW_ALLCHILDREN,
-                )
-            };
+        }
+        if moves && pane.exists() {
+            // Validation text can wrap or shrink without rebuilding any
+            // controls. Repaint the exposed background and the moved rows.
+            pane.repaint_all();
         }
         Ok(())
     }
