@@ -235,6 +235,26 @@ check_transfer() (
   python3 -B scripts/macos_workspace.py moved "$REPLAY_FIXTURES"
 )
 
+check_nested() (
+  set -e
+  local run="$output/workspace-nested"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-nested "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == []
+    and .steps[0].detail.staged == "Revised.txt" and .steps[0].detail.canceled
+    and .steps[0].detail.parent_unchanged and .steps[1].detail.parent_unchanged
+    and .steps[1].detail.child_entries == 89 and .steps[1].detail.selected == "Field notes.zip"
+    and .steps[2].detail.undo_kept_copy and .steps[2].detail.copy_unchanged
+    and .steps[2].detail.published == ["Field notes.zip"]
+    and (.frames | type == "array")
+    and (["G12-cancel", "G12", "G13", "G13-undo", "G13-saved"] - .frames == [])
+  ' "$run/replay.json"
+  python3 -B scripts/macos_workspace.py nested "$REPLAY_FIXTURES"
+)
+
 check_save() (
   set -e
   local run="$output/workspace-save"
@@ -307,6 +327,8 @@ check_documents
 check_result "$?" "Matching archive names and a moved recent"
 check_transfer
 check_result "$?" "Cut between documents and undo the source removal"
+check_nested
+check_result "$?" "Save a separate child copy and publish its parent"
 check_opening
 check_result "$?" "Canceling a protected open and scanning an incomplete ZIP"
 set -e

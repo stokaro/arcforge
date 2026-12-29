@@ -16,6 +16,26 @@ class WorkspaceTest(unittest.TestCase):
         self.root = Path(directory.name) / "run"
         workspace.prepare(self.root)
 
+    def test_nested_save_preserves_the_child_copy_and_publishes_only_that_copy(self):
+        destination = self.root / "Projects/Field notes.zip"
+        with ZipFile(self.root / workspace.SOURCE) as original, ZipFile(destination, "x") as copy:
+            for entry in original.infolist():
+                name = "Revised.txt" if entry.filename == "README.txt" else entry.filename
+                copy.writestr(name, original.read(entry))
+        with self.assertRaises(ValueError):
+            workspace.check_nested(self.root)
+        with ZipFile(self.root / "Delivery.zip", "w") as parent:
+            parent.write(destination, workspace.SOURCE)
+        workspace.check_nested(self.root)
+        with ZipFile(destination, "a") as copy:
+            copy.writestr("unexpected.txt", b"extra")
+        with self.assertRaises(ValueError):
+            workspace.check_nested(self.root)
+        with ZipFile(self.root / "Delivery.zip", "w") as parent:
+            parent.write(destination, workspace.SOURCE)
+        with self.assertRaises(ValueError):
+            workspace.check_nested(self.root)
+
     def test_move_requires_a_saved_destination_before_the_source_changes(self):
         source = self.root / "Delivery.zip"
         original = source.read_bytes()

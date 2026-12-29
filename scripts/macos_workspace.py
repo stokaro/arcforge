@@ -164,6 +164,19 @@ def check_projects(root, state):
         raise ValueError(f"Missing outputs {sorted(expected.keys() - actual)}")
 
 
+def check_nested(root):
+    child = root / "Projects" / SOURCE
+    parent = root / "Delivery.zip"
+    if child.is_symlink() or child.parent.is_symlink() or parent.is_symlink():
+        raise ValueError("A nested save redirected a document")
+    expected = members(io.BytesIO(notes()))
+    expected["Revised.txt"] = expected.pop("README.txt")
+    if members(child) != expected or members(parent) != {SOURCE: child.read_bytes()}:
+        raise ValueError("Delivery.zip must contain the exact independently verified child")
+    if (root / SOURCE).read_bytes() != notes():
+        raise ValueError("The unrelated ZIP with the same name was replaced")
+
+
 def check_save(root):
     expected = members(io.BytesIO(notes()))
     if members(root / SOURCE) != {**expected, "Concurrent.txt": b"Keep my work.\n"}:
@@ -224,7 +237,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("step", choices=(
         "prepare", "documents", "before", "canceled", "completed", "written", "saved", "batch",
-        "prepare-move", "moved",
+        "prepare-move", "moved", "nested",
     ))
     parser.add_argument("root", type=Path)
     args = parser.parse_args()
@@ -238,6 +251,8 @@ def main():
         prepare_move(args.root)
     elif args.step == "moved":
         check_move(args.root, final=True)
+    elif args.step == "nested":
+        check_nested(args.root)
     elif args.step == "batch":
         check_batch(args.root)
     else:

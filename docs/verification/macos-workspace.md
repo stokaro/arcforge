@@ -212,6 +212,15 @@ the native windows, motion preference and keyboard in both appearances.
   Cancel and reopen a reviewed replacement. Test Archive must verify
   all 89 entries. Python checks the revised ZIP and the other writer's
   original independently.
+- G12–G13 use `--workspace-nested`. Open Field notes.zip inside
+  Delivery.zip with Command-Down. Rename README.txt to Revised.txt.
+  Cancel Save As and confirm the edit remains. Use Command-S to
+  save a separate copy in Projects, then Undo and Redo the staged
+  replacement in Delivery.zip. Only the next Command-S may update
+  that file. Check all 89 entries, the nested ZIP's exact bytes and
+  the untouched namesake outside Projects. A [scroll regression](../../crates/ui-egui/src/tests/nested_archives.rs)
+  records the first visible row and the selected member's screen
+  coordinate before entering a child and after staging its replacement.
 - G24 uses `--workspace-transfer`. In two windows of the same packaged
   app, cut Instructions.txt from Delivery.zip. Switch with the Window
   menu and paste into Documents in Field notes.zip. Check that the source

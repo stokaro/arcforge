@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
 // Run it only on a disposable hosted runner: it drives the real desktop.
 
 import AppKit
@@ -1979,6 +1979,120 @@ func checkWorkspaceDocuments() throws {
 }
 
 // G03–G07, G15 and H01. Use two revisions of the same disposable file.
+func textFromFocus() -> String? { focused().flatMap { text($0, "AXValue") } }
+
+func replaceField(_ value: String) throws {
+    try require(focusIsTextField(), "No focused text field before typing \(value)")
+    try key(Key.right, .maskCommand, name: "Command-Right")
+    try key(Key.left, [.maskCommand, .maskShift], name: "Command-Shift-Left")
+    try type(value, name: value)
+    _ = try awaitState("The field did not show \(value)") {
+        textFromFocus() == value ? true : nil
+    }
+}
+
+func checkWorkspaceNested() throws {
+    let outer = fixtures.appendingPathComponent("Delivery.zip")
+    let projects = fixtures.appendingPathComponent("Projects")
+    let name = "Field notes.zip", sent = "README.txt", edited = "Revised.txt"
+    let copy = projects.appendingPathComponent(name)
+    let original = try Data(contentsOf: outer)
+    var expected = try zipEntries(fixtures.appendingPathComponent(name))
+    guard let contents = expected.removeValue(forKey: sent) else { throw Failure("No README in the child") }
+    expected[edited] = contents
+    try require(!FileManager.default.fileExists(atPath: copy.path), "The child copy already exists")
+    try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz keyboard and AppKit accessibility actions"
+    report["appearance"] = "light"
+    report["fixture"] = outer.lastPathComponent
+    try start(outer, showing: [name])
+    guard let window = archiveWindow() else { throw Failure("Missing parent document") }
+
+    try step("G12 enter the selected ZIP, edit its README and cancel Save As") {
+        if !isSelected(name) { try key(Key.down, name: "Down") }
+        try require(isSelected(name), "Field notes.zip was not selected")
+        try key(Key.down, .maskCommand, name: "Command-Down")
+        _ = try awaitState("The child did not open in the parent window") {
+            active(window) && shown(sent) && shown("Documents") && !shown(name) ? true : nil
+        }
+        for _ in 0..<8 where !isSelected(sent) { try key(Key.down, name: "Down") }
+        try require(isSelected(sent), "The child README was not selected")
+        try key(Key.returnKey, name: "Return (rename README)")
+        _ = try awaitState("The nested document did not offer to rename README") {
+            focusIsTextField() && textFromFocus()?.hasPrefix("README") == true ? true : nil
+        }
+        try type("Revised", name: "Revised")
+        try require(textFromFocus() == edited, "Rename lost the extension")
+        try key(Key.returnKey, name: "Return (stage rename)")
+        _ = try awaitState("The nested rename did not apply") { shown(edited) && !shown(sent) ? true : nil }
+        try key(Key.s, [.maskCommand, .maskShift], name: "Shift-Command-S")
+        let panel = try awaitState("Save As did not ask for a new child copy") { sheet(withButton: ["Save"]) }
+        try pressFormButton("Cancel", on: panel)
+        _ = try awaitState("Cancel did not leave the child and its edit available") {
+            active(window) && sheets().isEmpty && shown(edited) && !shown(sent) ? true : nil
+        }
+        try require(try Data(contentsOf: outer) == original, "Cancel overwrote Delivery.zip")
+        try require(!FileManager.default.fileExists(atPath: copy.path), "Cancel published a child")
+        capture("G12-cancel")
+        return ["staged": edited, "parent_unchanged": true, "canceled": true]
+    }
+
+    try step("G12 save a verified child and return to the exact parent row") {
+        try key(Key.s, .maskCommand, name: "Command-S (child)")
+        let panel = try awaitState("Save did not ask for a new child copy") { sheet(withButton: ["Save"]) }
+        pause(0.5)
+        func inProjects() -> Bool {
+            descendants(panel).contains { node in
+                text(node, "AXRole") == "AXPopUpButton" &&
+                    [label(node), text(node, "AXValue")].contains(projects.lastPathComponent)
+            }
+        }
+        if !inProjects() {
+            _ = try goTo(projects.path, name: "Projects", then: "open Projects")
+        }
+        _ = try awaitState("The Save panel did not navigate to Projects") { inProjects() ? true : nil }
+        try replaceField(name)
+        capture("G12", frame: display)
+        try key(Key.returnKey, name: "Return (Save child)")
+        _ = try awaitState("The parent did not regain the selected child row") {
+            active(window) && sheets().isEmpty && isSelected(name) && !shown(edited)
+                && FileManager.default.fileExists(atPath: copy.path) ? true : nil
+        }
+        let written = try zipEntries(copy)
+        try require(written == expected && written.count == 89, "The child copy differs from the intended archive")
+        try require(try Data(contentsOf: outer) == original, "The first Save wrote through to the parent")
+        capture("G13")
+        return ["child_entries": written.count, "selected": name, "parent_unchanged": true]
+    }
+
+    try step("G13 undo, redo and separately publish the verified replacement") {
+        let saved = try Data(contentsOf: copy)
+        func canSave() -> Bool {
+            descendants(window).contains { label($0) == "Save" && ["1", "true"].contains(text($0, "AXEnabled") ?? "") }
+        }
+        _ = try awaitState("The parent has no pending replacement") { canSave() ? true : nil }
+        try key(6, .maskCommand, name: "Command-Z")
+        _ = try awaitState("Undo did not remove the replacement") { !canSave() && shown(name) ? true : nil }
+        try require(try Data(contentsOf: copy) == saved, "Undo removed or changed the child copy")
+        try require(try Data(contentsOf: outer) == original, "Undo published the parent")
+        capture("G13-undo")
+        try key(6, [.maskCommand, .maskShift], name: "Shift-Command-Z")
+        _ = try awaitState("Redo did not restore the pending replacement") { canSave() && shown(name) ? true : nil }
+        try key(Key.s, .maskCommand, name: "Command-S (parent)")
+        _ = try awaitState("The parent could not publish the replacement") {
+            guard active(window), sheets().isEmpty, !canSave(), let bytes = try? Data(contentsOf: outer),
+                  bytes != original else { return nil as Bool? }
+            return true
+        }
+        try require(try Data(contentsOf: copy) == saved, "Publishing the parent consumed the child copy")
+        let members = try zipEntries(outer)
+        try require(members.keys.sorted() == [name], "The parent contains unrelated changes")
+        capture("G13-saved")
+        return ["undo_kept_copy": true, "published": members.keys.sorted(), "copy_unchanged": true]
+    }
+}
+
 // A changed archive cannot serve as the source for publishing an edit.
 func checkWorkspaceSave() throws {
     let source = try startFieldNotes(range: false)
@@ -1987,16 +2101,6 @@ func checkWorkspaceSave() throws {
     let current = fixtures.appendingPathComponent("Newer.zip")
     let revised = fixtures.appendingPathComponent("Revised.zip")
     let previous = Data("previous file".utf8)
-    func replaceField(_ value: String) throws {
-        try require(focusIsTextField(), "No focused text field before typing \(value)")
-        try key(Key.right, .maskCommand, name: "Command-Right")
-        try key(Key.left, [.maskCommand, .maskShift], name: "Command-Shift-Left")
-        try type(value, name: value)
-        _ = try awaitState("The field did not show \(value)") {
-            textFromFocus() == value ? true : nil
-        }
-    }
-    func textFromFocus() -> String? { focused().flatMap { text($0, "AXValue") } }
 
     func checkInspector(_ name: String, changed: Bool = false) throws {
         _ = try awaitState("The Inspector and the selected row disagree for \(name)") {
@@ -2643,9 +2747,11 @@ func checkWorkspace(_ appearance: String) throws {
 
 if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening",
-    "--workspace-transfer"].contains(auditTool) {
+    "--workspace-transfer", "--workspace-nested"].contains(auditTool) {
     do {
-        if auditTool == "--workspace-transfer" {
+        if auditTool == "--workspace-nested" {
+            try checkWorkspaceNested()
+        } else if auditTool == "--workspace-transfer" {
             try checkWorkspaceTransfer()
         } else if auditTool == "--workspace-opening" {
             try checkWorkspaceOpening()
