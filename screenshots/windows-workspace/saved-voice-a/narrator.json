@@ -1,0 +1,46 @@
+{
+  "status": "failed",
+  "stage": "speech at conflicts-partial",
+  "product": {
+    "application_sha256": "488ed732144d68e8f24f41ba36371f6f7373181e9925222ead6adf87db7ed323",
+    "driver_commit": "6a17d6583bc91fdf96475fc3d2b15cfed890b629",
+    "product_commit": "6a17d6583bc91fdf96475fc3d2b15cfed890b629"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.10251",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261213.244.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "expected": {
+    "title": "Narrator reading",
+    "row": "Workspace speech proof.txt"
+  },
+  "contrast": true,
+  "narrator_version": "10.0.26100.10075 (WinBuild.160101.0800)",
+  "narrator_windows": [],
+  "speech": {
+    "dark-complete": {
+      "recap_window": "Speech recap",
+      "text": [
+        "\rStarting Narrator\rDesktop 1, pane, \rNarrator updates window, Next, button, \rpage 1 of 5\rRead and understand math equations with Narrator\rNarrator can now read math equations in supported apps, including Word, PowerPoint and on web pages in Microsoft Edge and Chrome. Instead of reading every symbol individually, Narrator describes equations in a natural way that makes them easier to understand. For example, when you reach a fraction, Narrator reads the numerator and denominator so you can understand the relationship between them. To explore an equation in more detail, press Narrator key+Alt+N to turn on math navigation. Use the arrow keys to move through different parts of the equation, such as fractions, exponents, and roots. This lets you explore the equation one part at a time. Press Escape to exit math navigation. You can select your preferred language for math reading in Math reading settings. To learn more about using Narrator to read and explore math equations, refer the Narrator guide.\rField notes.zip - ArcForge region, Archive contents, tree, \rf\rSearch archive, edit, \r.\rp\rn\rg\r17 visible rows · 12 archive entries · Search active, \r.png\r5 visible rows · 12 archive entries · Search active, \rClear search, button, \rFiles check box checked, Files (Ctrl+B), \rOpen, button, Open archive (Ctrl+O), \rAdd files, button, Add files (Ctrl+D), \rExtract results, button, Review the destination and output before extracting, \rExtract options, button, Extraction scope and presets, has popup, \rTest, button, Test archive (Ctrl+T), \rView, button, \rInspector check box checked, \rMore commands, button, \rSearch Files, edit, \rnew line\rRefresh folder, button, \rPin Folder to Sidebar, button, \rFiles tree, Downloads, 3 of 3 level 1, expanded, selected, \rRecent archives…, button, \rResize panel, separator, \rInspector tab, Preview tab item, 1 of 3, selected, \rInfo tab item, 2 of 3, \rHex tab item, 3 of 3, \rComment, edit, No comment, \rnew line\rArchive metadata, button, collapsed, \rResize panel, separator, \rField notes.zip, button, \rArchive contents, tree, \rReading and checking preview…, \rIllustrations, 1 of 5 level 1, expanded, selected, \rAlpine lake.png, 2 of 5 level 2, selected, \rPreviewed 2667590 bytes · Data verified, \rBlue hour.png, 3 of 5 level 2, selected, \rFirst light.png, 4 of 5 level 2, selected, \rFirst light.png, 4 of 5 level 2, selected, \rSearch archive, edit, .png, \rnew line\rClear search, button, \rFiles check box checked, Files (Ctrl+B), \rOpen, button, Open archive (Ctrl+O), \rAdd files, button, Add files (Ctrl+D), \rExtract 3 files, button, Review the destination and output before extracting, \rSpace\rExtract options, button, Extraction scope and presets, has popup, \rTest, button, Test archive (Ctrl+T), \rView, button, \rInspector check box checked, \rMore commands, button, \rSearch Files, edit, \rnew line\rRefresh folder, button, \rPin Folder to Sidebar, button, \rFiles tree, Downloads, 3 of 3 level 1, expanded, selected, \rResize panel, separator, \rBrowse…, button, \rCopy path, button, \rCreate a subfolder check box unchecked, \rKeep folder structure check box checked, \rMore options, button, \rSpace\rFewer options, button, \rFewer options, button, \rField notes.zip - ArcForge region, \rField notes.zip - ArcForge region, Search archive, edit, .png, \rnew line\rClear search, button, \rFiles check box checked, Files (Ctrl+B), \rOpen, button, Open archive (Ctrl+O), \rAdd files, button, Add files (Ctrl+D), \rExtract 3 files, button, Review the destination and output before extracting, \rSpace\rExtract options, button, Extraction scope and presets, has popup, \rTest, button, Test archive (Ctrl+T), \rView, button, \rInspector check box checked, \rMore commands, button, \rSearch Files, edit, \rnew line\rRefresh folder, button, \rPin Folder to Sidebar, button, \rFiles tree, Downloads, 3 of 3 level 1, expanded, selected, \rResize panel, separator, \rBrowse…, button, \rCopy path, button, \rCreate a subfolder check box unchecked, \rKeep folder structure check box checked, \rMore options, button, \rExtract, button, \rSpace\rArcForge dialog, Done, button, \rExtraction complete, text, read-only, \rExtracted 3 files · 7.6 MiB · Source archive unchanged, \rArcForge dialog, \rArcForge dialog, Done, button, \rExtraction complete, text, read-only, \rcap D\rDone, button, ",
+        "Vertical"
+      ],
+      "attempts": 1
+    }
+  },
+  "reason": "Timed out waiting for Skip at the end of the bulk choices.",
+  "line": 1015,
+  "narrator_processes": [
+    3196
+  ],
+  "dismissed_narrator_windows": [
+    "NarratorSpeechRecapDialog | Speech recap"
+  ]
+}
