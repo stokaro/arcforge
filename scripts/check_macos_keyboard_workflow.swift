@@ -4514,8 +4514,11 @@ func checkWorkspaceBatch() throws {
         for group in groups {
             let name = group[0]
             let form = try awaitState("New Archive did not offer Add Files") { panel(["Add Files…"]) }
-            try pressFormButton("Add Files…", on: form)
-            _ = try awaitState("Missing the system file panel") { panel(["Choose", "Open"]) }
+            try require(panel(["Choose", "Open"]) == nil, "A picker was already open before Add Files")
+            try pressFormButton("Add Files…", on: form) {
+                guard let picker = panel(["Choose", "Open"]) else { return false }
+                return buttons(picker).contains("Cancel")
+            }
             pause(0.4)
             let path = try goTo(input(name).path, name: name, then: "select \(name)")
             try require(path["path_shown"] as? Bool == true && path["field_closed"] as? Bool == true,
