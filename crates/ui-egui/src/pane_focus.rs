@@ -66,9 +66,10 @@ fn widget(context: &Context, id: Id) -> Option<WidgetRect> {
 
 impl ArchiveWorkspace {
     pub(super) fn can_cycle_panes(&self) -> bool {
-        ((self.show_sidebar && !self.files_collapsed)
-            || self.show_inspector
-            || self.inline_extraction())
+        self.inspector_return.is_none()
+            && ((self.show_sidebar && !self.files_collapsed)
+                || self.show_inspector
+                || self.inline_extraction())
             && self.workspace_idle()
             && self.files_search_available()
             && self.inline_rename.is_none()
@@ -76,6 +77,9 @@ impl ArchiveWorkspace {
     }
 
     fn pane_visible(&self, pane: Pane) -> bool {
+        if self.inspector_return.is_some() {
+            return pane == Pane::Inspector;
+        }
         match pane {
             Pane::Files => self.show_sidebar && !self.files_collapsed,
             Pane::Archive => true,
@@ -167,7 +171,9 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn archive_receives_navigation(&self, context: &Context) -> bool {
-        self.focused_pane(context) == Pane::Archive && !self.menu_heading_focused(context)
+        self.inspector_return.is_none()
+            && self.focused_pane(context) == Pane::Archive
+            && !self.menu_heading_focused(context)
     }
 
     /// Whether the keyboard is on the drawn menu bar, where the arrow keys

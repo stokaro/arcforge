@@ -1505,6 +1505,8 @@ pub struct ArchiveWorkspace {
     native_picker: Option<PendingNativePicker>,
     native_picker_presenter: Option<FilePickerPresenter>,
     show_inspector: bool,
+    /// Keyboard destination after leaving the narrow Windows Inspector.
+    inspector_return: Option<egui::Id>,
     generation: u64,
     request: u64,
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
@@ -1957,6 +1959,7 @@ impl ArchiveWorkspace {
             native_picker: None,
             native_picker_presenter: None,
             show_inspector: true,
+            inspector_return: None,
             generation: 0,
             request: 0,
             #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
@@ -3048,6 +3051,16 @@ impl ArchiveWorkspace {
         if under_dialog {
             return;
         }
+        if self.inspector_return.is_some()
+            && matches!(
+                command,
+                WorkspaceCommand::FocusSearch
+                    | WorkspaceCommand::FocusFilesSearch
+                    | WorkspaceCommand::ToggleFavorites
+            )
+        {
+            self.back_from_inspector(context);
+        }
         if matches!(
             command,
             WorkspaceCommand::FocusPreviousPane | WorkspaceCommand::FocusNextPane
@@ -3243,7 +3256,7 @@ impl ArchiveWorkspace {
                 }
             }
             WorkspaceCommand::PreviewSelected if self.toolbar_state().can_preview => {
-                self.show_inspector = true;
+                self.open_inspector(context);
                 if self.uses_inspector_tabs() {
                     self.inspector_tab = 0;
                 }
@@ -3373,13 +3386,21 @@ impl ArchiveWorkspace {
                     self.show_sidebar = !self.show_sidebar;
                 }
             }
-            WorkspaceCommand::ToggleInspector => self.show_inspector = !self.show_inspector,
+            WorkspaceCommand::ToggleInspector => {
+                if self.inspector_return.is_some() {
+                    self.back_from_inspector(context);
+                } else if self.show_inspector {
+                    self.show_inspector = false;
+                } else {
+                    self.open_inspector(context);
+                }
+            }
             WorkspaceCommand::ToggleDesktopToolbar => {
                 self.change_toolbar_shown(!self.show_desktop_toolbar, context);
             }
             WorkspaceCommand::SelectInspectorTab(tab) => {
                 self.inspector_tab = tab.min(2);
-                self.show_inspector = true;
+                self.open_inspector(context);
             }
             WorkspaceCommand::ToggleHiddenFiles => {
                 self.change_hidden_files_shown(!self.show_hidden_files, context);
@@ -4445,6 +4466,8 @@ impl ArchiveWorkspace {
                 }
             } else if self.show_open_path {
                 self.show_open_path = false;
+            } else if self.inspector_return.is_some() {
+                self.back_from_inspector(ui.ctx());
             } else if self.current.is_some() {
                 self.cancel();
             } else if self.cancel_test_job() || self.cancel_conversion_job() {
@@ -4523,7 +4546,17 @@ impl ArchiveWorkspace {
         if self.windows_workspace {
             self.pending_changes_bar(ui);
         }
-        if self.inline_extraction() && workspace_width < 600.0 {
+        if self.inspector_return.is_some()
+            && (!self.can_expand_inspector(ui.ctx()) || !self.show_inspector)
+        {
+            self.inspector_return = None;
+        }
+        if self.inspector_return.is_some()
+            && let Some(document) = self.document.clone()
+        {
+            self.expanded_inspector(ui, &document);
+            self.show_drawn_menu(ui.ctx());
+        } else if self.inline_extraction() && workspace_width < 600.0 {
             egui::CentralPanel::default().show(ui, |ui| {
                 self.register_workspace_pane(ui, pane_focus::Pane::Inspector);
                 self.show_extraction_pane(ui);
@@ -5763,6 +5796,7 @@ impl ArchiveWorkspace {
     /// The current document is going away: a new number for the next one,
     /// and its decrypted copies are released.
     fn end_document(&mut self) {
+        self.inspector_return = None;
         self.kept_level = arcforge_core::Level::Free;
         // An entry of the document that was opening goes with it.
         self.nested_opening = None;
@@ -12373,6 +12407,75 @@ impl ArchiveWorkspace {
         self.keyboard_context_menu(ui.ctx(), focused_column_header);
     }
 
+    // Keep the list available as the window shrinks. Only a deliberate
+    // Inspector action takes over the document area at the narrowest widths.
+    fn can_expand_inspector(&self, context: &egui::Context) -> bool {
+        self.windows_workspace
+            && context.content_rect().width() < 600.0
+            && self.document.is_some()
+            && !self.inline_extraction()
+            && !self.inline_filename_review()
+            && self.inline_rename.is_none()
+    }
+
+    fn open_inspector(&mut self, context: &egui::Context) {
+        self.show_inspector = true;
+        if self.inspector_return.is_none() && self.can_expand_inspector(context) {
+            let from = context
+                .memory(|memory| memory.focused())
+                .unwrap_or_else(|| pane_focus::Pane::Archive.id());
+            self.inspector_return = Some(from);
+            self.pane_focus_requested = Some(pane_focus::Pane::Inspector);
+            self.last_workspace_pane = Some(pane_focus::Pane::Inspector);
+            context.request_repaint();
+        }
+    }
+
+    fn back_from_inspector(&mut self, context: &egui::Context) {
+        if let Some(from) = self.inspector_return.take() {
+            self.pane_focus_requested = None;
+            self.last_workspace_pane = Some(pane_focus::Pane::Archive);
+            context.memory_mut(|memory| memory.request_focus(from));
+            context.request_discard("return to the archive list");
+        }
+    }
+
+    fn expanded_inspector(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
+        self.list_rect = None;
+        self.native_favorites_width = 0.0;
+        self.native_inspector_width = ui.available_width();
+        #[cfg(feature = "native-capture")]
+        {
+            self.capture_pane_fractions = Some([0., 1.]);
+            self.capture_pane_widths = [0., 0., self.native_inspector_width];
+            self.capture_rows.clear();
+        }
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(inspector_color(ui)))
+            .show(ui, |ui| {
+                self.register_workspace_pane(ui, pane_focus::Pane::Inspector);
+                egui::Frame::NONE
+                    .inner_margin(egui::Margin::symmetric(8, 6))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            if ui.button("Back").clicked() {
+                                self.back_from_inspector(ui.ctx());
+                            }
+                            if let Some(entry) = self.selected.and_then(|id| document.entry(id)) {
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(&entry.name.display).strong(),
+                                    )
+                                    .truncate(),
+                                )
+                                .on_hover_text(&entry.name.display);
+                            }
+                        });
+                    });
+                self.tabbed_inspector(ui, document);
+            });
+    }
+
     fn uses_inspector_tabs(&self) -> bool {
         cfg!(any(windows, target_os = "linux", target_os = "freebsd"))
             || self.uses_native_inspector_tabs()
@@ -12605,7 +12708,7 @@ impl ArchiveWorkspace {
                             ui.spacing_mut().button_padding.x = 3.0;
                             ui.spacing_mut().interact_size.x = 0.0;
                         }
-                        tab_strip::tab_strip(
+                        if tab_strip::tab_strip(
                             ui,
                             "Inspector",
                             &mut self.inspector_tab,
@@ -12621,8 +12724,20 @@ impl ArchiveWorkspace {
                                 (1, "Info"),
                                 (2, "Hex"),
                             ],
-                        );
+                        ) && self.can_expand_inspector(ui.ctx())
+                        {
+                            self.open_inspector(ui.ctx());
+                        }
                     });
+                    if self.inspector_return.is_none()
+                        && self.can_expand_inspector(ui.ctx())
+                        && ui
+                            .button("Expand")
+                            .on_hover_text("Expand Inspector")
+                            .clicked()
+                    {
+                        self.open_inspector(ui.ctx());
+                    }
                 });
             horizontal_hairline(ui);
         }

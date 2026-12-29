@@ -47,6 +47,7 @@ function Inspect-Zoom {
         if ($list) { $report.widths += $list.Current.BoundingRectangle.Width }
     }
     Start-Sleep -Milliseconds 600
+    $report.position_before = (Find-Row $window $record).Current.BoundingRectangle.Top
     Shot 'zoom-narrow'
     $report.stage = 'open Inspector on a small window'
     Press 'Alt+V'
@@ -69,10 +70,16 @@ function Inspect-Zoom {
     Shot 'zoom-preview'
     Click-Control $window 'Back'
     $null = Wait-For 'same selection and filter' {
-        (Test-Selected $window $record) -and (Find-NamesContaining $window '4 matches')
+        $search = Find-Typed $window 'Search archive' ([System.Windows.Automation.ControlType]::Edit)
+        (Test-Selected $window $record) -and $search -and (Get-ElementValue $search) -eq '.png' -and
+            (Find-Row $window 'Pine valley.png') -and (Find-Named $window 'Collapse Illustrations')
     }
+    $report.position_after = (Find-Row $window $record).Current.BoundingRectangle.Top
+    $report.focus_after = Describe-Element (Get-Focused $app.Id)
+    if ($report.position_before -ne $report.position_after) { throw 'The position changed.' }
     Shot 'zoom-back'
     Press 'Ctrl+0'
+    Start-Sleep -Milliseconds 800
     $null = Wait-For 'original split' {
         (Test-Selected $window $record) -and (Find-Named $window 'Hex') -and (Find-Named $window 'Preview')
     }
