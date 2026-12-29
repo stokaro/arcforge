@@ -20,6 +20,11 @@ on:
         type: boolean
         default: false
 
+      native_scenes:
+        description: Run the Windows native GUI gallery including compact, zoomed and restored layouts
+        type: boolean
+        default: false
+
       windows11_only:
         description: Run native ARM64 and emulated x64 applications on Windows 11 ARM64
         type: boolean
@@ -49,7 +54,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install FreeRDP
-        if: ${{ !inputs.live_workspace && !inputs.accessibility }}
+        if: ${{ !inputs.live_workspace && !inputs.accessibility && !inputs.native_scenes }}
         run: |
           C:\msys64\usr\bin\bash.exe -lc 'pacman -Sy --noconfirm >/dev/null && pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-freerdp | tail -5 && pacman -Q mingw-w64-ucrt-x86_64-freerdp'
           "RDP_CLIENT=$((Get-Item C:\msys64\ucrt64\bin\wfreerdp.exe).FullName)" >> $env:GITHUB_ENV
@@ -62,8 +67,13 @@ jobs:
         run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
       - name: Prepare the pinned software OpenGL driver
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Capture the native Windows gallery
+        if: inputs.native_scenes
+        env:
+          ARCFORGE_CAPTURE_NOTEPAD: "1"
+        run: ./scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/evidence/gallery"
       - name: Compare the list text at 200%
-        if: ${{ !inputs.live_workspace && !inputs.accessibility }}
+        if: ${{ !inputs.live_workspace && !inputs.accessibility && !inputs.native_scenes }}
         run: |
           # A row tooltip can cast its shadow on the next row's first letter.
           # Park the pointer away from the table in the measured session.
@@ -114,7 +124,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
-          name: ${{ inputs.accessibility && 'windows-workspace-accessibility' || inputs.live_workspace && 'windows-live-workspace-scale' || 'windows-192-dpi' }}
+          name: ${{ inputs.native_scenes && 'windows-native-gallery' || inputs.accessibility && 'windows-workspace-accessibility' || inputs.live_workspace && 'windows-live-workspace-scale' || 'windows-192-dpi' }}
           path: ${{ runner.temp }}/evidence
           retention-days: 14
 

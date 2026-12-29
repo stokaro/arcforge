@@ -1748,8 +1748,11 @@ impl ArchiveWorkspace {
         let visible = |open| if open { 1.0 } else { 0.0 };
         self.capture_pane_fractions
             == Some([
-                visible(self.show_sidebar),
-                visible(self.show_inspector && !self.inline_filename_review()),
+                visible(self.show_sidebar && !self.files_collapsed),
+                visible(
+                    self.inline_extraction()
+                        || (self.show_inspector && !self.inline_filename_review()),
+                ),
             ])
     }
 

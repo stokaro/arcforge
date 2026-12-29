@@ -5,6 +5,33 @@ use std::time::{Duration, Instant};
 
 use super::*;
 
+#[cfg(feature = "native-capture")]
+#[test]
+fn windows_zoomed_workspace_settles_with_files_folded_then_restores_it() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace {
+        windows_workspace: true,
+        show_sidebar: true,
+        show_inspector: true,
+        ..Default::default()
+    };
+    for (frame, width) in [900., 450., 900.].into_iter().enumerate() {
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            egui::vec2(width, 320.),
+            frame as u32,
+            vec![],
+        );
+        assert!(workspace.capture_panes_settled(), "at {width} points");
+        let [files, archive, inspector] = workspace.capture_pane_widths();
+        assert_eq!(files == 0., width == 450.);
+        assert!(archive >= 279. && inspector > 0.);
+        assert!(workspace.show_sidebar);
+    }
+}
+
 static NEXT_FOLDER: AtomicU64 = AtomicU64::new(0);
 
 struct Folder(PathBuf);
