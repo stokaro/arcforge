@@ -12,6 +12,22 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
         input_sha256 = $hash
         frames = [ordered]@{}
     }
+    # The x64 build can run under Windows 11's emulation on an ARM host.
+    # Record both identities. Confirm the compiled image matches the target.
+    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Application))
+    try {
+        $reader.BaseStream.Position = 0x3c
+        $reader.BaseStream.Position = $reader.ReadUInt32()
+        if ($reader.ReadUInt32() -ne 0x4550) { throw 'Expected a Windows executable.' }
+        $machine = $reader.ReadUInt16()
+        $target = switch ($machine) {
+            0x8664 { 'x86_64-pc-windows-msvc' }
+            0xaa64 { 'aarch64-pc-windows-msvc' }
+            default { throw "Unexpected Windows image machine $machine." }
+        }
+        if ($target -ne $env:TARGET) { throw "Built $target for $env:TARGET." }
+        $manifest.product.target = $target
+    } finally { $reader.Dispose() }
     function Save-Scene([string]$Scene) {
         $origin = [ArcForgeDesktop]::Origin($window)
         [ArcForgeDesktop]::MovePointer($origin[0] + 450, $origin[1] + 18)

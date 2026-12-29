@@ -20,6 +20,11 @@ on:
         type: boolean
         default: false
 
+      windows11_only:
+        description: Run native ARM64 and emulated x64 applications on Windows 11 ARM64
+        type: boolean
+        default: false
+
       large_only:
         description: Limit the replay to the 100,000-entry comparison
         type: boolean
@@ -30,7 +35,7 @@ permissions:
 
 jobs:
   compare:
-    if: ${{ !inputs.large_only }}
+    if: ${{ !inputs.large_only && !inputs.windows11_only }}
     runs-on: windows-2025
     timeout-minutes: 60
     defaults:
@@ -114,12 +119,16 @@ jobs:
           retention-days: 14
 
   field-notes-arm:
-    if: ${{ !inputs.large_only && inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility }}
-    name: Field notes on Windows 11 ARM64
+    if: inputs.windows11_only || (!inputs.large_only && inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility)
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(inputs.windows11_only && '["aarch64-pc-windows-msvc","x86_64-pc-windows-msvc"]' || '["aarch64-pc-windows-msvc"]') }}
+    name: Field notes on Windows 11 ARM64 (${{ matrix.target }})
     runs-on: windows-11-arm
     timeout-minutes: 45
     env:
-      TARGET: aarch64-pc-windows-msvc
+      TARGET: ${{ matrix.target }}
       ARCFORGE_PRODUCT_COMMIT: ${{ github.sha }}
       CARGO_PROFILE_DEV_DEBUG: 0
     defaults:
@@ -140,7 +149,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
-          name: windows-11-arm-field-notes
+          name: windows-11-arm-field-notes-${{ matrix.target }}
           path: ${{ runner.temp }}/field-notes
           retention-days: 14
       - name: Exercise Windows command routing and layout
@@ -148,7 +157,7 @@ jobs:
         run: cargo test --locked --target $env:TARGET -p arcforge-ui-egui --all-features --lib
 
   large-archive:
-    if: inputs.large_only || (inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility)
+    if: ${{ !inputs.windows11_only && (inputs.large_only || (inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility)) }}
     name: Compare 100,000 rows with the default branch
     runs-on: windows-2025
     timeout-minutes: 45
