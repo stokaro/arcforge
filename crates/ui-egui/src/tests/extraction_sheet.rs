@@ -1646,12 +1646,22 @@ fn background_extraction_password(fixture: &Fixture, expected: impl FnOnce(&str)
 
 #[test]
 fn a_late_conflict_waits_for_the_background_extraction_in_activity() {
+    finish_background_conflict(false);
+}
+
+#[test]
+fn windows_stop_after_a_background_write_keeps_the_completed_result_and_new_document() {
+    finish_background_conflict(true);
+}
+
+fn finish_background_conflict(stop_after_write: bool) {
     use crate::forms::FormWindow;
     use arcforge_core::jobs::JobState;
     use arcforge_form::{Control, FormEvent};
 
     let context = egui::Context::default();
     let (_fixture, out, mut workspace, tasks, id) = late_background_conflict(&context);
+    workspace.windows_workspace = stop_after_write;
     workspace.poll();
 
     assert_eq!(fs::read(out.join("Project/a.txt")).unwrap(), b"old");
@@ -1769,9 +1779,20 @@ fn a_late_conflict_waits_for_the_background_extraction_in_activity() {
     assert_eq!(tasks.job(resumed.ticket), id);
     assert!(!workspace.extraction.open);
     tasks.run(&resumed, &context);
+    if stop_after_write {
+        // The worker has published the files, but the UI has yet to
+        // consume its terminal report. This is the last possible Stop.
+        workspace.stop_operation(id);
+    }
     workspace.poll();
 
     assert!(workspace.operations.is_idle());
+    let entries = workspace.activity.entries();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        entries[0].1.outcome,
+        arcforge_core::activity::ActivityOutcome::Completed
+    );
     assert_eq!(
         workspace.document.as_ref().unwrap().snapshot.path(),
         other.path
