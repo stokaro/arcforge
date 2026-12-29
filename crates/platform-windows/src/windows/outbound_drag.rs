@@ -170,6 +170,7 @@ pub enum DropCompletion {
 }
 
 struct Job {
+    verify: Box<dyn FnOnce() -> Result<(), String> + Send>,
     prepare: Prepare,
     describe: Describe,
     open: Prepare,
@@ -256,9 +257,10 @@ impl ArchiveDrag {
     /// `prepare` writes what Explorer copies; `open` what another app gets.
     pub fn queue(
         &self,
-        (prepare, describe): (
+        (prepare, describe, verify): (
             impl FnOnce() -> Result<PreparedDrop, String> + Send + 'static,
             impl FnOnce() -> Result<Vec<VirtualFile>, String> + Send + 'static,
+            impl FnOnce() -> Result<(), String> + Send + 'static,
         ),
         open: impl FnOnce() -> Result<PreparedDrop, String> + Send + 'static,
         (cancel, stopped): (impl Fn() + 'static, impl Fn() -> bool + 'static),
@@ -270,6 +272,7 @@ impl ArchiveDrag {
             return false;
         }
         self.state.pending.replace(Some(Job {
+            verify: Box::new(verify),
             prepare: Box::new(prepare),
             describe: Box::new(describe),
             open: Box::new(open),
@@ -416,6 +419,7 @@ enum Receiver {
 // apartment proxy instead of advertising the free-threaded marshaler.
 #[implement(IDropSource, Agile = false)]
 struct Source {
+    verify: Cell<Option<Box<dyn FnOnce() -> bool>>>,
     released: Rc<Cell<Option<Receiver>>>,
     /// The window under the pointer takes a copy, as its last feedback said.
     accepted: Cell<bool>,
@@ -423,11 +427,32 @@ struct Source {
 }
 
 impl Source {
-    fn new(released: Rc<Cell<Option<Receiver>>>, owner: HWND) -> Self {
+    fn new(
+        released: Rc<Cell<Option<Receiver>>>,
+        owner: HWND,
+        verify: impl FnOnce() -> bool + 'static,
+    ) -> Self {
         Self {
+            verify: Cell::new(Some(Box::new(verify))),
             released,
             accepted: Cell::new(false),
             owner,
+        }
+    }
+
+    // Explorer can start an async operation and never call back after a
+    // failed read. Reject a stale source before giving the target Drop.
+    // While verification pumps messages the offer is still held.
+    fn release(&self, receiver: Receiver) -> HRESULT {
+        if let Some(verify) = self.verify.take()
+            && verify()
+        {
+            self.released.set(Some(receiver));
+        }
+        if self.released.get() == Some(receiver) {
+            DRAGDROP_S_DROP
+        } else {
+            DRAGDROP_S_CANCEL
         }
     }
 
@@ -444,11 +469,9 @@ impl IDropSource_Impl for Source_Impl {
         } else if primary_down() {
             S_OK
         } else if over_explorer() {
-            self.released.set(Some(Receiver::Explorer));
-            DRAGDROP_S_DROP
+            self.release(Receiver::Explorer)
         } else if self.accepted.get() && !self.over_owner() {
-            self.released.set(Some(Receiver::App));
-            DRAGDROP_S_DROP
+            self.release(Receiver::App)
         } else {
             DRAGDROP_S_CANCEL
         }
@@ -980,6 +1003,7 @@ impl Transfer {
 
 fn perform_drag(owner: HWND, job: Job) -> Option<Transfer> {
     let Job {
+        verify,
         prepare,
         describe,
         open,
@@ -1058,7 +1082,23 @@ fn perform_drag(owner: HWND, job: Job) -> Option<Transfer> {
         done(DropCompletion::Failed(error.to_string()));
         return None;
     }
-    let source: IDropSource = Source::new(released, owner).into();
+    let failure = Rc::new(Cell::new(None));
+    let check_release = {
+        let failure = failure.clone();
+        let cancel = cancel.clone();
+        let wants_frame = wants_frame.clone();
+        let stopped = stopped.clone();
+        move || {
+            if let Err(message) = run_worker(owner, verify, &*cancel, &*wants_frame) {
+                if !stopped() {
+                    failure.set(Some(message));
+                }
+                return false;
+            }
+            !stopped() && !key_down(VK_ESCAPE)
+        }
+    };
+    let source: IDropSource = Source::new(released, owner, check_release).into();
     let mut effect = DROPEFFECT_NONE;
     // SAFETY: The interfaces live through the modal loop, and effect is writable.
     let outcome = unsafe { DoDragDrop(&data, &source, DROPEFFECT_COPY, &raw mut effect) };
@@ -1068,6 +1108,10 @@ fn perform_drag(owner: HWND, job: Job) -> Option<Transfer> {
         effect.0
     );
     drop(source);
+    if let Some(message) = failure.take() {
+        done(DropCompletion::Failed(message));
+        return None;
+    }
     let transfer = Transfer {
         operation,
         prepared,
@@ -1351,9 +1395,18 @@ mod tests {
     }
 
     #[test]
+    fn failed_source_check_prevents_an_explorer_or_app_release() {
+        let released = Rc::new(Cell::new(None));
+        let source = Source::new(released.clone(), null_mut(), || false);
+        assert_eq!(source.release(Receiver::Explorer), DRAGDROP_S_CANCEL);
+        assert_eq!(source.release(Receiver::App), DRAGDROP_S_CANCEL);
+        assert_eq!(released.get(), None);
+    }
+
+    #[test]
     fn drag_interfaces_keep_apartment_thread_affinity() {
         let offer = held_offer();
-        let source: IDropSource = Source::new(Rc::new(Cell::new(None)), null_mut()).into();
+        let source: IDropSource = Source::new(Rc::new(Cell::new(None)), null_mut(), || true).into();
         assert!(offer.cast::<IAgileObject>().is_err());
         assert!(offer.cast::<IMarshal>().is_err());
         assert!(source.cast::<IAgileObject>().is_err());

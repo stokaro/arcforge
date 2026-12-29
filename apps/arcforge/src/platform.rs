@@ -1855,6 +1855,7 @@ impl NativeShell {
             {
                 use arcforge_ui_egui::DropOutcome;
                 let arcforge_ui_egui::WindowsArchiveDragRequest {
+                    verify,
                     describe,
                     stage,
                     open,
@@ -1922,6 +1923,7 @@ impl NativeShell {
                                     .collect()
                             })
                         },
+                        verify,
                     ),
                     // Recorded before the app gets the paths, so that the
                     // copies stay and are watched.
