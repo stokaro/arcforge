@@ -1,6 +1,6 @@
 # Run an existing native GUI check on an isolated hosted Win32 desktop.
 param(
-    [Parameter(Mandatory)][ValidateSet('ZoomInspector', 'RadioParts', 'OpenRecovery', 'PlanRecovery', 'FieldNotes', 'Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'FilesAccess', 'ArchiveMove', 'InternalArchiveEdits', 'ArchiveAvailability', 'RasterFormats', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider', 'WinUI')][string]$Check,
+    [Parameter(Mandatory)][ValidateSet('LockRetry','ProgramReview','TransferReview','ZoomInspector', 'RadioParts', 'OpenRecovery', 'PlanRecovery', 'FieldNotes', 'Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'FilesAccess', 'ArchiveMove', 'InternalArchiveEdits', 'ArchiveAvailability', 'RasterFormats', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider', 'WinUI')][string]$Check,
     [Parameter(Mandatory)][string]$Output,
     [string]$ChildDesktop,
     [string]$RunDirectory
@@ -187,6 +187,15 @@ if ($ChildDesktop) {
         $expectedStatus = 'captured'
         $global:LASTEXITCODE = 0
         switch ($Check) {
+            'LockRetry' {
+                & "$PSScriptRoot/check_windows_lock_recovery.ps1" -Application $application -Output $Output *> $commandLog
+            }
+            'ProgramReview' {
+                & "$PSScriptRoot/check_windows_program_review.ps1" -Application $application -Output $Output *> $commandLog
+            }
+            'TransferReview' {
+                & "$PSScriptRoot/check_windows_transfer_supplement.ps1" -Application $application -Output $Output *> $commandLog
+            }
             'ZoomInspector' {
                 & "$PSScriptRoot/check_windows_zoom_supplement.ps1" -Application $application -Output $Output *> $commandLog
             }

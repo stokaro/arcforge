@@ -95,7 +95,7 @@ function Open-Editor([string]$Name,[string]$Label) {
     Shot "$Label-back"
 }
 $profileDir = [IO.Directory]::CreateDirectory((Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString()))).FullName
-@{ appearance = 'light'; window = @{ width = 1220; height = 922 } } |
+@{ appearance = 'light'; window = @{ width = 996; height = 700 } } |
     ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $profileDir 'settings.json')
 $work = [IO.Directory]::CreateDirectory((Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString('N')))).FullName
 $settings = Join-Path $profileDir 'settings.json'
