@@ -185,19 +185,24 @@ print(json.dumps(expected, ensure_ascii=True))
             ConvertTo-Json | Set-Content -LiteralPath (Join-Path $portable 'settings.json')
         $start = [Diagnostics.ProcessStartInfo]::new($Application)
         $start.UseShellExecute = $false
+        $start.RedirectStandardError = $true
         $start.Environment['ARCFORGE_PORTABLE_HOME'] = $portable
         $start.ArgumentList.Add($archive)
         $process = [Diagnostics.Process]::Start($start)
+        $log = $process.StandardError.ReadToEndAsync()
+        $launch = [Diagnostics.Stopwatch]::StartNew()
         $window = [IntPtr]::Zero
         try {
             $window = Wait-For 'Field notes.zip in the foreground' {
+                if ($process.HasExited) { throw "ArcForge exited on launch with code $($process.ExitCode)." }
                 $w = [ArcForgeDesktop]::Find($process.Id, 'Field notes.zip', $false)
                 if ($w -ne [IntPtr]::Zero) {
                     if ([ArcForgeDesktop]::GetForegroundWindow() -ne $w) {
                         [void][ArcForgeDesktop]::SetForegroundWindow($w)
                     } elseif (Find-Row $w 'Illustrations') { $w }
                 }
-            } 30
+            } 90
+            $manifest["$theme-launch-ms"] = $launch.ElapsedMilliseconds
             [ArcForgeDesktop]::MoveIntoView($window)
             $bounds = [ArcForgeDesktop]::FrameBounds($window)
             if ($bounds[0] -lt 0 -or $bounds[1] -lt 0 -or $bounds[2] -gt $screen[0] -or $bounds[3] -gt $screen[1]) {
@@ -415,6 +420,7 @@ print(json.dumps(expected, ensure_ascii=True))
             throw
         } finally {
             if (-not $process.HasExited) { $process.Kill(); $null = $process.WaitForExit(5000) }
+            if ($log.Wait(5000)) { $log.Result | Set-Content -LiteralPath (Join-Path $Output "$theme-application.log") }
             $process.Dispose()
             $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $Output 'field-notes.json')
         }

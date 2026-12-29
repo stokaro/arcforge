@@ -1,0 +1,101 @@
+{
+  "product": {
+    "application_sha256": "6a18453fd169a063db1e0d2cf95056d45ad0658555e4a349b284460591f1f6de",
+    "driver_commit": "fb933479b494a182d1f32f6f96f054c01871eb48",
+    "product_commit": "fb933479b494a182d1f32f6f96f054c01871eb48"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "68D08CAA9411BE2239D607335C9E9280D0D61277C929A0D8C4078CCED4720C1E",
+  "frames": {
+    "hidden-open": [
+      1002,
+      641
+    ],
+    "hidden-synonym": [
+      1002,
+      641
+    ],
+    "hidden-review": [
+      1002,
+      641
+    ],
+    "custom-open": [
+      1002,
+      641
+    ],
+    "custom-synonym": [
+      1002,
+      641
+    ],
+    "custom-review": [
+      1002,
+      641
+    ],
+    "large-text": [
+      1002,
+      641
+    ],
+    "large-filtered": [
+      1002,
+      641
+    ],
+    "results-text": [
+      1002,
+      641
+    ],
+    "results-empty": [
+      1002,
+      641
+    ],
+    "results-one": [
+      1002,
+      641
+    ],
+    "results-review": [
+      1002,
+      641
+    ],
+    "results-short": [
+      1002,
+      641
+    ],
+    "results-complete": [
+      1002,
+      641
+    ]
+  },
+  "text": {
+    "percent": 175,
+    "restored": true,
+    "large": {
+      "dpi": 96,
+      "row_height": 37.0,
+      "field_height": 36.0,
+      "field_top": 106.0,
+      "command_bottom": 97.0
+    },
+    "results": {
+      "dpi": 96,
+      "row_height": 31.0,
+      "field_height": 24.0,
+      "field_top": 28.0,
+      "command_bottom": 94.0
+    }
+  },
+  "status": "passed",
+  "extracted": {
+    "name": "Guide.txt",
+    "sha256": "934AEFE91046F2482371F36FA1F7057CCF6F51652BA7F6E7D636CAE7BD1FFEB6"
+  }
+}

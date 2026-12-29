@@ -213,3 +213,9 @@ Use Ctrl+F and type missing. [Zero matches](results/results-empty.png) disables 
 | f0e87bc | [4,940 ms](large/candidate-open.png) | [164 ms](large/candidate-down.png) | [236 ms](large/candidate-up.png) | 238.7 MiB | 246.4 MiB |
 
 [End](large/candidate-End.png) selected Note 099999.txt in 377 ms. [Home](large/candidate-Home.png) returned to Note 000000.txt in 348 ms. The candidate peak includes those extra actions. One observation per build, baseline first, including startup, drawing and UI Automation polling. The 6.1 MiB higher peak merits repeat measurement under comparable workloads. An earlier run reused the same executable for both builds and is excluded. The driver now rejects matching binaries.
+
+## System text size at unchanged DPI
+
+[Run 52498871054](https://github.com/stokaro/arcforge/actions/runs/52498871054/job/162415369404) at fb933479b494a182d1f32f6f96f054c01871eb48. Windows Server 2025 x64 24H2 (26100.34034), light, 1920 × 1080 at 96 DPI, 1002 × 641 window, debug application with native capture. Use the live workspace and keyboard only inputs. The [driver](../../scripts/check_windows_workspace_routes.ps1) changes the disposable user's text preference before launch and restores the previous value before relaunching with the same Command catalog.zip.
+
+[175%](text175/large-text.png) · [Typing Guide](text175/large-filtered.png) · [Restored](text175/results-text.png) · [Window bounds, DPI, text settings and hashes](text175/routes.json). UI Automation measured a 36 px search field below the command strip and a 37 px file row, compared with 24 px and 31 px at the original setting. The search worked in both layouts. The Downloads count truncates its folder name in this first observation.
