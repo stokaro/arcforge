@@ -102,7 +102,8 @@ try {
     Shot 'update'
     if ((Get-FileHash -LiteralPath $zip).Hash -cne $report.original) {throw 'Early modification.'}
     $report.stage = 'replace only the test input ZIP'
-    [IO.File]::Move($replacement,$zip,$true)
+    [IO.File]::WriteAllBytes($zip,[IO.File]::ReadAllBytes($replacement))
+    if ((Get-FileHash -LiteralPath $zip).Hash -cne $report.replacement) {throw 'Expected updated test ZIP bytes.'}
     Click-Control $question 'Update'
     $report.stage = 'conflict'
     $warning = Wait-For 'Keep after disk change' {
