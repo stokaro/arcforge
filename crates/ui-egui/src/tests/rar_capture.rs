@@ -1299,8 +1299,10 @@ fn windows_gallery_cancels_both_password_prompts_without_retiring_the_clean_rar(
     )
     .unwrap();
     let context = egui::Context::default();
-    let mut workspace = ArchiveWorkspace::default();
-    workspace.windows_workspace = true;
+    let mut workspace = ArchiveWorkspace {
+        windows_workspace: true,
+        ..Default::default()
+    };
     files_sidebar(&mut workspace, &context);
     workspace.open(source.clone(), &context);
     finish_job(&mut workspace);
