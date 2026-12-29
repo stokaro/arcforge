@@ -752,7 +752,9 @@ the native windows, motion preference and keyboard in both appearances.
 - M14 starts with the archive list active in both appearances. With
   Alpine lake.png selected, the [hosted replay](../../scripts/check_macos_keyboard_workflow.swift)
   turns on Increase Contrast and Reduce Transparency in System Settings.
-  Wait for both effective AppKit values. Check the same path, size,
+  Read both effective AppKit values from fresh helper processes before,
+  during and after the change. Record the long-running observer's readings
+  separately. Check the same path, size,
   active list, selected image and actual preview colors before turning
   the options off again. Down and Up must visit Blue hour.png and
   return to Alpine lake.png. On macOS 27.3, switching Reduce Transparency

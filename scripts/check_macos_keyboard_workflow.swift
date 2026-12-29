@@ -5115,9 +5115,38 @@ func checkWorkspace(_ appearance: String) throws {
         let workspace = NSWorkspace.shared
         let helper = URL(fileURLWithPath: CommandLine.arguments[0])
             .deletingLastPathComponent().appendingPathComponent("motion")
-        func matches(_ value: Bool) -> Bool {
-            workspace.accessibilityDisplayShouldIncreaseContrast == value
-                && workspace.accessibilityDisplayShouldReduceTransparency == value
+        // Ask a fresh process for the effective options. A toggle's AXValue
+        // can change before the setting takes effect, and a long-lived
+        // NSWorkspace can still report its launch values.
+        func read(_ option: String) throws -> Bool {
+            let command = Process(), data = Pipe()
+            command.executableURL = helper
+            command.arguments = ["read", option]
+            command.standardOutput = data
+            try command.run()
+            let raw = String(decoding: data.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            command.waitUntilExit()
+            guard command.terminationStatus == 0, let result = Bool(raw) else {
+                throw Failure("Could not read the effective value of \(option)")
+            }
+            return result
+        }
+        func checkDisplay(_ value: Bool) throws {
+            let until = Date().addingTimeInterval(10)
+            repeat {
+                let contrast = try read("--contrast")
+                let transparency = try read("--transparency")
+                report["display_options"] = [
+                    "requested": value, "increase_contrast": contrast,
+                    "reduce_transparency": transparency,
+                    "observer_contrast": workspace.accessibilityDisplayShouldIncreaseContrast,
+                    "observer_transparency": workspace.accessibilityDisplayShouldReduceTransparency
+                ]
+                if contrast == value && transparency == value { return }
+                pause(0.35)
+            } while Date() < until
+            throw Failure("Contrast and transparency did not both reach \(value)")
         }
         func change(_ value: Bool) throws {
             // Increase Contrast can also enable Reduce Transparency and
@@ -5130,28 +5159,33 @@ func checkWorkspace(_ appearance: String) throws {
                 command.waitUntilExit()
                 try require(command.terminationStatus == 0, "Could not set \(option) to \(value)")
             }
+            try checkDisplay(value)
             // Settings hides its own window asynchronously. Finder can
             // become frontmost just after the first activation request.
             // Only reactivate the process. Never set its focused control.
             var nextActivation = Date.distantPast
-            _ = try awaitState("The display options, file selection or list focus did not settle at \(value)") {
+            _ = try awaitState("File selection or list focus did not settle after changing display options to \(value)") {
                 if !foreground() && Date() >= nextActivation {
                     _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
                     nextActivation = Date().addingTimeInterval(1)
                 }
-                guard matches(value), foreground(), focusPlace() == "archive list",
-                      observation("Outline", 1, hidden: false) != nil,
-                      summary(1) == initial else { return nil as Bool? }
+                let same = summary(1) == initial
+                let outline = observation("Outline", 1, hidden: false) != nil
+                report["display_return"] = ["active": foreground(), "keyboard": focusPlace(),
+                                             "outline": outline, "same_selection": same] as [String: Any]
+                guard foreground(), focusPlace() == "archive list", outline, same else { return nil as Bool? }
                 return true
             }
         }
-        guard matches(false), focusPlace() == "archive list", let document = archiveWindow() else {
+        try checkDisplay(false)
+        guard focusPlace() == "archive list", let document = archiveWindow() else {
             throw Failure("M14 requires the default display and list focus")
         }
         try change(true)
         var detail = try scene("M14", "Outline")
-        detail["increase_contrast"] = workspace.accessibilityDisplayShouldIncreaseContrast
-        detail["reduce_transparency"] = workspace.accessibilityDisplayShouldReduceTransparency
+        detail["increase_contrast"] = try read("--contrast")
+        detail["reduce_transparency"] = try read("--transparency")
+        detail["effective_options"] = report["display_options"]
         try change(false)
         // A highlight alone cannot prove the table kept its keyboard target.
         try key(Key.down, name: "Down")
@@ -5163,7 +5197,8 @@ func checkWorkspace(_ appearance: String) throws {
         // Opening System Settings can change the hosted display and the
         // document frame. Check continuity before resizing, then restore
         // the test dimensions for the divider and full-screen checks.
-        guard matches(false), focusPlace() == "archive list",
+        try checkDisplay(false)
+        guard focusPlace() == "archive list",
               let current = archiveWindow(), CFEqual(document, current), let frame = bounds(current) else {
             throw Failure("Changing contrast lost the document or keyboard focus")
         }
@@ -5174,7 +5209,7 @@ func checkWorkspace(_ appearance: String) throws {
         }
         _ = try awaitState("The original window, selection or focus did not return after changing contrast") {
             guard let window = archiveWindow(), CFEqual(document, window), bounds(window)?.size == size,
-                  matches(false), focusPlace() == "archive list", summary(1) == initial,
+                  focusPlace() == "archive list", summary(1) == initial,
                   observation("Outline", 1, hidden: false) != nil else { return nil as Bool? }
             return true
         }
