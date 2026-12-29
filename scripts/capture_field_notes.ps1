@@ -29,6 +29,120 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
         $bounds = $control.Current.BoundingRectangle
         [ArcForgeDesktop]::ClickAt($window, ($bounds.Left + $bounds.Width / 2), ($bounds.Top + $bounds.Height / 2))
     }
+    function Test-FieldNotesEdits {
+        # The light run ends in the .png search edit. Verify a selected match
+        # cannot survive a query that hides it or a disclosure that hides it.
+        $images = @('Alpine lake.png', 'Blue hour.png', 'First light.png', 'Pine valley.png')
+        $null = Wait-For 'four PNG results' { @(Get-VisibleNames $window $images).Count -eq 4 }
+        $null = Select-ArchiveRow $process.Id 'Alpine lake.png'
+        $null = Wait-For 'a single selected result' {
+            (Test-Selected $window 'Alpine lake.png') -and (Find-Named $window 'Extract 1 file')
+        }
+        Save-Scene 'search-selected'
+        Send-Chord $process.Id 'Ctrl+F'
+        $null = Wait-For 'search query ready to edit' { (Get-ElementValue (Get-Focused $process.Id)) -ceq '.png' }
+        Send-Chord $process.Id 'Ctrl+A'
+        [ArcForgeDesktop]::TypeText($process.Id, 'missing.png')
+        $null = Wait-For 'no result and no actionable selection' {
+            $button = Find-Typed $window 'Extract results' ([System.Windows.Automation.ControlType]::Button)
+            $button -and -not $button.Current.IsEnabled -and @(Get-VisibleNames $window $images).Count -eq 0
+        }
+        Save-Scene 'search-cleared-selection'
+        Send-Chord $process.Id 'Ctrl+A'
+        Send-Chord $process.Id 'Backspace'
+        $null = Wait-For 'the unfiltered archive' { (Find-Row $window 'Notes.txt') -and (Find-Named $window 'Extract all') }
+        Send-Chord $process.Id 'Escape'
+        if (-not (Find-Row $window 'Alpine lake.png')) { Press-Control 'Expand Illustrations' }
+        $null = Wait-For 'expanded archive after search' { Find-Row $window 'Alpine lake.png' }
+        $null = Select-ArchiveRow $process.Id 'Alpine lake.png'
+        $null = Wait-For 'first image selected' { Test-Selected $window 'Alpine lake.png' }
+        Press-Control 'Collapse Illustrations'
+        $null = Wait-For 'a collapsed parent without an implicit selection' {
+            (Find-Named $window 'Expand Illustrations') -and -not (Find-Row $window 'Alpine lake.png') -and
+                -not (Test-Selected $window 'Illustrations') -and (Find-Named $window 'Extract all')
+        }
+        $manifest.after_collapse = Describe-Element (Get-Focused $process.Id)
+        Send-Chord $process.Id 'Delete'
+        Save-Scene 'collapsed-delete'
+        if ([ArcForgeDesktop]::GetForegroundWindow() -ne $window -or [ArcForgeDesktop]::Title($window).StartsWith('*')) {
+            throw 'Delete was actionable with all selected rows hidden.'
+        }
+        Press-Control 'Expand Illustrations'
+        $null = Wait-For 'four children, no selection and no staged change' {
+            @(Get-VisibleNames $window $images).Count -eq 4 -and (Find-Named $window 'Extract all') -and
+                -not (Test-Selected $window 'Alpine lake.png') -and -not (Find-NamesContaining $window 'pending change')
+        }
+        Save-Scene 'expanded-after-delete'
+        $null = Select-ArchiveRow $process.Id 'Alpine lake.png'
+        $null = Wait-For 'image ready for inspection' { Test-Selected $window 'Alpine lake.png' }
+        foreach ($tab in 'Info','Hex','Preview') {
+            $chord = if ($tab -eq 'Preview') { 'Shift+Tab' } else { 'Tab' }
+            $null = Move-FocusTo $process.Id @($tab) -Chord $chord -Maximum 120
+            Send-Chord $process.Id 'Space'
+            Start-Sleep -Milliseconds 600
+            $null = Wait-For "$tab for Alpine lake.png" {
+                (Test-Selected $window 'Alpine lake.png') -and (Find-NamesContaining $window 'Alpine lake.png') -and
+                    -not (Find-NamesContaining $window 'Loading preview') -and
+                    -not (Find-NamesContaining $window 'Reading and checking preview')
+            } 30
+            Save-Scene "image-$tab"
+        }
+        $null = Move-FocusToList $process.Id 'archive'
+        Send-Chord $process.Id 'F2'
+        $null = Wait-For 'editing the image name' { (Get-ElementValue (Get-Focused $process.Id)) -ceq 'Alpine lake.png' }
+        Send-Chord $process.Id 'Ctrl+A'
+        [ArcForgeDesktop]::TypeText($process.Id, 'Braies.png')
+        $null = Wait-For 'new image name ready' { (Get-ElementValue (Get-Focused $process.Id)) -ceq 'Braies.png' }
+        Send-Chord $process.Id 'Enter'
+        $null = Wait-For 'staged image rename' { (Test-Selected $window 'Braies.png') -and (Find-NamesContaining $window '1 pending change') }
+        Send-Chord $process.Id 'Alt+V'
+        $null = Wait-For 'View menu' { [ArcForgeDesktop]::PopupContains($process.Id, 'Sort by') }
+        Move-MenuTo $process.Id 'Sort by'
+        Send-Chord $process.Id 'Right'
+        $null = Wait-For 'Sort by submenu' { [ArcForgeDesktop]::PopupContains($process.Id, 'Archive order') }
+        Move-MenuTo $process.Id 'Size'
+        Send-Chord $process.Id 'Enter'
+        $null = Wait-For 'sorted renamed row' {
+            -not [ArcForgeDesktop]::PopupContains($process.Id, 'Archive order') -and (Test-Selected $window 'Braies.png')
+        }
+        Save-Scene 'image-sorted'
+        foreach ($pair in @(@('Ctrl+Z', 'Alpine lake.png', 'undo'), @('Ctrl+Y', 'Braies.png', 'redo'))) {
+            Send-Chord $process.Id $pair[0]
+            $null = Wait-For "selection on $($pair[1])" { Test-Selected $window $pair[1] }
+            Save-Scene "image-$($pair[2])"
+        }
+        $copy = Join-Path $scene 'Braies.zip'
+        Send-Chord $process.Id 'Ctrl+Shift+S'
+        $null = Wait-For 'owned Save ZIP As dialog' {
+            $front = [ArcForgeDesktop]::GetForegroundWindow()
+            [ArcForgeDesktop]::Owner($front) -eq $window -and [ArcForgeDesktop]::Title($front) -eq 'Save ZIP As'
+        }
+        $null = Enter-DialogPath $process.Id $copy
+        Send-Chord $process.Id 'Enter'
+        $null = Wait-For 'clean title after opening the saved archive' {
+            [ArcForgeDesktop]::Title($window) -ceq 'Braies.zip - ArcForge' -and
+                (Find-Row $window 'Illustrations') -and -not (Find-NamesContaining $window 'pending change')
+        } 60
+        if (-not (Find-Row $window 'Braies.png')) { Press-Control 'Expand Illustrations' }
+        $null = Wait-For 'renamed member in the reopened document' { (Find-Row $window 'Braies.png') -and -not (Find-Row $window 'Alpine lake.png') }
+        Save-Scene 'image-reopened'
+        # Compare every decoded member with an independent ZIP reader.
+        $verify = @'
+import hashlib, json, sys, zipfile
+def hashes(path):
+    with zipfile.ZipFile(path) as z:
+        assert len(z.namelist()) == len(set(z.namelist()))
+        return {name: hashlib.sha256(z.read(name)).hexdigest() for name in z.namelist()}
+expected = hashes(sys.argv[1])
+expected['Illustrations/Braies.png'] = expected.pop('Illustrations/Alpine lake.png')
+assert hashes(sys.argv[2]) == expected
+print(json.dumps(expected, ensure_ascii=True))
+'@
+        $members = python -c $verify $archive $copy
+        if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $archive).Hash -cne $hash) { throw 'Rename changed archive data.' }
+        $manifest.saved_members = $members | ConvertFrom-Json -AsHashtable
+        $manifest.saved_sha256 = (Get-FileHash -LiteralPath $copy).Hash
+    }
     foreach ($theme in @('dark', 'light')) {
         # The dark run writes real files. Give each run its own empty parent.
         $scene = (New-Item -ItemType Directory -Path (Join-Path $fixture "$theme-input")).FullName
@@ -129,6 +243,7 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
                 $null = Wait-For 'menu returns to the intact query' {
                     (Get-ElementValue (Get-Focused $process.Id)) -ceq '.png'
                 }
+                Test-FieldNotesEdits
             } else {
                 Press-Control 'Extract 3 files'
                 $null = Wait-For 'all three paths prepared' {
