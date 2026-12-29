@@ -4714,8 +4714,18 @@ func captureAppStorePurchases() throws {
     func store(_ command: String) throws {
         number += 1
         try Data(command.utf8).write(to: folder.appendingPathComponent("\(number)"), options: .atomic)
-        let answer = try awaitState("The test store did not answer \(command)", timeout: 20) {
-            try? String(contentsOf: folder.appendingPathComponent("\(number).answer"), encoding: .utf8)
+        // The control performs three client operations and two ledger
+        // checks. Give it the same combined budget as the packaged client.
+        let control = command == "control-cancel"
+        let answer: String
+        do {
+            answer = try awaitState("The test store did not answer \(command)", timeout: control ? 120 : 20) {
+                try? String(contentsOf: folder.appendingPathComponent("\(number).answer"), encoding: .utf8)
+            }
+        } catch {
+            guard control else { throw error }
+            let stage = try? String(contentsOf: folder.appendingPathComponent("control-stage"), encoding: .utf8)
+            throw Failure("The StoreKit control timed out at \(stage ?? "startup")")
         }
         try require(answer == "done", "The test store: \(command) \(answer)")
         record("test store: \(command)", keys: "")
@@ -4796,6 +4806,13 @@ func captureAppStorePurchases() throws {
     var toolbars: [String: [String]] = [:]
     defer { report["toolbars"] = toolbars }
 
+    // Run the independent reference while the XCTest host is still the
+    // foreground app. Give the package a separate, clean test account.
+    try store("control-cancel")
+    let control = try String(contentsOf: folder.appendingPathComponent("control-result"), encoding: .utf8)
+    report["cancellation_control"] = control
+    try store("clear")
+
     // Start with a new test account, before any refund, Ask to Buy
     // request or network simulation. Dismissal must clear the previous
     // notice, leave no grant and return to an enabled purchase button.
@@ -4823,11 +4840,7 @@ func captureAppStorePurchases() throws {
         report["cancel_response"] = levels().map(texts)
     }
     quit()
-    // Repeat the same sync and purchase in the independent XCTest host.
     // A service error must remain visible and cannot count as a cancellation.
-    try store("control-cancel")
-    let control = try String(contentsOf: folder.appendingPathComponent("control-result"), encoding: .utf8)
-    report["cancellation_control"] = control
     let canceled = unchanged && quiet && control == "userCancelled"
     let os = ProcessInfo.processInfo.operatingSystemVersion
     let storeFailure = os.majorVersion == 27 && os.minorVersion == 0 && os.patchVersion == 1

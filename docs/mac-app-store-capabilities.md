@@ -208,10 +208,11 @@ sole remaining purchase. ArcForge must reopen at Pro. A live decline still
 needs an Apple sandbox account. A separate
 request is approved while the window is open. The local store also
 simulates a network failure so the app must keep Pro without offering
-stale prices. The first test on a fresh account configures cancellation
-before the packaged client launches. The app must clear its previous
-restore message, keep Free and offer a retry. The XCTest host repeats
-the request without ArcForge. A cancellation must be silent. On macOS
+stale prices. The XCTest host first tries a cancellation on its own
+while its window is active. The replay resets the test account and
+configures the same cancellation before launching the package. The app
+must clear its previous restore message, keep Free and offer a retry.
+A cancellation must be silent. On macOS
 27.0.1 the package has shown “Unable to Complete Request” instead. Count
 this only as a service failure if the control reports the same StoreKit
 error. A mismatch fails the replay. The macOS 15 job always requires a

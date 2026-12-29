@@ -34,7 +34,9 @@ final class Session: XCTestCase {
             var answer = "done"
             do {
                 if text == "control-cancel" {
-                    let result = try await cancellationControl("com.stokaro.arcforge.pro", in: session)
+                    let result = try await cancellationControl("com.stokaro.arcforge.pro", in: session) { stage in
+                        try Data(stage.utf8).write(to: folder.appendingPathComponent("control-stage"), options: .atomic)
+                    }
                     try Data(result.utf8).write(to: folder.appendingPathComponent("control-result"), options: .atomic)
                 } else {
                     try await run(text, in: session)
@@ -48,13 +50,19 @@ final class Session: XCTestCase {
 
     // Ask StoreKit directly, without the ArcForge client, on a fresh
     // account. Never infer cancellation from a failed transaction.
-    @MainActor private func cancellationControl(_ id: String, in session: SKTestSession) async throws -> String {
+    @MainActor private func cancellationControl(
+        _ id: String, in session: SKTestSession, progress: (String) throws -> Void
+    ) async throws -> String {
+        try progress("reset")
         try await run("clear", in: session)
         try await run("cancel-purchase", in: session)
+        try progress("products")
         let products = try await Product.products(for: [id])
         let product = try XCTUnwrap(products.first { $0.id == id && $0.price == Decimal(111) / 100 })
+        try progress("sync")
         try await AppStore.sync()
         try await run("only", in: session)
+        try progress("purchase")
         let response: String
         do {
             let result: Product.PurchaseResult
@@ -76,6 +84,7 @@ final class Session: XCTestCase {
             let reported = error as NSError
             response = "\(reported.domain)/\(reported.code) \(error.localizedDescription)"
         }
+        try progress("entitlements")
         try await run("canceled \(id)", in: session)
         return response
     }
