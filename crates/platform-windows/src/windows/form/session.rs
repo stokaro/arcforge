@@ -17,11 +17,11 @@ use windows_sys::Win32::UI::Controls::{
     NMLISTVIEW, NMLVCUSTOMDRAW,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetFocus, GetKeyState, VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_F, VK_MENU,
-    VK_NEXT, VK_PRIOR, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+    EnableWindow, GetFocus, GetKeyState, VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_F, VK_LEFT,
+    VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BM_GETCHECK, BM_SETSTYLE, BN_CLICKED, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CB_GETCURSEL,
+    BM_CLICK, BM_GETCHECK, BM_SETSTYLE, BN_CLICKED, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CB_GETCURSEL,
     CB_GETDROPPEDSTATE, CBN_CLOSEUP, CBN_SELCHANGE, CBN_SELENDOK, CreateDialogIndirectParamW,
     DM_SETDEFID, DS_CENTER, DS_CONTROL, DS_MODALFRAME, DestroyWindow, EN_CHANGE, EN_KILLFOCUS,
     ES_AUTOHSCROLL, GetClientRect, GetNextDlgTabItem, GetWindowRect, IDCANCEL, IDCLOSE, IDOK,
@@ -593,6 +593,28 @@ impl<'a> Session<'a> {
         }
         if !down(VK_CONTROL) && !modified {
             let rows = self.rows();
+            // Descriptions are separate static controls between the buttons.
+            // Move within the actual group, skipping them and disabled choices.
+            if matches!(pressed, VK_DOWN | VK_RIGHT | VK_UP | VK_LEFT)
+                && let Some((row, Part::Option(at))) = rows.find(target)
+                && let Kind::Radio { options, .. } = &row.kind
+            {
+                let count = options.len();
+                let forward = matches!(pressed, VK_DOWN | VK_RIGHT);
+                for step in 1..count {
+                    let offset = if forward { step } else { count - step };
+                    let button = options[(at + offset) % count].0;
+                    if button.is_enabled() && button.is_shown() {
+                        self.focus(button);
+                        // Taking focus can already have selected the radio button.
+                        if button.send(BM_GETCHECK, 0, 0) != BST_CHECKED as isize {
+                            button.send(BM_CLICK, 0, 0);
+                        }
+                        break;
+                    }
+                }
+                return true;
+            }
             let titles = rows.tables().find(|(_, table)| table.titles() == target);
             if titles.is_some_and(|(row, table)| self.title_key(row.key, table, pressed)) {
                 return true;
