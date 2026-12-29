@@ -395,6 +395,54 @@ fn review_illustrations(
 }
 
 #[test]
+fn macos_extraction_never_puts_encrypted_names_in_progress_or_activity() {
+    let context = egui::Context::default();
+    let source = crate::tests::passwords::rar_copy("rar50/header_encrypted.rar", "Locked.rar");
+    let mut workspace = ArchiveWorkspace::default();
+    crate::tests::passwords::prompt_answers(&mut workspace, &[Some("password")]);
+    workspace.open(source.path.clone(), &context);
+    crate::tests::passwords::settle(&mut workspace, &context);
+    let document = workspace.document.as_ref().unwrap();
+    assert!(document.source.names_encrypted());
+    let member = document
+        .snapshot
+        .entries
+        .iter()
+        .find(|entry| !entry.is_directory)
+        .unwrap();
+    let id = member.id;
+    let name = member.name.shown();
+    let held = hold_jobs(&mut workspace);
+    workspace.set_native_extraction_progress_attached(true);
+    choose_extraction_parent(&mut workspace, ExtractionScope::All);
+    start_default_extraction(&mut workspace, &context);
+    let request = held.try_recv().unwrap();
+    let queue = workspace.operations.queue.as_ref().unwrap();
+    queue.report(
+        held.job(request.ticket),
+        jobs::JobProgress::Extraction(ExtractionProgress {
+            phase: ExtractionPhase::Extracting,
+            current_entry: Some(id),
+            completed_entries: 0,
+            total_entries: 1,
+            bytes_written: 32,
+            total_bytes: 0,
+        }),
+    );
+    workspace.poll();
+    let progress = workspace.native_extraction_progress().unwrap();
+    let row = &workspace.operations.rows()[0];
+    assert!(
+        progress.item.is_none() && !row.progress.contains(&name),
+        "protected name visible on sheet = {}, in Activity = {}",
+        progress.item.is_some(),
+        row.progress.contains(&name)
+    );
+    assert!(progress.counts.unwrap().contains("32 B"));
+    assert!(progress.fraction.is_none());
+}
+
+#[test]
 fn macos_field_notes_background_decision_preserves_the_foreground_document() {
     use arcforge_core::jobs::JobState;
     for cancel in [true, false] {
@@ -425,6 +473,12 @@ fn macos_field_notes_background_decision_preserves_the_foreground_document() {
         let foreground = workspace.document.clone().unwrap();
         assert_eq!(foreground.snapshot.path(), other);
         assert_eq!(workspace.selected, Some(0));
+        let row = &workspace.operations.rows()[0];
+        assert_eq!(row.archive, "Field notes.zip");
+        assert!(
+            row.title.contains(&native_path::display(&out)),
+            "Missing extraction destination"
+        );
         if cancel {
             workspace.cancel_operation(id);
             workspace.poll();
@@ -433,6 +487,24 @@ fn macos_field_notes_background_decision_preserves_the_foreground_document() {
             workspace.review_background_extraction(id, &context);
             let recheck = jobs.try_recv().unwrap();
             assert_eq!(jobs.job(recheck.ticket), id);
+            workspace.operations.queue.as_ref().unwrap().report(
+                id,
+                jobs::JobProgress::Extraction(ExtractionProgress {
+                    phase: ExtractionPhase::Checking,
+                    current_entry: Some(0),
+                    completed_entries: 0,
+                    total_entries: 3,
+                    bytes_written: 0,
+                    total_bytes: 0,
+                }),
+            );
+            workspace.poll();
+            let progress = workspace.native_extraction_progress().unwrap();
+            assert_eq!(
+                progress.item.as_deref(),
+                Some("Illustrations/Alpine lake.png")
+            );
+            assert!(progress.destination.ends_with("Projects"));
             jobs.run(&recheck, &context);
             workspace.poll();
             let review = workspace.native_extraction_conflicts().unwrap();

@@ -123,6 +123,10 @@ pub(super) fn level_label(snapshot: &ArchiveSnapshot) -> String {
 /// How reports name a snapshot: the file's name, or for an archive inside
 /// another, the whole chain, as "outer.zip › docs/inner.zip".
 pub(super) fn chain_label(snapshot: &ArchiveSnapshot) -> String {
+    #[cfg(target_os = "macos")]
+    if snapshot.inside_encrypted_layer() {
+        return format!("{}{CHAIN}Private archive", archive_label(snapshot.path()));
+    }
     match &snapshot.location {
         Some(location) if location.is_nested() => bounded_display(&location.nesting_path(CHAIN)),
         _ => archive_label(snapshot.path()),

@@ -422,6 +422,16 @@ The window keeps what each job is for in `operations::Operations`, with the tick
 
 Progress goes through a latest-report slot per job, read once a frame. `jobs::ProgressMeter` turns the reports into a `ProgressView` that says only what was measured: the bytes done, a fraction only when the total is known, the current entry, the throughput over the last 5 seconds once a second of reports exists, and a time left only when the total is known, the job does not read a solid stream, it has run 5 seconds in this phase, and the speed of the two halves of the window differs by at most half their mean. The status bar shows the one running operation, or "N Operations…", which opens Activity. Activity lists running and queued operations above the log, with Stop.
 
+On macOS the extraction sheet resolves a current entry against the
+request's document. A background review without a request cannot borrow
+the foreground document. Activity and the sheet use the prepared
+document's cached name visibility. The worker computes it while preparing
+the recent-file decision, since a header check can visit every record.
+Private names stay out of progress, queued titles and Activity. The sheet
+also withholds a folder derived from a decrypted child archive. Only the
+running job with the matching ticket can supply the sheet's transfer rate
+and estimated time during the write phase.
+
 After **Continue in Background**, an extraction keeps its original source,
 destination, choices, and job ID. A new conflict waits in Activity. Review
 either uses the decoder already held by the extraction or puts the job back

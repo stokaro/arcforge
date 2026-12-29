@@ -1588,7 +1588,7 @@ impl NativeShell {
                     serial: progress.serial,
                     heading: progress.heading,
                     destination: &progress.destination,
-                    phase: progress.phase,
+                    phase: &progress.phase,
                     fraction: progress.fraction,
                     counts: progress.counts.as_deref(),
                     item: progress.item.as_deref(),

@@ -169,6 +169,8 @@ pub(super) struct PreparedDocument {
     pub source: Arc<ArchiveSnapshot>,
     pub snapshot: Arc<ArchiveSnapshot>,
     pub remember_source: bool,
+    #[cfg(target_os = "macos")]
+    pub hide_progress_names: bool,
     pub recent_archive_bookmark: OnceLock<(PathBuf, arcforge_core::access::RecentArchiveBookmark)>,
     pub edits: EditHistory,
     pub renamed_count: usize,
@@ -385,9 +387,11 @@ impl PreparedDocument {
         progress: &OpenProgressSink,
     ) -> Result<Self, ArchiveError> {
         let snapshot = project_names(&source, edits.changes(), cancel)?;
-        let remember_source = !source.names_encrypted()
-            && !source.inside_encrypted_layer()
-            && super::preferences::remember_recent_path(source.path());
+        // Header encryption can require walking the entire provider index.
+        // Resolve it once here on the worker, never on a progress frame.
+        let hide_progress_names = source.names_encrypted() || source.inside_encrypted_layer();
+        let remember_source =
+            !hide_progress_names && super::preferences::remember_recent_path(source.path());
         // Index the AppleDouble names here, on the worker: the Kind column
         // and the inspector ask on the interface thread, and the index of
         // a projection with staged names is its own.
@@ -615,6 +619,8 @@ impl PreparedDocument {
             agreed_memory: AtomicU64::new(0),
             grants: OnceLock::new(),
             remember_source,
+            #[cfg(target_os = "macos")]
+            hide_progress_names,
             recent_archive_bookmark: OnceLock::new(),
         };
         if document.outline.len() > AUTO_SIZE_SAMPLE_ROWS {
@@ -692,6 +698,14 @@ impl PreparedDocument {
             return None;
         }
         self.snapshot.entry(id)
+    }
+
+    pub fn progress_entry(&self, id: EntryId) -> Option<&ArchiveEntry> {
+        #[cfg(target_os = "macos")]
+        if self.hide_progress_names {
+            return None;
+        }
+        self.entry(id)
     }
 
     pub fn filter(

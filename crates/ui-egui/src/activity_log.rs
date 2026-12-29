@@ -145,6 +145,9 @@ impl Running {
         let secret_title = snapshot.is_some_and(|snapshot| snapshot.inside_encrypted_layer());
         let hides_names = match task {
             Task::Create { protection, .. } => protection.hides_names(),
+            #[cfg(target_os = "macos")]
+            _ => document.is_some_and(|document| document.hide_progress_names),
+            #[cfg(not(target_os = "macos"))]
             _ => snapshot.is_some_and(|snapshot| snapshot.names_encrypted()),
         };
         Some(Self {

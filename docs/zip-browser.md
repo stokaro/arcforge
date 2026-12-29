@@ -3169,6 +3169,13 @@ progress sheet so you can use the window again. Activity shows the same job's
 progress, **Stop**, and its final report. If another file needs a choice,
 select the waiting job in Activity and choose **Review…**. ArcForge uses the
 original archive and destination even if the window shows a different archive.
+On the Mac, the progress sheet shows a measured speed after one second
+of writing. An estimate needs a known total and five seconds of steady
+progress outside a solid stream. If the archive hides its filenames,
+progress still shows counts and bytes. For a nested archive opened through
+an encrypted entry, Activity identifies the enclosing file and the sheet
+hides the proposed folder name. Otherwise a waiting extraction in Activity
+shows its destination so you can distinguish jobs with similar names.
 **Back** returns the question to Activity. If the extraction needs a password
 before it writes, open its question the same way. Cancel leaves it waiting.
 A correct password resumes the same operation. The password stays in the

@@ -421,18 +421,44 @@ fn the_log_does_not_name_an_archive_from_inside_an_encrypted_one() {
     settle(&mut workspace, &context);
     assert_eq!(workspace.levels.depth(), 1, "{}", workspace.status);
 
+    #[cfg(target_os = "macos")]
+    let held = hold_jobs(&mut workspace);
     workspace.review_extraction_parent(ExtractionScope::All, fixture.directory.clone(), false);
     workspace.extraction.placement = Placement::NewDirectory;
     start_default_extraction(&mut workspace, &context);
+    #[cfg(target_os = "macos")]
+    {
+        let request = held.try_recv().unwrap();
+        let active = &workspace.operations.rows()[0];
+        assert!(!active.archive.contains("inner"));
+        assert!(!active.title.contains("inner"));
+        assert_eq!(active.archive, archive_label(&fixture.path));
+        let progress = workspace.extraction_progress_view().unwrap();
+        assert!(
+            !progress.destination.contains("inner"),
+            "{}",
+            progress.destination
+        );
+        assert!(workspace.detach_extraction());
+        workspace.review_extraction_parent(ExtractionScope::All, fixture.directory.clone(), false);
+        workspace.extraction.placement = Placement::NewDirectory;
+        start_default_extraction(&mut workspace, &context);
+        assert!(workspace.status.contains("waits"), "{}", workspace.status);
+        assert!(!workspace.status.contains("inner"), "{}", workspace.status);
+        workspace.cancel_extraction_job();
+        held.run(&request, &context);
+    }
     finish_job(&mut workspace);
     let output = fixture.directory.join("inner-extracted");
     assert!(output.is_dir(), "{}", workspace.status);
     let entries = logged(&workspace);
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].source.as_deref(), Some(fixture.path.as_path()));
-    assert_eq!(entries[0].destination, None);
-    let text = entries[0].text("now", native_path::display);
-    assert!(!text.contains("inner"), "{text}");
+    assert_eq!(entries.len(), if cfg!(target_os = "macos") { 2 } else { 1 });
+    for entry in entries {
+        assert_eq!(entry.source.as_deref(), Some(fixture.path.as_path()));
+        assert_eq!(entry.destination, None);
+        let text = entry.text("now", native_path::display);
+        assert!(!text.contains("inner"), "{text}");
+    }
 }
 
 /// The names that a new archive will hide are the names of its inputs.

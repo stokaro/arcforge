@@ -419,6 +419,15 @@ impl JobQueue {
         self.scheduler.get(id).map(|job| job.state)
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn running_progress(&self, id: JobId, ticket: super::Ticket) -> Option<&ProgressView> {
+        let job = self.jobs.get(&id)?;
+        if job.ticket != ticket || self.state(id) != Some(JobState::Running) {
+            return None;
+        }
+        job.view()
+    }
+
     /// The jobs that have not ended, in the order they were queued.
     pub fn active(&self) -> impl Iterator<Item = (&ScheduledJob, &Job)> {
         self.scheduler
@@ -488,7 +497,7 @@ fn sample(progress: &JobProgress, job: &Job) -> Option<ProgressSample> {
             };
             let entry = sample.current_entry.and_then(|entry| {
                 let document = job.document.as_ref()?;
-                Some(document.entry(entry)?.name.shown())
+                Some(document.progress_entry(entry)?.name.shown())
             });
             Some(ProgressSample {
                 phase: phase.into(),

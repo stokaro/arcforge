@@ -169,6 +169,26 @@ impl Operation {
         }
     }
 
+    /// Keep a private child archive out of the running row, detail,
+    /// clipboard and status bar, as in the completed Activity entry.
+    #[cfg(target_os = "macos")]
+    fn protected_title(&mut self) -> Option<String> {
+        let source = &self.document()?.source;
+        if !source.inside_encrypted_layer() {
+            return None;
+        }
+        let outer = super::archive_label(source.path());
+        let title = format!("{} an archive inside “{outer}”", self.kind().label());
+        match self {
+            Self::Test { label, .. }
+            | Self::Extract { label, .. }
+            | Self::Convert { label, .. }
+            | Self::Transfer { label, .. } => *label = outer,
+            Self::Create { .. } | Self::TestFile { .. } => return None,
+        }
+        Some(title)
+    }
+
     /// The document it reads, which a memory question is about.
     fn document(&self) -> Option<&Arc<PreparedDocument>> {
         match self {
@@ -299,6 +319,20 @@ impl Operations {
                     }
                     (state, _) => state_text(state, job.view()),
                 };
+                let title = scheduled.title.clone();
+                #[cfg(target_os = "macos")]
+                let title = if scheduled.state == JobState::WaitingForInput
+                    && let Some((_, Operation::Extract { request, .. })) =
+                        self.started.get(&scheduled.id)
+                    && !request.document.source.inside_encrypted_layer()
+                {
+                    format!(
+                        "{title}\nDestination · {}",
+                        super::native_path::display(&request.destination)
+                    )
+                } else {
+                    title
+                };
                 OperationRow {
                     id: scheduled.id,
                     kind: scheduled.kind,
@@ -306,7 +340,7 @@ impl Operations {
                     queued: job.queued(),
                     state: scheduled.state,
                     progress,
-                    title: scheduled.title.clone(),
+                    title,
                 }
             })
             .collect()
@@ -337,6 +371,10 @@ impl ArchiveWorkspace {
         claims: Claims,
         context: &egui::Context,
     ) -> Result<(JobId, Ticket), String> {
+        #[cfg(target_os = "macos")]
+        let protected = operation.protected_title();
+        #[cfg(target_os = "macos")]
+        let title = protected.as_deref().unwrap_or(title);
         let Some(request) = self.request.checked_add(1) else {
             return Err("Request limit reached; close and reopen the archive.".into());
         };
@@ -1237,7 +1275,7 @@ pub(super) fn progress_text(view: &ProgressView) -> String {
     text
 }
 
-fn remaining_text(remaining: std::time::Duration) -> String {
+pub(super) fn remaining_text(remaining: std::time::Duration) -> String {
     let seconds = remaining.as_secs();
     match seconds {
         0..=59 => "less than a minute left".into(),
