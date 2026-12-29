@@ -58,9 +58,16 @@ function Check-Return {
 function Close-Failure {
     $report.stage = 'failure prompt'
     $dialog = Owned-Prompt $mode
+    $reason = switch ($mode) {
+        'missing' { 'os error 2)' }
+        'locked' { 'os error 32)' }
+        'damaged' { 'is incomplete' }
+        'unsupported' { 'is not an archive' }
+    }
+    $null = Wait-For "specific message for $mode" { Find-NamesContaining $dialog $reason } 10
     $report.alert = @(Find-NamesContaining $dialog ' ')
     Shot "$mode-prompt"
-    Press 'Esc'
+    Press 'Escape'
     $report.stage = 'cancel'
     Check-Return
 }
@@ -124,7 +131,7 @@ function Test-Log {
             if ($f -ne $activity -and [ArcForgeDesktop]::ProcessOf($f) -eq $app.Id -and (Find-Named $f 'Clear log')) { $f }
         } 9
         Shot "log-$decision"
-        if ($decision -eq 'cancel') { Press 'Esc' } else { Click-Control $dialog 'Clear log' }
+        if ($decision -eq 'cancel') { Press 'Escape' } else { Click-Control $dialog 'Clear log' }
         $null = Wait-For "activity after $decision" {
             $button = Find-Named $activity 'Clear log…'
             [ArcForgeDesktop]::GetForegroundWindow() -eq $activity -and $button -and
