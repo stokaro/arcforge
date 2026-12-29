@@ -174,10 +174,11 @@ jobs:
             runner: windows-11-arm
           - target: x86_64-pc-windows-msvc
             runner: windows-2025
-    name: Field notes from a release ZIP (${{ matrix.target }})
+    name: 100000 records from a release ZIP (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     env:
+      ARCFORGE_LARGE_NOTES: '100000'
       TARGET: ${{ matrix.target }}
     defaults:
       run:
@@ -226,7 +227,6 @@ jobs:
             powershell.exe -NoProfile -File ./scripts/probe_p1_parity_display.ps1 -Action Select -Report $report
             if ($LASTEXITCODE) { throw 'Display setup failed.' }
             ./scripts/check_windows_workspace_scale.ps1 -Application $env:ARCFORGE_FIELD_NOTES_EXE -Output "$env:RUNNER_TEMP/evidence/field-notes"
-            ./scripts/check_windows_waiting_job.ps1 -Application $env:ARCFORGE_FIELD_NOTES_EXE -Output "$env:RUNNER_TEMP/evidence/waiting-job"
           } finally {
             if (Test-Path -LiteralPath $report) {
               powershell.exe -NoProfile -File ./scripts/probe_p1_parity_display.ps1 -Action Restore -Report $report

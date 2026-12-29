@@ -5,6 +5,19 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output, [script
     python "$PSScriptRoot/windows_workspace_fixtures.py" $fixture
     if ($LASTEXITCODE) { throw 'Field notes generation failed.' }
     $archive = Join-Path $fixture 'Field notes.zip'
+    if ($env:ARCFORGE_LARGE_NOTES) {
+        $extend = @'
+import sys,zipfile
+with zipfile.ZipFile(sys.argv[1],'a') as z:
+    assert len(z.infolist()) == 12
+    for i in range(99988):
+        info=zipfile.ZipInfo(f"Records/Note-{i:06}.txt",(2026,1,1,10,30,0))
+        z.writestr(info,str(i).encode('ascii'),compress_type=zipfile.ZIP_DEFLATED)
+    assert len(z.infolist()) == 100000
+'@
+        python -I -c $extend $archive
+        if ($LASTEXITCODE) { throw 'Could not extend the twelve records to 100000.' }
+    }
     $hash = (Get-FileHash -LiteralPath $archive).Hash
     $manifest = [ordered]@{
         product = Get-ProductIdentity $Application
@@ -433,7 +446,25 @@ with zipfile.ZipFile(sys.argv[1]) as outer, zipfile.ZipFile(sys.argv[2]) as copy
             $null = Wait-For "selection on $($pair[1])" { Test-Selected $window $pair[1] }
             Save-Scene "$Prefix-$($pair[2])"
         }
-        $copy = Join-Path $scene 'Braies.zip'
+        $savedName = 'Braies.png'
+        if ($env:ARCFORGE_LARGE_NOTES) {
+            Send-Chord $process.Id 'Ctrl+Z'
+            $null = Wait-For 'original filename for the next edit' {
+                (Test-Selected $window 'Alpine lake.png') -and -not (Find-NamesContaining $window 'pending change')
+            } 30
+            $savedName = 'Dolomites.png'
+            Send-Chord $process.Id 'F2'
+            $null = Wait-For 'new rename' { (Get-ElementValue (Get-Focused $process.Id)) -ceq 'Alpine lake.png' }
+            Send-Chord $process.Id 'Ctrl+A'
+            [ArcForgeDesktop]::TypeText($process.Id, $savedName)
+            $null = Wait-For 'edit before Save As' { (Get-ElementValue (Get-Focused $process.Id)) -ceq $savedName }
+            Send-Chord $process.Id 'Enter'
+            $null = Wait-For 'another change selected' { (Test-Selected $window $savedName) -and (Find-NamesContaining $window '1 pending change') } 30
+            Save-Scene "$Prefix-another"
+        }
+        $zipName = [IO.Path]::ChangeExtension($savedName, 'zip')
+        $copy = Join-Path $scene $zipName
+        $saving = [Diagnostics.Stopwatch]::StartNew()
         Send-Chord $process.Id 'Ctrl+Shift+S'
         $null = Wait-For 'owned Save ZIP As dialog' {
             $front = [ArcForgeDesktop]::GetForegroundWindow()
@@ -442,20 +473,21 @@ with zipfile.ZipFile(sys.argv[1]) as outer, zipfile.ZipFile(sys.argv[2]) as copy
         $null = Enter-DialogPath $process.Id $copy
         Send-Chord $process.Id 'Enter'
         $null = Wait-For 'clean title after opening the saved archive' {
-            [ArcForgeDesktop]::Title($window) -ceq 'Braies.zip - ArcForge' -and
+            [ArcForgeDesktop]::Title($window) -ceq "$zipName - ArcForge" -and
                 (Find-Row $window 'Illustrations') -and -not (Find-NamesContaining $window 'pending change')
-        } 60
+        } 180
+        $manifest['save_and_open_ms'] = $saving.ElapsedMilliseconds
         # Expanding Illustrations replaces the save announcement with a new
         # row count. Let Narrator finish speaking before navigating the list.
         if ($ObserveSpeech) {
             Save-Scene "$Prefix-saved"
             Start-Sleep -Seconds 8
         }
-        if (-not (Find-Row $window 'Braies.png')) {
+        if (-not (Find-Row $window $savedName)) {
             $null = Select-ArchiveRow $process.Id 'Illustrations'
             Send-Chord $process.Id 'Right'
         }
-        $null = Wait-For 'renamed member in the reopened document' { (Find-Row $window 'Braies.png') -and -not (Find-Row $window 'Alpine lake.png') }
+        $null = Wait-For 'renamed member in the reopened document' { (Find-Row $window $savedName) -and -not (Find-Row $window 'Alpine lake.png') }
         Save-Scene "$Prefix-reopened"
         # Compare every decoded member with an independent ZIP reader.
         $verify = @'
@@ -465,15 +497,24 @@ def hashes(path):
         assert len(z.namelist()) == len(set(z.namelist()))
         return {name: hashlib.sha256(z.read(name)).hexdigest() for name in z.namelist()}
 expected = hashes(sys.argv[1])
-expected['Illustrations/Braies.png'] = expected.pop('Illustrations/Alpine lake.png')
+expected['Illustrations/'+sys.argv[3]] = expected.pop('Illustrations/Alpine lake.png')
 assert hashes(sys.argv[2]) == expected
-print(json.dumps(expected, ensure_ascii=True))
+if len(sys.argv)>4 and sys.argv[4]=='100000':
+    assert len(expected) == 100000
+    print(json.dumps(dict(count=len(expected), canonical_name_and_sha256=hashlib.sha256(json.dumps(expected,sort_keys=True,ensure_ascii=True).encode()).hexdigest(),changed=sys.argv[3],image=expected['Illustrations/'+sys.argv[3]])))
+else:
+    print(json.dumps(expected, ensure_ascii=True))
 '@
-        $members = python -c $verify $archive $copy
+        $members = python -c $verify $archive $copy $savedName $env:ARCFORGE_LARGE_NOTES
         if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $archive).Hash -cne $hash) { throw 'Rename changed archive data.' }
         $savedHash = (Get-FileHash -LiteralPath $copy).Hash
         if ($theme -eq 'dark') {
             $manifest.keyboard_sha256 = $savedHash
+            if ($env:ARCFORGE_LARGE_NOTES) {
+                $manifest.independent = $members | ConvertFrom-Json -AsHashtable
+                $process.Refresh()
+                $manifest.peak_bytes = $process.PeakWorkingSet64
+            }
         } else {
             if ($savedHash -cne $manifest.keyboard_sha256) { throw 'The two Save As routes produced different ZIP files.' }
             $manifest.saved_members = $members | ConvertFrom-Json -AsHashtable
@@ -802,6 +843,6 @@ print(json.dumps(expected, ensure_ascii=True))
             $process.Dispose()
             $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $Output 'field-notes.json')
         }
-        if ($ObserveSpeech) { break } # Only the keyboard workflow runs under Narrator.
+        if ($ObserveSpeech -or $env:ARCFORGE_LARGE_NOTES) { break } # Only the keyboard workflow.
     }
 }
