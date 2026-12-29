@@ -208,8 +208,12 @@ sole remaining purchase. ArcForge must reopen at Pro. A live decline still
 needs an Apple sandbox account. A separate
 request is approved while the window is open. The local store also
 simulates a network failure so the app must keep Pro without offering
-stale prices. The XCTest host first tries a cancellation on its own
-while its window is active. The replay resets the test account and
+stale prices. A separate [sandboxed client](../crates/store-macos/test-store/CancellationControl.swift)
+checks all four fixture prices, syncs, refreshes the prices and tries
+to buy Pro. This keeps the purchase out of the XCTest process that
+provides the store. On macOS 27.0.1 a purchase made from that process
+stalled for two minutes. The replay verifies the ledger and grants
+before and after the independent attempt, resets the test account and
 configures the same cancellation before launching the package. The app
 must clear its previous restore message, keep Free and offer a retry.
 A cancellation must be silent. On macOS

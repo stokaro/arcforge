@@ -4714,18 +4714,8 @@ func captureAppStorePurchases() throws {
     func store(_ command: String) throws {
         number += 1
         try Data(command.utf8).write(to: folder.appendingPathComponent("\(number)"), options: .atomic)
-        // The control performs three client operations and two ledger
-        // checks. Give it the same combined budget as the packaged client.
-        let control = command == "control-cancel"
-        let answer: String
-        do {
-            answer = try awaitState("The test store did not answer \(command)", timeout: control ? 120 : 20) {
-                try? String(contentsOf: folder.appendingPathComponent("\(number).answer"), encoding: .utf8)
-            }
-        } catch {
-            guard control else { throw error }
-            let stage = try? String(contentsOf: folder.appendingPathComponent("control-stage"), encoding: .utf8)
-            throw Failure("The StoreKit control timed out at \(stage ?? "startup")")
+        let answer = try awaitState("The test store did not answer \(command)", timeout: 20) {
+            try? String(contentsOf: folder.appendingPathComponent("\(number).answer"), encoding: .utf8)
         }
         try require(answer == "done", "The test store: \(command) \(answer)")
         record("test store: \(command)", keys: "")
@@ -4806,10 +4796,24 @@ func captureAppStorePurchases() throws {
     var toolbars: [String: [String]] = [:]
     defer { report["toolbars"] = toolbars }
 
-    // Run the independent reference while the XCTest host is still the
-    // foreground app. Give the package a separate, clean test account.
-    try store("control-cancel")
-    let control = try String(contentsOf: folder.appendingPathComponent("control-result"), encoding: .utf8)
+    // macOS 27.0.1 can stall when the test host itself initiates a
+    // purchase. Use a separate sandboxed client with the same bundle
+    // identifier. A timeout, pending result or grant always fails.
+    try store("cancel-purchase")
+    try store("only")
+    let client = Process()
+    client.executableURL = folder.appendingPathComponent("StoreControl.app/Contents/MacOS/StoreControl")
+    let output = Pipe()
+    client.standardOutput = output
+    try client.run()
+    defer { if client.isRunning { client.terminate() } }
+    _ = try awaitState("The independent StoreKit client timed out", timeout: 120) {
+        client.isRunning ? nil : true
+    }
+    let control = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    try require(client.terminationStatus == 0 && !control.isEmpty, "StoreKit control failed (\(control))")
+    try store("canceled \(pro)")
     report["cancellation_control"] = control
     try store("clear")
 
