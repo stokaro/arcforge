@@ -2471,12 +2471,20 @@ func checkWorkspaceHelp() throws {
         func findExtract(_ query: String, frame: String) throws {
             try operation("Help")
             pause(0.5)
-            try key(0, .maskCommand, name: "Select previous Help search")
+            // AppKit replaces the open menu with a results panel while
+            // typing. Keep the known search origin before that happens.
+            guard let root = menuBarItem("Help"), let menu = children(root).first,
+                  let initial = bounds(menu), initial.height > 40 else {
+                throw Failure("Could not locate the Help search field before typing")
+            }
+            if frame == "K05-selected" {
+                try key(0, .maskCommand, name: "Select previous Help search")
+            }
             try type(query, name: "\(query) in Help")
+            let area = CGRect(x: initial.minX, y: initial.minY, width: initial.width,
+                              height: max(initial.height, 360)).integral.intersection(display)
             for delay in [0.6, 1.0, 2.0, 3.0] {
                 pause(delay)
-                guard highlighted(menuBarItems()) == "Help", let help = menuBarItem("Help"),
-                      let menu = children(help).first, let area = bounds(menu), area.height > 40 else { continue }
                 let count = frames.count
                 capture(frame, frame: area)
                 try require(frames.count == count + 1, "Could not capture the Help menu")
@@ -2488,6 +2496,7 @@ func checkWorkspaceHelp() throws {
             throw Failure("No Extract Selected result below the Help search field for \(query)")
         }
         try findExtract("extract", frame: "K05")
+        try key(Key.escape, name: "Escape (dismiss Help results)")
         try closeMenus()
         try require(unchanged() && queries() == previous, "Escape changed a query or the selection")
         try findExtract("extract selected", frame: "K05-selected")
