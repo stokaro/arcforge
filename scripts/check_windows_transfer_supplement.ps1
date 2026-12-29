@@ -137,6 +137,24 @@ try {
     [ArcForgeDesktop]::MoveIntoView($window)
     [ArcForgeDesktop]::MovePointer(4,4)
     Start-Sleep -Milliseconds 600
+    $report.stage = 'after extraction'
+    Click-Control $window 'Extract all'
+    Click-Control $window 'More options'
+    $null = Wait-For 'after extraction choices' { Find-Named $window 'Show extracted files' }
+    Start-Sleep -Milliseconds 800
+    Shot 'actions-default'
+    Click-Control $window 'Show extracted files'
+    Start-Sleep -Milliseconds 650
+    Shot 'actions-enabled'
+    Click-Control $window 'Fewer options'
+    Start-Sleep -Milliseconds 650
+    Shot 'actions-folded'
+    $report.pages['folded'] = @(Find-NamesContaining $window 'Show extracted files')
+    if (!$report.pages['folded']) {throw 'Lost chosen action.'}
+    Click-Control $window 'Cancel'
+    $null = Wait-For 'closed plan' { Find-Named $window 'Extract all' }
+    if ((Get-ChildItem -LiteralPath $work -Directory | Measure-Object).Count) { throw 'Cancel created output.' }
+    Start-Sleep -Milliseconds 500
     Press 'Ctrl+Comma'
     $null = Wait-For 'settings' { Find-Named $window 'Find a setting' }
     Click-Control $window 'Presets'

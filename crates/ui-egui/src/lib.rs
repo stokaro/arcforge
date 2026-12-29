@@ -7974,12 +7974,16 @@ impl ArchiveWorkspace {
         } else {
             choices.and_then(|values| values.filter.clone())
         };
-        let after = match preset.map(|preset| self.follow_up(&preset.plan(), &[])) {
-            Some(Err(reason)) => {
+        let actions = match &self.extraction.pane {
+            Some(pane) => pane.after.clone(),
+            None => preset.map(|preset| preset.plan()).unwrap_or_default(),
+        };
+        let after = match self.follow_up(&actions, &[]) {
+            Ok(after) => after,
+            Err(reason) => {
                 self.error = Some(reason);
                 return;
             }
-            after => after.and_then(Result::ok).flatten(),
         };
         let policy = options.metadata_policy(&document.snapshot);
         let mac_metadata = if apple_double == AppleDoublePolicy::Ask {
