@@ -34,7 +34,12 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
         # cannot survive a query that hides it or a disclosure that hides it.
         $images = @('Alpine lake.png', 'Blue hour.png', 'First light.png', 'Pine valley.png')
         $null = Wait-For 'four PNG results' { @(Get-VisibleNames $window $images).Count -eq 4 }
-        $null = Select-ArchiveRow $process.Id 'Alpine lake.png'
+        # Returning focus to a selected match leaves the three-file range
+        # intact. Select the sole parent first, then move to its first child.
+        $null = Move-FocusToList $process.Id 'archive'
+        Send-Chord $process.Id 'Home'
+        $null = Wait-For 'parent at the start of the search results' { Test-Selected $window 'Illustrations' }
+        Send-Chord $process.Id 'Down'
         $null = Wait-For 'a single selected result' {
             (Test-Selected $window 'Alpine lake.png') -and (Find-Named $window 'Extract 1 file')
         }
@@ -54,7 +59,8 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
         Send-Chord $process.Id 'Escape'
         if (-not (Find-Row $window 'Alpine lake.png')) { Press-Control 'Expand Illustrations' }
         $null = Wait-For 'expanded archive after search' { Find-Row $window 'Alpine lake.png' }
-        $null = Select-ArchiveRow $process.Id 'Alpine lake.png'
+        $rect = (Find-Row $window 'Alpine lake.png').Current.BoundingRectangle
+        [ArcForgeDesktop]::ClickAt($window, ($rect.Left + 108), ($rect.Top + $rect.Height / 2))
         $null = Wait-For 'first image selected' { Test-Selected $window 'Alpine lake.png' }
         Press-Control 'Collapse Illustrations'
         $null = Wait-For 'a collapsed parent without an implicit selection' {
@@ -73,7 +79,8 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
                 -not (Test-Selected $window 'Alpine lake.png') -and -not (Find-NamesContaining $window 'pending change')
         }
         Save-Scene 'expanded-after-delete'
-        $null = Select-ArchiveRow $process.Id 'Alpine lake.png'
+        $rect = (Find-Row $window 'Alpine lake.png').Current.BoundingRectangle
+        [ArcForgeDesktop]::ClickAt($window, ($rect.Left + 108), ($rect.Top + $rect.Height / 2))
         $null = Wait-For 'image ready for inspection' { Test-Selected $window 'Alpine lake.png' }
         foreach ($tab in 'Info','Hex','Preview') {
             $chord = if ($tab -eq 'Preview') { 'Shift+Tab' } else { 'Tab' }
