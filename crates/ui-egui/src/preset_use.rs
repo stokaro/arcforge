@@ -594,6 +594,15 @@ impl ArchiveWorkspace {
     /// the default one was left out.
     pub(super) fn extraction_preset_note(&self) -> Option<String> {
         match &self.extraction.preset {
+            #[cfg(target_os = "macos")]
+            Some(preset) if !self.native_extraction_form_attached => {
+                let mut note = preset.note();
+                if let Some(after) = self.after_note() {
+                    note.push_str(" Afterward: ");
+                    note.push_str(&after);
+                }
+                Some(note)
+            }
             Some(preset) => Some(preset.note()),
             None => self.preset_left_out.clone(),
         }
@@ -661,6 +670,7 @@ impl ExtractionPreset {
             note.push(' ');
             note.push_str(&filter);
         }
+        #[cfg(not(target_os = "macos"))]
         if !self.resolved.after.is_empty() {
             note.push_str(" Afterward: ");
             note.push_str(words(values, PresetSetting::After));

@@ -3354,6 +3354,12 @@ available. A folder that matches includes its descendants. When a rule
 needs a value the archive lacks, both the preview and the final report
 give the number of records left out for that reason.
 
+Choose **After Extraction…** under More Options to show the results in
+Finder or request a notification. Apply keeps the choices in the short
+form. A selection or filter keeps the original archive in place. Review
+[actions after extraction](post-actions.md#in-the-window) for preset
+programs, Finder selection limits and retries.
+
 On macOS, **Show All…** in either extraction form checks the selected
 destination without writing the files. **Review Extraction Paths** lists
 the root, each relative path, the proposed action and the archive entry

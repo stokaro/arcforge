@@ -843,10 +843,225 @@ fn unpack(folder: &std::path::Path) -> ExtractPreset {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[cfg_attr(
+    arcforge_variant = "app-store",
+    ignore = "the sandbox omits program actions"
+)]
+#[test]
+fn macos_extraction_discloses_the_approved_command_until_the_user_opts_out() {
+    use ExtractionFormAction as A;
+    use arcforge_core::archive::post_action::ProgramArgument;
+    let mut stage = Stage::new(|settings, folder| {
+        let mut preset = unpack(folder);
+        preset.filter = None;
+        preset.after = Some(PostActionPlan {
+            programs: vec![ProgramAction {
+                program: folder.join("Archive Review"),
+                arguments: vec![ProgramArgument::Text("sample-argument".to_owned())],
+                time_limit_seconds: 45,
+            }],
+            ..Default::default()
+        });
+        let id = add(settings, "Check", Preset::Extract(preset));
+        settings.approve_preset_programs(&id);
+    });
+    let archive = stage.folder.path().join("field.zip");
+    fs::write(&archive, stored_zip(b"notes.txt", b"Keep the original")).unwrap();
+    let workspace = &mut stage.workspace;
+    workspace.set_native_extraction_form_attached(true);
+    workspace.open(archive, &stage.context);
+    finish_job(workspace);
+    workspace.dispatch_command(C::ExtractWith(PresetChoice::Listed(0)), &stage.context);
+    let form = workspace.native_extraction_form().unwrap();
+    let check = |note: &str| {
+        for detail in ["Archive Review", "sample-argument", "45 seconds"] {
+            assert!(note.contains(detail), "{detail} missing from {note}");
+        }
+    };
+    check(&form.note);
+    let send = |w: &mut ArchiveWorkspace, action| {
+        w.answer_native_extraction_form(form.serial, action, &stage.context)
+    };
+    send(workspace, A::Options(true));
+    send(workspace, A::EditAfter);
+    check(&workspace.native_extraction_form().unwrap().note);
+    send(workspace, A::ProgramsAfter(false));
+    send(workspace, A::ApplyAfter);
+    assert!(workspace.extraction_plan().programs.is_empty());
+    assert!(
+        !workspace
+            .native_extraction_form()
+            .unwrap()
+            .note
+            .contains("sample-argument")
+    );
+    send(workspace, A::EditAfter);
+    check(&workspace.native_extraction_form().unwrap().note);
+    send(workspace, A::Cancel);
+    send(workspace, A::Cancel);
+    assert!(workspace.actions_ready.is_empty());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_filter_and_afterward_survive_the_picker_for_one_extraction() {
+    use ExtractionFormAction as A;
+    let mut stage = Stage::new(|settings, folder| {
+        add(settings, "Unpack", Preset::Extract(unpack(folder)));
+    });
+    let archive = stage.folder.path().join("field.zip");
+    let bytes = stored_zip_entries(&[
+        (b"notes.txt", b"Keep the original"),
+        (b"debug.log", b"excluded"),
+    ]);
+    fs::write(&archive, &bytes).unwrap();
+    let parent = stage.archives();
+    let context = &stage.context;
+    let workspace = &mut stage.workspace;
+    workspace.set_native_extraction_form_attached(true);
+    workspace.open(archive.clone(), context);
+    finish_job(workspace);
+    workspace.dispatch_command(C::ExtractWith(PresetChoice::Listed(0)), context);
+    let form = workspace.native_extraction_form().unwrap();
+    assert!(form.can_choose_after);
+    assert!(!form.note.contains("Trash"));
+    let send = |w: &mut ArchiveWorkspace, action| {
+        w.answer_native_extraction_form(form.serial, action, context)
+    };
+    send(workspace, A::Options(true));
+    send(workspace, A::EditAfter);
+    send(workspace, A::NotifyAfter(true));
+    send(workspace, A::Continue);
+    assert!(workspace.extraction.request.is_none());
+    send(workspace, A::Cancel);
+    send(workspace, A::EditAfter);
+    let choices = workspace.native_extraction_form().unwrap().after.unwrap();
+    assert!(!choices.notify && !choices.reveal && choices.programs.is_none());
+    send(workspace, A::ProgramsAfter(true));
+    send(workspace, A::RevealAfter(true));
+    send(workspace, A::ApplyAfter);
+    send(workspace, A::Options(false));
+    let other = parent.join("Elsewhere");
+    fs::create_dir(&other).unwrap();
+    workspace.review_extraction_parent(ExtractionScope::All, other.clone(), true);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let form = loop {
+        workspace.poll_background(context);
+        let view = workspace.native_extraction_form().unwrap();
+        if view.can_continue {
+            break view;
+        }
+        assert!(std::time::Instant::now() < until, "{}", view.note);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    assert!(!form.expanded && form.filter_active);
+    for text in [
+        "1 to extract",
+        "Show results in Finder",
+        "original archive stays in place",
+    ] {
+        assert!(form.note.contains(text), "{}", form.note);
+    }
+    workspace.answer_native_extraction_form(form.serial, A::Continue, context);
+    finish_job(workspace);
+    super::post_actions::finish(workspace, context);
+    let target = other.join("field-extracted");
+    assert_eq!(
+        fs::read(target.join("notes.txt")).unwrap(),
+        b"Keep the original"
+    );
+    assert!(!target.join("debug.log").exists());
+    assert_eq!(fs::read(&archive).unwrap(), bytes);
+    let asked = stage.desktop.asked.lock().unwrap();
+    assert_eq!(asked.revealed, [target.join("notes.txt")]);
+    assert!(asked.notices.is_empty() && asked.trashed.is_empty());
+    drop(asked);
+    workspace.close_extraction_sheet();
+    workspace.dispatch_command(C::ExtractWith(PresetChoice::Listed(0)), context);
+    assert!(!workspace.extraction_plan().reveal);
+    assert_eq!(
+        workspace.extraction.preset.as_ref().unwrap().plan().sources,
+        SourceAction::Trash
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_filter_in_the_fallback_sheet_cannot_move_a_whole_archive() {
+    let mut stage = Stage::new(|settings, folder| {
+        add(settings, "Unpack", Preset::Extract(unpack(folder)));
+    });
+    let archive = stage.folder.path().join("field.zip");
+    let bytes = stored_zip(b"notes.txt", b"Keep the original");
+    fs::write(&archive, &bytes).unwrap();
+    let workspace = &mut stage.workspace;
+    workspace.set_native_extraction_form_attached(false);
+    workspace.open(archive.clone(), &stage.context);
+    finish_job(workspace);
+    workspace.dispatch_command(C::ExtractWith(PresetChoice::Listed(0)), &stage.context);
+    let note = workspace.extraction_preset_note().unwrap();
+    assert!(
+        note.contains("Filter: ") && note.contains("original archive stays in place"),
+        "{note}"
+    );
+    assert!(!note.contains("Trash"));
+    workspace.start_extraction(&stage.context);
+    finish_job(workspace);
+    super::post_actions::finish(workspace, &stage.context);
+    assert!(stage.desktop.asked.lock().unwrap().trashed.is_empty());
+    assert_eq!(fs::read(&archive).unwrap(), bytes);
+    assert_eq!(
+        fs::read(stage.archives().join("field-extracted/notes.txt")).unwrap(),
+        b"Keep the original"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_selected_extraction_keeps_the_source_even_when_every_member_was_selected() {
+    let mut stage = Stage::new(|settings, folder| {
+        let mut preset = unpack(folder);
+        preset.filter = None;
+        add(settings, "Unpack", Preset::Extract(preset));
+    });
+    let archive = stage.folder.path().join("field.zip");
+    let bytes = stored_zip(b"notes.txt", b"Keep the original");
+    fs::write(&archive, &bytes).unwrap();
+    let workspace = &mut stage.workspace;
+    workspace.set_native_extraction_form_attached(true);
+    workspace.open(archive.clone(), &stage.context);
+    finish_job(workspace);
+    workspace.mark_row(&RowKey::Entry(0), true);
+    workspace.dispatch_command(C::ExtractWith(PresetChoice::Listed(0)), &stage.context);
+    let form = workspace.native_extraction_form().unwrap();
+    workspace.answer_native_extraction_form(
+        form.serial,
+        ExtractionFormAction::ScopeAll(false),
+        &stage.context,
+    );
+    assert_eq!(workspace.extraction.scope, ExtractionScope::Selected);
+    workspace.answer_native_extraction_form(
+        form.serial,
+        ExtractionFormAction::Continue,
+        &stage.context,
+    );
+    finish_job(workspace);
+    super::post_actions::finish(workspace, &stage.context);
+    assert!(stage.desktop.asked.lock().unwrap().trashed.is_empty());
+    assert_eq!(fs::read(&archive).unwrap(), bytes);
+    assert_eq!(
+        fs::read(stage.archives().join("field-extracted/notes.txt")).unwrap(),
+        b"Keep the original"
+    );
+}
+
 #[test]
 fn a_preset_fills_in_the_extraction_form_and_narrows_what_is_extracted() {
     let mut stage = Stage::new(|settings, folder| {
-        add(settings, "Unpack", Preset::Extract(unpack(folder)));
+        let mut preset = unpack(folder);
+        preset.after.as_mut().unwrap().notify = true;
+        add(settings, "Unpack", Preset::Extract(preset));
     });
     let archive = stage.folder.path().join("field.zip");
     fs::write(
@@ -1096,7 +1311,12 @@ fn a_new_archive_the_user_canceled_too_late_moves_no_source() {
 #[test]
 fn an_extraction_the_user_canceled_too_late_moves_no_archive() {
     let mut stage = Stage::new(|settings, folder| {
-        add(settings, "Unpack", Preset::Extract(unpack(folder)));
+        // A whole extraction eligible to move the source, until Stop.
+        let preset = ExtractPreset {
+            filter: None,
+            ..unpack(folder)
+        };
+        add(settings, "Unpack", Preset::Extract(preset));
     });
     let archive = stage.folder.path().join("field.zip");
     fs::write(&archive, stored_zip(b"notes.txt", b"Read me.\n")).unwrap();

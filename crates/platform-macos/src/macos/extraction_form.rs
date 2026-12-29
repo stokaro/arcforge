@@ -46,6 +46,10 @@ const OPTIONS: isize = 6;
 const SHOW_ALL: isize = 7;
 const EDIT_FILTER: isize = 8;
 const REMOVE_FILTER: isize = 9;
+const EDIT_AFTER: isize = 10;
+const REVEAL_AFTER: isize = 11;
+const NOTIFY_AFTER: isize = 12;
+const PROGRAMS_AFTER: isize = 13;
 
 pub(super) struct ExtractionSheet {
     panel: Retained<NSPanel>,
@@ -59,6 +63,10 @@ pub(super) struct ExtractionSheet {
     exclude: Retained<NSTextField>,
     edit_filter: Retained<NSButton>,
     remove_filter: Retained<NSButton>,
+    edit_after: Retained<NSButton>,
+    reveal: Retained<NSButton>,
+    notify: Retained<NSButton>,
+    programs: Retained<NSButton>,
     options: Retained<NSButton>,
     show_all: Retained<NSButton>,
     scope_label: Retained<NSTextField>,
@@ -151,6 +159,21 @@ impl ExtractionSheet {
             extraction_popup(&content, target, FILTER_CHOICE, 322.0, "Saved filter");
         let include = text_field(291.0, "Include", "*.png");
         let exclude = text_field(260.0, "Exclude", "First light.png");
+        let reveal = option_checkbox(
+            &content,
+            target,
+            "Show the extracted files in Finder",
+            REVEAL_AFTER,
+            322.0,
+        );
+        let notify = option_checkbox(&content, target, "Show a notification", NOTIFY_AFTER, 291.0);
+        let programs = option_checkbox(
+            &content,
+            target,
+            "Run approved programs from the preset",
+            PROGRAMS_AFTER,
+            260.0,
+        );
         let scope_label = label(&content, mtm, "Scope", row(227.0, POPUP_HEIGHT));
         let scope = extraction_popup(&content, target, SCOPE, 227.0, "Scope");
         let flatten = option_checkbox(
@@ -215,6 +238,14 @@ impl ExtractionSheet {
             sel!(runExtractionFormButton:),
         );
         remove_filter.setTag(REMOVE_FILTER);
+        let edit_after = button(
+            &content,
+            target,
+            "After Extraction…",
+            rect(344.0, 44.0, 152.0, 28.0),
+            sel!(runExtractionFormButton:),
+        );
+        edit_after.setTag(EDIT_AFTER);
         let options = button(
             &content,
             target,
@@ -268,6 +299,10 @@ impl ExtractionSheet {
             exclude,
             edit_filter,
             remove_filter,
+            edit_after,
+            reveal,
+            notify,
+            programs,
             options,
             show_all,
             scope_label,
@@ -291,8 +326,11 @@ impl ExtractionSheet {
             self.dismiss();
             self.serial.set(Some(form.serial));
         }
-        let editing = form.filter.is_some();
-        let switching = self.filter_choice.isHidden() == editing;
+        let filtering = form.filter.is_some();
+        let choosing_after = form.after.is_some();
+        let editing = filtering || choosing_after;
+        let was_after = !self.reveal.isHidden();
+        let switching = self.filter_choice.isHidden() == filtering || was_after != choosing_after;
         if switching {
             self.panel.makeFirstResponder(None);
         }
@@ -302,16 +340,45 @@ impl ExtractionSheet {
             field.setHidden(editing);
         }
         for label in &self.filter_labels {
-            label.setHidden(!editing);
+            label.setHidden(!filtering);
         }
-        self.filter_choice.setHidden(!editing);
-        self.include.setHidden(!editing);
-        self.exclude.setHidden(!editing);
+        self.filter_choice.setHidden(!filtering);
+        self.include.setHidden(!filtering);
+        self.exclude.setHidden(!filtering);
+        self.reveal.setHidden(!choosing_after);
+        self.notify.setHidden(!choosing_after);
+        self.programs.setHidden(
+            form.after
+                .as_ref()
+                .is_none_or(|after| after.programs.is_none()),
+        );
+        if let Some(after) = &form.after {
+            self.reveal.setState(check_state(after.reveal));
+            self.notify.setState(check_state(after.notify));
+            self.programs
+                .setState(check_state(after.programs == Some(true)));
+        }
         self.options.setHidden(editing);
         self.show_all.setHidden(editing);
         self.edit_filter
             .setHidden(editing || !form.can_filter || !(expanded || form.filter_active));
         self.remove_filter.setHidden(editing || !form.filter_active);
+        self.edit_after
+            .setHidden(!(expanded && form.can_choose_after));
+        // Keep a full-size native checkbox and three buttons on one row.
+        // The short sheet retains the filter controls only.
+        if expanded && form.can_choose_after {
+            self.limits_toggle.setTitle(&NSString::from_str("Limits"));
+            self.limits_toggle.setFrame(rect(INSET, 47.0, 70.0, 23.0));
+            self.edit_filter.setFrame(rect(92.0, 44.0, 120.0, 28.0));
+            self.remove_filter.setFrame(rect(216.0, 44.0, 124.0, 28.0));
+        } else {
+            self.limits_toggle
+                .setTitle(&NSString::from_str("Show Extraction Limits"));
+            self.limits_toggle.setFrame(rect(INSET, 47.0, 204.0, 23.0));
+            self.edit_filter.setFrame(rect(234.0, 44.0, 126.0, 28.0));
+            self.remove_filter.setFrame(rect(366.0, 44.0, 130.0, 28.0));
+        }
         self.edit_filter
             .setTitle(&NSString::from_str(if form.filter_active {
                 "Edit Filters…"
@@ -348,6 +415,8 @@ impl ExtractionSheet {
             &self.title,
             if !editing {
                 form.title
+            } else if choosing_after {
+                "After Extraction"
             } else if form.all {
                 "Filter Archive"
             } else {
@@ -408,10 +477,14 @@ impl ExtractionSheet {
         }));
         if switching && self.panel.sheetParent().is_some() {
             self.panel.recalculateKeyViewLoop();
-            if editing && self.include.isEnabled() {
+            if choosing_after {
+                self.panel.makeFirstResponder(Some(&self.reveal));
+            } else if filtering && self.include.isEnabled() {
                 self.panel.makeFirstResponder(Some(&self.include));
-            } else if editing {
+            } else if filtering {
                 self.panel.makeFirstResponder(Some(&self.filter_choice));
+            } else if !self.edit_after.isHidden() && was_after {
+                self.panel.makeFirstResponder(Some(&self.edit_after));
             } else {
                 self.panel.makeFirstResponder(Some(&self.edit_filter));
             }
@@ -534,6 +607,10 @@ impl ExtractionSheet {
             SHOW_ALL => Action::ShowAll,
             EDIT_FILTER => Action::EditFilter,
             REMOVE_FILTER => Action::RemoveFilter,
+            EDIT_AFTER => Action::EditAfter,
+            REVEAL_AFTER => Action::RevealAfter(checked),
+            NOTIFY_AFTER => Action::NotifyAfter(checked),
+            PROGRAMS_AFTER => Action::ProgramsAfter(checked),
             CHOOSE => Action::ChooseParent,
             FLATTEN => Action::Flatten(checked),
             SKIP_EMPTY => Action::SkipEmptyFolders(checked),
@@ -542,6 +619,7 @@ impl ExtractionSheet {
                 return None;
             }
             CONTINUE if !self.filter_choice.isHidden() => Action::ApplyFilter,
+            CONTINUE if !self.reveal.isHidden() => Action::ApplyAfter,
             CONTINUE => Action::Continue,
             CANCEL => Action::Cancel,
             _ => return None,

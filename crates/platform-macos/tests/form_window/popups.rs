@@ -126,40 +126,46 @@ fn filenames(mtm: MainThreadMarker) {
 
 fn extraction(mtm: MainThreadMarker) {
     let names = ["Custom".to_owned(), "Saved – Custom".to_owned()];
-    let show = |shell: &NativeShell, selected: Option<usize>, can_filter| {
-        shell.update_extraction_form(Some(ExtractionForm {
-            filter: selected.map(|selected| ExtractionFilter {
-                names: &names,
-                selected,
-                include: "*.png",
-                exclude: "First light.png",
-            }),
-            filter_active: false,
-            can_filter,
-            expanded: true,
-            serial: 12,
-            title: "Extract",
-            parent: "Documents",
-            parent_name: "Documents",
-            all: true,
-            selected: 0,
-            total: 3,
-            new_folder: false,
-            folder_name: "Notes",
-            flatten: false,
-            skip_empty_folders: false,
-            policies: &[ExtractionPolicyControl {
-                slot: 0,
-                title: "Files",
-                choices: &["Keep Both", "Skip"],
+    let update =
+        |shell: &NativeShell, selected: Option<usize>, can_filter, can_choose_after, after| {
+            shell.update_extraction_form(Some(ExtractionForm {
+                can_choose_after,
+                after,
+                filter: selected.map(|selected| ExtractionFilter {
+                    names: &names,
+                    selected,
+                    include: "*.png",
+                    exclude: "First light.png",
+                }),
+                filter_active: can_choose_after,
+                can_filter,
+                expanded: true,
+                serial: 12,
+                title: "Extract",
+                parent: "Documents",
+                parent_name: "Documents",
+                all: true,
                 selected: 0,
-            }],
-            note: "",
-            folder_error: None,
-            limits: "",
-            action: "Extract",
-            can_continue: true,
-        }));
+                total: 3,
+                new_folder: false,
+                folder_name: "Notes",
+                flatten: false,
+                skip_empty_folders: false,
+                policies: &[ExtractionPolicyControl {
+                    slot: 0,
+                    title: "Files",
+                    choices: &["Keep Both", "Skip"],
+                    selected: 0,
+                }],
+                note: "",
+                folder_error: None,
+                limits: "",
+                action: "Extract",
+                can_continue: true,
+            }));
+        };
+    let show = |shell: &NativeShell, selected, can_filter| {
+        update(shell, selected, can_filter, false, None)
     };
     with_sheet(
         mtm,
@@ -243,6 +249,49 @@ fn extraction(mtm: MainThreadMarker) {
             assert!(filters.isHidden());
             assert!(include.isHidden() && exclude.isHidden() && saved.isHidden());
             assert!(!all.isHidden() && !policy.isHidden());
+            update(shell, None, true, true, None);
+            let controls = [
+                "Limits",
+                "Edit Filters…",
+                "Remove Filter",
+                "After Extraction…",
+            ]
+            .map(button);
+            for pair in controls.windows(2) {
+                let left = pair[0].frame();
+                let right = pair[1].frame();
+                assert!(left.origin.x + left.size.width <= right.origin.x);
+            }
+            drive::send(&controls[3]);
+            assert!(shell.drain_commands().contains(&Command::ExtractionForm {
+                serial: 12,
+                action: ExtractionFormAction::EditAfter,
+            }));
+            let actions = |programs| {
+                Some(arcforge_platform_macos::ExtractionAfter {
+                    reveal: true,
+                    notify: false,
+                    programs,
+                })
+            };
+            update(shell, None, true, true, actions(Some(true)));
+            let programs = button("Run approved programs from the preset");
+            let reveal = button("Show the extracted files in Finder");
+            assert!(saved.isHidden() && all.isHidden() && filters.isHidden());
+            drive::send(&reveal);
+            assert!(shell.drain_commands().contains(&Command::ExtractionForm {
+                serial: 12,
+                action: ExtractionFormAction::RevealAfter(true),
+            }));
+            update(shell, None, true, true, actions(None));
+            assert!(programs.isHidden() && !reveal.isHidden());
+            drive::send(&button("Apply"));
+            assert!(shell.drain_commands().contains(&Command::ExtractionForm {
+                serial: 12,
+                action: ExtractionFormAction::ApplyAfter,
+            }));
+            update(shell, None, true, true, None);
+            assert!(!controls[3].isHidden() && reveal.isHidden());
             shell.update_extraction_form(None);
         },
     );

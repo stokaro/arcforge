@@ -38,6 +38,16 @@ pub enum ExtractionFormAction {
     Exclude(String),
     #[cfg(target_os = "macos")]
     ApplyFilter,
+    #[cfg(target_os = "macos")]
+    EditAfter,
+    #[cfg(target_os = "macos")]
+    RevealAfter(bool),
+    #[cfg(target_os = "macos")]
+    NotifyAfter(bool),
+    #[cfg(target_os = "macos")]
+    ProgramsAfter(bool),
+    #[cfg(target_os = "macos")]
+    ApplyAfter,
     Continue,
     Cancel,
 }
@@ -54,6 +64,10 @@ pub struct ExtractionFormView {
     pub filter_active: bool,
     #[cfg(target_os = "macos")]
     pub can_filter: bool,
+    #[cfg(target_os = "macos")]
+    pub can_choose_after: bool,
+    #[cfg(target_os = "macos")]
+    pub after: Option<super::extraction_after::Choices>,
     #[cfg(target_os = "macos")]
     pub filter: Option<super::extraction_filter::FilterFields>,
     pub expanded: bool,
@@ -178,7 +192,20 @@ impl ArchiveWorkspace {
         });
         let limits = ExtractionLimits::default();
         #[cfg(target_os = "macos")]
-        let filter_note = form.filters.note(self);
+        let after_note = self.after_note();
+        #[cfg(target_os = "macos")]
+        if let Some(note) = &after_note {
+            if form.after.draft.is_some() {
+                notes.clear();
+            }
+            notes.insert(0, note);
+        }
+        #[cfg(target_os = "macos")]
+        let filter_note = if form.after.draft.is_none() {
+            form.filters.note(self)
+        } else {
+            None
+        };
         #[cfg(target_os = "macos")]
         if let Some(note) = &filter_note {
             if form.filters.editing() {
@@ -188,7 +215,9 @@ impl ArchiveWorkspace {
         }
         let can_continue = self.can_run_extraction() && form.input_error(selected).is_none();
         #[cfg(target_os = "macos")]
-        let can_continue = if form.filters.editing() {
+        let can_continue = if form.after.draft.is_some() {
+            self.offers_after() && !self.source_changed
+        } else if form.filters.editing() {
             self.has(super::EditionFeature::Automation)
                 && form.filters.ids(self).is_some()
                 && !self.source_changed
@@ -200,6 +229,10 @@ impl ArchiveWorkspace {
             filter_active: form.filters.active(),
             #[cfg(target_os = "macos")]
             can_filter: self.has(super::EditionFeature::Automation),
+            #[cfg(target_os = "macos")]
+            can_choose_after: self.offers_after(),
+            #[cfg(target_os = "macos")]
+            after: form.after.draft,
             #[cfg(target_os = "macos")]
             filter: form.filters.fields(),
             expanded: form.expanded,
@@ -273,7 +306,7 @@ impl ArchiveWorkspace {
         }
         use ExtractionFormAction as Action;
         #[cfg(target_os = "macos")]
-        if self.change_extraction_filter(&action) {
+        if self.change_after(&action) || self.change_extraction_filter(&action) {
             context.request_repaint();
             return;
         }

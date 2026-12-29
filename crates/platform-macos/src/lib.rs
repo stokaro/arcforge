@@ -872,6 +872,11 @@ pub enum ExtractionFormAction {
     Include(String),
     Exclude(String),
     ApplyFilter,
+    EditAfter,
+    RevealAfter(bool),
+    NotifyAfter(bool),
+    ProgramsAfter(bool),
+    ApplyAfter,
     Options(bool),
     ScopeAll(bool),
     NewFolder(bool),
@@ -899,7 +904,15 @@ pub struct ExtractionFilter<'a> {
     pub exclude: &'a str,
 }
 
+pub struct ExtractionAfter {
+    pub reveal: bool,
+    pub notify: bool,
+    pub programs: Option<bool>,
+}
+
 pub struct ExtractionForm<'a> {
+    pub can_choose_after: bool,
+    pub after: Option<ExtractionAfter>,
     pub filter_active: bool,
     pub can_filter: bool,
     pub filter: Option<ExtractionFilter<'a>>,

@@ -407,6 +407,13 @@ the native windows, motion preference and keyboard in both appearances.
   A mixed ZIP with an excluded encrypted entry needs no password for its
   plain sibling. Check that the warning for a missing date survives
   extraction and that the Free edition refuses a filtered task.
+- D19 and D20 enable Finder for the two matching images and verify the
+  summary after collapsing. Turn that action off again before E08 so
+  the two Finder requests cannot mask one another. The [preset tests](../../crates/ui-egui/src/tests/preset_use.rs)
+  check the exact Finder selection, the program arguments and time limit,
+  a trip through the destination picker and a preset set to move the
+  original to the Trash. Selecting every record by hand must still
+  preserve the archive.
 - D09 exercises two different policies followed by a late directory. The
   [extraction regression](../../crates/ui-egui/src/tests/extraction_sheet.rs)
   inspects the actual conflict list, output bytes and untouched source.

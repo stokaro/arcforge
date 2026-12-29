@@ -1532,10 +1532,36 @@ func checkExtractionFilter(_ panel: AXUIElement) throws {
     try waitFor("Blue hour.png")
     capture("D15")
     try pressFormButton("Apply", on: panel)
+    func toggleFinder(from old: Bool) throws {
+        try pressFormButton("After Extraction…", on: panel)
+        try waitFor("original archive stays in place")
+        let name = "Show the extracted files in Finder"
+        func check(_ expected: Bool) -> AXUIElement? {
+            descendants(panel).first { text($0, "AXRole") == "AXCheckBox" && label($0) == name
+                && (expected ? ["1", "true"] : ["0", "false"]).contains(text($0, "AXValue") ?? "") }
+        }
+        let button = try awaitState("The draft forgot its Show in Finder setting") { check(old) }
+        keyLog.append("AXPress (\(name))")
+        try require(AXUIElementPerformAction(button, "AXPress" as CFString) == .success, "Cannot change Show in Finder")
+        _ = try awaitState("The Finder choice did not change") { check(!old) }
+        if !old { capture("D19") }
+        try pressFormButton("Apply", on: panel)
+        _ = try awaitState("The follow-up summary disagrees with the draft") {
+            buttons(panel).contains("Fewer Options")
+                && formText(panel).contains(where: { $0.contains("Show results in Finder") }) == !old ? true : nil
+        }
+    }
+    try toggleFinder(from: false)
     try pressFormButton("Fewer Options", on: panel)
     try waitFor("2 to extract")
     try waitFor("Extract 3 Selected Items")
+    try waitFor("Show results in Finder")
     capture("D20")
+    // The later E08 step reveals the report's retained outputs manually.
+    // Turn the automatic reveal off so its Finder window cannot satisfy E08.
+    try pressFormButton("More Options", on: panel)
+    try toggleFinder(from: true)
+    try pressFormButton("Fewer Options", on: panel)
     try pressFormButton("Remove Filter", on: panel)
     _ = try awaitState("Removing the filter lost the original extraction scope") {
         let values = formText(panel)

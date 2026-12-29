@@ -335,6 +335,47 @@ fn without_a_desktop_there_is_no_host_and_no_plan_passes() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn macos_automatic_finder_reveal_checks_the_output_again_before_retrying() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let desktop = desktop(&mut workspace, &fixture.directory);
+    let target = fixture.directory.join("out");
+    workspace.set_native_extraction_form_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::All, fixture.directory.clone(), false);
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    use ExtractionFormAction as A;
+    for action in [
+        A::Options(true),
+        A::NewFolder(true),
+        A::FolderName("out".into()),
+        A::EditAfter,
+        A::RevealAfter(true),
+        A::ApplyAfter,
+        A::Options(false),
+        A::Continue,
+    ] {
+        workspace.answer_native_extraction_form(serial, action, &context);
+    }
+    finish_job(&mut workspace);
+    let mut actions = workspace.actions_ready.pop().unwrap();
+    let host = workspace.post_action_host().unwrap();
+    desktop.refusals.store(1, Ordering::Relaxed);
+    actions.run(&*host, &CancellationToken::new(), &mut |_| {});
+    assert!(!actions.retryable().is_empty());
+    let file = target.join("entry.txt");
+    fs::rename(&file, target.join("moved.txt")).unwrap();
+    fs::write(&file, b"Another file").unwrap();
+    let step = actions.retryable()[0];
+    actions.retry(step, &*host, &CancellationToken::new(), &mut |_| {});
+    assert!(actions.retryable().is_empty());
+    let asked = desktop.asked.lock().unwrap();
+    assert_eq!(asked.revealed, [target]);
+    assert_eq!(fs::read(file).unwrap(), b"Another file");
+}
+
+#[test]
 fn an_extracted_archive_goes_to_the_trash_and_leaves_the_window() {
     let fixture = Fixture::new(b"entry.txt");
     let context = egui::Context::default();

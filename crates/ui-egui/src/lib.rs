@@ -32,6 +32,8 @@ mod edition;
 mod edits;
 mod entry_views;
 mod extract_into;
+#[cfg(target_os = "macos")]
+mod extraction_after;
 mod extraction_conflicts;
 #[cfg(target_os = "macos")]
 mod extraction_filter;
@@ -681,6 +683,8 @@ struct ExtractionDialog {
     show_all: bool,
     #[cfg(target_os = "macos")]
     filters: extraction_filter::Filters,
+    #[cfg(target_os = "macos")]
+    after: extraction_after::After,
     open: bool,
     /// Activity is showing a question from the pinned background request.
     background_review: bool,
@@ -8042,6 +8046,12 @@ impl ArchiveWorkspace {
             expanded: keep_name && self.extraction.expanded,
             open: true,
             #[cfg(target_os = "macos")]
+            after: if keep_name {
+                std::mem::take(&mut self.extraction.after)
+            } else {
+                Default::default()
+            },
+            #[cfg(target_os = "macos")]
             filters: if keep_name {
                 std::mem::take(&mut self.extraction.filters)
             } else if self.native_extraction_form_attached {
@@ -8106,7 +8116,8 @@ impl ArchiveWorkspace {
     fn can_run_extraction(&self) -> bool {
         #[cfg(target_os = "macos")]
         if matches!(self.extraction.state, ExtractionState::Editing)
-            && (self.extraction.filters.editing()
+            && (self.extraction.after.draft.is_some()
+                || self.extraction.filters.editing()
                 || (self.extraction.filters.active()
                     && (!self.has(EditionFeature::Automation)
                         || self
@@ -8192,9 +8203,16 @@ impl ArchiveWorkspace {
             &self.extraction.parent(),
             "extract the files there",
         )];
-        if let Some(preset) = &self.extraction.preset
-            && let SourceAction::Move { folder } = &preset.plan().sources
-        {
+        #[cfg(target_os = "macos")]
+        let move_source = self.extraction_plan().sources;
+        #[cfg(not(target_os = "macos"))]
+        let move_source = self
+            .extraction
+            .preset
+            .as_ref()
+            .map(|preset| preset.plan().sources)
+            .unwrap_or_default();
+        if let SourceAction::Move { folder } = &move_source {
             needs.push(Need::change_folder(folder, "move the archive there"));
         }
         self.with_access(needs, context, |workspace, allowed, context| {
@@ -8298,12 +8316,16 @@ impl ArchiveWorkspace {
                 .extraction_defaults
                 .options(self.extraction.placement, apple_double.without_asking())
         };
-        let after = match preset.map(|preset| self.follow_up(&preset.plan(), &[])) {
-            Some(Err(reason)) => {
+        #[cfg(target_os = "macos")]
+        let plan = self.extraction_plan();
+        #[cfg(not(target_os = "macos"))]
+        let plan = preset.map(|preset| preset.plan()).unwrap_or_default();
+        let after = match self.follow_up(&plan, &[]) {
+            Err(reason) => {
                 self.error = Some(reason);
                 return;
             }
-            after => after.and_then(Result::ok).flatten(),
+            Ok(after) => after,
         };
         let policy = options.metadata_policy(&document.snapshot);
         let mac_metadata = if apple_double == AppleDoublePolicy::Ask {

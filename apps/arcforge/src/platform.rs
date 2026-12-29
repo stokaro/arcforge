@@ -1662,6 +1662,14 @@ impl NativeShell {
         shell.update_extraction_form(Some(ExtractionForm {
             filter_active: view.filter_active,
             can_filter: view.can_filter,
+            can_choose_after: view.can_choose_after,
+            after: view
+                .after
+                .map(|choices| arcforge_platform_macos::ExtractionAfter {
+                    reveal: choices.reveal,
+                    notify: choices.notify,
+                    programs: choices.programs,
+                }),
             filter: view
                 .filter
                 .as_ref()
@@ -2727,6 +2735,11 @@ fn extraction_form_action(
         Native::Include(value) => Workspace::Include(value),
         Native::Exclude(value) => Workspace::Exclude(value),
         Native::ApplyFilter => Workspace::ApplyFilter,
+        Native::EditAfter => Workspace::EditAfter,
+        Native::RevealAfter(value) => Workspace::RevealAfter(value),
+        Native::NotifyAfter(value) => Workspace::NotifyAfter(value),
+        Native::ProgramsAfter(value) => Workspace::ProgramsAfter(value),
+        Native::ApplyAfter => Workspace::ApplyAfter,
         Native::Continue => Workspace::Continue,
         Native::Cancel => Workspace::Cancel,
     })

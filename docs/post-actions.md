@@ -324,6 +324,23 @@ alone. It is there for the [window](#in-the-window), which keeps the state.
 
 ## In the window
 
+On macOS, editions with Automation offer **More Options > After Extraction…**.
+Choose Finder or a notification for this extraction. A direct build also
+lets you review and turn off programs already approved for this preset.
+Review the command, arguments and time limit before applying the choices.
+The App Store build omits programs. Cancel restores the previous choices.
+The destination picker keeps them, and closing the sheet discards them.
+
+Extract Selected and filtered extractions keep the original archive even
+when the chosen entries happen to cover the whole archive. Only Extract
+All without a filter can apply a preset's source action. The checks for
+a complete result still apply.
+
+Finder selects the files recorded by the Mac desktop extractor. Before
+each reveal, including a retry, the worker verifies their identities.
+Finder shows the destination folder when a file has changed identity,
+the archive hides its names, or the complete set could not be recorded.
+
 The archive operation ends as it always does, and its result stays as it is. The
 actions follow on a thread of their own, not on the window's worker. The worker
 does one thing at a time and a new task replaces the old one, but a program can
