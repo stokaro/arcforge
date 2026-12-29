@@ -98,6 +98,45 @@ function Start-WithLargeText([Diagnostics.ProcessStartInfo]$StartInfo) {
         }
     } finally { $key.Dispose() }
 }
+# Follow the active page reported by UI Automation. A tab title is present
+# even on an inactive page, so finding it in the tree alone is insufficient.
+function Test-SettingsPages {
+    Send-Chord $app.Id 'Ctrl+Comma'
+    $null = Wait-For 'Settings search in the archive window' {
+        $focus = Get-Focused $app.Id
+        (Find-Named $window 'Back to archive') -and $focus -and $focus.Current.Name -eq 'Find a setting'
+    }
+    [ArcForgeDesktop]::TypeText($app.Id, 'quarantine')
+    $null = Wait-For 'the download mark via its search synonym' {
+        (Find-NamesContaining $window 'Leave out the download mark') -and
+            -not (Find-NamesContaining $window 'Use relative dates')
+    }
+    Save-Scene 'settings-search'
+    Send-Chord $app.Id 'Escape'
+    $null = Wait-For 'first Escape clears only the query' {
+        (Find-Named $window 'Back to archive') -and (Find-NamesContaining $window 'Use relative dates')
+    }
+    Send-Chord $app.Id 'Ctrl+F'
+    $null = Wait-For 'return to settings search' { $focus = Get-Focused $app.Id; $focus -and $focus.Current.Name -eq 'Find a setting' }
+    $report.settings_pages = [ordered]@{}
+    foreach ($page in 'General', 'Toolbar', 'Columns', 'Extracting', 'Creating and saving', 'Opening files',
+            'Formats', 'Places', 'Filters', 'Presets', 'Passwords', 'Advanced') {
+        if ($page -eq 'Passwords' -and -not (Find-Named $window $page)) { continue }
+        Send-Chord $app.Id 'Down'
+        $tab = Wait-For "active Settings tab $page" {
+            $focus = Get-Focused $app.Id
+            if ($focus -and $focus.Current.Name -eq $page) { $focus }
+        }
+        $report.settings_pages[$page] = Describe-Element $tab
+        Save-Scene ('settings-' + $page.ToLowerInvariant().Replace(' ', '-'))
+    }
+    Send-Chord $app.Id 'Escape'
+    $null = Wait-For 'second Escape restores the original list' {
+        (Find-Row $window 'Notes.txt') -and (Find-Row $window 'Guide.txt') -and
+            -not (Find-Named $window 'Back to archive')
+    }
+    if ((Get-FileHash -LiteralPath $fixture).Hash -cne $report.original) { throw 'Settings changed the archive.' }
+}
 function Test-FilteredExtraction {
     Send-Chord $app.Id 'Ctrl+F'
     $null = Wait-For 'archive search edit' {
@@ -181,6 +220,7 @@ try {
             } 30
             [ArcForgeDesktop]::MoveIntoView($window)
             [ArcForgeDesktop]::MovePointer(4, 4)
+            if ($mode -eq 'results') { Test-SettingsPages }
             if ($mode -in 'large', 'results') {
                 Measure-TextLayout
                 if ($mode -eq 'large') { continue }
