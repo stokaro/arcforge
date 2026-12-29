@@ -215,6 +215,10 @@ impl ArchiveWorkspace {
     /// The form model also drives the platform hosts, including the native
     /// confirmations for resets, files, passwords and external applications.
     pub(crate) fn show_settings_page(&mut self, ui: &mut egui::Ui) {
+        if self.show_preset_review(ui) {
+            self.show_drawn_menu(ui.ctx());
+            return;
+        }
         let window = FormWindow::Settings;
         let index = window as usize;
         let context = ui.ctx().clone();

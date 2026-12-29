@@ -1048,3 +1048,135 @@ fn name_pattern_edits_keep_only_the_last_valid_rule_on_disk() {
     };
     assert!(options.name_pattern.is_none());
 }
+
+#[test]
+fn windows_review_keeps_imported_presets_out_of_the_profile_until_confirmed() {
+    let mut desk = Desk::new(FormHost::Modeless);
+    desk.workspace.windows_workspace = true;
+    let path = desk.folder.path().join("Studio.json");
+    let source = r#"{"version":1,"presets":[
+        {"name":"Release","preset":{"version":2,"kind":"create","format":"zip","name_pattern":"Release-{name}"}},
+        {"name":"Review copies","preset":{"version":1,"kind":"extract","existing_files":"keep_both"}}
+    ]}"#;
+    let start = |desk: &mut Desk| {
+        fs::write(&path, source).unwrap();
+        let row = desk.row(SETTINGS, "Presets from a file").key;
+        desk.send(SETTINGS, FormEvent::Press { row });
+        desk.pick(Some(path.clone()));
+    };
+    let size = egui::vec2(920., 620.);
+    let frame = |desk: &mut Desk, tick, events| {
+        native_workspace_frame(&desk.context, &mut desk.workspace, size, tick, events)
+    };
+    start(&mut desk);
+    assert!(desk.workspace.presets.items().is_empty());
+    let screen = frame(&mut desk, 0, vec![]);
+    assert!(painted_text_rect(&screen, "Review presets").is_some());
+    frame(
+        &mut desk,
+        1,
+        archive_key(egui::Key::Escape, egui::Modifiers::NONE),
+    );
+    assert!(desk.workspace.form_window_open(SETTINGS));
+    assert!(desk.workspace.presets.items().is_empty());
+    assert!(
+        Settings::load(&desk.file())
+            .unwrap()
+            .presets()
+            .items()
+            .is_empty()
+    );
+
+    start(&mut desk);
+    // Confirmation uses the already reviewed contents.
+    fs::write(&path, b"changed after review").unwrap();
+    let screen = frame(&mut desk, 2, vec![]);
+    let import = painted_text_rect(&screen, "Import 2 presets").unwrap().0;
+    click_workspace(
+        &desk.context,
+        &mut desk.workspace,
+        size,
+        import.center(),
+        egui::PointerButton::Primary,
+        3,
+    );
+    assert_eq!(desk.workspace.presets.items().len(), 2);
+
+    start(&mut desk);
+    let screen = frame(&mut desk, 6, vec![]);
+    assert!(painted_text_rect(&screen, "Release 2").is_some());
+    assert!(painted_text_rect(&screen, "Review copies 2").is_some());
+    let cancel = painted_text_rect(&screen, "Cancel").unwrap().0;
+    click_workspace(
+        &desk.context,
+        &mut desk.workspace,
+        size,
+        cancel.center(),
+        egui::PointerButton::Primary,
+        7,
+    );
+    assert_eq!(desk.written().presets().items().len(), 2);
+}
+
+#[test]
+fn windows_closing_settings_drops_an_unanswered_import() {
+    let mut desk = Desk::new(FormHost::Modeless);
+    desk.workspace.windows_workspace = true;
+    let path = desk.folder.path().join("Imported.json");
+    fs::write(
+        &path,
+        r#"{"version":1,"presets":[{"name":"Release","preset":{"version":1,"kind":"create"}}]}"#,
+    )
+    .unwrap();
+    desk.workspace
+        .preset_path_picked(PresetPath::Import, "", path, &desk.context);
+    desk.send(SETTINGS, FormEvent::Closed);
+    desk.workspace.open_settings(Some(SettingsPage::Presets));
+    desk.workspace.finish_preset_jobs(&desk.context);
+    assert!(desk.workspace.presets.items().is_empty());
+    let screen = native_workspace_frame(
+        &desk.context,
+        &mut desk.workspace,
+        egui::vec2(920., 620.),
+        0,
+        vec![],
+    );
+    assert!(painted_text_rect(&screen, "Review presets").is_none());
+}
+
+#[test]
+fn windows_creation_preset_examples_follow_the_resolved_name_and_format() {
+    let mut desk = Desk::new(FormHost::Modeless);
+    desk.workspace.windows_workspace = true;
+    desk.press(SETTINGS, "Presets", "New…");
+    desk.type_in("Name pattern", "Release-{name}");
+    let row = desk.row(PRESET, "Name pattern");
+    assert!(matches!(row.control, Control::Text { live: true, .. }));
+    assert!(
+        row.detail.contains("Release-Field notes.zip"),
+        "{}",
+        row.detail
+    );
+    let before = desk.preset("New archive");
+    let save = desk.row(PRESET, "Output name");
+    assert!(save.enabled);
+    desk.type_in("Name pattern", "../{name}");
+    assert!(!desk.row(PRESET, "Output name").enabled);
+    assert!(
+        !desk
+            .row(PRESET, "Name pattern")
+            .detail
+            .contains("Release-Field notes.zip")
+    );
+    desk.type_in("Name pattern", "Rejected-{name}");
+    desk.send(PRESET, FormEvent::Closed);
+    assert_eq!(desk.preset("New archive"), before);
+    desk.press(SETTINGS, "Presets", "Edit…");
+    desk.type_in("Name pattern", "Release-{name}");
+    desk.send(PRESET, FormEvent::Press { row: save.key });
+    assert!(!desk.workspace.form_window_open(PRESET));
+    let Preset::Create(options) = desk.preset("New archive") else {
+        unreachable!()
+    };
+    assert_eq!(options.name_pattern.unwrap().as_str(), "Release-{name}");
+}
