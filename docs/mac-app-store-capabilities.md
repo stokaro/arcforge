@@ -210,7 +210,12 @@ request is approved while the window is open. The local store also
 simulates a network failure so the app must keep Pro without offering
 stale prices. The first test on a fresh account configures cancellation
 before the packaged client launches. The app must clear its previous
-restore message, keep Free, offer a retry and show no error. An independent
+restore message, keep Free and offer a retry. The XCTest host repeats
+the request without ArcForge. A cancellation must be silent. On macOS
+27.0.1 the package has shown “Unable to Complete Request” instead. Count
+this only as a service failure if the control reports the same StoreKit
+error. A mismatch fails the replay. The macOS 15 job always requires a
+cancellation. Neither a visible error nor an empty ledger proves one. The
 host rejects a current entitlement or a pending request. It accepts
 either empty history or one failed, unrefunded attempt for the same
 product, as observed on macOS 15. A live confirmation sheet still
