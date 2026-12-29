@@ -68,7 +68,7 @@ pub(super) fn capture(
         .unwrap_or_else(|error| json!({"status": "unavailable", "reason": error.to_string()}))
 }
 
-fn capture_checked(
+pub(super) fn capture_checked(
     root: &Path,
     directory: &Path,
     scene: &str,

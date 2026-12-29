@@ -1335,7 +1335,17 @@ impl Session {
             return;
         }
         #[cfg(any(target_os = "macos", windows))]
-        if shows_form(scene) && self.form_window_id.is_none() {
+        let settings_page =
+            cfg!(windows) && matches!(scene, Scene::SortedFormats | Scene::MacMetadataSetting);
+        #[cfg(any(target_os = "macos", windows))]
+        let form_ready = if settings_page {
+            workspace.form_window_open(arcforge_ui_egui::FormWindow::Settings)
+                && self.form_window_id.is_none()
+        } else {
+            self.form_window_id.is_some()
+        };
+        #[cfg(any(target_os = "macos", windows))]
+        if shows_form(scene) && !form_ready {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
@@ -1415,7 +1425,9 @@ impl Session {
                     });
                 }
                 #[cfg(any(target_os = "macos", windows))]
-                if shows_form(scene) {
+                if settings_page {
+                    metadata["settings_in_workspace"] = json!(true);
+                } else if shows_form(scene) {
                     metadata["form_window_id"] = json!(self.form_window_id);
                 }
                 #[cfg(target_os = "linux")]
