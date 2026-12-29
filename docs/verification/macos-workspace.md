@@ -440,7 +440,8 @@ the native windows, motion preference and keyboard in both appearances.
   `password_unavailable` result, the unchanged destination and that
   ArcForge stayed closed. Record the package and OS separately from
   any signed distribution or editor inspection.
-- I25 uses the selection from D01. Press the Share segment beside
+- [I25](../../screenshots/macos-workspace/README.md#i25-on-apple-silicon)
+  uses the selection from D01. Press the Share segment beside
   Inspector. Require a picker under the actual Share button, including
   when the toolbar group has no custom view. AppKit supplies the segment
   bounds in screen coordinates. Convert them using the toolbar's own

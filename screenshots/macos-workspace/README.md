@@ -209,6 +209,30 @@ complete and Part 3 contained 403,339,840 bytes. On macOS 15 the first
 part was complete and Part 2 contained 970,470,688 bytes. Each subsequent
 drop delivered Guide.txt and preserved the original ZIP and partial files.
 
+## I25 on Apple silicon
+
+These are complete document windows on macOS 27.3 (26C62), 1920 × 1080
+at 1×. Use the clean Full direct package from
+`3ad5e6a8de53c53e188017573deea61470a9ffe9` and the
+[keyboard replay](../../scripts/check_macos_keyboard_workflow.swift)
+from `3c3ccebef8f25a4e8228698676eabf2b9496ec2e` with
+`--workspace-light` and `--workspace-dark` in separate disposable Macs.
+Follow [D01 and I25](../../docs/verification/macos-workspace.md#regression-cases)
+in Field notes.zip. Select the three images in Illustrations and press
+Share beside Inspector.
+
+- [Light, 1092 × 666](finder/07-share-picker-light-macos-27.png).
+  The picker points to Share beside the expanded toolbar. Its header
+  identifies Field notes as a ZIP archive. Overview still lists three items.
+- [Dark, 900 × 580](finder/08-share-picker-dark-macos-27.png).
+  Several commands have moved into overflow. The picker remains attached
+  to the visible Share segment and clears the search field.
+
+In both runs the system presented the picker despite AXPress returning
+`-25205`. The replay checked the anchor and available services before
+pressing Escape. No service was selected. The document, selection,
+Inspector page and archive bytes were unchanged.
+
 ## N09 and G14 on Apple silicon
 
 The [repeat on both systems](https://github.com/stokaro/arcforge/actions/runs/52597721630)
