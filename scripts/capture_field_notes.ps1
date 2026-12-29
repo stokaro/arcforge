@@ -167,16 +167,25 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
                         [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and
                             (Test-Selected $window 'First light.png') -and (Find-Named $window 'Extract 3 files')
                     }
+                    $count = 3
+                    if ($attempt -eq 'resolve') {
+                        # Model a third file arriving from another application
+                        # after the two existing outputs have been reviewed.
+                        $last = Join-Path $written 'First light.png'
+                        $parked = Join-Path $scene 'Arriving.png'
+                        Move-Item -LiteralPath $last -Destination $parked
+                        $count = 2
+                    }
                     Press-Control 'Extract 3 files'
-                    $null = Wait-For 'three existing files in the plan' {
-                        Find-NamesContaining $window '3 conflicts'
+                    $null = Wait-For "$count existing files in the plan" {
+                        Find-NamesContaining $window "$count conflicts"
                     } 30
                     Save-Scene "conflicts-$attempt-plan"
                     Press-Control 'Review conflicts…'
                     $review = Wait-For 'the owned conflict dialog with no decisions' {
                         $front = [ArcForgeDesktop]::GetForegroundWindow()
                         if ($front -ne $window -and [ArcForgeDesktop]::ProcessOf($front) -eq $process.Id -and
-                            (Find-NamesContaining $front '0 of 3 chosen')) { $front }
+                            (Find-NamesContaining $front "0 of $count chosen")) { $front }
                     } 30
                     if ($attempt -eq 'cancel') {
                         Send-Chord $process.Id 'Alt+I'
@@ -195,17 +204,39 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output) {
                             throw 'Cancel during review changed the output count.'
                         }
                     } else {
-                        Send-Chord $process.Id 'Alt+A'
-                        Send-Chord $process.Id 'K'
-                        $null = Wait-For 'Keep both as the bulk action' { Find-NamesContaining $review 'Keep both' }
-                        Send-Chord $process.Id 'Alt+Y'
-                        $null = Wait-For 'three choices and extraction enabled' {
-                            $action = Find-Named $review 'Extract'
-                            $action -and $action.Current.IsEnabled -and (Find-NamesContaining $review '3 of 3 chosen')
+                        foreach ($remaining in @(2, 1)) {
+                            Send-Chord $process.Id 'Alt+A'
+                            Send-Chord $process.Id 'K'
+                            $null = Wait-For 'Keep both as the bulk action' { Find-NamesContaining $review 'Keep both' }
+                            Send-Chord $process.Id 'Alt+Y'
+                            $null = Wait-For 'all visible choices made and extraction enabled' {
+                                $action = Find-Named $review 'Extract'
+                                $action -and $action.Current.IsEnabled -and
+                                    (Find-NamesContaining $review "$remaining of $remaining chosen")
+                            }
+                            Save-Scene "conflicts-ready-$remaining"
+                            $null = Move-FocusTo $process.Id @('Extract') -Maximum 12
+                            if ($remaining -eq 2) { Move-Item -LiteralPath $parked -Destination $last }
+                            Send-Chord $process.Id 'Enter'
+                            if ($remaining -eq 2) {
+                                $review = Wait-For 'only the new collision needs another decision' {
+                                    $front = [ArcForgeDesktop]::GetForegroundWindow()
+                                    if ($front -ne $window -and [ArcForgeDesktop]::ProcessOf($front) -eq $process.Id -and
+                                        (Find-NamesContaining $front '0 of 1 chosen') -and
+                                        (Find-NamesContaining $front 'First light.png')) { $front }
+                                } 30
+                                if (@(Get-ChildItem -LiteralPath $written -Recurse -File).Count -ne 3) {
+                                    throw 'A file was written before the new conflict was resolved.'
+                                }
+                                foreach ($name in $manifest.written.Keys) {
+                                    if ((Get-FileHash -LiteralPath (Join-Path $written $name)).Hash -cne $manifest.written[$name]) {
+                                        throw "First confirmation changed $name."
+                                    }
+                                }
+                                Save-Scene 'conflicts-late'
+                                $manifest.late_conflict = 'First light.png, 0 of 1 chosen, three unchanged files'
+                            }
                         }
-                        Save-Scene 'conflicts-ready'
-                        $null = Move-FocusTo $process.Id @('Extract') -Maximum 12
-                        Send-Chord $process.Id 'Enter'
                         $null = Wait-For 'second extraction report' {
                             $front = [ArcForgeDesktop]::GetForegroundWindow()
                             [ArcForgeDesktop]::ProcessOf($front) -eq $process.Id -and (Find-Named $front 'Done')

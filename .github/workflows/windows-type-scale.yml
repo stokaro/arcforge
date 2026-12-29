@@ -90,6 +90,9 @@ jobs:
       - name: Audit UI Automation including the inline destination and Settings
         if: always() && !cancelled() && inputs.accessibility
         run: ./scripts/run_windows_native_desktop.ps1 -Check AccessibilityTree -Output "$env:RUNNER_TEMP/evidence/audit"
+      - name: Recheck a late collision before the first write
+        if: always() && !cancelled() && inputs.accessibility
+        run: ./scripts/run_windows_native_desktop.ps1 -Check FieldNotes -Output "$env:RUNNER_TEMP/evidence/field-notes"
       - name: Record actual Narrator speech in high contrast
         if: always() && !cancelled() && inputs.accessibility
         env:

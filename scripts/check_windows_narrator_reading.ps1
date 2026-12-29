@@ -494,6 +494,71 @@ try {
         throw "After the round trip Narrator read the row as '$last', not as $($report.expected.row_position) and selected."
     }
     if (-not $report.heard.settings_control) { throw "Speech recap does not contain the Settings control $($control.name)." }
+    if ($env:ARCFORGE_NARRATOR_CONTRAST -eq '1') {
+        # Read the first recap before this traversal can evict the earlier
+        # row utterances. Keep the two records independently inspectable.
+        $report.stage = 'return from Settings for keyboard extraction'
+        $recapWindow = [ArcForgeDesktop]::GetForegroundWindow()
+        if ([ArcForgeDesktop]::Title($recapWindow) -notmatch 'Speech recap') {
+            throw 'Lost the Speech recap window.'
+        }
+        Send-Chord ([int][ArcForgeDesktop]::ProcessOf($recapWindow)) 'Escape'
+        Clear-NarratorWindows
+        Press 'Escape'
+        $null = Wait-For 'archive row still selected after Settings' {
+            Test-Selected $workspace $rowName
+        }
+        $report.stage = 'hear the selection and review its destination'
+        $report.scope_trail = @(Move-FocusTo $app.Id @('Extract 1 file') -Maximum 60)
+        Press 'Insert+Tab'
+        Start-Sleep -Milliseconds 1800
+        Press 'Enter'
+        $null = Wait-For 'review the output for the selected file' {
+            (Find-Named $workspace 'Output preview') -and (Find-NamesContaining $workspace "\$rowName") -and
+                (Find-Named $workspace 'Extract')
+        }
+        if (Test-Path -LiteralPath (Join-Path $work $rowName)) { throw 'Preview wrote a file.' }
+        $report.extract_trail = @(Move-FocusTo $app.Id @('Extract') -Maximum 60)
+        Press 'Insert+Tab'
+        Start-Sleep -Milliseconds 1800
+        [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '07-extract.png'))
+        $report.stage = 'confirm extraction, check bytes and hear the result'
+        Press 'Enter'
+        $done = Wait-For 'extraction report with Done' {
+            $front = [ArcForgeDesktop]::GetForegroundWindow()
+            if ([ArcForgeDesktop]::ProcessOf($front) -eq $app.Id -and (Find-Named $front 'Done')) { $front }
+        } 30
+        $script:target = $done
+        $written = @(Get-ChildItem -LiteralPath $work -Recurse -File | Where-Object FullName -ne $fixture)
+        if ($written.Count -ne 1 -or $written[0].FullName -cne (Join-Path $work $rowName) -or
+            [IO.File]::ReadAllText($written[0].FullName) -cne "Public ArcForge accessibility fixture.`n") {
+            throw 'The extracted file differs from the selected input.'
+        }
+        $report.written_sha256 = (Get-FileHash -LiteralPath $written[0].FullName).Hash
+        Start-Sleep -Milliseconds 3500
+        $report.done_trail = @(Move-FocusTo $app.Id @('Done') -Maximum 12)
+        Press 'Insert+Tab'
+        Start-Sleep -Milliseconds 1700
+        [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '08-result.png'))
+        Press 'Enter'
+        $script:target = $workspace
+        $null = Wait-For 'return to the selected archive row' {
+            [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace -and (Test-Selected $workspace $rowName)
+        }
+        $report.return_focus = Describe-Element (Get-Focused $app.Id)
+        Press 'Insert+Tab'
+        Start-Sleep -Milliseconds 2000
+        Press 'Insert+Alt+X'
+        $report.extraction_recap = Read-Recap
+        $speech = $report.extraction_recap.text -join "`n"
+        $report.heard.scope = $speech -match '\bExtract 1 file, button\b'
+        $report.heard.extract = $speech -match '\bExtract, button\b'
+        $report.heard.done = $speech -match '\bDone, button\b'
+        $report.heard.result = $speech -match '\bExtraction complete\b'
+        if (-not ($report.heard.scope -and $report.heard.extract -and $report.heard.done -and $report.heard.result)) {
+            throw 'Speech recap is missing the scope, final action or completion.'
+        }
+    }
     if ((Get-FileHash -LiteralPath $fixture).Hash -cne $originalHash) { throw 'The source ZIP changed.' }
     $report.status = 'passed'
 } catch {
