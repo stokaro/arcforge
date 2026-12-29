@@ -852,6 +852,8 @@ impl PreparedDocument {
         filter: super::columns::RowFilter,
         cancel: &CancellationToken,
     ) -> Result<Vec<ViewRow>, ArchiveError> {
+        #[cfg(target_os = "macos")]
+        let filter = filter.for_document(self);
         let changed_only = filter.changed_only;
         if mode == ViewMode::Columns && query.is_empty() && !changed_only {
             return self.column_rows(folder, filter, cancel);

@@ -2876,6 +2876,11 @@ show metadata, selected damage or the results of a saved filter can reveal
 hidden members in that window without saving a new default. Test Archive
 and Extract All keep their whole-archive scope.
 
+Opening a standalone AppleDouble file shows its only record. Its
+`._` name describes the file that extraction writes. The same name
+inside a ZIP follows Show Hidden Files. Opening the standalone file
+leaves this preference unchanged.
+
 When files share an exact path, the Mac Inspector shows the number of
 matches and the selected record's Index. Turn on **View > Columns > Index**
 to distinguish the rows. Changing views or sorting keeps the selected

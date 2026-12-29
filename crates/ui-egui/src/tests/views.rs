@@ -171,6 +171,55 @@ fn macos_columns_keeps_the_selected_record_from_an_expanded_outline() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn macos_standalone_appledouble_has_a_visible_payload_without_revealing_hidden_zip_members() {
+    let fixture = Fixture::new(b"unused.txt");
+    let metadata = include_bytes!("../../../../tests/fixtures/mac-files/appledouble.ad");
+    let path = fixture.directory.join("appledouble.ad");
+    fs::write(&path, metadata).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(path, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .snapshot
+            .capabilities()
+            .format
+            .id,
+        "appledouble"
+    );
+    for mode in [
+        ViewMode::Outline,
+        ViewMode::Columns,
+        ViewMode::Icons,
+        ViewMode::List,
+        ViewMode::FlatList,
+    ] {
+        workspace.set_view(mode, &context);
+        finish_job(&mut workspace);
+        assert_eq!(workspace.rows.len(), 1, "{mode:?}");
+        assert_eq!(workspace.rows[0].entry, Some(0));
+        assert!(!workspace.show_hidden_files);
+    }
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"._appledouble", metadata)]),
+    )
+    .unwrap();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.rows.is_empty());
+    workspace.dispatch_command(WorkspaceCommand::ToggleHiddenFiles, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.rows.len(), 1);
+    assert_eq!(workspace.rows[0].entry, Some(0));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn macos_visibility_retires_hidden_rows_and_keeps_the_visible_selection() {
     let fixture = Fixture::new(b"unused.txt");
     let original = stored_zip_entries(&[

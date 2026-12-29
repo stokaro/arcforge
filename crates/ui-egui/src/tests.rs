@@ -5613,7 +5613,8 @@ fn a_view_change_keeps_the_inspector_on_the_selected_entry() {
         assert_eq!(workspace.inspector_tab, 1, "{mode:?}");
     }
 
-    // An entry the new view hides leaves the selection and the Inspector.
+    // Icons on the Mac enters the folder of a selected descendant.
+    // Leaving that folder then takes the row out of view.
     workspace.set_view(ViewMode::Outline, &context);
     finish_job(&mut workspace);
     workspace.toggle_folder("Documents/".into(), &context);
@@ -5627,8 +5628,24 @@ fn a_view_change_keeps_the_inspector_on_the_selected_entry() {
     workspace.preview_selected(&context);
     finish_job(&mut workspace);
     assert!(workspace.selected.is_some());
+    #[cfg(target_os = "macos")]
+    let guide_id = workspace.selected.unwrap();
     workspace.set_view(ViewMode::Icons, &context);
     finish_job(&mut workspace);
+    #[cfg(target_os = "macos")]
+    {
+        assert_eq!(workspace.folder.as_deref(), Some("Documents/"));
+        assert_eq!(workspace.selected_entries, BTreeSet::from([guide_id]));
+        assert_eq!(workspace.selected, Some(guide_id));
+        assert_eq!(workspace.inspector_tab, 1);
+        assert_eq!(
+            workspace.preview.as_ref().unwrap().preview.entry_id,
+            guide_id
+        );
+        workspace.dispatch_command(WorkspaceCommand::GoBack, &context);
+        finish_job(&mut workspace);
+        assert_eq!(workspace.folder, None);
+    }
     assert_eq!(workspace.selection_count(), 0);
     assert_eq!(workspace.selected, None);
     assert!(workspace.preview.is_none());

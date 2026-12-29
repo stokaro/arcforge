@@ -265,6 +265,16 @@ pub(super) struct RowFilter {
 }
 
 impl RowFilter {
+    /// Opening a standalone AppleDouble file explicitly requests its
+    /// only record. The provider synthesizes the ._ name for extraction.
+    #[cfg(target_os = "macos")]
+    pub fn for_document(mut self, document: &PreparedDocument) -> Self {
+        if !self.show_hidden && document.snapshot.capabilities().format.id == "appledouble" {
+            self.show_hidden = true;
+        }
+        self
+    }
+
     #[cfg(target_os = "macos")]
     pub fn includes(self, path: &str) -> bool {
         self.show_hidden || !arcforge_core::archive::is_hidden_archive_path(path)
