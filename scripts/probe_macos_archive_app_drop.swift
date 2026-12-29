@@ -583,7 +583,7 @@ func settledDockItem(_ title: String) throws -> CGRect {
         try require(entry(archive, "Other.txt") == "outside the selection\n", "Save changed another entry")
         print("Update in Archive before closing staged the newer edit, and Save wrote it.")
 
-        if args.last == "--finder-app-icon" {
+        func checkFinderIcon() throws {
             let directory = receiverBundle.deletingLastPathComponent()
             func directoryContents() throws -> Set<String> {
                 try Set(FileManager.default.contentsOfDirectory(atPath: directory.path)).subtracting([".DS_Store"])
@@ -693,6 +693,19 @@ func settledDockItem(_ title: String) throws -> CGRect {
             print("Dropping on an application icon in Finder opened exactly one recorded recovery copy.")
         }
 
+        // Finder can accept the promise as a file in the containing folder
+        // instead of opening the app. Keep that failure, but still exercise
+        // recovery of the independent TextEdit handoff.
+        var finderError: Error?
+        if args.last == "--finder-app-icon" {
+            do {
+                try checkFinderIcon()
+            } catch {
+                finderError = error
+                print("Finder icon check failed: \(error)")
+            }
+        }
+
         let third = "In progress.\n"
         let last = "Saved after Quit Anyway.\n"
         var finalWriter: FileHandle?
@@ -751,5 +764,6 @@ func settledDockItem(_ title: String) throws -> CGRect {
             }
             print("N09 and G14 preserved the last editor write and left both ZIP entries intact.")
         }
+        if let finderError { throw finderError }
     }
 }

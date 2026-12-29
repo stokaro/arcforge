@@ -58,6 +58,11 @@ const READERS: &[(&str, usize, &str)] = &[
         "left out where it does not last",
     ),
     (
+        "archive/temporary/copy/macos.rs",
+        1,
+        "macOS looks up owners through /.vol while the file remains open",
+    ),
+    (
         "archive/temporary/private.rs",
         2,
         "right after it was opened",
