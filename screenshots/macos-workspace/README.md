@@ -26,6 +26,24 @@ at 1× on a 1920 × 1080 display in Light appearance.
   and returned the focus ring to the small button beside the title.
   The selected row, its path and the ZIP bytes stayed unchanged.
 
+The [compact Information page](inspector/03-compact-macos-27.png)
+and [return from Preview](inspector/04-compact-return-macos-27.png)
+use the clean Full package at `3ad5e6a8de53c53e188017573deea61470a9ffe9`
+with the expanded inspector driver on the same guest configuration.
+Run `--workspace-inspector` as described in the
+[keyboard check](../../docs/development.md#macos-keyboard-check).
+Both 900 × 580 point captures include native chrome. The toolbar sends
+secondary commands to overflow. The three page segments, the checksum
+control, the two archive rows and the selected name fit at this width.
+The focus ring stays inside the Inspector.
+
+On the first launch, Tab reached Overview and then Open Preview Window.
+On the second, with Keyboard navigation off, it skipped those two stops.
+The accessibility action still opened Guide.txt. Escape returned to the
+archive list. The replay checked the window identities, selection, ZIP
+bytes and restoration of the original keyboard setting. Speech requires
+the separate hosted VoiceOver run.
+
 ## B12 and B26 on Apple silicon
 
 These Full direct builds opened the generated Field notes.zip in Outline.
@@ -125,6 +143,35 @@ while the original read was pending. Cancel dismissed the sheet
 and that read returned all four bytes, `late`. Eject removed the
 mount and the disk image. The test waits for both system operations
 and never detaches a device itself.
+
+## I17 and I19 on Apple silicon
+
+The [Finder and Spotlight recipes](../../docs/verification/macos-workspace.md#regression-cases)
+use a fresh macOS 27.3 (26C62) guest with a clean Full direct download
+in Applications. The captures include native chrome at 1× in Light
+appearance. The desktop and Finder sidebar are outside each frame.
+
+- [I17, four inputs](finder/05-share-macos-27.png) shows the 660 × 548
+  point draft from `3ad5e6a8de53c53e188017573deea61470a9ffe9`.
+  The extension's activation rule accepted file URLs and excluded plain
+  text and web links. Share four generated TIFFs from Finder with
+  Existing.zip already open. Expand the summary. All four names, sizes
+  and types fit above the destination controls. The focused name and
+  fixed footer remain visible. Cancel, quit and repeat from Finder.
+  Both launches produced one foreground draft. The TIFFs and Existing.zip
+  were byte-identical after cancellation.
+- [I19, search result](finder/06-spotlight-macos-27.png) shows the
+  1280 × 800 point document from the same package in a second guest
+  after repeating both Share launches. Spotlight found plain.tar.xz
+  by an inner name. Open that result and search for Itinerary.txt.
+  The toolbar search field keeps the keyboard and Outline shows the
+  matching name under Reports. The Inspector stays on archive properties
+  with no implicit selection. Escape restored the other rows. Command-W
+  returned the same window to Untitled with the TAR.XZ unchanged.
+  The importer check included registration, last-member lookup, temporary
+  and protected inputs, changed and deleted archives, and removal. This
+  run copied the bundled importer into the guest account. The separate
+  K09 and K10 checks exercise the application menu.
 
 ## I18 on Apple silicon
 

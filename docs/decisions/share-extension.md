@@ -92,3 +92,12 @@ and consumed the sandbox extension that came with them. The shared files
 were unchanged. The same replay on macOS 15.7.7 gave the same results. The
 [screenshots](../../screenshots/share-extension/README.md) and the pull
 request record both runs.
+
+On macOS 27.3 (Apple silicon) an accepted service could read the
+pasteboard late even with an open document. A request to activate the
+app at that point could leave the draft behind Finder. The [four-file
+replay](../../screenshots/macos-workspace/README.md#i17-and-i19-on-apple-silicon)
+on the unmodified Full package from `3ad5e6a8d` passed twice in fresh
+guests, each with a document open and then with ArcForge closed.
+Each run required one foreground draft and compared all inputs after
+Cancel. The package used an ad hoc signature.

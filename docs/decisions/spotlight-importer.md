@@ -118,3 +118,14 @@ name within 30 and 43 seconds. Then Remove Spotlight Importer…, ArcForge quit
 and moved to the Trash at once: the reindex process went on alone, macOS 15
 stopped listing the importer within 15 seconds and macOS 26 after about two
 minutes, the names were gone and the temporary copy was deleted.
+
+On macOS 27.3 (Apple silicon), the [Full direct package at
+`3ad5e6a8d`](../../screenshots/macos-workspace/README.md#i17-and-i19-on-apple-silicon)
+found the last of 20,001 short names in a 7z. The same members under a
+longer folder name exceeded the background header budget. A separate
+preview listing reported a source limit before returning any entry.
+The [fixture checks](../release.md#spotlight-importer) also compared both
+member sets and verified the explicit memory refusal. Spotlight returned
+no names for the longer paths, damaged and encrypted archives or temporary
+copies. Changing, deleting and removing the importer were checked against
+the live index.
