@@ -3164,6 +3164,36 @@ func appStoreExtractionOptions(for destination: URL,
     return options
 }
 
+// The sandboxed build keeps the explanation on the disabled command.
+// Check the alternatives on a real, saved ZIP before extracting it.
+func checkStoreFolderRestriction() throws {
+    let (menu, how) = try openMenu("File", keyboardFirst: false)
+    let visible = elements(menu).filter { bounds($0) != nil }
+    guard let command = visible.first(where: { label($0) == "Open as Folder in Finder" }),
+          text(command, "AXEnabled") == "0",
+          !visible.contains(where: { label($0) == "Archive Folders" }),
+          visible.contains(where: { label($0) == "Quick Look" }),
+          let frame = bounds(menu) else { throw Failure("Expected a disabled Finder command without a volume list") }
+    _ = point(at: command, from: nil)
+    pause(1.6)
+    // The AppKit test checks the actual tooltip property, even on systems
+    // that omit AXHelp from menu items.
+    if let help = text(command, "AXHelp"), !help.isEmpty {
+        try require(help.contains("browse and extract"), "The Finder hint did not give an available alternative")
+        report["folder_hint"] = help
+    }
+    let area = CGRect(x: 0, y: 0, width: min(display.width, frame.maxX + 450),
+                      height: min(display.height, frame.maxY + 40))
+    try require(shoot("I10-store-folder-command", area: area), "Missing the Store File menu capture")
+    try press(Key.escape)
+    _ = try awaitState("The File menu did not close") {
+        highlighted(headings()) == nil && bounds(menu) == nil ? true : nil
+    }
+    record("checked File > Open as Folder in Finder", keys: how + ", Escape")
+    report["folder_command_disabled"] = true
+    report["folder_list_absent"] = true
+}
+
 func captureAppStoreExtraction() throws {
     let files = FileManager.default
     let documents = files.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
@@ -3204,6 +3234,7 @@ func captureAppStoreExtraction() throws {
         recentArchiveListing(name, entry: entry)
     }
 
+    try checkStoreFolderRestriction()
     let first = try appStoreExtractionOptions(for: canceled)
     try shoot("01-extraction-options-before-cancel", window: first)
     try pressButton("Cancel", in: first)

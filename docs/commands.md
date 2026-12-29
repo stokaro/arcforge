@@ -23,6 +23,9 @@ The tables show ArcForge Ultimate. On macOS the menus have only the commands of 
 **File › Archive Folders** lists the open ones, each with **Show in Finder**
 and **Eject**, and with **Stop Reading** while a program waits for a file. See
 [Archive folders on macOS](automation.md#read-an-archive-as-a-folder-on-macos).
+If the installation cannot attach a volume, the File menu hides **Archive
+Folders**. In the App Store edition, the disabled **Open as Folder in
+Finder** command explains the available alternatives.
 
 <!-- commands: macos -->
 

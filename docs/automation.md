@@ -202,8 +202,9 @@ ArcForge offers **Open New Version**. You can rename or move the archive.
 
 **Requirements.** The direct download and the free edition can do this on
 macOS 13 and later. The App Sandbox does not let the App Store edition attach
-a volume, so its command is disabled and says so. ArcForge Unpacker does
-not have it.
+a volume. In this edition, **Open as Folder in Finder** is disabled. Its
+tooltip explains how to browse and extract files instead. The **Archive
+Folders** submenu is hidden. ArcForge Unpacker omits both commands.
 
 **Limits.** Encrypted files are left out, because every program on the Mac
 could read them. An archive with hidden names, with changes that are not saved

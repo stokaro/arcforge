@@ -459,6 +459,12 @@ the native windows, motion preference and keyboard in both appearances.
   archive images. Finder captures include the file area only.
   The [separate VM exercises](../development.md#macos-archive-folders)
   cover longer reads and forced ejection.
+- I10 opens File in the [Store extraction replay](../../scripts/capture_macos_settings_activity.swift)
+  on a saved ZIP. **Open as Folder in Finder** must be disabled and
+  **Archive Folders** absent. Capture the menu, dismiss it and verify
+  cancellation and successful extraction. The [AppKit menu test](../../crates/platform-macos/tests/form_window/menus.rs)
+  checks the tooltip directly, changes purchase levels while the
+  restriction is active and restores the menu when the restriction ends.
 - [L05](../../screenshots/macos-workspace/README.md#repeated-upgrade-request)
   uses the [local test store](../../crates/store-macos/test-store/HostTests/Session.swift).
   Two clicks on the same offer in one window must leave a single request.

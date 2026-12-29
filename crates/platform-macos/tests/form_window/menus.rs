@@ -13,6 +13,10 @@ use super::Test;
 
 pub(crate) const TESTS: &[Test] = &[
     (
+        "the_file_menu_explains_unavailable_archive_folders",
+        restricted_folders,
+    ),
+    (
         "the_window_menu_keeps_documents_with_different_names",
         document_menu,
     ),
@@ -106,6 +110,56 @@ fn document_menu(mtm: MainThreadMarker) {
     assert_eq!(occurrences(&second), 0);
     assert_eq!(occurrences(&first), 1);
     drop(destination);
+}
+
+fn restricted_folders(mtm: MainThreadMarker) {
+    use super::pictures;
+    use arcforge_platform_macos::NativeShell;
+    use objc2_app_kit::{NSAppearanceNameAqua, NSApplication};
+    use objc2_foundation::NSString;
+    use raw_window_handle::WindowHandle;
+
+    let app = NSApplication::sharedApplication(mtm);
+    // SAFETY: AppKit's appearance name is immutable on the main thread.
+    let window = pictures::owner(mtm, unsafe { NSAppearanceNameAqua });
+    // SAFETY: The owner retains this view until the shell is dropped.
+    let handle = unsafe { WindowHandle::borrow_raw(pictures::handle(&window)) };
+    let shell = NativeShell::attach_document(&handle, Edition::default(), false, || {}).unwrap();
+    shell.show_menus();
+    let file = app
+        .mainMenu()
+        .unwrap()
+        .itemWithTitle(&NSString::from_str("File"))
+        .unwrap()
+        .submenu()
+        .unwrap();
+    let item = |name| file.itemWithTitle(&NSString::from_str(name)).unwrap();
+    let open = item("Open as Folder in Finder");
+    let folders = item("Archive Folders");
+    let explanation = "This edition can browse and extract archives here.";
+    for reason in [None, Some(explanation), None] {
+        shell.update(
+            &State {
+                no_folders: reason,
+                can_open_as_folder: reason.is_none(),
+                ..State::default()
+            },
+            [0.0, 0.0],
+        );
+        assert!(!open.isHidden());
+        assert_eq!(open.isEnabled(), reason.is_none());
+        assert_eq!(
+            open.toolTip().map(|message| message.to_string()).as_deref(),
+            reason
+        );
+        assert_eq!(folders.isHidden(), reason.is_some());
+        assert!(!item("Quick Look").isHidden());
+        shell.update_offers(&in_the_free_edition);
+        assert_eq!(folders.isHidden(), reason.is_some());
+        shell.update_offers(&|_| true);
+        assert_eq!(folders.isHidden(), reason.is_some());
+    }
+    assert!(!window.isVisible());
 }
 
 fn every_command(_: MainThreadMarker) {

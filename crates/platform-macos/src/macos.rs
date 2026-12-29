@@ -2389,6 +2389,11 @@ impl ShellTarget {
         for item in menu.itemArray() {
             menu.removeItem(&item);
         }
+        // A restricted build has no volumes to manage. Leave the submenu
+        // empty so a later change of purchase level cannot bring it back.
+        if state.no_folders.is_some() {
+            return;
+        }
         for (folder, index) in state.archive_folders.iter().zip(0..) {
             let commands = new_menu(self.mtm(), &folder.title);
             let waits = folder.waits_for.as_deref();
@@ -5430,13 +5435,15 @@ impl NativeShell {
         {
             self.target.update_recent_menu(menu, state);
         }
-        if before.archive_folders != state.archive_folders
+        let restriction_changed = before.no_folders != state.no_folders;
+        if (restriction_changed || before.archive_folders != state.archive_folders)
             && let Some(menu) = self.target.ivars().folder_menu.get()
         {
             self.target.update_folder_menu(menu, state);
         }
-        if before.no_folders != state.no_folders {
+        if restriction_changed {
             self.target.explain_folders(state);
+            self.target.hide_left_out(&self.menu_observer.ivars().menu);
         }
         if before.move_places != state.move_places
             || before.can_move_archive != state.can_move_archive
