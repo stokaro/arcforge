@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use block2::RcBlock;
 use objc2_foundation::NSOperationQueue;
 
-use self::files::{Importer, Problem, State};
+use self::files::{Importer, Problem, Reviewed};
 use crate::{Alert, Appearance};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -155,7 +155,7 @@ pub(super) fn refresh() {
             .name("arcforge-spotlight".into())
             .spawn(|| {
                 let Some(importer) = importer() else { return };
-                if importer.state() == Ok(State::Outdated) && importer.install() == Ok(true) {
+                if importer.refresh() == Ok(true) {
                     reindex(
                         &importer.installed,
                         &importer.installed,
@@ -172,7 +172,9 @@ pub(super) fn choose(task: Task, appearance: Appearance) {
         Task::Install => show(
             appearance,
             "Let Spotlight find files inside archives?",
-            "ArcForge adds its Spotlight importer to your Library. Spotlight then indexes the names of the files inside 7z, RAR, compressed TAR, XAR, RPM, Debian and other archives, so a search for a file also finds the archive that holds it.\n\nNothing is unpacked, and archives that need a password are left out. macOS indexes ZIP and TAR archives itself.",
+            &format!(
+                "ArcForge installs {DISPLAY_PATH} for your account only. Spotlight then indexes the names of the files inside 7z, RAR, compressed TAR, XAR, RPM, Debian and other archives, so a search for a file also finds the archive that holds it.\n\nNothing is unpacked, and archives that need a password are left out. macOS indexes ZIP and TAR archives itself."
+            ),
             &["Install"],
             false,
             move |answer| {
@@ -188,7 +190,7 @@ pub(super) fn choose(task: Task, appearance: Appearance) {
 #[derive(Clone)]
 enum Reply {
     Report(&'static str, String),
-    ConfirmRemoval,
+    ConfirmRemoval(Reviewed),
 }
 
 fn prepare(task: Task) -> Result<Reply, Problem> {
@@ -213,46 +215,42 @@ fn prepare(task: Task) -> Result<Reply, Problem> {
                 "Once macOS has loaded it, usually within a minute, Spotlight indexes your archives in the background. It can take a while before a search finds the files inside them.".into(),
             ))
         }
-        Task::Remove => match importer.state()? {
-            State::Missing => Ok(Reply::Report(
+        Task::Remove => match importer.installed_copy()? {
+            None => Ok(Reply::Report(
                 "The Spotlight importer isn’t installed.",
                 format!("Nothing is installed at {DISPLAY_PATH}."),
             )),
-            State::Other => Err(Problem::Conflict),
-            State::Current | State::Outdated => Ok(Reply::ConfirmRemoval),
+            Some(reviewed) => Ok(Reply::ConfirmRemoval(reviewed)),
         },
     }
 }
 
-fn remove() -> Result<Reply, Problem> {
+fn remove(reviewed: &Reviewed) -> Result<Reply, Problem> {
     let importer = importer().ok_or(Problem::NoImporter)?;
-    if !importer.remove()? {
-        return Ok(Reply::Report(
-            "The Spotlight importer isn’t installed.",
-            format!("Nothing is installed at {DISPLAY_PATH}."),
-        ));
-    }
-    // A copy of the importer in the temporary folder tells Spotlight the
-    // types; the one in the app may be in the Trash by the time it asks.
-    let copy = std::env::temp_dir().join(format!(
-        "arcforge-spotlight-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_nanos())
-    ));
-    let claims = copy.join(files::NAME);
-    match std::fs::create_dir(&copy).and_then(|()| files::copy_tree(&importer.bundled, &claims)) {
-        Ok(()) => reindex(&importer.installed, &claims, Until::Unlisted, Some(&copy)),
-        Err(_) => {
-            let _ = std::fs::remove_dir_all(&copy);
-            reindex(
-                &importer.installed,
-                &importer.bundled,
-                Until::Unlisted,
-                None,
-            );
-        }
+    importer.remove_reviewed(reviewed)?;
+    // Give Spotlight a private copy of the supported types so it can
+    // finish reindexing after the user moves the app to the Trash.
+    let copy = tempfile::Builder::new()
+        .prefix("arcforge-spotlight-")
+        .tempdir()
+        .ok();
+    if let Some(copy) = copy
+        && files::copy_tree(&importer.bundled, &copy.path().join(files::NAME)).is_ok()
+    {
+        let copy = copy.keep();
+        reindex(
+            &importer.installed,
+            &copy.join(files::NAME),
+            Until::Unlisted,
+            Some(&copy),
+        );
+    } else {
+        reindex(
+            &importer.installed,
+            &importer.bundled,
+            Until::Unlisted,
+            None,
+        );
     }
     Ok(Reply::Report(
         "The Spotlight importer was removed.",
@@ -288,16 +286,18 @@ fn run(appearance: Appearance, job: impl FnOnce() -> Result<Reply, Problem> + Se
 
 fn present(appearance: Appearance, result: Result<Reply, Problem>) {
     let (title, detail) = match result {
-        Ok(Reply::ConfirmRemoval) => {
+        Ok(Reply::ConfirmRemoval(reviewed)) => {
             show(
                 appearance,
                 "Remove the Spotlight importer?",
-                "Spotlight stops indexing the names of the files inside archives. ArcForge asks Spotlight to index your archives again without them; until that finishes, a search can still find them.",
+                &format!(
+                    "ArcForge removes {DISPLAY_PATH} for your account only. Spotlight reindexes archives in the background. Search results may still include names inside archives until it finishes."
+                ),
                 &["Remove"],
                 true,
                 move |answer| {
                     if answer == Some(0) {
-                        run(appearance, remove);
+                        run(appearance, move || remove(&reviewed));
                     }
                 },
             );
