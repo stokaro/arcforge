@@ -153,7 +153,7 @@ try {
     Click-Control $window 'Edit…'
     Start-Sleep -Milliseconds 1100
     $editor = [ArcForgeDesktop]::GetForegroundWindow()
-    Click-Control $editor 'Afterward'
+    Press 'End'
     Start-Sleep -Milliseconds 950
     $report.pages['afterward'] = @(Find-NamesContaining $editor '')
     Shot 'unapproved'
