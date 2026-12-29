@@ -8106,6 +8106,20 @@ impl ArchiveWorkspace {
             return;
         };
         let kept = request.options.choices.clone();
+        #[cfg(target_os = "macos")]
+        let previous_targets = {
+            let kept = Arc::clone(&request.options.reviewed_targets);
+            let targets = Arc::make_mut(&mut request.options.reviewed_targets);
+            for &index in conflicts.rows.iter() {
+                let item = &conflicts.preview.items[index];
+                if let Some(observed) = item.observed
+                    && choices.contains_key(&item.path)
+                {
+                    targets.insert(item.path.clone(), (item.entry_id, observed));
+                }
+            }
+            kept
+        };
         request.options.choices.extend(choices);
         let check = request.options.preserve_metadata || request.options.list_outputs;
         let state = std::mem::take(&mut self.extraction.state);
@@ -8116,6 +8130,10 @@ impl ArchiveWorkspace {
         // request was dropped because the archive changed.
         if let Some(request) = &mut self.extraction.request {
             request.options.choices = kept;
+            #[cfg(target_os = "macos")]
+            {
+                request.options.reviewed_targets = previous_targets;
+            }
             self.extraction.state = state;
         }
     }

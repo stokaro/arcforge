@@ -269,6 +269,16 @@ open destination and the selected source. Back from Activity parks the
 preview and any waiting decoder with the same job. Cancel drops the
 question and stops the job. A fresh destination form starts a new request.
 
+On macOS a path decision retains the entry ID and the target's device,
+inode, kind, length, modification time and change time. The worker samples
+the target without following links. A merged directory can gain children
+without invalidating decisions for its siblings. The final output list
+limits blanket replacement policies to the replacements shown. Preflight
+checks the entry and the target again. The writer also checks the target
+when placing a file, publishing a staged copy or creating a link. These
+checks leave a short interval between the last inspection and the system
+rename. They cannot exclude a concurrent change during that interval.
+
 On macOS a change of view can interrupt the automatic preview on the same
 worker. The layout request keeps the entry ID and the new filter ticket.
 Only a successful reply for that ticket can visit the parent lane in Columns

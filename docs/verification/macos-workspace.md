@@ -64,6 +64,14 @@ python3 -B scripts/macos_workspace.py before "$run"
    `python3 -B scripts/macos_workspace.py completed "$run"`. It compares
    the complete Projects tree, including the empty late directory, both
    numbered names, the existing drawing and the source ZIP.
+
+   For a separate conflict check, approve two replacements, then edit
+   one destination or swap it for a file with the same length and date.
+   The revised list must ask only about that file. Skip it and confirm
+   that the other replacement goes through. Repeat with an automatic
+   policy and a file that appears where the review promised Create.
+   Neither that file nor a newer file listed as Skip may be overwritten
+   without a new decision.
 4. Stage Alpine lake.png as Braies.png. Show only staged changes. Undo,
    redo, then have an independent writer append a member to the original.
 

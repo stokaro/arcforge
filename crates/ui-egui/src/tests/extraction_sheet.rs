@@ -2252,6 +2252,8 @@ fn the_review_shows_why_an_item_cannot_be_replaced() {
     workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
     let warning = "No protected folder for extraction staging on the file system of \"out\"";
     let item = arcforge_core::archive::PreviewItem {
+        #[cfg(target_os = "macos")]
+        observed: None,
         entry_id: Some(0),
         path: "target".into(),
         directory: false,

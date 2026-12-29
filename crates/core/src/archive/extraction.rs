@@ -38,6 +38,8 @@ use super::inventory::verify_view_revision;
 use super::names::Quoted;
 use super::native_names::{native, native_length, planned_name};
 use super::network_flush::{self, Volume};
+#[cfg(target_os = "macos")]
+pub use super::placement::ObservedTarget;
 use super::placement::{
     BlockReason, ConflictChoice, Decision, ExistingKind, MAX_KEEP_BOTH, SkipReason, decide,
     keep_both_candidate, keep_both_name, probe,
@@ -533,6 +535,14 @@ pub struct ExtractionOptions {
     /// Choices for single output paths, as the preview lists them. They
     /// override `files` and `folders`.
     pub choices: BTreeMap<String, ConflictChoice>,
+    /// Once the user confirms the full Mac output list, only a reviewed
+    /// target can be replaced, even under a blanket replacement policy.
+    #[cfg(target_os = "macos")]
+    pub reviewed_outputs: bool,
+    /// Per-path decisions for a particular archive entry and observed
+    /// target. A later check must ask again if that target changes.
+    #[cfg(target_os = "macos")]
+    pub reviewed_targets: std::sync::Arc<BTreeMap<String, (Option<EntryId>, ObservedTarget)>>,
     /// What to do with AppleDouble members, the macOS metadata in a TAR
     /// from macOS tar. The default comes from the system; Apply is refused
     /// where macOS metadata cannot be stored.
@@ -567,6 +577,10 @@ impl Default for ExtractionOptions {
             folders: ConflictChoice::Merge,
             names: NameChoice::Change,
             choices: BTreeMap::new(),
+            #[cfg(target_os = "macos")]
+            reviewed_outputs: false,
+            #[cfg(target_os = "macos")]
+            reviewed_targets: Default::default(),
             apple_double: AppleDoubleChoice::default(),
             leave_out_download_mark: false,
             whole_files: false,
@@ -601,6 +615,30 @@ impl ExtractionOptions {
             } else {
                 MetadataOperation::Extract
             })
+    }
+
+    /// Reconsider a decision whenever we encounter its target, including
+    /// after writing a private stage and before publishing a link. A policy
+    /// that proposed Create or Skip cannot authorize a new replacement.
+    fn decide_at(
+        &self,
+        _planned: &str,
+        choice: ConflictChoice,
+        directory: bool,
+        existing: &super::placement::Existing,
+        time: ModifiedTime,
+    ) -> Decision {
+        let decision = decide(choice, directory, existing, time);
+        #[cfg(target_os = "macos")]
+        {
+            let approved = self.reviewed_targets.get(_planned);
+            if approved.is_some_and(|(_, target)| !target.matches(existing.observed))
+                || (self.reviewed_outputs && decision == Decision::Replace && approved.is_none())
+            {
+                return decide(ConflictChoice::Stop, directory, existing, time);
+            }
+        }
+        decision
     }
 
     /// The choice for what exists at an output's path.
@@ -660,6 +698,9 @@ pub enum OutputAction {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct PreviewItem {
+    #[cfg(target_os = "macos")]
+    #[serde(skip)]
+    pub observed: Option<ObservedTarget>,
     /// The archive entry, or `None` for a folder that is only a parent.
     pub entry_id: Option<EntryId>,
     /// The output path, the key for a choice in `ExtractionOptions`.
@@ -4483,6 +4524,8 @@ fn preflight(
             .skipped
             .iter()
             .map(|skipped| PreviewItem {
+                #[cfg(target_os = "macos")]
+                observed: None,
                 entry_id: skipped.entry_id,
                 path: skipped.path.clone(),
                 directory: skipped.entry_id.is_none_or(|id| {
@@ -4529,11 +4572,13 @@ fn preflight(
                 .copied()
                 .expect("outputs list parents before children")
         };
-        let item = |existing, action| PreviewItem {
+        let item = |existing: Option<super::placement::Existing>, action| PreviewItem {
             entry_id: node.entry,
             path: node.path.clone(),
             directory: node.directory,
-            existing,
+            existing: existing.map(|item| item.kind),
+            #[cfg(target_os = "macos")]
+            observed: existing.map(|item| item.observed),
             action,
         };
         #[cfg(unix)]
@@ -4582,8 +4627,19 @@ fn preflight(
                             .and_then(|id| snapshot.entry(id))
                             .map(|entry| entry.modified_time)
                             .unwrap_or_default();
-                        let found = Some(existing.kind);
-                        let decision = decide(choice, node.directory, &existing, time);
+                        let found = Some(existing);
+                        #[cfg(target_os = "macos")]
+                        let choice = if options
+                            .reviewed_targets
+                            .get(&node.path)
+                            .is_some_and(|(entry, _)| *entry != node.entry)
+                        {
+                            ConflictChoice::Stop
+                        } else {
+                            choice
+                        };
+                        let decision =
+                            options.decide_at(&node.path, choice, node.directory, &existing, time);
                         match guard_source(decision, directory, name, source)? {
                             Decision::Merge => {
                                 walk.items.push(item(found, OutputAction::Merge));
@@ -5704,11 +5760,11 @@ impl<'p> Output<'_, 'p> {
                     let finished = finish_replace(
                         &directory,
                         (&stage, &file),
-                        name,
-                        &entry.path,
+                        (name, &entry.path),
                         choice,
                         time,
                         self.placer.source.as_ref(),
+                        self.placer.options,
                     )?;
                     Ok((verified, finished))
                 });
@@ -6551,7 +6607,13 @@ impl<'a> Placer<'a> {
             };
             self.meets_another(directory, (parent_actual, name, planned), true);
             let choice = self.choice(planned, true);
-            return match decide(choice, true, &existing, ModifiedTime::default()) {
+            return match self.options.decide_at(
+                planned,
+                choice,
+                true,
+                &existing,
+                ModifiedTime::default(),
+            ) {
                 Decision::Merge => {
                     // Opening without following proves it is still a folder.
                     open_search_directory(directory, name)
@@ -6750,7 +6812,9 @@ impl<'a> Placer<'a> {
             };
             self.meets_another(directory, (parent_actual, name, planned), false);
             let choice = self.choice(planned, false);
-            let mut decision = decide(choice, false, &existing, time);
+            let mut decision = self
+                .options
+                .decide_at(planned, choice, false, &existing, time);
             if let Some(source) = &self.source {
                 decision = guard_source(decision, directory, name, source)?;
             }
@@ -6867,7 +6931,9 @@ impl<'a> Placer<'a> {
             };
             self.meets_another(directory, (parent_actual, name, planned), false);
             let choice = self.choice(planned, false);
-            let mut decision = decide(choice, false, &existing, time);
+            let mut decision = self
+                .options
+                .decide_at(planned, choice, false, &existing, time);
             if let Some(source) = &self.source {
                 decision = guard_source(decision, directory, name, source)?;
             }
@@ -7992,14 +8058,14 @@ enum ReplacementOutcome {
 fn finish_replace(
     directory: &Dir,
     staged: (&ReplacementStage, &File),
-    name: &str,
-    planned: &str,
+    (name, planned): (&str, &str),
     choice: ConflictChoice,
     time: ModifiedTime,
     source: Option<&ProtectedInputs>,
+    options: &ExtractionOptions,
 ) -> Result<ReplacementOutcome, ArchiveError> {
     if let Some(existing) = probe(directory, name)? {
-        let mut decision = decide(choice, false, &existing, time);
+        let mut decision = options.decide_at(planned, choice, false, &existing, time);
         if let Some(source) = source {
             decision = guard_source(decision, directory, name, source)?;
         }

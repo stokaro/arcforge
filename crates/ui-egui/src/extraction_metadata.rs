@@ -401,6 +401,7 @@ impl ArchiveWorkspace {
                 stage: Stage::Outputs(Box::new(outputs::List::new(
                     preview,
                     request.choose_metadata,
+                    Arc::clone(&request.document.snapshot),
                 ))),
                 policy: None,
                 mac_metadata: None,
@@ -562,6 +563,21 @@ impl ArchiveWorkspace {
                     let Some(request) = &mut self.extraction.request else {
                         return;
                     };
+                    // A blanket replacement policy can resolve a file without
+                    // visiting the conflict sheet. Bind replacements shown in
+                    // the final list to those same files as well. Drop a
+                    // previous decision if this plan now shows Create.
+                    request.options.reviewed_outputs = true;
+                    let targets = Arc::make_mut(&mut request.options.reviewed_targets);
+                    targets.clear();
+                    for item in &list.plan.items {
+                        if let Some(target) = item.observed
+                            && (item.action == OutputAction::Replace
+                                || request.options.choices.contains_key(&item.path))
+                        {
+                            targets.insert(item.path.clone(), (item.entry_id, target));
+                        }
+                    }
                     if list.plan.metadata.is_some() {
                         self.review_extraction_choices(list.plan);
                     } else if list.choose_metadata {

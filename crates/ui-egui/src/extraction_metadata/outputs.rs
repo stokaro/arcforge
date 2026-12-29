@@ -2,24 +2,34 @@
 //! the displayed selection or from an escaped label.
 use super::{AlertAction, ExtractionPreview, OutputAction, escape_display};
 use crate::extract_into;
-use arcforge_core::archive::AppleDoubleAction;
+use arcforge_core::archive::{
+    AppleDoubleAction, ArchiveSnapshot, ExistingKind, ModifiedTime, PreviewItem, local_zone,
+};
 use std::fmt::Write as _;
+use std::sync::Arc;
+use std::time::UNIX_EPOCH;
 
 const PAGE: usize = 128;
 
 pub(super) struct List {
     pub(super) plan: ExtractionPreview,
     pub(super) choose_metadata: bool,
+    snapshot: Arc<ArchiveSnapshot>,
     summary: String,
     page: usize,
 }
 
 impl List {
-    pub(super) fn new(plan: ExtractionPreview, choose_metadata: bool) -> Self {
+    pub(super) fn new(
+        plan: ExtractionPreview,
+        choose_metadata: bool,
+        snapshot: Arc<ArchiveSnapshot>,
+    ) -> Self {
         let summary = extract_into::conflict_summary(&plan);
         Self {
             plan,
             choose_metadata,
+            snapshot,
             summary,
             page: 0,
         }
@@ -120,6 +130,9 @@ impl List {
                 let _ = write!(rows, "  (entry {})", id + 1);
             }
             rows.push('\n');
+            if let Some(item) = plan.items.get(index) {
+                self.compare(item, &mut rows);
+            }
         }
         (
             "Review Extraction Paths".into(),
@@ -127,5 +140,49 @@ impl List {
             Some(rows),
             actions,
         )
+    }
+
+    fn compare(&self, item: &PreviewItem, rows: &mut String) {
+        let Some(target) = item.observed else { return };
+        let kind = match target.kind {
+            ExistingKind::File => "File",
+            ExistingKind::Directory => "Folder",
+            ExistingKind::Link => "Symbolic link",
+            ExistingKind::Other => "Special file",
+        };
+        if matches!(item.action, OutputAction::KeepBoth { .. }) {
+            let _ = writeln!(rows, "    Keep original · {}", escape_display(&item.path));
+        }
+        let _ = write!(rows, "    On disk · {kind}");
+        if target.kind == ExistingKind::File {
+            let _ = write!(rows, " · {}", crate::format_bytes(target.size));
+        }
+        if let Some(time) = target.modified
+            && let Ok(duration) = time.duration_since(UNIX_EPOCH)
+            && let Ok(seconds) = i64::try_from(duration.as_secs())
+            && let Some(date) = (ModifiedTime {
+                utc_seconds: Some(seconds),
+                dos_seconds: None,
+            })
+            .in_zone(&local_zone())
+        {
+            let _ = write!(rows, " · {date}");
+        }
+        rows.push('\n');
+        if let Some(entry) = item.entry_id.and_then(|id| self.snapshot.entry(id)) {
+            let _ = write!(rows, "    In archive · {}", crate::entry_kind(entry));
+            if !entry.is_directory
+                && let Some(bytes) = entry.recorded_size()
+            {
+                let _ = write!(rows, " · {}", crate::format_bytes(bytes));
+            }
+            let _ = writeln!(
+                rows,
+                " · {}",
+                escape_display(&crate::columns::modified(entry))
+            );
+        } else if item.directory {
+            rows.push_str("    In archive · Parent folder\n");
+        }
     }
 }

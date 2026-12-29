@@ -2680,6 +2680,83 @@ fn the_archive_being_extracted_is_never_replaced() {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn a_reviewed_replacement_detects_a_new_owner_while_staging_the_copy() {
+    let fixture = Fixture::new(&[Entry::file("a.txt", b"archive")]);
+    let target = fixture.existing("a.txt", b"disk");
+    let mut chosen = options(ConflictChoice::Replace, ConflictChoice::Merge);
+    let preview = fixture.preview(&chosen);
+    let row = &preview.items[0];
+    std::sync::Arc::make_mut(&mut chosen.reviewed_targets)
+        .insert(row.path.clone(), (row.entry_id, row.observed.unwrap()));
+    let result = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &chosen,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if let TestStage::BeforeReplace(_) = stage {
+                fs::write(&target, b"other editor").unwrap();
+            }
+            Ok(())
+        }),
+    );
+    assert_eq!(fs::read(&target).unwrap(), b"other editor");
+    let report = result.unwrap();
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert!(report.replaced.is_empty());
+    assert_eq!(report.files_written, 0);
+    assert_no_temporary_files(&fixture.output());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_reviewed_link_cannot_replace_a_file_changed_after_preflight() {
+    let fixture = Fixture::new(&[
+        Entry::file("file", b"bytes"),
+        Entry {
+            mode: 0o120777,
+            ..Entry::file("shortcut", b"file")
+        },
+    ]);
+    let target = fixture.existing("shortcut", b"disk");
+    let mut chosen = options(ConflictChoice::Replace, ConflictChoice::Merge);
+    let preview = fixture.preview(&chosen);
+    let row = preview
+        .items
+        .iter()
+        .find(|row| row.path == "shortcut")
+        .unwrap();
+    assert_eq!(row.action, OutputAction::Replace);
+    std::sync::Arc::make_mut(&mut chosen.reviewed_targets)
+        .insert(row.path.clone(), (row.entry_id, row.observed.unwrap()));
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &chosen,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if let TestStage::DestinationOpened = stage {
+                fs::write(&target, b"other editor")?;
+            }
+            Ok(())
+        }),
+    )
+    .unwrap();
+    assert!(target.symlink_metadata().unwrap().is_file());
+    assert_eq!(fs::read(&target).unwrap(), b"other editor");
+    assert_eq!(report.links_created, 0);
+    assert!(report.replaced.is_empty());
+    assert_no_temporary_files(&fixture.output());
+}
+
 #[test]
 fn keep_newer_keeps_a_file_that_became_newer_during_the_copy() {
     let now: i64 = 1_790_000_000;

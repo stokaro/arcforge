@@ -18,6 +18,127 @@ fn proposals(workspace: &ArchiveWorkspace) -> NativeAlert {
 }
 
 #[test]
+fn macos_show_all_never_turns_create_or_skip_into_an_unreviewed_replacement() {
+    let context = egui::Context::default();
+    for policy in [ConflictChoice::Replace, ConflictChoice::KeepNewer] {
+        let fixture = Fixture::new(b"one.txt");
+        fs::write(
+            &fixture.path,
+            stored_zip_records(&[(b"one.txt", b"mine", 0)], Some((1_600_000_000, 0o100644))),
+        )
+        .unwrap();
+        let mut workspace = open(&fixture);
+        let out = folder(&fixture);
+        let path = out.join("one.txt");
+        if policy == ConflictChoice::KeepNewer {
+            fs::write(&path, b"recent").unwrap();
+        }
+        workspace.set_native_extraction_form_attached(true);
+        workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+        workspace.extraction_defaults.files = policy;
+        let serial = workspace.native_extraction_form().unwrap().serial;
+        workspace.answer_native_extraction_form(serial, ExtractionFormAction::ShowAll, &context);
+        finish_job(&mut workspace);
+        let action = if policy == ConflictChoice::Replace {
+            "Create"
+        } else {
+            "Skip"
+        };
+        let rows = proposals(&workspace).details.unwrap();
+        assert!(rows.contains(&format!("{action} · one.txt")), "{rows}");
+        fs::write(&path, b"someone else").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_500_000_000))
+            .unwrap();
+        workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+        finish_job(&mut workspace);
+        assert_eq!(fs::read(&path).unwrap(), b"someone else");
+        frame(&mut workspace);
+        finish_job(&mut workspace);
+        assert_eq!(proposals(&workspace).actions[0].label, "Review Conflicts…");
+        workspace.answer_extraction_metadata(NativeAlertAnswer::Cancel, &context);
+    }
+}
+
+#[test]
+fn macos_only_the_changed_file_loses_its_replace_decision() {
+    let context = egui::Context::default();
+    for swap in [true, false] {
+        let fixture = archive(&[(b"a.txt", b"first"), (b"b.txt", b"second")]);
+        let out = folder(&fixture);
+        let a = out.join("a.txt");
+        let b = out.join("b.txt");
+        fs::write(&a, b"old").unwrap();
+        fs::write(&b, b"original").unwrap();
+        let mut workspace = open(&fixture);
+        workspace.set_native_extraction_form_attached(true);
+        workspace.set_native_extraction_conflicts_attached(true);
+        workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+        let serial = workspace.native_extraction_form().unwrap().serial;
+        workspace.answer_native_extraction_form(
+            serial,
+            ExtractionFormAction::NewFolder(false),
+            &context,
+        );
+        workspace.answer_native_extraction_form(serial, ExtractionFormAction::ShowAll, &context);
+        finish_job(&mut workspace);
+        workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+        let list = conflicts(&mut workspace);
+        assert_eq!(list.rows.len(), 2);
+        list.apply_to_all(ConflictChoice::Replace);
+        workspace.apply_conflict_step(ConflictStep::Extract, &context);
+        finish_job(&mut workspace);
+        assert_eq!(proposals(&workspace).actions[0].label, "Extract");
+        let original_date = fs::metadata(&a).unwrap().modified().unwrap();
+        if swap {
+            fs::rename(&a, fixture.directory.join("prior.txt")).unwrap();
+        } else {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        fs::write(&a, b"new").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&a)
+            .unwrap()
+            .set_modified(original_date)
+            .unwrap();
+        workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+        finish_job(&mut workspace);
+        assert_eq!(
+            fs::read(&a).unwrap(),
+            b"new",
+            "a reviewed name now holds other bytes"
+        );
+        assert_eq!(fs::read(&b).unwrap(), b"original");
+        frame(&mut workspace);
+        finish_job(&mut workspace);
+        let revised = proposals(&workspace);
+        assert_eq!(revised.actions[0].label, "Review Conflicts…");
+        let rows = revised.details.unwrap();
+        assert!(rows.contains("On disk · File · 3 B"), "{rows}");
+        assert!(rows.contains("In archive · Plain text · 5 B"), "{rows}");
+        assert!(
+            rows.contains("Decide · a.txt") && rows.contains("Replace · b.txt"),
+            "{rows}"
+        );
+        workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+        let list = conflicts(&mut workspace);
+        assert_eq!(list.rows.len(), 1);
+        assert_eq!(list.item(0).path, "a.txt");
+        list.set(0, ConflictChoice::Skip);
+        workspace.apply_conflict_step(ConflictStep::Extract, &context);
+        finish_job(&mut workspace);
+        workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+        finish_job(&mut workspace);
+        assert_eq!(fs::read(&a).unwrap(), b"new");
+        assert_eq!(fs::read(&b).unwrap(), b"second");
+    }
+}
+
+#[test]
 fn macos_show_all_back_parks_the_background_plan_until_cancel_or_extract() {
     use arcforge_core::jobs::JobState;
     for cancel in [false, true] {

@@ -3197,6 +3197,13 @@ rows per page. **Review Conflicts…** opens the undecided items. After
 choosing their actions, use **Review Outputs…** to see the revised names
 before extracting. A later collision can bring this review back.
 
+For an existing file the Mac review shows the size and date on disk and
+the incoming details when available. If another app changes a file after
+you chose **Replace**, the next review asks about that file again. The
+other choices remain in place. A proposed **Create** or **Skip** cannot
+silently become a replacement. If the change is detected while writing
+a temporary copy, extraction stops before replacing the changed file.
+
 **Back** returns to the destination form and discards the preview. In a
 review opened from Activity, **Back** leaves the job waiting there and
 **Cancel** stops it. The extractor checks the destination again when it
