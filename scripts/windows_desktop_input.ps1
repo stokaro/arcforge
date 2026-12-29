@@ -896,6 +896,7 @@ public static class ArcForgeNativeFocus
         var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
         if (!GetGUIThreadInfo(GetWindowThreadProcessId(window, out _), ref info) || info.Focus == IntPtr.Zero) return null;
         var result = new Dictionary<string, object>();
+        result["flags"] = info.Flags;
         result["class"] = ClassOf(info.Focus);
         object accessible = Accessible(info.Focus);
         if (accessible == null) return result;

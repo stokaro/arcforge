@@ -144,6 +144,21 @@ unsafe extern "system" fn on_owner_message(
     match message {
         WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => (events.repaint)(),
         WM_ENTERMENULOOP => events.tracking.set(true),
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_UNINITMENUPOPUP => {
+            use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_ESCAPE};
+            use windows_sys::Win32::UI::WindowsAndMessaging::{EndMenu, GetSystemMenu};
+
+            // Escape from Alt+Space can leave the attached menu bar active,
+            // consuming the editor's next key. Only exit the system popup.
+            // SAFETY: the owner is live on this menu loop's UI thread.
+            unsafe {
+                if GetKeyState(i32::from(VK_ESCAPE)) < 0
+                    && GetSystemMenu(window, 0) == wparam as HMENU
+                {
+                    EndMenu();
+                }
+            }
+        }
         WM_EXITMENULOOP => {
             events.tracking.set(false);
             (events.repaint)();
