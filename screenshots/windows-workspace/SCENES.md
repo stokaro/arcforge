@@ -2,7 +2,7 @@
 
 [Task #1200](https://github.com/stokaro/arcforge/issues/1200) · [Design source](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/README.md) · [Builds and reproduction steps](README.md) · [Regression scenarios](../../docs/verification/windows-workspace.md#regression-scenarios)
 
-Each ID opens the design and its transitions at the original design commit. 139 rows link to related application images. 2 more link to keyboard traces. 50 have no evidence linked here. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
+Each ID opens the design and its transitions at the original design commit. 140 rows link to related application images. 2 more link to keyboard traces. 49 have no evidence linked here. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
 
 ## A · Opening
 
@@ -201,7 +201,7 @@ Each ID opens the design and its transitions at the original design commit. 139 
 
 | Design | Task | Running application |
 | --- | --- | --- |
-| [I01](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i01-open-a-saved-archive-from-explorer) | Open a saved archive from Explorer | Open |
+| [I01](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i01-open-a-saved-archive-from-explorer) | Open a saved archive from Explorer | [Registered open on the installed client](handler-before-arm64/05-open-archive.png) |
 | [I02](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i02-prepare-a-read-only-archive-folder) | Prepare a read-only archive folder | [Building the 30,000-entry folder](folder-arm64/07-listing-progress.png) |
 | [I03](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i03-read-a-file-in-explorer) | Read a file in Explorer | [File read through Explorer](folder-arm64/01-explorer.png) |
 | [I04](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/I.md#i04-manage-open-archive-folders) | Manage open archive folders | [Active read-only folder menu](folder-arm64/05-folder-menu.png) |

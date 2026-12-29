@@ -1,0 +1,479 @@
+{
+  "product": {
+    "application_sha256": "9cfcbcae995e3dd1a3aa1cb2715df6e94b64ccbcfa65eb45b18fe1173be37592",
+    "driver_commit": "f5caa2655574e12e8707a2a1ffc5247dfa68d787",
+    "product_commit": "f5caa2655574e12e8707a2a1ffc5247dfa68d787",
+    "target": "x86_64-pc-windows-msvc"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.10251",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261213.244.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+  "frames": {
+    "dark-open": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "keys-search": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "dark-preview": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "dark-three": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "dark-output": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "dark-options": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "dark-cancel": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "dark-complete": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "conflicts-cancel-plan": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "conflicts-partial": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "conflicts-resolve-plan": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "conflicts-ready-2": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "conflicts-late": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "conflicts-ready-1": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "conflicts-complete": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "keys-Info": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "keys-Hex": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "keys-Preview": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "keys-sorted": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "keys-undo": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "keys-redo": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "keys-saved": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "keys-reopened": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "dark-failure": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    }
+  },
+  "capture_driver": "Mesa x64, SSE2 and 128-bit vectors requested under emulation",
+  "dark-launch-ms": 1269,
+  "dark_keys": [
+    {
+      "button": "Extract 3 files",
+      "focus": [
+        "First light.png",
+        "Files",
+        "Open",
+        "Add files",
+        "Extract 3 files"
+      ]
+    },
+    {
+      "button": "More options",
+      "focus": [
+        "Extract 3 files",
+        "Extract options",
+        "Test",
+        "View",
+        "Inspector",
+        "More commands",
+        "Close search",
+        "Search archive",
+        "Search Files",
+        "Refresh folder",
+        "Pin Folder to Sidebar",
+        "Downloads",
+        "Resize panel",
+        "Browse",
+        "Copy path",
+        "Create a subfolder",
+        "Keep folder structure",
+        "More options"
+      ]
+    },
+    {
+      "button": "Extract 3 files",
+      "focus": [
+        "Field notes.zip - ArcForge",
+        "Files",
+        "Open",
+        "Add files",
+        "Extract 3 files"
+      ]
+    },
+    {
+      "button": "Extract",
+      "focus": [
+        "Extract 3 files",
+        "Extract options",
+        "Test",
+        "View",
+        "Inspector",
+        "More commands",
+        "Close search",
+        "Search archive",
+        "Search Files",
+        "Refresh folder",
+        "Pin Folder to Sidebar",
+        "Downloads",
+        "Resize panel",
+        "Browse",
+        "Copy path",
+        "Create a subfolder",
+        "Keep folder structure",
+        "More options",
+        "Extract"
+      ]
+    },
+    {
+      "button": "Extract 3 files",
+      "focus": [
+        "Inspector",
+        "Preview",
+        "Info",
+        "Hex",
+        "Resize panel",
+        "Field notes.zip",
+        "First light.png",
+        "Files",
+        "Open",
+        "Add files",
+        "Extract 3 files"
+      ]
+    },
+    {
+      "button": "Review conflicts…",
+      "focus": [
+        "Extract 3 files",
+        "Extract options",
+        "Test",
+        "View",
+        "Inspector",
+        "More commands",
+        "Close search",
+        "Search archive",
+        "Details",
+        "Search Files",
+        "Refresh folder",
+        "Pin Folder to Sidebar",
+        "Downloads",
+        "Resize panel",
+        "Browse",
+        "Copy path",
+        "Create a subfolder",
+        "Keep folder structure",
+        "More options",
+        "Show all",
+        "Review conflicts"
+      ]
+    },
+    {
+      "button": "Extract 3 files",
+      "focus": [
+        "Inspector",
+        "Preview",
+        "Info",
+        "Hex",
+        "Resize panel",
+        "Field notes.zip",
+        "First light.png",
+        "Files",
+        "Open",
+        "Add files",
+        "Extract 3 files"
+      ]
+    },
+    {
+      "button": "Review conflicts…",
+      "focus": [
+        "Extract 3 files",
+        "Extract options",
+        "Test",
+        "View",
+        "Inspector",
+        "More commands",
+        "Close search",
+        "Search archive",
+        "Search Files",
+        "Refresh folder",
+        "Pin Folder to Sidebar",
+        "Downloads",
+        "Resize panel",
+        "Browse",
+        "Copy path",
+        "Create a subfolder",
+        "Keep folder structure",
+        "More options",
+        "Show all",
+        "Review conflicts"
+      ]
+    }
+  ],
+  "dark-cancel": "unchanged",
+  "written": {
+    "Alpine lake.png": "25C3E67F6302D037785A5E09632DFC60CFD51F07813FBCA366C1292E9BFBB6ED",
+    "Blue hour.png": "86B4832AEAAD326A3117EEC29F253F4413F84BE819717AC112977143D1441CFE",
+    "First light.png": "8C9A95467F168FAC41072A005867E124CE42435AF6F5BB7614D9A540C3FE99E4"
+  },
+  "focus-cancel-106-9": {
+    "name": "Choose an action",
+    "control_type": "Pane",
+    "automation_id": "106",
+    "value": null,
+    "selected": null,
+    "keyboard_focus": true
+  },
+  "partial_conflict": "1 of 2 chosen, extraction disabled, third path still absent after cancel",
+  "conflicts-cancel": "verified",
+  "focus-resolve-108-11": {
+    "name": "Choose an action",
+    "control_type": "Pane",
+    "automation_id": "108",
+    "value": null,
+    "selected": null,
+    "keyboard_focus": true
+  },
+  "after-end-2": {
+    "name": "Choose an action",
+    "control_type": "Pane",
+    "automation_id": "108",
+    "value": null,
+    "selected": null,
+    "keyboard_focus": true
+  },
+  "repeat-end-2": true,
+  "late_conflict": "First light.png, 0 of 1 chosen, three unchanged files",
+  "focus-resolve-108-13": {
+    "name": "Choose an action",
+    "control_type": "Pane",
+    "automation_id": "108",
+    "value": null,
+    "selected": null,
+    "keyboard_focus": true
+  },
+  "after-end-1": {
+    "name": "Skip",
+    "control_type": "Pane",
+    "automation_id": "108",
+    "value": null,
+    "selected": null,
+    "keyboard_focus": true
+  },
+  "conflicts-resolve": "verified",
+  "error": "Narrator exposed no Speech recap text at keys-reopened.",
+  "visible": [
+    "Files",
+    "Open",
+    "Add files",
+    "Extract selection",
+    "Extract options",
+    "Test",
+    "Save changes",
+    "Undo",
+    "View",
+    "Inspector",
+    "More commands",
+    "Close search",
+    "Search archive",
+    "13 visible rows · 12 archive entries",
+    "ArcForge 0.4.0-dev",
+    "1 selected",
+    "Search Files",
+    "Refresh folder",
+    "Pin Folder to Sidebar",
+    "Unpin Folder",
+    "Rename Pinned Folder",
+    "Move Location Up",
+    "Move Location Down",
+    "Files",
+    "Desktop",
+    "Documents",
+    "Downloads",
+    "No archives",
+    "Files",
+    "Recent archives…",
+    "Resize panel",
+    "Inspector",
+    "Preview",
+    "Info",
+    "Hex",
+    "Illustrations",
+    "Path",
+    "Archive root",
+    "Kind",
+    "Folder",
+    "Size",
+    "10.2 MiB (10,669,754 bytes)",
+    "Compressed",
+    "10.2 MiB (10,673,014 bytes)",
+    "Ratio",
+    "100%",
+    "Items",
+    "4",
+    "This folder is inferred from entry paths. Extraction includes its descendants.",
+    "Resize panel",
+    "Braies.zip",
+    "›",
+    "Illustrations",
+    "Back",
+    "Forward",
+    "Braies.zip",
+    "Outline",
+    "Archive contents",
+    "Name",
+    "Size",
+    "Packed",
+    "Modified",
+    "Research",
+    "Expand Research",
+    "README.md",
+    "Photos",
+    "Expand Photos",
+    "Documents",
+    "Expand Documents",
+    "Locations.csv",
+    "Overview.pdf",
+    "Maps",
+    "Expand Maps",
+    "Notes.txt",
+    "Illustrations",
+    "Collapse Illustrations",
+    "Pine valley.png",
+    "First light.png",
+    "Braies.png",
+    "Blue hour.png"
+  ]
+}
