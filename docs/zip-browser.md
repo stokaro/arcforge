@@ -1046,6 +1046,10 @@ The search field finds a setting by its name, its explanation or a synonym, such
 
 **Reset Settings…** asks first. It returns every choice, the panes and the folders in Files to their defaults, removes the saved filters, and leaves archives and remembered passwords alone. The settings are in `settings.json`; Help > Show Settings File selects it. A damaged file, or one with values from a newer version, gives defaults for what cannot be read, and ArcForge does not overwrite a file it cannot read.
 
+On Windows, pressing Escape in the reset confirmation returns to Settings. Confirming returns to General. Reset is unavailable while the settings file cannot be read or belongs to a newer version.
+
+If the Settings page in ArcForge for Windows reports that it could not read `settings.json`, changes and Activity stay in memory. Choose **Open settings file location** to find the original. After repairing it, choose **Retry**. ArcForge reads the file again in the background. A failed read leaves the file alone. A successful read replaces temporary choices with the repaired preferences on the same page. **Back to archive** returns to the current document.
+
 #### Formats
 
 The page has a row per format, and one for Android packages, with its extensions, what this build can do with it on this computer, and the application the system opens it with. The column says "Extract" for a format that can be browsed, extracted and tested, and names these only when one is missing. Select a row to read which provider does the work and its version, every operation with its limits, and the reason when a part is unavailable here. The [format page](formats.md) has the same records. Filters narrow the list to formats ArcForge can create, can edit, or opens by default.
