@@ -204,17 +204,45 @@ try {
     }
     Save-Observed '10-restored'
     Assert-Inputs
+    $message = @($report.terminal) -join "`n"
+    if ($message -notmatch 'Extract · Canceled' -or $message -notmatch 'Projects\.zip' -or
+        $message -notmatch '([0-9]+) files · [0-9]+ directories') {
+        throw 'Activity did not report the completed count for the canceled job.'
+    }
+    $complete = [int]$Matches[1]
+    $partial = '-'
+    $written = 0
+    if ($message.Contains('Incomplete file:')) {
+        if ($message -notmatch 'Incomplete file: Project/(Note-[0-9]{5}\.txt)\s+([0-9]+) bytes written to this file') {
+            throw 'The report did not identify a single partial file and its byte count.'
+        }
+        $partial = $Matches[1]
+        $written = [int]$Matches[2]
+    }
     $compare = @'
 import sys,zipfile,pathlib,json
 with zipfile.ZipFile(sys.argv[1]) as z:
     out=pathlib.Path(sys.argv[2])
+    partial, count, written = sys.argv[3], int(sys.argv[4]), int(sys.argv[5])
     kept=[f for f in out.iterdir() if f.name not in ('Note-00000.txt','Note-44999.txt')]
-    bad=[f.name for f in kept if f.read_bytes()!=z.read('Project/'+f.name)]
-    print(json.dumps(dict(checked=len(kept), bad=bad)))
+    expected = {f'Note-{i:05}.txt' for i in range(1,count+1)}
+    if partial != '-':
+        assert partial == f'Note-{count+1:05}.txt', (partial,count)
+        expected.add(partial)
+    assert set(f.name for f in kept)==expected, (len(kept),count,partial)
+    bad=[]
+    for f in kept:
+        data=z.read('Project/'+f.name)
+        if f.name==partial:
+            assert 0<=written<=len(data)
+            data=data[:written]
+        if f.read_bytes()!=data:
+            bad.append(f.name)
+    print(json.dumps(dict(checked=len(kept), complete=count, partial=partial, partial_bytes=written, bad=bad)))
 '@
-    $report.files = python -I -c $compare $archive $dest | ConvertFrom-Json
+    $report.files = python -I -c $compare $archive $dest $partial $complete $written | ConvertFrom-Json
     if ($LASTEXITCODE -or $report.files.bad.Count -or ($report.files.checked+2) -ne $report.after_stop) {
-        throw 'A retained file failed verification.'
+        throw 'The output set or its bytes did not match the Activity report.'
     }
     $report.status = 'passed'
 } catch {
