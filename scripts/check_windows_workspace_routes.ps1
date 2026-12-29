@@ -24,18 +24,72 @@ function Save-Scene([string]$Step) {
     Start-Sleep -Milliseconds 400
     $report.frames["$mode-$Step"] = [ArcForgeDesktop]::Capture($window, $app.Id, (Join-Path $Output "$mode-$Step.png"))
 }
+function Test-FilteredExtraction {
+    Send-Chord $app.Id 'Ctrl+F'
+    $null = Wait-For 'archive search edit' {
+        $focus = Get-Focused $app.Id
+        $focus -and $focus.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit
+    }
+    [ArcForgeDesktop]::TypeText($app.Id, 'missing')
+    $null = Wait-For 'zero hits and a disabled Extract results button' {
+        $button = Find-Typed $window 'Extract results' ([System.Windows.Automation.ControlType]::Button)
+        $button -and -not $button.Current.IsEnabled -and -not (Find-Row $window 'Guide.txt') -and
+            -not (Find-Row $window 'Notes.txt')
+    }
+    Save-Scene 'empty'
+    Send-Chord $app.Id 'Ctrl+A'
+    [ArcForgeDesktop]::TypeText($app.Id, 'Guide')
+    $null = Wait-For 'one hit with no implicit selection' {
+        $button = Find-Typed $window 'Extract results' ([System.Windows.Automation.ControlType]::Button)
+        $button -and $button.Current.IsEnabled -and (Find-Row $window 'Guide.txt') -and
+            -not (Test-Selected $window 'Guide.txt') -and -not (Find-Row $window 'Notes.txt')
+    }
+    Save-Scene 'one'
+    $null = Move-FocusTo $app.Id @('Extract results') -Maximum 60
+    Send-Chord $app.Id 'Enter'
+    $expected = Join-Path $work 'Guide.txt'
+    $null = Wait-For 'one direct path and the expanded form from settings' {
+        (Find-NamesContaining $window $expected) -and (Find-Named $window 'Fewer options')
+    }
+    Save-Scene 'review'
+    if (@(Get-ChildItem -LiteralPath $work -Force).Count -ne 1) { throw 'Preview changed the directory.' }
+    $null = Move-FocusTo $app.Id @('Fewer options') -Maximum 60
+    Send-Chord $app.Id 'Enter'
+    $null = Wait-For 'same path in short form' {
+        (Find-NamesContaining $window $expected) -and (Find-Named $window 'More options')
+    }
+    $null = Move-FocusTo $app.Id @('Extract') -Maximum 60
+    Save-Scene 'short'
+    Send-Chord $app.Id 'Enter'
+    $null = Wait-For 'completion after the explicit command' {
+        $front = [ArcForgeDesktop]::GetForegroundWindow()
+        [ArcForgeDesktop]::ProcessOf($front) -eq $app.Id -and (Find-Named $front 'Done')
+    } 30
+    Save-Scene 'complete'
+    if (@(Get-ChildItem -LiteralPath $work -Force).Count -ne 2 -or
+        [IO.File]::ReadAllText($expected) -cne "Open from the keyboard.`n" -or
+        (Get-FileHash -LiteralPath $fixture).Hash -cne $report.original) {
+        throw 'Search extraction did not write only the reviewed file.'
+    }
+    $report.extracted = @{ name = 'Guide.txt'; sha256 = (Get-FileHash -LiteralPath $expected).Hash }
+}
 try {
-    foreach ($mode in 'hidden', 'custom') {
+    foreach ($mode in 'hidden', 'custom', 'results') {
         $profileDir = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString()))).FullName
         $items = foreach ($name in 'inspector', 'search', 'delete', 'open', 'view', 'files', 'save', 'add', 'undo', 'test', 'extract') {
             @{ id = $name; visible = $name -in @('inspector', 'search', 'delete', 'open', 'view') }
         }
-        @{
+        $settings = @{
             appearance = 'light'
             window = @{ width = 1000; height = 640 }
-            desktop_toolbar_visible = $mode -eq 'custom'
-            desktop_toolbar = @{ labels = 'text'; items = $items }
-        } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $profileDir 'settings.json')
+        }
+        if ($mode -eq 'results') {
+            $settings.extraction_options = $true
+        } else {
+            $settings.desktop_toolbar_visible = $mode -eq 'custom'
+            $settings.desktop_toolbar = @{ labels = 'text'; items = $items }
+        }
+        $settings | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $profileDir 'settings.json')
         $start = [Diagnostics.ProcessStartInfo]::new($Application)
         $start.UseShellExecute = $false
         $start.Environment['ARCFORGE_PORTABLE_HOME'] = $profileDir
@@ -52,6 +106,10 @@ try {
             } 30
             [ArcForgeDesktop]::MoveIntoView($window)
             [ArcForgeDesktop]::MovePointer(4, 4)
+            if ($mode -eq 'results') {
+                Test-FilteredExtraction
+                continue
+            }
             Save-Scene 'open'
             $more = Find-Named $window 'More commands'
             if ([bool]$more -ne ($mode -eq 'custom') -or (Find-Named $window 'Extract all')) {
