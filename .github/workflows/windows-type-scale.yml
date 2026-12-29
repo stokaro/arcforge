@@ -116,3 +116,44 @@ jobs:
       - name: Exercise Windows command routing and layout
         if: success() || failure()
         run: cargo test --locked --target $env:TARGET -p arcforge-ui-egui --all-features --lib
+
+  large-archive:
+    if: inputs.live_workspace
+    name: Compare 100,000 rows with the default branch
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      CARGO_PROFILE_DEV_DEBUG: 0
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: workspace-baseline
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --target $env:TARGET
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ env.TARGET }}-workspace-measurement
+      - name: Build both products with the same toolchain and features
+        run: |
+          cargo build --manifest-path workspace-baseline/Cargo.toml --locked --target $env:TARGET --target-dir target -p arcforge --features native-capture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Move-Item "target/$env:TARGET/debug/arcforge.exe" "target/$env:TARGET/debug/arcforge-baseline.exe"
+          cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+      - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Measure first row, End, Home and memory on the same display
+        run: |
+          ./scripts/check_windows_workspace_large.ps1 -Baseline "target/$env:TARGET/debug/arcforge-baseline.exe" -BaselineCommit (git -C workspace-baseline rev-parse HEAD) -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/large-window"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && !cancelled()
+        with:
+          name: windows-100k-rows
+          path: ${{ runner.temp }}/large-window
+          retention-days: 14
