@@ -1,6 +1,6 @@
 # Windows workspace review
 
-[Task #1200](https://github.com/stokaro/arcforge/issues/1200) · [Menu inventory](windows-workspace.csv) · [Real Windows captures](../../screenshots/windows-workspace/README.md) · [Earlier desktop results](../../.research/skills/arcforge-native-ui-ux/references/parity-matrix.md)
+[Task #1200](https://github.com/stokaro/arcforge/issues/1200) · [Design states and related evidence](../../screenshots/windows-workspace/SCENES.md) · [Menu inventory](windows-workspace.csv) · [Real Windows captures](../../screenshots/windows-workspace/README.md) · [Earlier desktop results](../../.research/skills/arcforge-native-ui-ux/references/parity-matrix.md)
 
 ## Reading the inventory
 
@@ -80,7 +80,7 @@ These are the [eleven acceptance scenarios](https://github.com/stokaro/arcforge/
 | Switch documents with a background job waiting | [Extraction job tests](../../crates/ui-egui/src/tests/extraction_sheet.rs) pin the archive and job ID across a document switch, password retry and late conflict. [Activity tests](../../crates/ui-egui/src/tests/activity.rs) check retained output | Observe the waiting prompt and a stop near completion in a packaged build |
 | Browse 100,000 rows and move between displays | [Large archive](../../screenshots/windows-workspace/large/large.json) and [monitor move](../../screenshots/windows-workspace/menus/replay.json) | Repeat with a preview in flight during a document switch |
 | Menu input while searching | [Search, Alt+F and Escape](../../screenshots/windows-workspace/win11-arm64/field-notes.json), [heading change](../../screenshots/windows-workspace/documents/replay.json), [immediate F10](../../screenshots/windows-workspace/focus/replay.json) | Repeat with client DPI and input methods |
-| Keyboard and speech under contrast | [Keyboard](../../screenshots/windows-workspace/pins/replay.json), [Narrator speech and extraction](../../screenshots/windows-workspace/spoken/narrator.json) | Combine the full selection, conflict, edit and save sequence with Narrator |
+| Keyboard and speech under contrast | [Keyboard](../../screenshots/windows-workspace/pins/replay.json), [Narrator speech and extraction](../../screenshots/windows-workspace/spoken/narrator.json) | [Three-file keyboard workflow and nine spoken checkpoints](../../screenshots/windows-workspace/README.md#narrator-through-conflicts-and-save-as) on Server x64. Repeat on client Windows |
 
 ## Code and CLI checks
 
@@ -120,4 +120,4 @@ The [Windows gallery rerun](../../screenshots/windows-workspace/README.md#comple
 
 Create a new fixture directory with `python3 scripts/windows_workspace_fixtures.py /tmp/field-notes --large`. Keep the existing workspace-demo.zip control. The new scene includes four 2400 × 1800 PNGs, a PDF, text and two already occupied names under Projects. Nested.zip contains an editable child. Collisions.zip puts two basenames in distinct folders. Duplicates.zip repeats the same name with different bytes. Names.zip and Protected.7z use the repository's name evidence and AES header fixtures. Large.zip has 100,000 numbered entries.
 
-The PR author tracks U items on [#1200](https://github.com/stokaro/arcforge/issues/1200). Record Windows 10 and Windows 11 x64 client runs, packaged scaling, full keyboard and Narrator archive work, and the same Mac inputs before closing. A prior client screenshot does not establish a result for a changed route.
+The PR author tracks U items on [#1200](https://github.com/stokaro/arcforge/issues/1200). Record Windows 10 and Windows 11 x64 client runs, packaged scaling, client keyboard and Narrator results, and the same Mac inputs before closing. A prior client screenshot does not establish a result for a changed route.

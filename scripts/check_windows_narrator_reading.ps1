@@ -171,18 +171,27 @@ try {
         $report.stage = 'check spoken names, scope, conflict, result and edited archive'
         $report.heard = [ordered]@{}
         $expected = [ordered]@{
-            'dark-three' = 'First light\.png'
-            'dark-options' = 'Extract 3 files'
-            'dark-complete' = 'Extraction complete'
-            'conflicts-partial' = 'Keep both|If .* exists|conflicts'
-            'conflicts-late' = 'First light\.png|conflict'
-            'conflicts-complete' = 'Extraction complete'
-            'keys-sorted' = 'Braies\.png'
-            'keys-redo' = 'Braies\.png'
-            'keys-reopened' = 'Braies\.zip'
+            'dark-three' = 'First light\.png, 4 of 5 level 2, selected'
+            'dark-options' = 'Extract 3 files, button'
+            'dark-complete' = 'Extracted 3 files · 7\.6 MiB · Source archive unchanged'
+            'conflicts-partial' = '3 items already exist'
+            'conflicts-late' = 'First light\.png, 1 of 1, selected'
+            'conflicts-complete' = 'Extracted 3 files · 7\.6 MiB · Source archive unchanged'
+            'keys-sorted' = 'Braies\.png, Renamed from Alpine lake\.png, 4 of 5 level 2, selected'
+            'keys-redo' = 'Braies\.png, Renamed from Alpine lake\.png, 4 of 5 level 2, selected'
+            'keys-reopened' = 'Saved Braies\.zip'
         }
+        # The recap is cumulative. In particular, speech about the first
+        # extraction or rename cannot count for the second one.
+        $previous = ''
         foreach ($name in $expected.Keys) {
-            $report.heard[$name] = ($report.speech[$name].text -join "`n") -match $expected[$name]
+            $lines = $report.speech[$name].text | Sort-Object Length -Descending | Select-Object -First 1
+            $lines = $lines.Trim()
+            if (-not $lines.StartsWith($previous, [StringComparison]::Ordinal)) {
+                throw "Speech recap history changed at $name."
+            }
+            $report.heard[$name] = $lines.Substring($previous.Length) -match $expected[$name]
+            $previous = $lines
         }
         $missing = @($expected.Keys | Where-Object { -not $report.heard[$_] })
         if ($missing.Count) { throw "Missing speech at $($missing -join ', ')." }

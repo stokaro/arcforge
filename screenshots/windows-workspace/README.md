@@ -1,4 +1,8 @@
-# Windows workspace · first interactive pass
+# Windows workspace
+
+[191 design states and linked evidence](SCENES.md) · [Regression scenarios](../../docs/verification/windows-workspace.md#regression-scenarios) · [Narrator and keyboard workflow](#narrator-through-conflicts-and-save-as)
+
+## First interactive pass
 
 [Windows type scale run 52390516401](https://github.com/stokaro/arcforge/actions/runs/52390516401) built and drove b7841ac42303ea1746468b109ebe1af3c03f17a8. These are original window captures including the caption. Windows Server 2025 Datacenter x64 24H2 (26100.34034), 1920 × 1080 desktop, standard debug desktop executable with native capture support, isolated portable settings. No design images are used here.
 
@@ -337,3 +341,23 @@ Both runs later stopped when the nested test expected Save ZIP As. The applicati
 [Windows 11 Enterprise 25H2 build 26200.10251](https://github.com/stokaro/arcforge/actions/runs/52514350209/job/162467696188), ARM64 native debug window at 44e9d601d7601819eaf66a84abfbfee54ffefb9f, 946 × 679 light frame on 1024 × 768, 96 DPI. Use windows11_only and the same generated Nested.zip. [Rename Lake.txt to Shore.txt in Child.zip](child-prompt/nested-child.png), choose Save Edited Child Copy, write Revised.zip and check the [staged child in Nested.zip](child-prompt/nested-parent.png). The driver independently opened both ZIPs with Python. The original name remained inside Nested.zip, the new name was in Revised.zip, and both files contained the same 16 bytes.
 
 [Save ZIP As with Previous.zip](child-prompt/nested-confirm.png) reached the Windows replacement question. The [record](child-prompt/field-notes.json) stops while looking up No by its UI Automation name. [The emulated x64 run](https://github.com/stokaro/arcforge/actions/runs/52514350209/job/162467696787) reached the same prompt with the same parent and child digests. Both runs verified the earlier Projects writes. Neither establishes cancellation.
+
+## Narrator through conflicts and Save As
+
+[Windows Server 2025 x64 build 26100.34034](https://github.com/stokaro/arcforge/actions/runs/52514859279/job/162469398967), e71d8262f9f734816f9906fd45e2e1dce9627037, debug native-capture, Windows contrast theme, 1920 × 1080 desktop at 96 DPI, 1116 × 739 archive frame with chrome. The driver uses its dark settings profile. Windows contrast takes precedence. Run the accessibility option and inspect the **Hear the three-file keyboard workflow** step. The dedicated speech check passed. The job failed in the separate common dialog test recorded above.
+
+The [Speech recap](spoken-zip/narrator.json) comes from Narrator 10.0.26100.34029. Each checkpoint repeats the current focus with Narrator+Tab and opens recap with Narrator+Alt+X. I compared the longest text field at each checkpoint against the previous one, checked that the previous text was a prefix and matched only the new speech. The driver now checks these differences directly.
+
+| Frame | New speech in this interval |
+| --- | --- |
+| [Three selected](spoken-zip/dark-three.png) | First light.png, 4 of 5 level 2, selected |
+| [Expanded options](spoken-zip/dark-options.png) | Extract 3 files, button |
+| [First write](spoken-zip/dark-complete.png) | Extracted 3 files · 7.6 MiB · Source archive unchanged |
+| [Partial answer](spoken-zip/conflicts-partial.png) | 3 items already exist |
+| [Late arrival](spoken-zip/conflicts-late.png) | First light.png, 1 of 1, selected |
+| [Keep both](spoken-zip/conflicts-complete.png) | Extracted 3 files · 7.6 MiB · Source archive unchanged |
+| [Sort](spoken-zip/keys-sorted.png) | Braies.png, Renamed from Alpine lake.png, 4 of 5 level 2, selected |
+| [Redo](spoken-zip/keys-redo.png) | Braies.png, Renamed from Alpine lake.png, 4 of 5 level 2, selected |
+| [Reopen](spoken-zip/keys-reopened.png) | Saved Braies.zip |
+
+The [driver record](spoken-zip/field-notes.json) also covers [search](spoken-zip/keys-search.png), [output preview](spoken-zip/dark-output.png), [Info](spoken-zip/keys-Info.png), [Hex](spoken-zip/keys-Hex.png), [Preview](spoken-zip/keys-Preview.png) and [Undo](spoken-zip/keys-undo.png). Field notes.zip and the three original output digests match the Linux source fixture. The saved ZIP hash matches the two Windows 11 executables. These are keyboard-driven results on this server desktop. Other platforms and other assistive technologies need their own checks.
