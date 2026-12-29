@@ -2,7 +2,7 @@
 
 [Task #1200](https://github.com/stokaro/arcforge/issues/1200) · [Design source](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/README.md) · [Builds and reproduction steps](README.md) · [Regression scenarios](../../docs/verification/windows-workspace.md#regression-scenarios)
 
-Each ID opens the design and its transitions at the original design commit. 130 rows link to related application images. 2 more link to keyboard traces. 59 have no evidence linked here. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
+Each ID opens the design and its transitions at the original design commit. 132 rows link to related application images. 2 more link to keyboard traces. 57 have no evidence linked here. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
 
 ## A · Opening
 
@@ -113,9 +113,9 @@ Each ID opens the design and its transitions at the original design commit. 130 
 | --- | --- | --- |
 | [E01](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/E.md#e01-track-a-foreground-extraction) | Track a foreground extraction | [Writing files](actions/127-extract-writing-progress-native-window.png) |
 | [E02](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/E.md#e02-browse-while-the-job-runs) | Browse while the job runs | [Two active operations](operations/120-two-operations-native-window.png) |
-| [E03](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/E.md#e03-manage-running-and-waiting-jobs) | Manage running and waiting jobs | Open |
+| [E03](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/E.md#e03-manage-running-and-waiting-jobs) | Manage running and waiting jobs | [Review a waiting extraction from Activity](activity/05-waiting.png) |
 | [E04](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/E.md#e04-retry-a-password-for-the-original-job) | Retry a password for the original job | Open |
-| [E05](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/E.md#e05-resolve-a-question-after-switching-archives) | Resolve a question after switching archives | Open |
+| [E05](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/E.md#e05-resolve-a-question-after-switching-archives) | Resolve a question after switching archives | [The original archive’s late conflict after opening Other.zip](activity/06-late.png) |
 | [E06](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/E.md#e06-request-a-stop-without-declaring-a-result) | Request a stop without declaring a result | [Stop during an Explorer transfer](explorer-arm64/explorer-stop-writing.png) |
 | [E07](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/E.md#e07-inspect-retained-output-after-cancellation) | Inspect retained output after cancellation | [Destination after Explorer cancellation](explorer-arm64/explorer-after-stop.png) |
 | [E08](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/E.md#e08-verify-the-completed-report) | Verify the completed report | [Completion after Keep both](win11-arm64/conflicts-complete.png) |

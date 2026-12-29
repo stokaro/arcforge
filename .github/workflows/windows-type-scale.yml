@@ -108,6 +108,9 @@ jobs:
       - name: Open another archive during a large preview
         if: always() && !cancelled() && inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility
         run: ./scripts/check_windows_switch_preview.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/preview"
+      - name: Verify the late conflict, Stop and retained bytes after opening another ZIP
+        if: always() && !cancelled() && inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility
+        run: ./scripts/check_windows_waiting_job.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/waiting-job"
       - name: Search for commands with a hidden or reordered toolbar
         if: always() && !cancelled() && inputs.live_workspace && !inputs.accessibility
         run: ./scripts/check_windows_workspace_routes.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/routes"
