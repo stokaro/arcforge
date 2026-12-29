@@ -149,3 +149,11 @@ Use the accessibility option of the Windows list text workflow. The [Narrator pr
 - Ctrl+, and Tab reached the [General tab](narrator/05-settings-focus.png). [Speech recap](narrator/06-speech-recap.png) includes search, Files, all Inspector tabs and the Settings control.
 
 The speech check and two-document test passed. The separate UI Automation audit expected a document tree on the Settings page and a single notice even after Desktop and Downloads were both expanded and empty. Those assertions failed. This speech replay does not cover every extraction decision or job result.
+
+## Pinning and keyboard navigation through close
+
+[Run 52484859977](https://github.com/stokaro/arcforge/actions/runs/52484859977/job/162368195878) at b779003202a34c06d37a0cbeae5e997694f4db61 passed all 23 steps in the [replay](pins/replay.json) and both toolbar configurations. Debug with native capture, Windows Server 2025 x64 24H2 (26100.34034), light, 1920 × 1080 at 96 DPI, 922 × 611 native frame, 961 × 611 with the picker. Use the live workspace and keyboard only switches with Desktop smoke.zip. Input includes SendInput, accessibility focus on rows and a heading, and pointer movement for hover checks. There are no mouse clicks.
+
+[Files selection](pins/13-files-moved-on.png) · [Unavailable command](pins/13-unpin-reason.png) · [Pin a folder](pins/13-pin-folder.png) · [Pinned folders](pins/13-pinned-folders.png) · [Opened ZIP](pins/13-archive-with-pins.png) · [Ctrl+W](pins/14-closed.png)
+
+Escape from Search Files returned focus to the selected Files pane.zip tree item at level three. Enter, Alt+Up, Alt+Left and Alt+Right navigated between Folder and its parent. After close, both the original and the saved copy were unchanged. This run predates the additional immediate F10 assertion after Shift+F10.
