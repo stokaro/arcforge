@@ -132,6 +132,7 @@ unsafe extern "system" fn on_owner_message(
     // SAFETY: The adapter's boxed state outlives the callback. Calls and
     // removal are serialized on the window thread.
     let events = unsafe { &*(reference as *const Events) };
+    observe(window, message, wparam, lparam);
     if message == WM_COMMAND
         && lparam == 0
         && wparam >> 16 == 0
@@ -171,6 +172,48 @@ pub(super) fn leave_system_menu(window: HWND, menu: WPARAM, _: LPARAM) {
     unsafe {
         if GetKeyState(i32::from(VK_ESCAPE)) < 0 && GetSystemMenu(window, 0) == menu as HMENU {
             EndMenu();
+        }
+    }
+}
+pub(super) fn observe(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) {
+    use std::io::Write;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_ESCAPE};
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    if matches!(
+        message,
+        WM_UNINITMENUPOPUP
+            | WM_INITMENUPOPUP
+            | WM_ENTERMENULOOP
+            | WM_EXITMENULOOP
+            | WM_MENUSELECT
+            | WM_SYSCOMMAND
+            | WM_SYSCHAR
+            | WM_ENTERIDLE
+    ) {
+        if let Some(p) = std::env::var_os("ARCFORGE_TEST_MENU") {
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open(p)
+            {
+                let mut info = GUITHREADINFO {
+                    cbSize: size_of::<GUITHREADINFO>() as u32,
+                    ..Default::default()
+                };
+                unsafe {
+                    GetGUIThreadInfo(
+                        windows_sys::Win32::System::Threading::GetCurrentThreadId(),
+                        &raw mut info,
+                    );
+                    let _ = writeln!(
+                        f,
+                        "msg {message:x} w {wparam:x} l {lparam:x} sys {:x} esc {} flags {:x}",
+                        GetSystemMenu(window, 0) as usize,
+                        GetKeyState(i32::from(VK_ESCAPE)),
+                        info.flags
+                    );
+                }
+            }
         }
     }
 }
