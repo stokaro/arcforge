@@ -72,12 +72,23 @@ function Inspect-Zoom {
     $null = Wait-For 'same selection and filter' {
         $search = Find-Typed $window 'Search archive' ([System.Windows.Automation.ControlType]::Edit)
         (Test-Selected $window $record) -and $search -and (Get-ElementValue $search) -eq '.png' -and
-            (Find-Row $window 'Pine valley.png') -and (Find-Named $window 'Collapse Illustrations')
+            (Find-Row $window 'Illustrations') -and (Find-Row $window 'Pine valley.png') -and
+            (Find-Row $window 'Blue hour.png') -and (Find-Row $window 'First light.png')
     }
     $report.position_after = (Find-Row $window $record).Current.BoundingRectangle.Top
     $report.focus_after = Describe-Element (Get-Focused $app.Id)
     if ($report.position_before -ne $report.position_after) { throw 'The position changed.' }
     Shot 'zoom-back'
+    if (-not $report.focus_after.keyboard_focus -or $report.focus_after.name -ne $record) { throw 'The row lost focus.' }
+    $report.stage = 'expand and Escape'
+    Click-Control $window 'Expand'
+    $null = Wait-For 'expanded view from button' { -not (Find-ArchiveContents $window) -and (Find-Named $window 'Back') }
+    Shot 'zoom-expand'
+    Press 'Escape'
+    $null = Wait-For 'same selection after Escape' { Test-Selected $window $record }
+    Shot 'zoom-escape'
+    Click-Control $window 'Expand'
+    $null = Wait-For 'expanded view before Ctrl+0' { -not (Find-ArchiveContents $window) -and (Find-Named $window 'Back') }
     Press 'Ctrl+0'
     Start-Sleep -Milliseconds 800
     $null = Wait-For 'original split' {
