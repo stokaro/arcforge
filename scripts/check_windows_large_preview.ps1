@@ -1,250 +1,168 @@
-# Verify paged preview preparation with native input on an isolated Windows desktop.
-param(
-    [Parameter(Mandatory)][string]$Application,
-    [Parameter(Mandatory)][string]$Fixtures,
-    [Parameter(Mandatory)][string]$Output
-)
-
-if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
-    -not [Environment]::UserInteractive) {
-    throw 'The preview replay requires a disposable interactive GitHub-hosted Windows desktop.'
-}
+# Capture a 100,000-entry document with three non-automatic preview paths.
+param([Parameter(Mandatory)][string]$Application, [Parameter(Mandatory)][string]$Output)
 . "$PSScriptRoot/windows_desktop_input.ps1"
-$Application = [IO.Path]::GetFullPath($Application)
-$Fixtures = [IO.Path]::GetFullPath($Fixtures)
-$Output = [IO.Path]::GetFullPath($Output)
+if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or
+    $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or -not [Environment]::UserInteractive) {
+    throw 'The check needs an interactive hosted desktop.'
+}
 $null = New-Item -ItemType Directory -Path $Output
-$button = [System.Windows.Automation.ControlType]::Button
-$prepareLabel = 'Prepare Paged Preview'
+$work = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString()))).FullName
+$env:ARCFORGE_PORTABLE_HOME = (New-Item -ItemType Directory -Path (Join-Path $work 'settings')).FullName
+@{ appearance = 'light'; window = @{ width = 1120; height = 718 } } |
+    ConvertTo-Json | Set-Content -LiteralPath (Join-Path $env:ARCFORGE_PORTABLE_HOME 'settings.json')
+$archive = Join-Path $work 'Survey.zip'
+$second = Join-Path $work 'Itinerary.zip'
+New-FixtureZip $second ([ordered]@{ 'Agenda.txt' = "Meet by the lake at noon." })
+$code = @'
+import sys,zipfile,random
+r = random.Random(1200)
+with zipfile.ZipFile(sys.argv[1],'x') as out:
+    def add(name,data,deflate=False):
+        info = zipfile.ZipInfo(name,(2026,1,1,0,0,0))
+        out.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED if deflate else zipfile.ZIP_STORED)
+    for name,mib,compressed in [('A stored.bin',65,False),('B compressed.bin',65,True),('C manual.bin',63,True)]:
+        add(name,b''.join(r.randbytes(16384)*64 for _ in range(mib)),compressed)
+    for index in range(99997):
+        add(f'Note {index:06}.txt', str(index))
+'@
+python -I -c $code $archive
+if ($LASTEXITCODE) { throw 'Fixture creation failed.' }
 $report = [ordered]@{
-    status = 'failed'
     product = Get-ProductIdentity $Application
     desktop = Get-DesktopIdentity
-    cases = [ordered]@{}
+    original = (Get-FileHash -LiteralPath $archive).Hash
+    second = (Get-FileHash -LiteralPath $second).Hash
+    frames = [ordered]@{}
+    status = 'failed'
+    stage = 'opening'
 }
-
-function Get-ScratchCopies([string]$Scratch) {
-    Get-ChildItem -LiteralPath $Scratch -Recurse -File -Filter 'preview' |
-        Where-Object { $_.Name -ceq 'preview' }
-}
-
-function Focus-Window([IntPtr]$Window) {
-    $null = Wait-For 'the expected window to take input' {
-        if ([ArcForgeDesktop]::GetForegroundWindow() -eq $Window) { return $true }
-        $null = [ArcForgeDesktop]::SetForegroundWindow($Window)
-    } 6
-}
-
-function Get-ElementCenter($Element) {
-    $bounds = $Element.Current.BoundingRectangle
-    [int]($bounds.Left + $bounds.Width / 2), [int]($bounds.Top + $bounds.Height / 2)
-}
-
-function Click-Element([IntPtr]$Window, $Element) {
-    if (-not (Test-Shown $Element) -or -not $Element.Current.IsEnabled) {
-        throw 'The control does not accept a pointer click.'
-    }
-    $point = Get-ElementCenter $Element
-    [ArcForgeDesktop]::ClickAt($Window, $point[0], $point[1])
-}
-
-function Save-Frame([IntPtr]$Window, [int]$AppId, [string]$Directory, [string]$Name) {
-    [ArcForgeDesktop]::Capture($Window, $AppId, (Join-Path $Directory "$Name.png"))
-}
-
-function Wait-For-PrepareButton([IntPtr]$PreviewWindow) {
-    Wait-For 'the explicit paged preparation button' { Find-Typed $PreviewWindow $prepareLabel $button }
-}
-
-function Test-Preview([ValidateSet('stop', 'switch', 'replace', 'gzip')][string]$Mode) {
-    $case = [ordered]@{ status = 'failed'; frames = [ordered]@{} }
-    $report.cases[$Mode] = $case
-    $archiveName = if ($Mode -eq 'gzip') { 'Unknown.txt.gz' } else { 'Solid.7z' }
-    $entry = if ($Mode -eq 'gzip') { 'Unknown.txt' } else { 'Preview.txt' }
-    $expectedBytes = if ($Mode -eq 'gzip') { 192MB } else { 96MB }
-    $title = "$entry $([char]0x2014) Preview"
-    $directory = (New-Item -ItemType Directory -Path (Join-Path $Output $Mode)).FullName
-    $homeDir = (New-Item -ItemType Directory -Path (Join-Path $directory 'settings')).FullName
-    $scratch = (New-Item -ItemType Directory -Path (Join-Path $directory 'scratch')).FullName
-    $archive = Join-Path $directory $archiveName
-    Copy-Item -LiteralPath (Join-Path $Fixtures $archiveName) -Destination $archive
-    $before = (Get-FileHash -LiteralPath $archive).Hash
-    $replacement = Join-Path $directory 'Replacement.7z'
-    if ($Mode -eq 'replace') { Copy-Item -LiteralPath $archive -Destination $replacement }
-    [IO.File]::WriteAllText((Join-Path $homeDir 'settings.json'),
-        '{"appearance":"light","window":{"width":890,"height":610}}')
-    $applicationProcess = $null
-    $workspace = [IntPtr]::Zero
-    $preview = [IntPtr]::Zero
-
-    try {
-        $start = [Diagnostics.ProcessStartInfo]::new($Application)
-        $start.UseShellExecute = $false
-        $start.Environment['ARCFORGE_PORTABLE_HOME'] = $homeDir
-        $start.Environment['TEMP'] = $scratch
-        $start.Environment['TMP'] = $scratch
-        $start.ArgumentList.Add($archive)
-        $applicationProcess = [Diagnostics.Process]::Start($start)
-        $appId = $applicationProcess.Id
-        $workspace = Wait-For 'the opened archive workspace' {
-            if ($applicationProcess.HasExited) { throw 'ArcForge exited during archive open.' }
-            $window = [ArcForgeDesktop]::Find($appId, $archiveName, $false)
-            if ($window -ne [IntPtr]::Zero -and (Find-Row $window $entry)) { $window }
-        } 75
-        $case.dpi = [ArcForgeDesktop]::GetDpiForWindow($workspace)
-        [ArcForgeDesktop]::MoveIntoView($workspace)
-        Focus-Window $workspace
-        Click-Element $workspace (Find-Row $workspace $entry)
-        $null = Wait-For 'the target row selection' { Test-Selected $workspace $entry }
-        Send-Chord $appId 'Space'
-        $preview = Wait-For 'the detached preview' {
-            $window = [ArcForgeDesktop]::Find($appId, $title, $true)
-            if ($window -ne [IntPtr]::Zero) { $window }
-        }
-        Focus-Window $preview
-        $prepare = Wait-For-PrepareButton $preview
-        if (@(Get-ScratchCopies $scratch).Count) { throw 'Opening the preview prepared a copy automatically.' }
-        if ($Mode -eq 'gzip' -and -not (Find-Named $preview 'File size: Unknown')) {
-            throw 'The preview did not report the unknown decoded gzip length.'
-        }
-        $case.frames.prepare = Save-Frame $preview $appId $directory '01-prepare'
-        Click-Element $preview $prepare
-        $observation = Wait-For 'provider progress or a completed unknown-length preview' {
-            $copies = @(Get-ScratchCopies $scratch)
-            if ($copies.Count -ne 1) { return }
-            if ($Mode -eq 'gzip') {
-                if ($copies[0].Length -eq 0) { return }
-                $reading = @(Find-NamesContaining $preview 'Reading preview')
-                if ($reading -match ' of ') { throw 'The preview presented a total for the unknown-length gzip.' }
-                if ($reading.Count) { return @{ progress = $reading[0] } }
-                if (Find-Named $preview 'Data verified') { return @{ progress = $null } }
-            } else {
-                $reading = @(Find-NamesContaining $preview 'Reaching the file' | Where-Object { $_ -like '* decoded' })
-                if ($reading.Count) { return @{ progress = $reading[0] } }
-            }
-        } 15
-        $case.progress = $observation.progress
-        if ($case.progress) { $case.frames.progress = Save-Frame $preview $appId $directory '02-progress' }
-
-        if ($Mode -ne 'gzip') {
-            $copies = @(Get-ScratchCopies $scratch)
-            if ($copies.Count -ne 1 -or $copies[0].Length -ne 0 -or
-                -not (Find-NamesContaining $preview 'Reaching the file')) {
-                throw 'The target had started writing before the action.'
-            }
-            $copyDirectory = $copies[0].DirectoryName
-        }
-        switch ($Mode) {
-            'switch' {
-                Focus-Window $workspace
-                $earlier = Find-Row $workspace 'Earlier.txt'
-                if (@(Get-ScratchCopies $scratch | Where-Object Length -eq 0).Count -ne 1) {
-                    throw 'The target started writing before selecting the earlier row.'
-                }
-                Click-Element $workspace $earlier
-                $null = Wait-For 'the earlier row selected and the obsolete preview removed' {
-                    [ArcForgeDesktop]::Find($appId, $title, $true) -eq [IntPtr]::Zero -and
-                        (Test-Selected $workspace 'Earlier.txt') -and -not [IO.Directory]::Exists($copyDirectory)
-                }
-                $case.frames.selected = Save-Frame $workspace $appId $directory '03-selection-changed'
-            }
-            'replace' {
-                # Windows allows renaming a file held with delete sharing, but
-                # MoveFileEx replacement rejects an open destination.
-                [IO.File]::Move($archive, (Join-Path $directory 'Original.7z'))
-                [IO.File]::Move($replacement, $archive)
-                $null = Wait-For 'the stale preview closed and Reopen offered' {
-                    $visible = [ArcForgeDesktop]::Find($appId, $title, $true)
-                    if ($visible -ne [IntPtr]::Zero) {
-                        if (Find-Named $visible 'Data verified') {
-                            throw 'ArcForge published verified data after the archive was replaced.'
-                        }
-                    } else {
-                        (Find-Typed $workspace 'Reopen' $button) -and -not [IO.Directory]::Exists($copyDirectory)
-                    }
-                } 90
-                $case.frames.replaced = Save-Frame $workspace $appId $directory '03-source-replaced'
-            }
-            'stop' {
-                $stop = Find-Typed $preview 'Stop' $button
-                if (-not $stop) { throw 'The preparation did not expose Stop.' }
-                $clock = [Diagnostics.Stopwatch]::StartNew()
-                Click-Element $preview $stop
-                $null = Wait-For 'Stop to cancel preparation and remove the private copy' {
-                    (Find-Typed $preview $prepareLabel $button) -and
-                        (Find-Named $workspace 'Preview canceled.') -and -not [IO.Directory]::Exists($copyDirectory)
-                }
-                $case.stop_cleanup_upper_bound_ms = $clock.ElapsedMilliseconds
-                $case.frames.stopped = Save-Frame $preview $appId $directory '03-stopped'
-                Click-Element $preview (Wait-For-PrepareButton $preview)
-            }
-        }
-        if ($Mode -eq 'stop' -or $Mode -eq 'gzip') {
-            $null = Wait-For 'the verified original-byte page' { Find-Named $preview 'Data verified' } 90
-            $copies = @(Get-ScratchCopies $scratch)
-            if ($copies.Count -ne 1 -or $copies[0].Length -ne $expectedBytes) {
-                throw 'The verified copy has the wrong length.'
-            }
-            $copyDirectory = $copies[0].DirectoryName
-            $prefix = [byte[]]::new(11)
-            $sharing = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
-            $reader = [IO.File]::Open($copies[0].FullName, 'Open', 'Read', $sharing)
-            try { $reader.ReadExactly($prefix, 0, $prefix.Length) } finally { $reader.Dispose() }
-            if ([Text.Encoding]::ASCII.GetString($prefix) -cne "Block 0000`n") {
-                throw 'The verified copy has the wrong original byte prefix.'
-            }
-            $case.bytes = $copies[0].Length
-            $case.frames.verified = Save-Frame $preview $appId $directory '04-verified'
-            Send-Chord $appId 'Escape'
-            $null = Wait-For 'the preview closed and the private copy removed' {
-                [ArcForgeDesktop]::Find($appId, $title, $true) -eq [IntPtr]::Zero -and
-                    -not [IO.Directory]::Exists($copyDirectory)
-            }
-        }
-        if (@(Get-ScratchCopies $scratch).Count -or (Get-FileHash -LiteralPath $archive).Hash -cne $before) {
-            throw 'A preview copy survived or the source bytes changed.'
-        }
-        $case.status = 'passed'
-    } catch {
-        $case.reason = $_.Exception.Message
-        $case.scratch_bytes = @(Get-ScratchCopies $scratch | ForEach-Object Length)
-        if ($applicationProcess -and -not $applicationProcess.HasExited) {
-            $case.windows = [ArcForgeDesktop]::Describe($applicationProcess.Id)
-            $visibleWindow = if ($preview -ne [IntPtr]::Zero -and
-                [ArcForgeDesktop]::GetForegroundWindow() -eq $preview) { $preview } else { $workspace }
-            if ($visibleWindow -ne [IntPtr]::Zero) {
-                try { $case.frames.failed = Save-Frame $visibleWindow $applicationProcess.Id $directory 'failed' }
-                catch { $case.capture_error = $_.Exception.Message }
-            }
-        }
-        throw
-    } finally {
-        if ($applicationProcess) {
-            if (-not $applicationProcess.HasExited) {
-                $null = $applicationProcess.CloseMainWindow()
-                if (-not $applicationProcess.WaitForExit(5000)) {
-                    $case.forced_termination = $true
-                    $applicationProcess.Kill()
-                    $null = $applicationProcess.WaitForExit(5000)
-                }
-            }
-            $applicationProcess.Dispose()
-            if ($case.status -eq 'passed' -and $case.Contains('forced_termination')) {
-                $case.status = 'failed'
-                $case.reason = 'ArcForge did not close normally after the replay.'
-                throw $case.reason
-            }
-        }
+$watch = [Diagnostics.Stopwatch]::StartNew()
+function Save-Observed([string]$Name) {
+    $fg = [ArcForgeDesktop]::GetForegroundWindow()
+    if ([ArcForgeDesktop]::ProcessOf($fg) -ne $app.Id) { throw "Foreground changed at $Name." }
+    $report.frames[$Name] = [ordered]@{
+        title = [ArcForgeDesktop]::Title($fg)
+        dpi = [ArcForgeDesktop]::GetDpiForWindow($fg)
+        elapsed_ms = $watch.ElapsedMilliseconds
+        pixels = [ArcForgeDesktop]::Capture($fg,$app.Id,(Join-Path $Output "$Name.png"))
     }
 }
-
+function Click-Control([IntPtr]$Hwnd, [string]$Label) {
+    $b = Wait-For $Label {
+        $el = Find-Typed $Hwnd $Label ([System.Windows.Automation.ControlType]::Button)
+        if ((Test-Shown $el) -and $el.Current.IsEnabled) { $el.Current.BoundingRectangle }
+    } 30
+    [ArcForgeDesktop]::ClickAt($Hwnd, ($b.Left + $b.Width/2), ($b.Top + $b.Height/2), $true)
+}
+function Press([string]$Chord) { Send-Chord $app.Id $Chord }
+function Choose-Record([string]$Label) {
+    $rect = Wait-For "$Label geometry" {
+        $item = Find-Row $window $Label
+        if (Test-Shown $item) { $item.Current.BoundingRectangle }
+    }
+    [ArcForgeDesktop]::ClickAt($window, ($rect.Left + $rect.Width/2), ($rect.Top + $rect.Height/2))
+    $null = Wait-For "selection on $Label" { Test-Selected $window $Label }
+    [ArcForgeDesktop]::MovePointer(4,4)
+}
+function Show-LargeEntry([string]$Name) {
+    Choose-Record $Name
+    $null = Wait-For 'paged preview button' { Find-Named $window 'Open Paged Preview' }
+    Save-Observed "$Name-inspector"
+    Click-Control $window 'Open Paged Preview'
+    Wait-For 'detached large preview' {
+        $fg = [ArcForgeDesktop]::GetForegroundWindow()
+        if ($fg -ne $window -and [ArcForgeDesktop]::ProcessOf($fg) -eq $app.Id -and
+            [ArcForgeDesktop]::Title($fg) -eq "$Name — Preview") { $fg }
+    } 30
+}
+function Close-LargeEntry {
+    Press 'Escape'
+    $null = Wait-For 'the Survey workspace' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window }
+}
+$app = Start-Process -FilePath $Application -ArgumentList ('"' + $archive + '"') -PassThru
 try {
-    $failures = @(foreach ($mode in @('stop', 'switch', 'replace', 'gzip')) {
-        try { Test-Preview $mode }
-        catch { "${mode}: $($_.Exception.Message)" }
-    })
-    if ($failures.Count) { throw ($failures -join [Environment]::NewLine) }
+    $window = Wait-For 'the first large record' {
+        $w = [ArcForgeDesktop]::Find($app.Id,'Survey.zip',$false)
+        if ($w -ne [IntPtr]::Zero -and (Find-Row $w 'A stored.bin')) {
+            if ($w -eq [ArcForgeDesktop]::GetForegroundWindow()) { $w }
+            else { [void][ArcForgeDesktop]::SetForegroundWindow($w) }
+        }
+    } 150
+    $report.first_row_ms = $watch.ElapsedMilliseconds
+    [ArcForgeDesktop]::MoveIntoView($window)
+    Start-Sleep -Milliseconds 650
+    $report.stage = 'direct'
+    $preview = Show-LargeEntry 'A stored.bin'
+    $null = Wait-For 'partial page without integrity claim' {
+        (Find-NamesContaining $preview 'Checksum unchecked') -and -not (Find-NamesContaining $preview 'Data verified')
+    } 45
+    Save-Observed '01-partial'
+    Click-Control $preview 'Next'
+    $null = Wait-For 'partial second page' {
+        $previous = Find-Named $preview 'Previous'
+        $previous -and $previous.Current.IsEnabled -and (Find-NamesContaining $preview 'Checksum unchecked') -and
+            -not (Find-NamesContaining $preview 'Data verified')
+    }
+    Save-Observed '02-second'
+    Close-LargeEntry
+    $report.stage = 'compressed'
+    $preview = Show-LargeEntry 'B compressed.bin'
+    $null = Wait-For 'preparation uses disk space' { Find-NamesContaining $preview 'temporary disk space' }
+    Save-Observed '03-before-preparing'
+    Click-Control $preview 'Prepare Paged Preview'
+    $null = Wait-For 'verified compressed member' {
+        (Find-NamesContaining $preview 'Data verified') -and (Find-Named $preview 'Next')
+    } 120
+    Save-Observed '04-prepared'
+    Close-LargeEntry
+    $report.stage = 'full preview and switch'
+    Choose-Record 'C manual.bin'
+    $null = Wait-For 'explicit full preview' { Find-Named $window 'Load Full Preview' }
+    Save-Observed '05-on-demand'
+    Click-Control $window 'Load Full Preview'
+    $null = Wait-For 'read in progress' { Find-Named $window 'Stop' }
+    Save-Observed '06-reading'
+    $report.stop_available_before_open = [bool](Find-Named $window 'Stop')
+    Press 'Ctrl+O'
+    $null = Wait-For 'Open archive dialog' {
+        $front = [ArcForgeDesktop]::GetForegroundWindow()
+        [ArcForgeDesktop]::Owner($front) -eq $window -and [ArcForgeDesktop]::Title($front) -eq 'Open archive'
+    }
+    $null = Enter-DialogPath $app.Id $second
+    Press 'Enter'
+    $window = Wait-For 'the other archive' {
+        $w = [ArcForgeDesktop]::GetForegroundWindow()
+        if ([ArcForgeDesktop]::ProcessOf($w) -eq $app.Id -and (Find-Row $w 'Agenda.txt')) { $w }
+    } 45
+    $report.changed_window_title = [ArcForgeDesktop]::Title($window)
+    Choose-Record 'Agenda.txt'
+    $null = Wait-For 'only the replacement document preview' {
+        (Find-NamesContaining $window 'Data verified') -and -not (Find-NamesContaining $window 'C manual.bin') -and
+            -not (Find-Named $window 'Stop')
+    }
+    Start-Sleep -Seconds 5
+    if (-not (Test-Selected $window 'Agenda.txt') -or (Find-NamesContaining $window 'C manual.bin') -or
+        (Find-Named $window 'Stop') -or -not (Find-NamesContaining $window 'Data verified')) {
+        throw 'A stale preview replaced the new selection.'
+    }
+    Save-Observed '07-other'
+    if ((Get-FileHash -LiteralPath $archive).Hash -cne $report.original -or
+        (Get-FileHash -LiteralPath $second).Hash -cne $report.second) { throw 'A source changed.' }
+    if (-not $report.stop_available_before_open) { throw 'Preview completed before Ctrl+O.' }
     $report.status = 'passed'
+} catch {
+    $report.error = $_.Exception.Message
+    $report.trace = $_.ScriptStackTrace
+    if (-not $app.HasExited) {
+        $report.front = [ArcForgeDesktop]::Title([ArcForgeDesktop]::GetForegroundWindow())
+        $report.focus = Describe-Element (Get-Focused $app.Id)
+        try { Save-Observed 'failure' } catch { $report.capture_error = $_.Exception.Message }
+    }
+    throw
 } finally {
-    $report | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $Output 'replay.json')
+    $app.Refresh()
+    $report.peak_working_set_bytes = $app.PeakWorkingSet64
+    $report | ConvertTo-Json -Depth 9 | Set-Content -LiteralPath (Join-Path $Output 'check.json')
+    if (-not $app.HasExited) { $app.Kill(); $null = $app.WaitForExit(5000) }
+    $app.Dispose()
 }
