@@ -93,9 +93,18 @@ trap restore_motion EXIT
 export PRODUCT_SOURCE="$PACKAGE_COMMIT"
 export ARCFORGE_PROBE_ROWS=200
 
+# Crash recovery follows the system temporary directory independently
+# of the portable profile. Keep the editor's recoverable copy intact.
+isolate_recovery() {
+  local scratch
+  scratch=$(mktemp -d "$work/recovery.XXXXXX")
+  export TMPDIR="$scratch/"
+}
+
 check_pointer() (
   set -e
   local run="$output/pointer-reduce-$2"
+  isolate_recovery
   mkdir "$run"
   local fixture="$run/marquee-demo.zip"
   python3 -B scripts/generate_ui_fixture.py "$fixture" --long-outline "$ARCFORGE_PROBE_ROWS"
@@ -112,6 +121,7 @@ check_pointer() (
 check_dividers() (
   set -e
   local run="$output/dividers-reduce-$2"
+  isolate_recovery
   mkdir -p "$run/settings"
   printf '%s\n' '{"appearance":"light","pane_sizes":{"favorites":230,"inspector":300}}' > "$run/settings/settings.json"
   local fixture="$run/Field notes.zip"
@@ -126,6 +136,7 @@ check_dividers() (
 check_workspace() (
   set -e
   local run="$output/workspace-$1"
+  isolate_recovery
   mkdir "$run"
   python3 -B scripts/macos_workspace.py prepare "$run/Archive fixtures"
   REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" "--workspace-$1" "$run"
@@ -142,6 +153,7 @@ check_workspace() (
 check_extraction() (
   set -e
   local run="$output/workspace-$1"
+  isolate_recovery
   mkdir "$run"
   python3 -B scripts/macos_workspace.py prepare "$run/Archive fixtures"
   REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" "--workspace-$1" "$run"
@@ -153,6 +165,21 @@ check_extraction() (
          else (["D09-resolved", "extraction-complete"] - .frames == []) end)
   ' "$run/replay.json"
   python3 -B scripts/macos_workspace.py "$3" "$run/Archive fixtures"
+)
+
+check_save() (
+  set -e
+  local run="$output/workspace-save"
+  isolate_recovery
+  mkdir "$run"
+  python3 -B scripts/macos_workspace.py prepare "$run/Archive fixtures"
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-save "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .refused_overwrite and .tested_entries == 89
+    and .status == "passed" and .failures == []
+    and (["G03", "G04", "G05", "G07", "G07-revert", "G15", "H01"] - .frames == [])
+  ' "$run/replay.json"
+  python3 -B scripts/macos_workspace.py saved "$run/Archive fixtures"
 )
 
 # Preserve each failing status and still gather independent evidence.
@@ -185,5 +212,7 @@ check_extraction cancel true canceled
 check_result "$?" "Cancel at the late conflict"
 check_extraction extract false completed
 check_result "$?" "Extract the reviewed files"
+check_save
+check_result "$?" "Save As after revalidating the staged rename"
 set -e
 exit "$failed"

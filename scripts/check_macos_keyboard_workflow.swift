@@ -16,7 +16,7 @@
 //
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save OUTPUT_DIR
 // Run it only on a disposable hosted runner: it drives the real desktop.
 
 import AppKit
@@ -1428,6 +1428,142 @@ func checkWorkspaceExtraction(cancel: Bool) throws {
     report["canceled"] = cancel
 }
 
+// G03–G07, G15 and H01. Use two revisions of the same disposable file.
+// A changed archive cannot serve as the source for publishing an edit.
+func checkWorkspaceSave() throws {
+    let source = try startFieldNotes(range: false)
+    let original = try Data(contentsOf: source)
+    let first = "Alpine lake.png", renamed = "Braies.png"
+    let current = fixtures.appendingPathComponent("Newer.zip")
+    let revised = fixtures.appendingPathComponent("Revised.zip")
+    let previous = Data("previous file".utf8)
+    func replaceField(_ value: String) throws {
+        try require(focusIsTextField(), "No focused text field before typing \(value)")
+        try key(Key.right, .maskCommand, name: "Command-Right")
+        try key(Key.left, [.maskCommand, .maskShift], name: "Command-Shift-Left")
+        try type(value, name: value)
+        _ = try awaitState("The field did not show \(value)") {
+            textFromFocus() == value ? true : nil
+        }
+    }
+    func textFromFocus() -> String? { focused().flatMap { text($0, "AXValue") } }
+
+    try step("G03–G05 rename, filter, undo and redo") {
+        try key(Key.returnKey, name: "Return (rename)")
+        _ = try awaitState("The inline editor did not appear on the selected member") {
+            focusIsTextField() && textFromFocus()?.hasPrefix("Alpine lake") == true ? true : nil
+        }
+        try replaceField(renamed)
+        capture("G03")
+        try key(Key.returnKey, name: "Return (confirm)")
+        _ = try awaitState("The rename was not staged") { shown(renamed) && !shown(first) ? true : nil }
+        let menu = try highlightViewItem("Only Staged Changes")
+        try key(Key.returnKey, name: "Return (Only Staged Changes)")
+        _ = try awaitState("Filtering did not isolate the rename") {
+            shown(renamed) && !shown("Blue hour.png") && !shown("README.txt") ? true : nil
+        }
+        capture("G04")
+        try key(6, .maskCommand, name: "Command-Z")
+        _ = try awaitState("Undo did not restore the full list and previous name") {
+            shown(first) && !shown(renamed) && shown("Blue hour.png") ? true : nil
+        }
+        capture("G05")
+        try key(6, [.maskCommand, .maskShift], name: "Shift-Command-Z")
+        _ = try awaitState("Redo did not stage the rename again") { shown(renamed) && !shown(first) ? true : nil }
+        try require(try Data(contentsOf: source) == original, "Editing the list wrote to the archive")
+        return menu
+    }
+
+    _ = try python("""
+    import sys, zipfile
+    with zipfile.ZipFile(sys.argv[1], "a") as z:
+        z.writestr("Concurrent.txt", b"Keep my work.\\n")
+    """, [source.path])
+    let changed = try Data(contentsOf: source)
+    try require(changed != original, "The other edit was not written")
+    let window = try awaitState("The document has no window") { archiveWindow() }
+    let warning = "The archive changed on disk after it was opened."
+    try step("G07 refuse to overwrite, then cancel discarding changes") {
+        try key(Key.s, .maskCommand, name: "Command-S")
+        _ = try awaitState("The changed source was not reported") {
+            formText(window).contains { $0.contains(warning) } && shown(renamed) ? true : nil
+        }
+        try require(try Data(contentsOf: source) == changed, "Save overwrote another editor's revision")
+        capture("G07")
+        try pressFormButton("Reopen", on: window)
+        let revert = try awaitState("Reopen did not ask before discarding the rename") {
+            sheet(withButton: ["Revert"])
+        }
+        try require(formText(revert).contains { $0.contains(warning) }, "Revert did not identify the changed archive")
+        capture("G07-revert")
+        try pressFormButton("Cancel", on: revert)
+        _ = try awaitState("Cancel lost the edit") { sheets().isEmpty && shown(renamed) ? true : nil }
+        try require(try Data(contentsOf: source) == changed, "Cancel overwrote the new version")
+        report["refused_overwrite"] = true
+        return ["staged_edit_kept": true]
+    }
+
+    // Keep both versions. Restore only this fixture's original bytes to
+    // allow the app to revalidate the staged rename against its own source.
+    try FileManager.default.moveItem(at: source, to: current)
+    try original.write(to: source, options: .withoutOverwriting)
+    try previous.write(to: revised, options: .withoutOverwriting)
+    try step("G15 review replacement and open the copy") {
+        try pressFormButton("Reopen", on: window)
+        _ = try awaitState("Reopening the original did not preserve the staged rename") {
+            sheets().isEmpty && shown(renamed) && !formText(window).contains { $0.contains(warning) } ? true : nil
+        }
+        try key(Key.s, [.maskCommand, .maskShift], name: "Shift-Command-S")
+        let panel = try awaitState("Save As did not show the owned panel") { sheet(withButton: ["Save"]) }
+        pause(0.5)
+        let directory = fixtures.lastPathComponent
+        func inFixtures() -> Bool {
+            descendants(panel).contains { node in
+                text(node, "AXRole") == "AXPopUpButton" && [label(node), text(node, "AXValue")].contains(directory)
+            }
+        }
+        if !inFixtures() {
+            _ = try goTo(fixtures.path, name: directory, then: "open Archive fixtures")
+        }
+        try require(inFixtures(), "The save destination was not the disposable fixture directory")
+        try replaceField(revised.lastPathComponent)
+        try key(Key.returnKey, name: "Return (Save)")
+        let confirmation = try awaitState("macOS did not ask about replacing Revised.zip") {
+            sheet(withButton: ["Replace"])
+        }
+        try require(formText(confirmation).contains { $0.contains(revised.lastPathComponent) },
+                    "The replacement question did not name the intended file")
+        try pressFormButton("Replace", on: confirmation)
+        let review = try awaitState("The replacement review did not appear") { sheet(withButton: ["Replace File"]) }
+        try require(formText(review).contains { $0.contains(revised.lastPathComponent) },
+                    "The app did not identify the destination")
+        try require(try Data(contentsOf: revised) == previous, "The review changed the destination")
+        capture("G15")
+        try pressFormButton("Replace File", on: review)
+        _ = try awaitState("The saved copy did not reopen", timeout: 30) {
+            windowTitle().contains(revised.lastPathComponent) && shown("README.txt") && sheets().isEmpty ? true : nil
+        }
+        try require(try Data(contentsOf: source) == original, "Save As changed the original")
+        try require(try Data(contentsOf: current) == changed, "Save As changed the other editor's revision")
+        try require(try Data(contentsOf: revised) != previous, "Save As left the placeholder")
+        return ["reopened": revised.lastPathComponent]
+    }
+    try changed.write(to: source, options: .atomic)
+    try step("H01 test the entire revised archive") {
+        let count = try zipEntries(revised).count
+        try require(count == 89, "Unexpected number of members in the revised archive")
+        try key(17, .maskCommand, name: "Command-T")
+        let verdict = try awaitState("Test Archive did not verify every member") {
+            sheets().first { formText($0).contains("All \(count) entries in “Revised.zip” are intact.") }
+        }
+        capture("H01")
+        try pressFormButton("OK", on: verdict)
+        try require(try Data(contentsOf: source) == changed, "The other editor's source changed")
+        report["tested_entries"] = count
+        return ["verified": count]
+    }
+}
+
 func checkWorkspace(_ appearance: String) throws {
     let source = fixtures.appendingPathComponent("Field notes.zip")
     let original = try Data(contentsOf: source)
@@ -1619,6 +1755,7 @@ func checkWorkspace(_ appearance: String) throws {
     }
 
     try step("C10 Space opens the image and returns to the same row") {
+        let frame = archiveWindow().flatMap(bounds)
         let before = archiveRows().first(where: { label($0)?.hasPrefix(name) == true }).flatMap(bounds)
         try key(Key.space, name: "Space")
         _ = try awaitState("Space did not open the selected image", timeout: 15) {
@@ -1629,12 +1766,15 @@ func checkWorkspace(_ appearance: String) throws {
         capture("C10", frame: rect)
         try key(Key.escape, name: "Escape")
         try waitForList(name)
+        try require(archiveWindow().flatMap(bounds) == frame, "Space changed the document frame")
         guard let before, let after = archiveRows().first(where: { label($0)?.hasPrefix(name) == true }).flatMap(bounds)
         else { throw Failure("No selected row bounds after closing Preview") }
         try require(abs(before.midY - after.midY) <= 1, "The preview moved the scroll position")
         return ["row_y_before": before.midY, "row_y_after": after.midY]
     }
     try step("C11 browse images in full screen, then exit one layer at a time") {
+        guard let before = archiveWindow().flatMap(bounds) else { throw Failure("No document before full screen") }
+        try require(before.size == size, "Space changed the document size to \(before)")
         var detail = try highlightViewItem("Browse Images in Full Screen")
         try key(Key.returnKey, name: "Return")
         _ = try awaitState("The first image did not enter full screen", timeout: 15) {
@@ -1652,11 +1792,32 @@ func checkWorkspace(_ appearance: String) throws {
             preview(second, fullScreen: false)
         }
         pause(1.0)
+        _ = try awaitState("The document did not return to \(before) after full screen") {
+            guard let frame = archiveWindow().flatMap(bounds) else { return nil as Bool? }
+            report["document_after_full_screen"] = [frame.minX, frame.minY, frame.width, frame.height]
+            return frame == before ? true : nil
+        }
         try key(Key.escape, name: "Escape (preview)")
         try waitForList(second)
+        try require(archiveWindow().flatMap(bounds) == before, "Closing Preview changed the document frame")
         detail["last_image"] = second
         try key(Key.up, name: "Up")
         _ = try awaitState("Could not return to the first image") { observation("Outline", 1, hidden: false) }
+        return detail
+    }
+    try step("C11 Space closes a full-screen preview in one step") {
+        guard let before = archiveWindow().flatMap(bounds) else { throw Failure("No document before full screen") }
+        let detail = try highlightViewItem("Browse Images in Full Screen")
+        try key(Key.returnKey, name: "Return")
+        _ = try awaitState("The selected image did not enter full screen", timeout: 15) {
+            preview(name, fullScreen: true)
+        }
+        pause(1.0)
+        try key(Key.space, name: "Space (close the full-screen preview)")
+        try waitForList(name)
+        _ = try awaitState("Space did not restore the document frame and selection") {
+            archiveWindow().flatMap(bounds) == before && isSelected(name) ? true : nil
+        }
         return detail
     }
     try step("D01 extend through First light.png") {
@@ -1672,9 +1833,11 @@ func checkWorkspace(_ appearance: String) throws {
     report["untouched"] = true
 }
 
-if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel"].contains(auditTool) {
+if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-save"].contains(auditTool) {
     do {
-        if auditTool == "--workspace-extract" || auditTool == "--workspace-cancel" {
+        if auditTool == "--workspace-save" {
+            try checkWorkspaceSave()
+        } else if auditTool == "--workspace-extract" || auditTool == "--workspace-cancel" {
             try checkWorkspaceExtraction(cancel: auditTool == "--workspace-cancel")
         } else {
             try checkWorkspace(auditTool == "--workspace-dark" ? "dark" : "light")

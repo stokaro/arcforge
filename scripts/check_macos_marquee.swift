@@ -94,6 +94,7 @@ final class Scene {
         }
         guard let window else { throw ProbeError("ArcForge did not expose one visible main window") }
         _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate()
+        Thread.sleep(forTimeInterval: 1)
         var size = CGSize(width: min(1120, display.width - 80), height: min(700, display.height - 140))
         guard size.width >= 900, size.height >= 440 else { throw ProbeError("The desktop is too small") }
         var origin = CGPoint(x: display.midX - size.width / 2, y: display.midY - size.height / 2)
@@ -106,9 +107,17 @@ final class Scene {
               AXUIElementSetAttributeValue(window, "AXPosition" as CFString, position) == .success else {
             throw ProbeError("Accessibility could not center the ArcForge probe window")
         }
-        Thread.sleep(forTimeInterval: 0.55)
-        guard let (id, rect) = ownedWindow(), display.insetBy(dx: 4, dy: 35).contains(rect) else {
-            throw ProbeError("The composed window has no verified vertical pointer travel")
+        for _ in 0..<4 {
+            Thread.sleep(forTimeInterval: 0.85)
+            if let (_, rect) = ownedWindow(), rect.size == size && display.insetBy(dx: 4, dy: 35).contains(rect) { break }
+            guard AXUIElementSetAttributeValue(window, "AXSize" as CFString, dimensions) == .success,
+                  AXUIElementSetAttributeValue(window, "AXPosition" as CFString, position) == .success else {
+                throw ProbeError("Could not place the loaded document")
+            }
+        }
+        Thread.sleep(forTimeInterval: 0.4)
+        guard let (id, rect) = ownedWindow(), rect.size == size, display.insetBy(dx: 4, dy: 35).contains(rect) else {
+            throw ProbeError("No verified vertical pointer travel at \(String(describing: ownedWindow()?.1))")
         }
         windowID = id
         frame = rect
@@ -118,7 +127,7 @@ final class Scene {
     func checkWindow() throws {
         guard app.isRunning, NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
               let (id, rect) = ownedWindow(), id == windowID, rect == frame else {
-            throw ProbeError("ArcForge lost the foreground or the native window moved")
+            throw ProbeError("Foreground \(NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier), expected \(frame), saw \(String(describing: ownedWindow()?.1))")
         }
     }
 

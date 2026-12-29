@@ -393,7 +393,7 @@ let productCheck = ["--unpacker-link", "--new-archive"].contains(CommandLine.arg
 application.arguments = productCheck ? [] : [CommandLine.arguments[2]]
 let settings = output.deletingLastPathComponent().appendingPathComponent("voiceover-settings", isDirectory: true)
 try? FileManager.default.createDirectory(at: settings, withIntermediateDirectories: true)
-application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": settings.path]) { _, new in new }
+application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": settings.path, "TMPDIR": settings.path + "/"]) { _, new in new }
 var phrases: [String] = []
 var problems: [String] = []
 var spokeRow = false
@@ -470,7 +470,21 @@ func readPackagedControl(_ app: AXUIElement, link: Bool) {
         problems.append("The packaged app was not frontmost.")
         return
     }
-    if !link { send(45, .maskCommand) } // Command-N
+    // Open New Archive only when its AppKit menu command is enabled.
+    // A cold launch can expose a window before startup has completed.
+    if !link {
+        let until = Date().addingTimeInterval(15)
+        var ready = false
+        while Date() < until && foreground() {
+            if let item = titled(menuItems(titled(menuBarItems(app), "File")), "New Archive…") {
+                ready = ["true", "1"].contains(string(item, "AXEnabled") ?? "")
+            }
+            if ready { break }
+            pause(0.25)
+        }
+        guard ready else { problems.append("New Archive did not become available."); return }
+        send(45, .maskCommand)
+    }
     let deadline = Date().addingTimeInterval(15)
     var matches: [AXUIElement] = []
     while Date() < deadline {

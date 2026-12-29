@@ -80,3 +80,40 @@ The host counted exactly one pending request. It then approved the request
 and verified both purchases. Both cards reflected ownership in the open
 window. The later confirmation sheet test failed before it could cancel.
 The prices belong to Xcode's test store.
+
+## Five views and document previews
+
+The [third workspace run](https://github.com/stokaro/arcforge/actions/runs/52418862237/artifacts/18102608968)
+used a verified direct package at `5695992e0ba7440d19f90c56701caa9219c8ff4d`
+on macOS 26.7.3 (25G342), Apple silicon, 1×. Run the
+[packaged route](../../docs/verification/macos-workspace.md#repeat-on-a-packaged-intel-or-apple-silicon-mac)
+on a disposable runner. These unmodified captures include each AppKit
+window's chrome. The full-screen viewer has no visible title bar.
+
+With Field notes.zip, the Light run used 1092 × 666 points on a 1280 × 960
+display. Expand Illustrations, select Alpine lake.png and run the five
+view commands. The AX row, path and count agreed with the Inspector.
+The pixel check found the nine expected tiles in each of the five views.
+
+| Window | Reproduction and observation |
+| --- | --- |
+| [B02](B02.png) and [B02 in Dark](B02-dark.png) | Use Outline. The dark frame is 900 × 580 on a 1024 × 768 display with Reduce Motion. At both widths the path ends in Alpine lake.png. The last visible column can be clipped at the right scroll edge. |
+| [B04](B04.png) | Press Command-1. The selected row shows the full path in List. |
+| [B05](B05.png) | Press Command-3. Columns selects the parent folder and highlights the member in the next column. |
+| [B06](B06.png) and [B07](B07.png) | Press Command-4, then Command-5. The same image stays selected through Icons and Flat List. |
+| [M04](M04.png) | Return to Outline with Command-2 and hide both side panes. The active selection spans the table. The status shows the same 7.6 KiB. |
+| [C10](C10.png) | Restore both panes. Space shows a 780 × 572 window. The selected row returned at the same vertical coordinate after Escape. |
+| [C11](C11.png) | Choose Browse Images in Full Screen and press Right. Blue hour.png fills the viewer at 1280 × 960 with a white marker on the left. |
+| [D01](D01-selection.png) | Escape twice, move up, then Shift-Down twice. The count, total and filenames agree with all three visible thumbnails. The window had unexpectedly grown to 1280 × 800. |
+
+The frame change after full screen also clipped the Dark window, so the
+Dark run stopped before the range selection. This run predates the fix
+for the document frame. Pointer, speech and exit checks failed separately.
+
+The [document replay](../../scripts/check_macos_workspace_documents.sh)
+passed in four independent processes. On the original 1024 × 768 desktop,
+both 780 × 572 Light preview windows keep the document below the controls.
+[Pages.pdf](large-pdf.png) shows the first red page of the stored PDF with
+a 120 MiB middle page. [Note.rtf](formatted-rtf.png) preserves the red
+heading and italic text. The replay checked Hex and the return to formatted
+content, resizing and cleanup. A separate relaunch checked the saved viewer.

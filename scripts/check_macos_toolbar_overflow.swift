@@ -260,7 +260,7 @@ func start() throws {
     process = Process()
     process.executableURL = app.appendingPathComponent("Contents/MacOS/arcforge")
     process.arguments = [archive.path]
-    process.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { $1 }
+    process.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": home.path, "TMPDIR": home.path + "/"]) { $1 }
     process.standardOutput = FileHandle.nullDevice
     process.standardError = FileHandle.nullDevice
     try process.run()
@@ -284,10 +284,19 @@ func start() throws {
 
 func quit() {
     guard process.isRunning else { return }
-    NSRunningApplication(processIdentifier: process.processIdentifier)?.terminate()
-    _ = try? awaitState("ArcForge does not quit", timeout: 8) { process.isRunning ? nil : true }
+    if NSWorkspace.shared.frontmostApplication?.processIdentifier == process.processIdentifier {
+        key(12, .maskCommand)
+    } else {
+        NSRunningApplication(processIdentifier: process.processIdentifier)?.terminate()
+    }
+    // Let Foundation deliver Process termination on this run loop.
+    let deadline = Date().addingTimeInterval(12)
+    while process.isRunning && Date() < deadline {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    }
     if process.isRunning {
         process.terminate()
+        process.waitUntilExit()
         failures.append("ArcForge did not quit")
     }
 }

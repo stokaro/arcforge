@@ -54,7 +54,12 @@ for _ in 0..<90 {
     if NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier {
         _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate()
     }
-    if AXUIElementCopyAttributeValue(target, "AXMainWindow" as CFString, &ax) == .success && window() != nil { break }
+    if AXUIElementCopyAttributeValue(target, "AXMainWindow" as CFString, &ax) == .success,
+       let current = ax, CFGetTypeID(current) == AXUIElementGetTypeID(), window() != nil,
+       args.count != 4 || attribute(current as! AXUIElement, "AXTitle") as? String == URL(fileURLWithPath: args[3]).lastPathComponent {
+        break
+    }
+    ax = nil
     pause(0.10)
 }
 guard let ax, CFGetTypeID(ax) == AXUIElementGetTypeID() else { throw ProbeFailure(description: "The app did not create its main window") }
@@ -67,13 +72,21 @@ let backingScale = NSScreen.screens.first {
 var size = CGSize(width: min(1174, display.width - 80), height: min(700, display.height - 140))
 var origin = CGPoint(x: display.midX - size.width / 2, y: display.midY - size.height / 2)
 _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate()
+pause(1.0)
 // Move to the target display before resizing so the size is not clamped
 // by the smaller default display.
 try require(AXUIElementSetAttributeValue(nativeWindow, "AXPosition" as CFString, AXValueCreate(.cgPoint, &origin)!) == .success, "Could not move the app window")
 pause(0.5)
 try require(AXUIElementSetAttributeValue(nativeWindow, "AXSize" as CFString, AXValueCreate(.cgSize, &size)!) == .success, "Could not size the app window")
 try require(AXUIElementSetAttributeValue(nativeWindow, "AXPosition" as CFString, AXValueCreate(.cgPoint, &origin)!) == .success, "Could not center the app window")
-pause(0.8)
+for _ in 0..<4 {
+    pause(0.85)
+    if let (_, rect) = window(), rect.size == size && display.contains(rect) { break }
+    // AppKit can finish restoring a saved frame after the initial resize.
+    try require(AXUIElementSetAttributeValue(nativeWindow, "AXSize" as CFString, AXValueCreate(.cgSize, &size)!) == .success, "Could not resize the loaded document")
+    try require(AXUIElementSetAttributeValue(nativeWindow, "AXPosition" as CFString, AXValueCreate(.cgPoint, &origin)!) == .success, "Could not position the loaded document")
+}
+pause(0.4)
 guard let (id, rect) = window() else { throw ProbeFailure(description: "No visible app window") }
 try require(display.contains(rect) && rect.size == size, "The app window is not on the requested display at the requested size: \(rect)")
 func checkFrame() throws {

@@ -132,6 +132,16 @@ For the separate sandboxed Finder route, also set `app_store=true`.
 The [direct replay](../../scripts/check_macos_full_integration.sh) checks
 the native windows, motion preference and keyboard in both appearances.
 
+- C10–C11 compare the document frame before and after Space, after
+  leaving full screen with the first Escape and again after closing the
+  preview. A [native window test](../../crates/platform-macos/tests/form_window/quick_look.rs)
+  also posts AppKit notifications to two different windows. Only the
+  preview can restore its owner, and a user resize cancels restoration.
+- G03–G07, G15 and H01 use a separate temporary directory. The packaged
+  app must reject the concurrent change, preserve the staged rename on
+  Cancel and reopen a reviewed replacement. Test Archive must verify
+  all 89 entries. Python checks the revised ZIP and the other writer's
+  original independently.
 - C21–C26 run the [document replay](../../scripts/check_macos_workspace_documents.sh).
   Compare the red PDF page, formatted Note.rtf and a Stored PDF with a
   120 MiB middle page. Each original is separate from the ZIP. Inspect
@@ -142,7 +152,7 @@ the native windows, motion preference and keyboard in both appearances.
 - M08 and M16 run [VoiceOver](../../scripts/check_macos_voiceover_row.swift)
   on the same package in a fresh process. Expand Illustrations, extend
   the selection through First light.png and move the VoiceOver cursor to
-  Blue hour.png. Require the selected name in speech, all three accessible
+  Blue hour.png. Require the name and selection in speech, all three accessible
   identities and keyboard focus in Archive contents afterward. This
   test does not establish that the entire extraction route is spoken.
 - Keep the input, accessibility and display changes on the disposable

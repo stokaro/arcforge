@@ -4610,7 +4610,8 @@ func captureAppStoreFormats() throws {
             return try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: file)
         }
         try press(Key.o, .maskCommand)
-        pause(1)
+        _ = try awaitState("The Open panel did not appear for the archive") { currentPicker("Open") }
+        pause(0.4)
         try chooseSandboxPath(file)
     }
     /// The files below the folder of the samples that ArcForge has open.
