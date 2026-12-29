@@ -616,7 +616,15 @@ try {
         $pressed = if ($move[0]) { $move[0] } else { "UI Automation SetFocus on $($move[1])" }
         $reached = try { Wait-Heading $move[1] } catch { Describe-Element (Get-Focused $app.Id) }
         $headings.Add([ordered]@{ keys = $pressed; expected = $move[1]; reached = $reached })
-        if ($move[0] -eq 'Right') { Save-Frame $workspace '12-menu-bar' }
+        if ($move[0] -eq 'Right') {
+            # Check the transition off Help while F10 has exposed the headings.
+            # The later Files check exercises a different target in the toolbar.
+            Save-Frame $workspace '12-menu-bar'
+            $heading = (Find-Typed $workspace 'Help' ([System.Windows.Automation.ControlType]::Button)).Current.BoundingRectangle
+            $helpHighlight = Get-HighlightAfter 'Help' @([int]($heading.Right + 20), [int]($heading.Y + $heading.Height / 2))
+            Move-PointerAside $workspace
+            $null = Wait-Heading 'Edit'
+        }
         if (-not $reached -or $reached.name -cne $move[1]) {
             $where = if ($reached) { "$($reached.control_type) $($reached.name)" } else { 'no element' }
             $report.problems.Add("Menu bar: $pressed reached $where, not the heading $($move[1]).")
@@ -668,6 +676,18 @@ try {
     $tree.trail = $reached.trail
     $tree.stop = Wait-FilesItem 'Downloads'
     if ($tree.stop.control_type -ne 'TreeItem' -or -not $tree.stop.selected) { throw 'Tab did not enter the Files tree at the selected folder.' }
+    # Test F10 from a focused tree before opening a document from it. Keep
+    # reporting the remaining checks even if the native heading is missing.
+    Press 'F10'
+    Start-Sleep -Milliseconds 600
+    $tree.heading = Describe-Element (Get-Focused $app.Id)
+    if ($tree.heading -and $tree.heading.name -ceq 'File' -and $tree.heading.control_type -eq 'Button') {
+        Press 'F10'
+        $tree.returned = Wait-FilesItem 'Downloads'
+    } else {
+        $report.problems.Add('F10 did not reach File from the Downloads tree item.')
+        Save-Frame $workspace '13-files-f10'
+    }
     Press 'Home'
     $tree.home = Wait-FilesItem 'Desktop'
     Press 'End'
@@ -752,7 +772,7 @@ try {
         $report.problems.Add("Files, moved off the open archive: $problem")
     }
     Save-Frame $workspace '13-files-moved-on'
-    Add-Step 'files tree' @('Tab until the Files tree', 'Home', 'End', 'Home', 'Down', 'Right', 'Right',
+    Add-Step 'files tree' @('Tab until the Files tree', 'F10', 'F10 to restore Downloads', 'Home', 'End', 'Home', 'Down', 'Right', 'Right',
         'Down until ArcForge replay', 'Enter', 'Down until Files pane.zip', 'Shift+F10', 'Escape', 'Left', 'Left', 'Left',
         'Down until ArcForge replay', 'Right', 'Down until Files pane.zip', 'Enter', 'Up') $tree
 
@@ -802,15 +822,10 @@ try {
     }
     Move-PointerAside $workspace
     $null = Wait-For 'the tooltip closed over the list' { -not @(Find-NamesContaining $workspace $reason).Count }
-    Press 'F10'
-    $null = Wait-Heading 'File'
-    $heading = (Find-Typed $workspace 'Help' ([System.Windows.Automation.ControlType]::Button)).Current.BoundingRectangle
     $off.highlights = @(
-        (Get-HighlightAfter 'Help' @([int]($heading.Right + 20), [int]($heading.Y + $heading.Height / 2)))
+        $helpHighlight
         (Get-HighlightAfter 'Add files' @(($corner[0] + $report.frame_pixels[0] - 115), ($corner[1] + 16)))
     )
-    Press 'F10'
-    $null = Wait-FilesItem 'ArcForge replay' 'Collapsed'
     Move-PointerAside $workspace
     Start-Sleep -Milliseconds 800
     Add-Step 'folder that is not pinned' @('Left', 'Left', 'pointer over the four buttons, then straight to the title bar',
@@ -894,6 +909,7 @@ try {
     $report.status = 'passed'
 } catch {
     $report.reason = $_.Exception.GetBaseException().Message
+    $report.line = $_.InvocationInfo.ScriptLineNumber
     if ($app -and -not $app.HasExited) {
         $report.visible_windows = [ArcForgeDesktop]::Describe($app.Id)
         $report.popups = [ArcForgeDesktop]::Popups($app.Id)
