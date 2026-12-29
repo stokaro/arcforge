@@ -1922,9 +1922,18 @@ func checkWorkspaceDocuments() throws {
         // Close Archive leaves the window available for a new document.
         // The standard close button then returns focus to the first owner.
         try key(Key.w, .maskCommand, name: "Command-W (close only the archive)")
-        let close = try awaitState("Closing Annex did not leave its own empty window") {
+        _ = try awaitState("Closing Annex did not leave its own empty window") {
             guard active(second), text(second, "AXTitle") == "Untitled",
                   buttons(second).contains("Open Archive…"), text(first, "AXTitle") == name,
+                  documents().count == 1 else { return nil as AXUIElement? }
+            return element(second, "AXCloseButton")
+        }
+        // K04. The document's own Close Archive command is unavailable.
+        let panel = try openAbout()
+        try key(Key.w, .maskCommand, name: "Command-W in About over Untitled")
+        let close = try awaitState("Command-W in About did not return to Untitled") {
+            guard active(second), text(second, "AXTitle") == "Untitled",
+                  !children(appElement, "AXWindows").contains(where: { CFEqual($0, panel) }),
                   documents().count == 1 else { return nil as AXUIElement? }
             return element(second, "AXCloseButton")
         }
@@ -2054,8 +2063,21 @@ func checkWorkspaceInstallers() throws {
     func launch(_ bundle: URL) throws {
         try start(source, showing: ["README.txt"], installer: (bundle, home))
     }
-    func choose(_ command: String) throws {
+    let install = "Install Command-Line Tool…", remove = "Remove Command-Line Tool…"
+    let addImporter = "Install Spotlight Importer…", dropImporter = "Remove Spotlight Importer…"
+    func installerMenu(cli: String, spotlight: String, frame: String? = nil) throws {
         try operation("ArcForge")
+        let items = menuItems(of: menuBarItem("ArcForge"))
+        let commands = items.compactMap { text($0, "AXTitle") }.filter {
+            [install, remove, addImporter, dropImporter].contains($0)
+        }
+        try require(commands == [cli, spotlight], "Unexpected application menu commands \(commands)")
+        if let frame, let heading = menuBarItem("ArcForge"), let menu = children(heading).first,
+           let area = bounds(menu) { capture(frame, frame: area) }
+    }
+    func choose(_ command: String, frame: String? = nil) throws {
+        try installerMenu(cli: command == remove ? remove : install,
+                          spotlight: command == dropImporter ? dropImporter : addImporter, frame: frame)
         _ = try moveHighlight(to: command, key: Key.down, name: "Down to \(command)") {
             menuItems(of: menuBarItem("ArcForge"))
         }
@@ -2074,10 +2096,15 @@ func checkWorkspaceInstallers() throws {
             return !CFEqual(next, dialog)
         }
     }
-    func scope(_ command: String, cancel: Bool = false) throws {
-        try choose(command)
+    func scope(_ command: String, cancel: Bool = false, switchTask: Bool = false) throws {
+        try choose(command, frame: cancel ? "N01" : nil)
+        if switchTask {
+            try answer(command == install ? "Remove a Link…" : "Install or Repair…",
+                       checking: ["~/.local/bin", "/usr/local/bin"])
+        }
+        let task = (command == install) != switchTask ? "install the command-line tool" : "remove the command-line tool"
         try answer(cancel ? "Cancel" : "Only for Me",
-                   checking: ["~/.local/bin", "/usr/local/bin", "administrator approval", "All Users…"],
+                   checking: [task, "~/.local/bin", "/usr/local/bin", "administrator approval", "All Users…"],
                    frame: cancel ? "K06" : nil)
     }
 
@@ -2086,7 +2113,6 @@ func checkWorkspaceInstallers() throws {
     report["input"] = "Quartz keyboard and AppKit accessibility actions"
     report["appearance"] = "light"
     report["fixture"] = source.lastPathComponent
-    let install = "Install Command-Line Tool…", remove = "Remove Command-Line Tool…"
     try verify("absent")
     try launch(original)
     try step("K06 cancel and then install afc for this account") {
@@ -2096,6 +2122,9 @@ func checkWorkspaceInstallers() throws {
         try answer("OK", checking: ["afc is installed.", "~/.local/bin/afc", "PATH", "afc --version"])
         try verify("installed")
         try checkVersion()
+        try scope(remove, switchTask: true)
+        try answer("OK", checking: ["already installed", "~/.local/bin/afc"])
+        try verify("installed")
         return ["canceled": true, "scope": "Only for Me", "path_warning": true]
     }
     try step("K07 keep then repair the old link after moving the bundle") {
@@ -2137,8 +2166,8 @@ func checkWorkspaceInstallers() throws {
         try answer("OK", checking: ["The command-line link was removed.", "The arcforge-cli link of an earlier version"])
         try verify("removed")
         _ = try python("import os,sys; os.symlink('another-command', sys.argv[1])", [link.path])
-        for action in [install, remove] {
-            try scope(action)
+        for removing in [false, true] {
+            try scope(install, switchTask: removing)
             try answer("OK", checking: ["Another afc is already there.", tool.path])
             try verify("conflict")
         }
@@ -2148,7 +2177,7 @@ func checkWorkspaceInstallers() throws {
     }
     try step("K09 install the packaged importer in the private home") {
         for cancel in [true, false] {
-            try choose("Install Spotlight Importer…")
+            try choose(addImporter)
             try answer(cancel ? "Cancel" : "Install", checking: [importer, "your account only", "password", "ZIP and TAR"],
                        frame: cancel ? "K09" : nil)
             if cancel {
@@ -2162,7 +2191,7 @@ func checkWorkspaceInstallers() throws {
     }
     try step("K10 cancel and then remove only the installed importer") {
         for cancel in [true, false] {
-            try choose("Remove Spotlight Importer…")
+            try choose(dropImporter)
             try answer(cancel ? "Cancel" : "Remove", checking: [importer, "Search results may still include"],
                        frame: cancel ? "K10" : nil)
             if cancel {
@@ -2172,12 +2201,30 @@ func checkWorkspaceInstallers() throws {
                 try verify("removed")
             }
         }
+        try installerMenu(cli: install, spotlight: addImporter, frame: "N01-removed")
+        try key(Key.escape, name: "Escape after checking the application menu")
         return ["cancel_kept_importer": true, "removed": true, "shell_profiles_intact": true, "sibling_intact": true]
     }
     let after = try Data(contentsOf: source)
     _ = try awaitState("Installers did not return to the archive") { archiveHasKeyboard() ? true : nil }
     try require(before == after, "Installers changed the archive")
     report["untouched"] = true
+}
+
+func openAbout() throws -> AXUIElement {
+    let open = children(appElement, "AXWindows")
+    try operation("ArcForge")
+    _ = try moveHighlight(to: "About ArcForge", key: Key.down, name: "Down to About") {
+        menuItems(of: menuBarItem("ArcForge"))
+    }
+    try key(Key.returnKey, name: "Return (About)")
+    return try awaitState("The About panel did not open with keyboard focus") {
+        guard let panel = element(appElement, "AXFocusedWindow"),
+              !open.contains(where: { CFEqual(panel, $0) }),
+              formText(panel).joined(separator: " ").contains("Direct download · Ultimate")
+        else { return nil as AXUIElement? }
+        return panel
+    }
 }
 
 func checkWorkspaceHelp() throws {
@@ -2244,14 +2291,7 @@ func checkWorkspaceHelp() throws {
     }
     try step("K04 show this build in About and return to the archive") {
         let open = children(appElement, "AXWindows")
-        try operation("ArcForge")
-        _ = try moveHighlight(to: "About ArcForge", key: Key.down, name: "Down to About") {
-            menuItems(of: menuBarItem("ArcForge"))
-        }
-        try key(Key.returnKey, name: "Return (About)")
-        let panel = try awaitState("The About panel did not open") {
-            children(appElement, "AXWindows").first { node in !open.contains { CFEqual(node, $0) } }
-        }
+        let panel = try openAbout()
         let info = URL(fileURLWithPath: CommandLine.arguments[1]).deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Info.plist")
         let bytes = try Data(contentsOf: info)

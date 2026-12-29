@@ -781,9 +781,10 @@ func captureCliLink(_ archive: URL) throws {
         }
     }
 
-    func choose(_ title: String, picture: Bool = false) throws {
+    func choose(_ title: String, picture: Bool = false, reinstall: Bool = false) throws {
         let (menu, how) = try openMenu("ArcForge")
-        try require(lines(menu).contains(install) && lines(menu).contains(remove), "Missing or disabled CLI commands")
+        let commands = lines(menu).filter { $0.contains("Command-Line Tool") }
+        try require(commands == [title], "Unexpected command-line menu items \(commands)")
         if picture {
             try highlight(title, in: menu)
             record("selected \(title)", keys: how + ", Down, Return")
@@ -801,7 +802,11 @@ func captureCliLink(_ archive: URL) throws {
             AXUIElementPerformAction(item, "AXPress" as CFString)
             record("selected \(title)", keys: how + ", AXPress")
         }
-        let question = try alert("Only for Me", "/usr/local/bin")
+        if reinstall {
+            try pressButton("Install or Repair…", in: alert("Install or Repair…", "/usr/local/bin"))
+        }
+        let question = try alert("Only for Me", title == install || reinstall
+                                 ? "install the command-line tool" : "remove the command-line tool")
         try require(buttons(question).contains("All Users…") && buttons(question).contains("Cancel"),
                     "No system or cancel option")
         if picture { try shoot("02-location", window: question) }
@@ -840,7 +845,7 @@ func captureCliLink(_ archive: URL) throws {
     try choose(install, picture: true)
     try reportAndClose("isn’t on ArcForge’s PATH", picture: "03-installed")
     try checkShell(original)
-    try choose(install)
+    try choose(remove, reinstall: true)
     try reportAndClose("already installed")
     quit()
 

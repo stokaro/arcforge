@@ -24,6 +24,16 @@ pub(super) enum Task {
 }
 
 static WORKING: AtomicBool = AtomicBool::new(false);
+static INSTALLED: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn is_installed() -> bool {
+    INSTALLED.load(Ordering::Acquire)
+}
+
+fn inspect_importer() {
+    let installed = importer().is_some_and(|item| matches!(item.installed_copy(), Ok(Some(_))));
+    INSTALLED.store(installed, Ordering::Release);
+}
 
 pub(super) fn available() -> bool {
     !WORKING.load(Ordering::Acquire)
@@ -151,11 +161,13 @@ fn reindex(installed: &Path, claims: &Path, until: Until, cleanup: Option<&Path>
 pub(super) fn refresh() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let _ = std::thread::Builder::new()
+        WORKING.store(true, Ordering::Release);
+        let started = std::thread::Builder::new()
             .name("arcforge-spotlight".into())
             .spawn(|| {
-                let Some(importer) = importer() else { return };
-                if importer.refresh() == Ok(true) {
+                if let Some(importer) = importer()
+                    && importer.refresh() == Ok(true)
+                {
                     reindex(
                         &importer.installed,
                         &importer.installed,
@@ -163,7 +175,12 @@ pub(super) fn refresh() {
                         None,
                     );
                 }
+                inspect_importer();
+                WORKING.store(false, Ordering::Release);
             });
+        if started.is_err() {
+            WORKING.store(false, Ordering::Release);
+        }
     });
 }
 
@@ -270,6 +287,7 @@ fn run(appearance: Appearance, job: impl FnOnce() -> Result<Reply, Problem> + Se
         .name("arcforge-spotlight".into())
         .spawn(move || {
             let answer = job();
+            inspect_importer();
             let finish = RcBlock::new(move || {
                 WORKING.store(false, Ordering::Release);
                 present(appearance, answer.clone());

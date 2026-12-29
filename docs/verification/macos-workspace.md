@@ -745,7 +745,8 @@ on a disposable account. It clears that account's pasteboard. Require K01–K05
 frames, the actual build revision in copied diagnostics, visible copy receipts,
 the Desktop Setup checks and a matching version and distribution in About.
 Command-W with About focused must close just that panel, leaving every
-previous window, the document title and the selection intact. Check for an
+previous window, the document title and the selection intact. Repeat from
+Untitled in N02 with Close Archive disabled for that window. Check for an
 unchanged selection and archive after Help search and cancellation. The replay
 does not submit issues or open external links.
 
@@ -757,7 +758,13 @@ before deleting it. Keep live installation, repair and removal on a disposable
 Mac separate from these file tests.
 
 On a GitHub-hosted Mac, `--workspace-installers` uses a verified copy of the
-direct package, a private home and a PATH without the user bin folder. For
+direct package, a private home and a PATH without the user bin folder.
+For N01 verify that the application menu shows exactly one command per
+component before installation, after a move, when installed and after
+removal. Check both ways of changing the task before choosing a location.
+The [command inventory](../commands.md) lists both possible actions.
+The menu reads a background check at startup and after each operation.
+Actual changes require a fresh inspection of the selected destination. For
 K06–K08, cancel and confirm installation, quit and move that copy, repair the
 stale link and remove it alongside a managed legacy link. Compare the link target before invoking
 `afc --version`. Reject replacement of an unrelated link or changes to shell

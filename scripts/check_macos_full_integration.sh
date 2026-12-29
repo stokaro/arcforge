@@ -342,7 +342,7 @@ check_installers() (
       {"canceled":true, "bundle_matches":true},
       {"cancel_kept_importer":true, "removed":true, "shell_profiles_intact":true, "sibling_intact":true}
     ]
-    and (["K06", "K07", "K08", "K09", "K10"] - .frames == [])
+    and (["N01", "K06", "K07", "K08", "K09", "K10", "N01-removed"] - .frames == [])
   ' "$run/replay.json"
   python3 -B scripts/macos_workspace.py installers "$root" --state removed
   codesign --verify --deep --strict "$root/Moved/ArcForge.app"

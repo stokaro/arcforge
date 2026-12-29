@@ -1196,13 +1196,12 @@ define_class!(
     // SAFETY: The search field delegate adds only optional callbacks.
     unsafe impl NSSearchFieldDelegate for ShellTarget {}
 
-    // SAFETY: The signature matches pinned NSMenuDelegate. The method changes a
-    // title only, not the items that AppKit is about to show.
+    // SAFETY: The signature matches pinned NSMenuDelegate. Only properties
+    // of existing items change before AppKit displays the menu.
     unsafe impl NSMenuDelegate for ShellTarget {
-        /// The View menu opens. Its items do not enable themselves, and AppKit
-        /// then leaves their titles alone too (#732).
+        /// Both menus have automatic item validation turned off (#732).
         #[unsafe(method(menuNeedsUpdate:))]
-        fn view_menu_opens(&self, menu: &NSMenu) {
+        fn menu_opens(&self, menu: &NSMenu) {
             let full_screen = NSApplication::sharedApplication(self.mtm())
                 .keyWindow()
                 .is_some_and(|window| window.styleMask().contains(NSWindowStyleMask::FullScreen));
@@ -1211,9 +1210,24 @@ define_class!(
             } else {
                 "Enter Full Screen"
             });
+            // Read each result once for the whole menu. A worker can
+            // finish between the Install and Remove items.
+            let cli = cli_tool::is_installed();
+            let spotlight = spotlight::is_installed();
             for item in menu.itemArray() {
                 if item.action() == Some(sel!(toggleFullScreen:)) {
                     item.setTitle(&title);
+                } else if item.action() == Some(sel!(runMenuCommand:))
+                    && let Some(action) = Action::from_tag(item.tag())
+                    && let Some(hidden) = installer_hidden(action, cli, spotlight)
+                {
+                    item.setHidden(hidden || self.leaves_out(action));
+                    if !hidden {
+                        let available = self.ivars().open_path.borrow().is_none()
+                            && !self.extraction_sheet_visible()
+                            && action.enabled(&self.ivars().state.borrow());
+                        item.setEnabled(available);
+                    }
                 }
             }
         }
@@ -1275,6 +1289,7 @@ define_class!(
             let current = self.ivars().state.borrow().about_edition;
             let edition = current.or(self.ivars().edition.as_deref()).unwrap_or_default();
             show_about_panel(self.mtm(), edition);
+            (self.ivars().wake)();
         }
 
         // SAFETY: Installed only on the system Inspector/Share group.
@@ -1796,10 +1811,6 @@ impl ShellTarget {
             tracking_menu: RefCell::new(None),
             menu_dismiss: RefCell::new(None),
         });
-        if crate::DIRECT_DOWNLOAD && edition.spotlight_importer {
-            // An installed importer follows the app's updates.
-            spotlight::refresh();
-        }
         // SAFETY: NSObject.init has this exact signature; ivars are initialized
         // before the superclass initializer can expose the object to AppKit.
         unsafe { msg_send![super(allocated), init] }
@@ -1823,6 +1834,22 @@ impl ShellTarget {
             queue.push_back(command);
         }
         (self.ivars().wake)();
+    }
+
+    fn extraction_sheet_visible(&self) -> bool {
+        let fields = self.ivars();
+        fields
+            .extraction_form
+            .get()
+            .is_some_and(extraction_form::ExtractionSheet::is_visible)
+            || fields
+                .extraction_conflicts
+                .get()
+                .is_some_and(extraction_conflicts::ConflictSheet::is_visible)
+            || fields
+                .extraction_progress
+                .get()
+                .is_some_and(extraction_progress::ProgressSheet::is_visible)
     }
 
     fn action_enabled(&self, action: Action, state: &State) -> bool {
@@ -3197,11 +3224,24 @@ fn add_standard(
     item
 }
 
+fn installer_hidden(action: Action, cli: bool, spotlight: bool) -> Option<bool> {
+    match action {
+        Action::InstallCli => Some(cli),
+        Action::RemoveCli => Some(!cli),
+        Action::InstallSpotlight => Some(spotlight),
+        Action::RemoveSpotlight => Some(!spotlight),
+        _ => None,
+    }
+}
+
 fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Retained<NSMenu>) {
     let mtm = target.mtm();
     let name = target.ivars().application.as_str();
     let main = new_menu(mtm, name);
     let application = new_menu(mtm, name);
+    if target.ivars().command_line_tool || target.ivars().spotlight_importer {
+        application.setDelegate(Some(ProtocolObject::from_ref(target)));
+    }
     let about = add_standard(
         &application,
         &format!("About {name}"),
@@ -4266,6 +4306,13 @@ impl NativeShell {
         let previous_titlebar_transparent = window.titlebarAppearsTransparent();
         let previous_titlebar_separator = window.titlebarSeparatorStyle();
 
+        if crate::DIRECT_DOWNLOAD && edition.command_line_tool {
+            cli_tool::refresh();
+        }
+        if crate::DIRECT_DOWNLOAD && edition.spotlight_importer {
+            // An installed importer follows the app's updates.
+            spotlight::refresh();
+        }
         let target = ShellTarget::new(mtm, edition, wake);
         let render_view = window.contentView().ok_or(AttachError::WindowNotFound)?;
         // SAFETY: AppKit retains the frame view for at least as long as its
@@ -5513,6 +5560,14 @@ impl NativeShell {
         // enqueue commands without a reentrant borrow of the menu collection.
         let items = self.target.ivars().menu_items.borrow().clone();
         let open_path_active = self.target.ivars().open_path.borrow().is_some();
+        let extraction_form_active = self.target.extraction_sheet_visible();
+        // About can be opened even from Untitled or during background work.
+        // This only enables the shortcut. The handler checks the key window
+        // again and still requires can_close for a document.
+        let panel_is_key = !self.window.isKeyWindow()
+            && NSApplication::sharedApplication(self.target.mtm())
+                .keyWindow()
+                .is_some_and(|key| key.sheetParent().is_none());
         for (action, item) in items {
             // Keep native text editing available in an Open sheet even while
             // the archive workspace itself cannot change its selection.
@@ -5527,31 +5582,15 @@ impl NativeShell {
                     .filename_review
                     .get()
                     .is_some_and(filename_review::FilenameReviewSheet::is_visible);
-            let extraction_form_active = self
-                .target
-                .ivars()
-                .extraction_form
-                .get()
-                .is_some_and(extraction_form::ExtractionSheet::is_visible)
-                || self
-                    .target
-                    .ivars()
-                    .extraction_conflicts
-                    .get()
-                    .is_some_and(extraction_conflicts::ConflictSheet::is_visible)
-                || self
-                    .target
-                    .ivars()
-                    .extraction_progress
-                    .get()
-                    .is_some_and(extraction_progress::ProgressSheet::is_visible);
             let closes_extraction_form = extraction_form_active && matches!(action, Action::Close);
+            let closes_panel = panel_is_key && matches!(action, Action::Close);
             let edits_text = action.edit_selector().is_some();
             item.setEnabled(
                 !customizing
                     && (!open_path_active || edits_text)
                     && (!extraction_form_active || edits_text || closes_extraction_form)
                     && (closes_extraction_form
+                        || closes_panel
                         || closes_form
                         || closes_filename_review
                         || edits_text
@@ -6792,6 +6831,21 @@ mod tests {
     use objc2_foundation::NSUnderlyingErrorKey;
 
     use super::*;
+
+    #[test]
+    fn installer_menu_offers_one_action_per_component() {
+        for cli in [false, true] {
+            for spotlight in [false, true] {
+                let hidden = |action| installer_hidden(action, cli, spotlight);
+                assert_eq!(hidden(Action::InstallCli), Some(cli));
+                assert_eq!(hidden(Action::RemoveCli), Some(!cli));
+                assert_eq!(hidden(Action::InstallSpotlight), Some(spotlight));
+                assert_eq!(hidden(Action::RemoveSpotlight), Some(!spotlight));
+                assert_eq!(hidden(Action::Settings), None);
+                assert_eq!(hidden(Action::ShowLevels), None);
+            }
+        }
+    }
 
     #[test]
     fn quick_look_setup_checks_the_bundle_without_running_or_installing_anything() {

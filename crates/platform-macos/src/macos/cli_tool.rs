@@ -18,27 +18,67 @@ pub(super) enum Task {
 }
 
 static WORKING: AtomicBool = AtomicBool::new(false);
+static INSTALLED: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn is_installed() -> bool {
+    INSTALLED.load(Ordering::Acquire)
+}
+
+fn inspect_links() {
+    let installed = [Scope::User, Scope::System]
+        .into_iter()
+        .any(|scope| Link::new(scope).is_ok_and(|link| link.installed()));
+    INSTALLED.store(installed, Ordering::Release);
+}
+
+pub(super) fn refresh() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        WORKING.store(true, Ordering::Release);
+        if std::thread::Builder::new()
+            .name("afc-link".into())
+            .spawn(|| {
+                inspect_links();
+                WORKING.store(false, Ordering::Release);
+            })
+            .is_err()
+        {
+            WORKING.store(false, Ordering::Release);
+        }
+    });
+}
 
 pub(super) fn available() -> bool {
     !WORKING.load(Ordering::Acquire)
 }
 
 pub(super) fn choose(task: Task, appearance: Appearance) {
-    let question = match task {
-        Task::Install => "Where do you want to install the command-line tool afc?",
-        Task::Remove => "Where do you want to remove the command-line tool afc?",
+    let (question, other, switch) = match task {
+        Task::Install => (
+            "Where do you want to install the command-line tool afc?",
+            Task::Remove,
+            "Remove a Link…",
+        ),
+        Task::Remove => (
+            "Where do you want to remove the command-line tool afc?",
+            Task::Install,
+            "Install or Repair…",
+        ),
     };
     let detail = "Only for Me uses ~/.local/bin. All Users uses /usr/local/bin and requires administrator approval. Only the link changes. The tool stays inside ArcForge.";
     show(
         appearance,
         question,
         detail,
-        &["Only for Me", "All Users…"],
+        &["Only for Me", "All Users…", switch],
         false,
         move |answer| {
             let scope = match answer {
                 Some(0) => Scope::User,
                 Some(1) => Scope::System,
+                // A user link and a system link can have different owners.
+                // Switching tasks never carries over a scope or an approval.
+                Some(2) => return choose(other, appearance),
                 _ => return,
             };
             work(appearance, scope, move || prepare(task, scope));
@@ -192,6 +232,7 @@ fn work(
                 Err(Problem::Conflict) => conflict(scope).ok_or(Problem::Conflict),
                 answer => answer,
             };
+            inspect_links();
             let finish = RcBlock::new(move || {
                 WORKING.store(false, Ordering::Release);
                 present(appearance, scope, answer.clone());
