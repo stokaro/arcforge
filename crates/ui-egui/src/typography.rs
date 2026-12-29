@@ -569,7 +569,10 @@ fn system_candidates() -> Vec<Vec<PathBuf>> {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
     let fonts = windows.join("Fonts");
-    vec![vec![fonts.join("segoeui.ttf"), fonts.join("seguisb.ttf")]]
+    vec![
+        vec![fonts.join("SegUIVar.ttf")],
+        vec![fonts.join("segoeui.ttf"), fonts.join("seguisb.ttf")],
+    ]
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -593,6 +596,34 @@ fn system_candidates() -> Vec<Vec<PathBuf>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_uses_both_weights_of_the_variable_system_font_when_available() {
+        let path =
+            PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into()))
+                .join("Fonts")
+                .join("SegUIVar.ttf");
+        let Some(bytes) = read_font(&path) else {
+            // The static pair remains available on older Windows systems.
+            return;
+        };
+        if select_face(bytes.clone(), 400.).is_none() || select_face(bytes, 600.).is_none() {
+            return;
+        }
+        let pair = system_pair().expect("a usable variable pair");
+        assert_eq!(pair.regular_path, path);
+        assert_eq!(pair.semibold_path, path);
+        for (face, expected) in [(pair.regular, 400.), (pair.semibold, 600.)] {
+            assert!(
+                face.tweak
+                    .coords
+                    .as_ref()
+                    .iter()
+                    .any(|(axis, weight)| { axis == b"wght" && *weight == expected })
+            );
+        }
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

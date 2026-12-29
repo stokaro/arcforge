@@ -17,7 +17,7 @@ that do not prepare system fonts use the embedded pair.
 | Platform | Preferred installed family | Selection |
 | --- | --- | --- |
 | macOS | San Francisco from `SFNS.ttf`, `SFNS.ttc`, `SFNSText.ttf`, or `SFNSDisplay.ttf` in `/System/Library/Fonts` | AppKit-equivalent variable weights 400/590 for regular/semibold; actual TTC face indices are preserved |
-| Windows | Segoe UI from `segoeui.ttf` and `seguisb.ttf` in the system Fonts directory | Upright weights 400 and 600 |
+| Windows | Segoe UI Variable from `SegUIVar.ttf`, then Segoe UI from `segoeui.ttf` and `seguisb.ttf` in the system Fonts directory | Upright weights 400 and 600 |
 | Linux and other desktop targets | Noto Sans, Open Sans, or Cantarell from the recorded common locations in `typography.rs` | A complete upright regular/semibold pair; this is a bounded candidate list, not a fontconfig preference resolver |
 | Any platform with unavailable or unusable candidates | Embedded Open Sans Regular and Semibold | Verified static weights 400 and 600, including Cyrillic coverage |
 
@@ -107,8 +107,10 @@ headings. The property cards measure and render with the same font size so
 a value that fits at the current width stays visible. The archive contents
 list and the monospace file and hex previews keep their own scales.
 
-Windows uses Segoe UI 9 pt, 12 px at 96 DPI, the size of the message font and
-Explorer's details view; rows follow Explorer's compact view. GNOME's interface
+Windows starts at 9 pt, 12 px at 96 DPI. Both weights must be available from
+the same family. The variable face uses its text design at optical size 14.
+The workspace gives archive rows 31 logical pixels when space permits, with
+a 25-pixel compact minimum. Both grow with the text. GNOME's interface
 font is 11 pt, which GTK draws at 14.67 px at 96 DPI; captions are 9 pt and
 libadwaita's title 4 is 18 px. Linux uses the GNOME defaults and does not read
 a changed font size from the desktop settings yet.
