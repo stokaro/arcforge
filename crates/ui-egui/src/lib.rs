@@ -4411,7 +4411,9 @@ impl ArchiveWorkspace {
             } else if self.file_job_active() {
                 self.cancel();
             } else if self.extraction.open {
-                self.close_extraction_sheet();
+                if !self.back_from_output_filters() {
+                    self.close_extraction_sheet();
+                }
             } else if self.show_open_path {
                 self.show_open_path = false;
             } else if self.current.is_some() {
@@ -7830,8 +7832,9 @@ impl ArchiveWorkspace {
         let mut options = self.effective_extraction_options();
         // Pin the evaluated IDs, including relative-date filters. The queued
         // writer must not reevaluate them against a later system clock.
-        let filter = if self.extraction.pane.is_some() {
-            options.selected_by_rule = self.extraction.scope == ExtractionScope::Results
+        let filter = if let Some(pane) = &self.extraction.pane {
+            options.selected_by_rule = pane.filtered()
+                || self.extraction.scope == ExtractionScope::Results
                 || choices.is_some_and(|values| values.filter.is_some());
             None
         } else {

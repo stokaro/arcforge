@@ -3688,3 +3688,113 @@ fn windows_full_extraction_preference_starts_each_new_review_but_browse_keeps_th
     workspace.present_extraction(ExtractionScope::All, parent, false);
     assert!(workspace.extraction.expanded);
 }
+
+#[test]
+fn windows_output_filters_belong_to_the_expanded_plan() {
+    let fixture = archive(&[(b"one.txt", b"alpha")]);
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    workspace.present_extraction(ExtractionScope::All, folder(&fixture), false);
+    assert!(!windows_plan(&mut workspace).contains("Filters…"));
+    workspace.extraction.expanded = true;
+    let screen = windows_plan(&mut workspace);
+    assert!(screen.contains("Filters…"), "{screen}");
+}
+
+fn windows_filter_preview(workspace: &mut ArchiveWorkspace, expected: &str) -> String {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+    loop {
+        let rendered = frame(workspace);
+        assert!(workspace.confirmed_selection().is_none());
+        if rendered.contains(expected) {
+            return rendered;
+        }
+        assert!(
+            rendered.contains("Checking paths") && std::time::Instant::now() < deadline,
+            "{rendered}"
+        );
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn windows_output_filters_preview_cancel_and_apply_without_changing_the_selection() {
+    let fixture = archive(&[
+        (b"Illustrations/Alpine lake.png", b"alpha"),
+        (b"Illustrations/Blue hour.png", b"beta"),
+        (b"Illustrations/First light.png", b"gamma"),
+        (b"Illustrations/Pine valley.png", b"delta"),
+    ]);
+    let parent = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    workspace.selected_entries.extend([0, 1, 2]);
+    workspace.present_extraction(ExtractionScope::Selected, parent.clone(), false);
+    workspace.extraction.expanded = true;
+    let selected = workspace.selected_entries.clone();
+    assert!(windows_plan(&mut workspace).contains("3 files"));
+    for apply in [false, true] {
+        let edit = workspace.extraction.pane.as_mut().unwrap().edit_filter();
+        edit.include = "*.png".into();
+        edit.exclude = "First light.png".into();
+        let screen = windows_filter_preview(&mut workspace, "2 files to extract");
+        assert!(screen.contains("9 B"), "{screen}");
+        assert_eq!(workspace.selected_entries, selected);
+        assert_eq!(fs::read_dir(&parent).unwrap().count(), 0);
+        if !apply {
+            assert!(workspace.back_from_output_filters());
+            assert!(windows_plan(&mut workspace).contains("3 files"));
+            continue;
+        }
+        workspace.extraction.pane.as_mut().unwrap().apply_filter();
+    }
+    workspace.extraction.expanded = false;
+    let preview = windows_plan(&mut workspace);
+    assert!(preview.contains("Exclude: First light.png"), "{preview}");
+    assert!(preview.contains("2 files"));
+    assert_eq!(workspace.selected_entries, selected);
+    workspace.submit_extraction_form(&egui::Context::default());
+    finish_job(&mut workspace);
+    report(&workspace);
+    let dir = parent.join("Illustrations");
+    assert_eq!(fs::read(dir.join("Alpine lake.png")).unwrap(), b"alpha");
+    assert_eq!(fs::read(dir.join("Blue hour.png")).unwrap(), b"beta");
+    assert_eq!(fs::read_dir(dir).unwrap().count(), 2);
+}
+
+#[test]
+fn windows_output_filters_never_widen_a_zero_match_or_reuse_cancelled_placement() {
+    let fixture = archive(&[(b"one.txt", b"first"), (b"two.jpg", b"second")]);
+    let parent = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    workspace.present_extraction(ExtractionScope::All, parent.clone(), false);
+    workspace.extraction.expanded = true;
+    windows_plan(&mut workspace);
+    assert_eq!(workspace.extraction.placement, Placement::NewDirectory);
+    workspace
+        .extraction
+        .pane
+        .as_mut()
+        .unwrap()
+        .edit_filter()
+        .include = "*.txt".into();
+    windows_filter_preview(&mut workspace, "1 file to extract");
+    assert_eq!(workspace.extraction.placement, Placement::ExistingDirectory);
+    workspace
+        .extraction
+        .pane
+        .as_mut()
+        .unwrap()
+        .edit_filter()
+        .include = "*.missing".into();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+    while frame(&mut workspace).contains("Checking paths") {
+        assert!(std::time::Instant::now() < deadline);
+    }
+    assert!(workspace.confirmed_selection().is_none());
+    assert!(workspace.back_from_output_filters());
+    assert!(windows_plan(&mut workspace).contains("2 files"));
+    assert_eq!(workspace.extraction.placement, Placement::NewDirectory);
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
+}

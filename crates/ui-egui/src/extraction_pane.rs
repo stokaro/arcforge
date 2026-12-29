@@ -6,7 +6,8 @@ use std::sync::{Arc, mpsc};
 
 use arcforge_core::archive::{
     ArchiveError, CancellationToken, EntryId, EntryKind, ExtractionOptions, ExtractionSelection,
-    FilterRules, OutputAction, Placement, preview_extraction_outputs,
+    FilterRule, FilterRules, OutputAction, Placement, TextRule, TextTest,
+    preview_extraction_outputs,
 };
 
 use super::appearance::ContrastScroll as _;
@@ -114,6 +115,7 @@ impl Scope {
 
 #[derive(Clone, PartialEq, Eq)]
 struct Target {
+    filter: Option<FilterRules>,
     path: PathBuf,
     options: ExtractionOptions,
     placement_chosen: bool,
@@ -142,14 +144,17 @@ fn calculate(
 ) -> Result<Checked, ArchiveError> {
     let doc = &scope.document;
     let selection = scope.selection(cancel)?;
-    let (filtered, undecided) =
+    let (preset, mut undecided) =
         jobs::filtered_selection(doc, selection, scope.filter.as_ref(), cancel)?;
+    let (filtered, omitted) =
+        jobs::filtered_selection(doc, preset, target.filter.as_ref(), cancel)?;
+    undecided += omitted;
     // Search hits, not the selection or the ancestors displayed in Outline,
     // decide where the outputs belong. The same names also determine which
     // destinations the scheduler must reserve for a direct extraction.
     let top_level = match &filtered {
         ExtractionSelection::ExactEntries(ids)
-            if scope.results.is_some() || scope.filter.is_some() =>
+            if scope.results.is_some() || scope.filter.is_some() || target.filter.is_some() =>
         {
             let apple = target.options.apple_double;
             let metadata = if doc.snapshot.has_apple_double() {
@@ -274,7 +279,107 @@ impl Drop for Read {
     }
 }
 
+/// An additional restriction on this extraction. A preset can only narrow
+/// the scope further, and neither filter changes the document selection.
+#[derive(Clone, Default)]
+pub(super) struct OutputFilter {
+    pub(super) include: String,
+    pub(super) exclude: String,
+    saved: Option<(String, FilterRules)>,
+}
+
+impl OutputFilter {
+    fn active(&self) -> bool {
+        self.saved.is_some() || !self.include.is_empty() || !self.exclude.is_empty()
+    }
+
+    fn rules(&self) -> Option<FilterRules> {
+        if let Some((_, rules)) = &self.saved {
+            return Some(rules.clone());
+        }
+        let name = |value: &str| {
+            (!value.is_empty()).then(|| {
+                FilterRule::Name(TextRule {
+                    test: TextTest::Glob,
+                    value: value.to_owned(),
+                    match_case: false,
+                })
+            })
+        };
+        let include = name(&self.include);
+        let exclude = name(&self.exclude);
+        (include.is_some() || exclude.is_some())
+            .then(|| FilterRules::new(include.unwrap_or(FilterRule::Everything), exclude))
+    }
+
+    fn summary(&self, ui: &mut egui::Ui) {
+        if let Some((name, _)) = &self.saved {
+            ui.label(format!("Filter: {name}"));
+        } else {
+            if !self.include.is_empty() {
+                ui.label(format!("Include: {}", self.include));
+            }
+            if !self.exclude.is_empty() {
+                ui.label(format!("Exclude: {}", self.exclude));
+            }
+        }
+    }
+
+    fn show(&mut self, workspace: &ArchiveWorkspace, ui: &mut egui::Ui) {
+        ui.heading("Filters");
+        ui.label(native_path::display(&workspace.extraction.parent()));
+        if workspace.pane_filter().is_some() {
+            ui.label("The preset filter also applies.");
+        }
+        let selected = self
+            .saved
+            .as_ref()
+            .map_or("Custom", |(name, _)| name.as_str());
+        ui.collapsing(format!("Saved filter: {selected}"), |ui| {
+            if ui
+                .selectable_label(self.saved.is_none(), "Custom")
+                .clicked()
+            {
+                self.saved = None;
+            }
+            for item in workspace.saved_filters.items() {
+                if let Ok(rules) = &item.value
+                    && ui
+                        .selectable_label(
+                            self.saved
+                                .as_ref()
+                                .is_some_and(|(name, _)| name == &item.name),
+                            &item.name,
+                        )
+                        .clicked()
+                {
+                    self.saved = Some((item.name.clone(), rules.clone()));
+                }
+            }
+        });
+        if self.saved.is_none() {
+            ui.small("Match names with * and ?. Leave both fields empty to remove the filter.");
+            for (name, value) in [
+                ("Include", &mut self.include),
+                ("Exclude", &mut self.exclude),
+            ] {
+                ui.label(name);
+                let edit = ui.add(
+                    egui::TextEdit::singleline(value)
+                        .id_salt(("output-filter", name))
+                        .desired_width(f32::INFINITY),
+                );
+                ui.ctx()
+                    .accesskit_node_builder(edit.id, |node| node.set_label(name));
+            }
+        }
+        ui.separator();
+    }
+}
+
 pub(super) struct Draft {
+    filter: OutputFilter,
+    editing: Option<OutputFilter>,
     scope: Arc<Scope>,
     target: Option<Target>,
     running: Option<Read>,
@@ -287,6 +392,8 @@ pub(super) struct Draft {
 impl Draft {
     pub(super) fn new(workspace: &ArchiveWorkspace, scope: ExtractionScope) -> Self {
         Self {
+            filter: OutputFilter::default(),
+            editing: None,
             scope: Arc::new(Scope::capture(workspace, scope)),
             target: None,
             running: None,
@@ -295,6 +402,20 @@ impl Draft {
             stale: false,
             locked: None,
         }
+    }
+
+    pub(super) fn edit_filter(&mut self) -> &mut OutputFilter {
+        self.editing.get_or_insert_with(|| self.filter.clone())
+    }
+
+    pub(super) fn apply_filter(&mut self) {
+        if let Some(filter) = self.editing.take() {
+            self.filter = filter;
+        }
+    }
+
+    pub(super) fn filtered(&self) -> bool {
+        self.filter.active()
     }
 
     pub(super) fn needs_review(&self) -> bool {
@@ -317,7 +438,7 @@ impl Draft {
     }
 
     fn poll(&mut self, workspace: &mut ArchiveWorkspace, context: &egui::Context) {
-        let target = workspace.pane_target();
+        let target = workspace.pane_target(self);
         if self.target.as_ref() != Some(&target) {
             self.invalidate();
         }
@@ -532,10 +653,26 @@ impl ArchiveWorkspace {
         self.extraction.preset.as_ref()?.used.values.filter.as_ref()
     }
 
-    fn pane_target(&self) -> Target {
+    pub(super) fn back_from_output_filters(&mut self) -> bool {
+        if let Some(pane) = &mut self.extraction.pane
+            && pane.editing.take().is_some()
+        {
+            pane.invalidate();
+            self.extraction.proposed_for = None;
+            return true;
+        }
+        false
+    }
+
+    fn pane_target(&self, pane: &Draft) -> Target {
+        let filter = pane.editing.as_ref().unwrap_or(&pane.filter).rules();
+        let mut options = self.effective_extraction_options();
+        options.selected_by_rule =
+            pane.scope.results.is_some() || pane.scope.filter.is_some() || filter.is_some();
         Target {
+            filter,
             path: self.extraction.target(),
-            options: self.effective_extraction_options(),
+            options,
             placement_chosen: self.extraction.placement_chosen,
         }
     }
@@ -543,9 +680,10 @@ impl ArchiveWorkspace {
     pub(super) fn confirmed_selection(&self) -> Option<ExtractionSelection> {
         if let Some(pane) = &self.extraction.pane {
             let plan = pane.plan.as_ref()?.as_ref().ok()?;
-            return (!pane.stale
+            return (pane.editing.is_none()
+                && !pane.stale
                 && pane.scope.current(self)
-                && pane.target.as_ref() == Some(&self.pane_target()))
+                && pane.target.as_ref() == Some(&self.pane_target(pane)))
             .then(|| plan.selection.clone());
         }
         Some(match self.extraction.scope {
@@ -564,9 +702,11 @@ impl ArchiveWorkspace {
         let mut start = false;
         let mut cancel = false;
         let mut browse = false;
+        let mut back = false;
         if !pane.scope.current(self) {
             pane.invalidate();
             pane.stale = true;
+            pane.editing = None;
         }
         if self.native_picker_pending()
             || self.password_pending()
@@ -585,6 +725,38 @@ impl ArchiveWorkspace {
                 .max_height((height - 52.).max(20.))
                 .show_contrasted(ui, |ui| {
                     ui.set_min_width(ui.available_width());
+                    if let Some(filter) = &mut pane.editing {
+                        filter.show(self, ui);
+                        // Clearing the last rule also restores the normal
+                        // placement proposal unless the user chose one.
+                        if !filter.active()
+                            && pane.target.as_ref().is_some_and(|target| target.filter.is_some())
+                        {
+                            self.extraction.proposed_for = None;
+                            self.refresh_extraction_proposal();
+                        }
+                        pane.poll(self, ui.ctx());
+                        match &pane.plan {
+                            Some(Ok(plan)) => {
+                                allowed = !plan.paths.is_empty();
+                                ui.strong(format!(
+                                    "{} to extract",
+                                    counted(plan.files as u64, "file", "files")
+                                ));
+                                ui.label(format_bytes(plan.bytes));
+                                if plan.folders != 0 {
+                                    ui.label(counted(plan.folders as u64, "folder", "folders"));
+                                }
+                                for warning in &plan.warnings {
+                                    ui.label(warning);
+                                }
+                            }
+                            Some(Err(message)) => { ui.label(message); }
+                            None => { ui.label("Checking paths…"); }
+                        }
+                        appearance::reveal_focus(ui);
+                        return;
+                    }
                     let label = match pane.scope.choice {
                         ExtractionScope::All => "Extract all",
                         ExtractionScope::Selected => "Extract selection",
@@ -670,6 +842,16 @@ impl ArchiveWorkspace {
                     {
                         self.extraction.expanded = !expanded;
                     }
+                    if self.extraction.expanded
+                        && ui.add_enabled(
+                            !pane.stale && self.extraction.input_error(self.archive_selection_count()).is_none(),
+                            egui::Button::new("Filters…"),
+                        ).clicked()
+                    {
+                        pane.edit_filter();
+                        ui.ctx().request_repaint();
+                    }
+                    pane.filter.summary(ui);
                     // A preset can override Settings. Report the effective policy
                     // before confirmation, even when the options are folded.
                     let options = self.effective_extraction_options();
@@ -800,7 +982,7 @@ impl ArchiveWorkspace {
                     if pane
                         .target
                         .as_ref()
-                        .is_some_and(|target| *target != self.pane_target())
+                        .is_some_and(|target| *target != self.pane_target(&pane))
                     {
                         pane.invalidate();
                         allowed = false;
@@ -811,6 +993,17 @@ impl ArchiveWorkspace {
             ui.add_space((top + height - 46.0 - ui.cursor().top()).max(0.0));
             ui.separator();
             ui.horizontal_wrapped(|ui| {
+                if pane.editing.is_some() {
+                    if ui
+                        .add_enabled(allowed, egui::Button::new("Apply").min_size(egui::vec2(98., 30.)))
+                        .clicked()
+                    {
+                        pane.apply_filter();
+                        ui.ctx().request_repaint();
+                    }
+                    back = ui.add_sized([80., 30.], egui::Button::new("Back")).clicked();
+                    return;
+                }
                 let ready = allowed && !browse && self.can_run_extraction();
                 start = ui
                     .add_enabled(
@@ -825,7 +1018,10 @@ impl ArchiveWorkspace {
         });
         let locked = pane.locked;
         self.extraction.pane = Some(pane);
-        if cancel {
+        if back {
+            self.back_from_output_filters();
+            ui.ctx().request_repaint();
+        } else if cancel {
             self.close_extraction_sheet();
         } else if browse {
             self.request_extraction_parent(self.extraction.scope, true);

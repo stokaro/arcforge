@@ -127,6 +127,56 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output, [script
         Press-Control 'More options'
         $null = Wait-For 'expanded plan' { Find-Named $window 'Fewer options' }
         Confirm-Plan 'more' $wrapped
+        function Set-FilterEdit([string]$Label, [string]$Value) {
+            $rect = Wait-For "$Label name filter" {
+                $edit = Find-Typed $window $Label ([System.Windows.Automation.ControlType]::Edit)
+                if (Test-Shown $edit) { $edit.Current.BoundingRectangle }
+            }
+            [ArcForgeDesktop]::ClickAt($window, ($rect.Left + 18), ($rect.Top + $rect.Height / 2))
+            Send-Chord $process.Id 'Ctrl+A'
+            if ($Value) { [ArcForgeDesktop]::TypeText($process.Id, $Value) }
+            else { Send-Chord $process.Id 'Backspace' }
+            $null = Wait-For "$Label pattern accepted" {
+                (Get-ElementValue (Get-Focused $process.Id)) -ceq $Value
+            }
+        }
+        foreach ($choice in 'cancel','apply') {
+            Press-Control 'Filters…'
+            Set-FilterEdit 'Include' '*.png'
+            Set-FilterEdit 'Exclude' 'First light.png'
+            $null = Wait-For 'two matching files before Apply' {
+                (Find-NamesContaining $window '2 files to extract') -and (Find-NamesContaining $window '5.1 MiB')
+            } 30
+            Assert-Originals 3
+            if ($choice -eq 'cancel') {
+                Send-Chord $process.Id 'Escape'
+                Confirm-Plan 'more' $wrapped
+            } else {
+                Save-Scene 'filter-draft'
+                Press-Control 'Apply'
+            }
+        }
+        Press-Control 'Fewer options'
+        $null = Wait-For 'two-output preview with all three originals still selected' {
+            $visible = @(Find-NamesContaining $window $wrapped)
+            if (-not (Find-NamesContaining $window '2 files · 5.1 MiB') -or
+                -not (Find-NamesContaining $window 'Exclude: First light.png')) { return }
+            foreach ($name in $names) {
+                if (-not (Test-Selected $window $name)) { return }
+                if (($visible -contains (Join-Path $wrapped $name)) -ne ($name -ne 'First light.png')) { return }
+            }
+            $manifest.projects.filtered = $visible
+            $true
+        }
+        Assert-Originals 3
+        Save-Scene 'filter-applied'
+        Press-Control 'More options'
+        Press-Control 'Filters…'
+        Set-FilterEdit 'Include' ''
+        Set-FilterEdit 'Exclude' ''
+        $null = Wait-For 'all files after clearing the filter' { Find-NamesContaining $window '3 files to extract' }
+        Press-Control 'Apply'
+        Confirm-Plan 'more' $wrapped
         if ($height -ge 950) {
             $limits = Wait-For 'effective download policy and output limits' {
                 $item = Find-Named $window 'Output limits'
