@@ -188,6 +188,7 @@ if ($ChildDesktop) {
         $global:LASTEXITCODE = 0
         switch ($Check) {
             'FieldNotes' {
+                if ($env:ARCFORGE_FIELD_NOTES_EXE) { $application = $env:ARCFORGE_FIELD_NOTES_EXE }
                 . "$PSScriptRoot/windows_desktop_input.ps1"
                 . "$PSScriptRoot/capture_field_notes.ps1"
                 $null = New-Item -ItemType Directory -Path $Output
