@@ -118,6 +118,14 @@ function Test-LostScope {
     Shot 'scope-restored'
     Click-Control $window 'Cancel'
 }
+function Show-EmptyOption {
+    Start-Sleep -Milliseconds 400
+    if ([ArcForgeDesktop]::Screen()[1] -lt 900) {
+        $origin = [ArcForgeDesktop]::Origin($window)
+        [ArcForgeDesktop]::WheelAt($window, ($origin[0]+805), ($origin[1]+456), -8)
+        Start-Sleep -Milliseconds 900
+    }
+}
 function Test-EmptyScope {
     Choose-Record 'Exports'
     Click-Control $window 'Extract selection'
@@ -125,19 +133,17 @@ function Test-EmptyScope {
     $report.folder = Wait-For 'folder preview' { Find-NamesContaining $window '1 folder' } 10
     Click-Control $window 'More options'
     $null = Wait-For 'folder options' { Find-Named $window 'Skip empty folders' }
-    if (-not (Test-Shown (Find-Named $window 'Skip empty folders'))) {
-        $origin = [ArcForgeDesktop]::Origin($window)
-        [ArcForgeDesktop]::WheelAt($window, ($origin[0]+805), ($origin[1]+456), -8)
-        Start-Sleep -Milliseconds 900
-    }
+    Show-EmptyOption
     Shot 'empty-before'
     Click-Control $window 'Skip empty folders'
     $report.warning = Wait-For 'explain no output' { Find-NamesContaining $window 'no output' } 10
     Check-Plan $false
+    Show-EmptyOption
     Shot 'empty-excluded'
     Click-Control $window 'Skip empty folders'
     $report.sample = Wait-For 'empty folder restored' { Find-NamesContaining $window '\Exports' } 10
     Check-Plan $true
+    Show-EmptyOption
     Shot 'empty-restored'
     Click-Control $window 'Cancel'
 }
