@@ -61,3 +61,22 @@ showed that the app restored its own frame. The revised driver requests
 the two sizes through Accessibility and checks them before capture.
 The images here do not establish later keyboard steps, Intel behavior,
 VoiceOver speech or motion cadence. This change targets only macOS.
+
+## Repeated upgrade request
+
+[09 · Request already sent](09-already-requested.png) is the
+[L05 purchase replay](https://github.com/stokaro/arcforge/actions/runs/52413464317/job/162144075169)
+on macOS 27.0.1 (26A434), Apple silicon, 1024 × 768 at 1×. The native
+window in Light appearance measures 720 × 570 points including its title
+bar. The same source revision was built with
+`cargo xtask package --target aarch64-apple-darwin --variant app-store`
+and checked with the matching `verify-package` command.
+
+Use the [local test store](../../scripts/check_macos_store_purchases.py)
+on a disposable runner. Buy Pro, enable Ask to Buy, request the upgrade
+twice and wait for the information icon. Pro alone shows Bought. The
+message fits above Restore Purchases without covering the trial or price.
+The host counted exactly one pending request. It then approved the request
+and verified both purchases. Both cards reflected ownership in the open
+window. The later confirmation sheet test failed before it could cancel.
+The prices belong to Xcode's test store.

@@ -194,7 +194,8 @@ the native windows, motion preference and keyboard in both appearances.
   Entries must reveal the first Report.txt and retire the other preview.
   Check the hidden member too. If a folder has to open, reveal the row
   only after the new list is ready. The damaged archive stays unchanged.
-- L05 uses the [local test store](../../crates/store-macos/test-store/HostTests/Session.swift).
+- [L05](../../screenshots/macos-workspace/README.md#repeated-upgrade-request)
+  uses the [local test store](../../crates/store-macos/test-store/HostTests/Session.swift).
   Two clicks on the same offer in one window must leave a single request.
   The second click explains how to retry. Verify that approval in the open
   window replaces that message and grants the new level. The
