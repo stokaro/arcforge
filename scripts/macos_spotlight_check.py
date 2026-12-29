@@ -142,6 +142,7 @@ def main():
     body = f"zb{secrets.token_hex(4)}"
     report = []
     try:
+        print(f"Preparing {variant} Spotlight fixtures", flush=True)
         source = work / "source"
         (source / "Reports").mkdir(parents=True)
         (source / "Reports" / f"{token}-invoice.pdf").write_bytes(b"%PDF-1.4\n")
@@ -150,7 +151,7 @@ def main():
         many = source / "Many"
         many.mkdir()
         for index in range(20_000):
-            (many / f"item-{index:05}.txt").write_bytes(b"")
+            (many / f"{index:05}").write_bytes(b"")
         (many / f"{token}-last.txt").write_bytes(b"")
         archives = work / "archives"
         archives.mkdir()
@@ -168,6 +169,12 @@ def main():
         make("plain.rar", ["Reports", "notes.txt"], "--format", "rar")
         make("plain.zip", ["Reports", "notes.txt"])
         make("large.7z", ["Many"], "--format", "7z")
+        # Keep the same 20,001 members and last search token. A longer
+        # path in each entry pushes the 7z header over the background
+        # reader's memory budget before it can return any names.
+        over = source / "Long folder name to exceed the background metadata allowance for the compressed file listing"
+        many.rename(over)
+        make("over-budget.7z", [over.name], "--format", "7z")
         make("names-encrypted.7z", ["Reports"], "--format", "7z", "--encrypt-names", password="secret\n")
         make("content-encrypted.7z", ["Reports"], "--format", "7z", password="secret\n")
         damaged = (archives / "plain.7z").read_bytes()
@@ -176,12 +183,14 @@ def main():
         # Before the install: Spotlight indexes the archives by their own
         # names and metadata, and by the names macOS's importer reads from
         # the ZIP. ArcForge's bundled importer is not active.
+        print("Checking the system index before installation", flush=True)
         run("mdimport", "-i", archives)
         wait_for(archives, token, ["plain.zip"])
         if registered(bundled):
             raise AssertionError("Spotlight lists the importer inside the app before it is installed")
         report.append("before install: only the ZIP, through macOS's own importer; ArcForge's importer not listed")
 
+        print("Installing the importer and looking up the last member", flush=True)
         installed.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(bundled, installed, symlinks=True)
         deadline = time.monotonic() + WAIT
@@ -195,12 +204,14 @@ def main():
         results = wait_for(archives, "Itinerary.txt", [name for name in found if name != "large.7z"])
         report.append(f"after install: {', '.join(found)}")
         if args.open_result:
+            print("Opening the matching TAR.XZ and searching its members", flush=True)
             match = next(name for name in results if name == "plain.tar.xz")
             run(args.open_result.resolve(), app, Path.cwd() / "out", "--spotlight", archives / match)
             report.append("opened plain.tar.xz, found Reports/Itinerary.txt and restored the list with Escape")
 
         # Inspect a byte-identical copy through the real importer. Spotlight
         # normally skips indexing the system temporary directory altogether.
+        print("Checking the importer directly, including temporary copies", flush=True)
         with tempfile.TemporaryDirectory(dir="/private/tmp") as folder:
             copy = Path(folder) / "copy.tar.xz"
             shutil.copyfile(archives / "plain.tar.xz", copy)
@@ -229,6 +240,7 @@ def main():
             ("plain.tar.xz", True),
             ("plain.7z", full),
             ("large.7z", full),
+            ("over-budget.7z", False),
             ("plain.rar", full),
             ("names-encrypted.7z", False),
             ("content-encrypted.7z", False),
@@ -244,6 +256,7 @@ def main():
             report.append(f"{name}: {'names' if expected else 'no names'}")
 
         # A changed archive is indexed again; a deleted one leaves the index.
+        print("Checking changes and deletion in the index", flush=True)
         (source / "Reports" / f"{token}-invoice.pdf").rename(source / "Reports" / f"{changed}-invoice.pdf")
         replacement, kind = ("plain.7z", "7z") if full else ("second.tar.xz", "tar.xz")
         (archives / replacement).unlink()
@@ -257,6 +270,7 @@ def main():
         # As Remove Spotlight Importer does: Spotlight keeps the removed
         # importer for a while, and an archive indexed meanwhile is read by
         # it again.
+        print("Removing the importer and checking the index again", flush=True)
         shutil.rmtree(installed)
         deadline = time.monotonic() + WAIT
         while registered(installed):

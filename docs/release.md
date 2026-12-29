@@ -569,6 +569,10 @@ Spotlight searches. Read the variant from the bundle. Free uses TAR.XZ
 as the positive control and requires `--creator` with a Full CLI to
 prepare the additional formats. Only Full should return entry names
 from the 7z and RAR fixtures. Both skip protected and temporary copies.
+The Full check looks up the last member of a 20,001-file 7z. A second
+archive contains the same files under a longer folder name. Reading
+its header exceeds the 2 MiB background budget, so neither edition
+should return names for that archive.
 
 ### Share extension
 
