@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, MainThreadBound};
 use objc2::rc::{Allocated, Retained};
-use objc2::runtime::{AnyObject, ProtocolObject};
+use objc2::runtime::{AnyObject, Bool, ProtocolObject};
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
     NSApplicationActivationOptions, NSPasteboard, NSPasteboardWriting, NSPerformService,
@@ -220,10 +220,7 @@ impl Gathering {
                 Ok(paths) => {
                     log(&format!("passing {} files to ArcForge", paths.len()));
                     if pass_on(&paths, mtm) {
-                        // SAFETY: Ending the request without items, once.
-                        unsafe {
-                            context.completeRequestReturningItems_completionHandler(None, None)
-                        };
+                        finish_share(&context);
                     } else {
                         log("the service refused the files");
                         cancel(
@@ -281,30 +278,44 @@ fn pass_on(paths: &[PathBuf], mtm: MainThreadMarker) -> bool {
     // Both a launching app (macOS 26.6) and an already running app (27.3)
     // can read after NSPerformService returns. Leave accepted URL-only
     // pasteboards to the pasteboard server. Release a failed handoff here.
-    if performed {
-        // The Share picker can return focus to Finder, leaving a warm
-        // draft behind the source window. Only request activation after
-        // delivery. Never open another copy or send the files again.
-        let identifier = NSString::from_str(crate::APPLICATION_ID);
-        let running = NSRunningApplication::runningApplicationsWithBundleIdentifier(&identifier);
-        if running.count() == 1
-            && let Some(app) = running.firstObject()
-            && !app.isActive()
-        {
-            log(
-                if app.activateWithOptions(NSApplicationActivationOptions::empty()) {
-                    "requested activation"
-                } else {
-                    "activation was declined"
-                },
-            );
-        }
-    } else {
+    if !performed {
         // SAFETY: `-[NSPasteboard releaseGlobally]` takes no arguments and
         // returns nothing.
         let () = unsafe { msg_send![&*pasteboard, releaseGlobally] };
     }
     performed
+}
+
+fn sole_arcforge() -> Option<Retained<NSRunningApplication>> {
+    let identifier = NSString::from_str(crate::APPLICATION_ID);
+    let running = NSRunningApplication::runningApplicationsWithBundleIdentifier(&identifier);
+    running.firstObject().filter(|_| running.count() == 1)
+}
+
+/// Finder can take focus back while the Share picker closes. Request
+/// activation after the handoff completes, targeting only the process
+/// that was running at delivery. Never open a copy or resend the files.
+fn finish_share(context: &NSExtensionContext) {
+    let recipient = sole_arcforge();
+    let completion = RcBlock::new(move |expired: Bool| {
+        if expired.as_bool() {
+            return;
+        }
+        if let Some(app) = &recipient
+            && sole_arcforge().as_ref() == Some(app)
+        {
+            log(
+                if app.activateWithOptions(NSApplicationActivationOptions::empty()) {
+                    "requested activation after completing the share"
+                } else {
+                    "activation was declined"
+                },
+            );
+        }
+    });
+    // SAFETY: End the request once, with no items. The block owns only
+    // the retained, thread-safe NSRunningApplication and ignores expiry.
+    unsafe { context.completeRequestReturningItems_completionHandler(None, Some(&completion)) };
 }
 
 /// Start ArcForge, the app around the extension, if no ArcForge runs, and
