@@ -19,6 +19,7 @@
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-records OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-moved|--workspace-denied OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-mail|--workspace-listing|--workspace-names|--workspace-tools|--workspace-recovery|--workspace-repair|--workspace-folders OUTPUT_DIR
 // Run it only on a disposable hosted runner: it drives the real desktop.
@@ -1290,20 +1291,61 @@ func checkPaneReversal(_ window: AXUIElement, path: AXUIElement, count: AXUIElem
     return trace
 }
 
+func sizeWorkspace(_ appearance: String) throws -> CGSize {
+    guard let document = archiveWindow() else { throw Failure("Field notes has no document window") }
+    var size = CGSize(width: appearance == "dark" ? 900 : 1092, height: appearance == "dark" ? 580 : 666)
+    var origin = CGPoint(x: floor(display.midX - size.width / 2), y: floor(display.midY - size.height / 2))
+    guard display.width >= size.width, display.height >= size.height,
+          let dimensions = AXValueCreate(.cgSize, &size), let position = AXValueCreate(.cgPoint, &origin),
+          AXUIElementSetAttributeValue(document, "AXSize" as CFString, dimensions) == .success,
+          AXUIElementSetAttributeValue(document, "AXPosition" as CFString, position) == .success else {
+        throw Failure("Could not place the requested workspace size on this display")
+    }
+    _ = try awaitState("The requested AppKit frame did not settle") {
+        guard let frame = bounds(document), frame.size == size, display.contains(frame) else { return nil as Bool? }
+        return true
+    }
+    report["window_points"] = [size.width, size.height]
+    return size
+}
+
+let assisted = environment["ARCFORGE_ASSISTED_WORKSPACE"] == "1"
+func runningReader() -> NSRunningApplication? {
+    NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.apple.VoiceOver" }
+}
+
+// Observe the selected menu item in each process, including the fresh
+// launch for the damaged ZIP. The settings file only records our request.
+func checkAssistedWindow(_ document: String) throws {
+    let size = try sizeWorkspace("dark")
+    try operation("View")
+    _ = try moveHighlight(to: "Appearance", key: Key.down, name: "Down") { menuItems(of: menuBarItem("View")) }
+    try key(Key.right, name: "Right (Appearance)")
+    let selected = try awaitState("The reopened document did not use Dark appearance") {
+        let items = marks(viewSubmenuItems("Appearance"))
+        let checked = items.filter { !$0.value.isEmpty }.map(\.key)
+        return checked == ["Dark"] ? checked.first : nil
+    }
+    try closeMenus()
+    report[document] = ["selected_appearance": selected, "points": [size.width, size.height]] as [String: Any]
+}
+
 // A shorter packaged replay for #1203. Keep the 4 GiB conflict fixture and
 // Full Keyboard Access changes of the longer audit out of this route.
 // Use a fresh archive and portable home for each operation. A failed view
 // or motion check must not suppress the extraction and save replays.
 func startFieldNotes(range: Bool) throws -> URL {
     let source = fixtures.appendingPathComponent("Field notes.zip")
+    let appearance = assisted ? "dark" : "light"
     if auditTool != "--workspace-recovery" || !FileManager.default.fileExists(atPath: preferences.path) {
         try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
-        try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+        try Data(#"{"appearance":"\#(appearance)"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
     }
     report["input"] = "Quartz keyboard and AppKit accessibility actions"
-    report["appearance"] = "light"
+    report["appearance"] = appearance
     report["fixture"] = source.lastPathComponent
     try start(source, showing: ["README.txt"])
+    if assisted { try checkAssistedWindow("notes_window") }
     for _ in 0..<8 where !isSelected("Illustrations") {
         try key(Key.down, name: "Down")
     }
@@ -1570,7 +1612,69 @@ func checkExtractionFilter(_ panel: AXUIElement) throws {
     }
 }
 
+func selectedArchiveLabels() -> [String] {
+    archiveRows().filter {
+        ["1", "true"].contains(text($0, "AXSelected") ?? "") ||
+            ["1", "true"].contains(text($0, "AXValue") ?? "")
+    }.compactMap { label($0) }
+}
+
+// Change only the disposable Projects folder, after the exact output
+// paths have been reviewed. Restore it before comparing its full tree.
+func loseDestination(_ folder: URL, reviewed: AXUIElement, denied: Bool) throws {
+    let files = FileManager.default
+    let components = folder.resolvingSymlinksInPath().pathComponents
+    guard assisted, components.count == 6, components.prefix(3) == ["/", "private", "tmp"],
+          components[3].hasPrefix("ArcForge."), components[4] == "Archive fixtures",
+          components[5] == "Projects", folder.path == folder.resolvingSymlinksInPath().path,
+          let mode = try files.attributesOfItem(atPath: folder.path)[.posixPermissions] as? NSNumber else {
+        throw Failure("Expected the private Projects fixture")
+    }
+    let moved = fixtures.appendingPathComponent("Former Projects", isDirectory: true)
+    if denied {
+        try files.setAttributes([.posixPermissions: 0o000], ofItemAtPath: folder.path)
+    } else {
+        try files.moveItem(at: folder, to: moved)
+    }
+    func restore() throws {
+        if denied {
+            try files.setAttributes([.posixPermissions: mode], ofItemAtPath: folder.path)
+        } else {
+            try require(!files.fileExists(atPath: folder.path), "Extraction recreated the missing folder")
+            try files.moveItem(at: moved, to: folder)
+        }
+    }
+    let choose = "Choose Another Folder…"
+    let alert: AXUIElement
+    do {
+        try pressFormButton("Extract", on: reviewed)
+        alert = try awaitState("Losing Projects did not offer another folder") {
+            guard let form = sheet(withButton: [choose]), buttons(form).contains("Cancel"),
+                  formText(form).contains(where: { $0.contains("Projects") }) else { return nil as AXUIElement? }
+            return form
+        }
+    } catch {
+        try restore()
+        throw error
+    }
+    try restore()
+    capture("D09-access")
+    try pressFormButton(choose, on: alert) { sheet(withButton: ["Choose", "Open"]) != nil }
+    try key(Key.escape, name: "Escape (cancel alternate folder)")
+    let draft = try awaitState("Cancel did not return to the three selected images") {
+        guard let form = sheet(withButton: ["More Options"]),
+              formText(form).contains("Extract 3 Selected Items") else { return nil as AXUIElement? }
+        return form
+    }
+    capture("D09-draft")
+    try pressFormButton("Cancel", on: draft)
+    _ = try awaitState("The document lost the selected range after the refused write") {
+        sheets().isEmpty && selectedArchiveLabels() == ["Alpine lake.png", "Blue hour.png", "First light.png"] ? true : nil
+    }
+}
+
 func checkWorkspaceExtraction(cancel: Bool) throws {
+    let unavailable = ["--workspace-moved", "--workspace-denied"].contains(auditTool)
     let source = try startFieldNotes(range: true)
     let original = try Data(contentsOf: source)
     let folder = fixtures.appendingPathComponent("Projects", isDirectory: true)
@@ -1597,7 +1701,7 @@ func checkWorkspaceExtraction(cancel: Bool) throws {
         try require(values.contains("Extract 3 Selected Items") && values.contains("Directly in “Projects”")
                     && buttons(short).contains("Extract"), "Wrong extraction scope or placement")
         capture("D03")
-        if !cancel { try checkExtractionFilter(short) }
+        if !cancel && !unavailable { try checkExtractionFilter(short) }
         try pressFormButton("Show All…", on: short)
         return navigation
     }
@@ -1611,9 +1715,19 @@ func checkWorkspaceExtraction(cancel: Bool) throws {
         let choices = try awaitState("Conflicts closed prematurely") { sheet(withButton: ["Review Outputs…"]) }
         try pressFormButton("Review Outputs…", on: choices)
         let resolved = try showExtractionPaths([kept, replaced, "Create · \(c)"], button: "Extract", scene: "D08")
+        if unavailable {
+            let denied = auditTool == "--workspace-denied"
+            try loseDestination(folder, reviewed: resolved, denied: denied)
+            return ["access": denied ? "denied" : "moved", "restored_selection": true]
+        }
         try FileManager.default.createDirectory(at: folder.appendingPathComponent(c), withIntermediateDirectories: false)
         try pressFormButton("Extract", on: resolved)
         return ["decisions": [kept, replaced]]
+    }
+    if unavailable {
+        try require(try Data(contentsOf: source) == original, "The original archive changed")
+        report["untouched"] = true
+        return
     }
     try step("D09 check only the new conflict and preserve both earlier decisions") {
         let changed = try showExtractionPaths([kept, replaced, "Decide · \(c)"],
@@ -1891,10 +2005,7 @@ func checkWorkspaceRecords() throws {
     try start(source, showing: ["README.txt", "Reports"])
 
     func selected() -> [String] {
-        archiveRows().filter {
-            ["1", "true"].contains(text($0, "AXSelected") ?? "") ||
-                ["1", "true"].contains(text($0, "AXValue") ?? "")
-        }.compactMap { label($0) }
+        selectedArchiveLabels()
     }
     func select(_ name: String) throws {
         for _ in 0..<10 {
@@ -4148,6 +4259,7 @@ func checkWorkspaceDamage() throws {
     let select = "Select Damaged Entries"
     report["fixture"] = ["Field notes.zip", damaged.lastPathComponent]
     try start(damaged, showing: ["Illustrations", "README.txt"])
+    if assisted { try checkAssistedWindow("damage_window") }
 
     func selectedRows() -> [String] {
         rows().compactMap { name, row in
@@ -4542,20 +4654,7 @@ func checkWorkspace(_ appearance: String) throws {
     }
 
     try start(source, showing: ["README.txt"])
-    guard let document = archiveWindow() else { throw Failure("Field notes has no document window") }
-    var size = CGSize(width: appearance == "dark" ? 900 : 1092, height: appearance == "dark" ? 580 : 666)
-    var origin = CGPoint(x: floor(display.midX - size.width / 2), y: floor(display.midY - size.height / 2))
-    guard display.width >= size.width, display.height >= size.height,
-          let dimensions = AXValueCreate(.cgSize, &size), let position = AXValueCreate(.cgPoint, &origin),
-          AXUIElementSetAttributeValue(document, "AXSize" as CFString, dimensions) == .success,
-          AXUIElementSetAttributeValue(document, "AXPosition" as CFString, position) == .success else {
-        throw Failure("Could not place the requested workspace size on this display")
-    }
-    _ = try awaitState("The requested AppKit frame did not settle") {
-        guard let frame = bounds(document), frame.size == size, display.contains(frame) else { return nil as Bool? }
-        return true
-    }
-    report["window_points"] = [size.width, size.height]
+    let size = try sizeWorkspace(appearance)
     try step("B02 disclose Illustrations and select its first image") {
         for _ in 0..<8 where !isSelected("Illustrations") {
             try key(Key.down, name: "Down")
@@ -4737,10 +4836,18 @@ func checkWorkspace(_ appearance: String) throws {
 }
 
 if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
+    "--workspace-moved", "--workspace-denied",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
     "--workspace-names", "--workspace-tools", "--workspace-recovery", "--workspace-repair", "--workspace-folders"].contains(auditTool) {
     do {
+        let reader = assisted ? runningReader() : nil
+        if assisted {
+            try require(["--workspace-extract", "--workspace-cancel", "--workspace-save",
+                         "--workspace-moved", "--workspace-denied"].contains(auditTool),
+                        "Unsupported VoiceOver operation")
+            try require(reader != nil, "VoiceOver did not start before opening the document")
+        }
         if auditTool == "--workspace-recovery" {
             try checkWorkspaceRecovery()
         } else if auditTool == "--workspace-installers" {
@@ -4775,10 +4882,15 @@ if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace
             try checkWorkspaceBatch()
         } else if auditTool == "--workspace-save" {
             try checkWorkspaceSave()
-        } else if auditTool == "--workspace-extract" || auditTool == "--workspace-cancel" {
+        } else if ["--workspace-extract", "--workspace-cancel", "--workspace-moved", "--workspace-denied"].contains(auditTool) {
             try checkWorkspaceExtraction(cancel: auditTool == "--workspace-cancel")
         } else {
             try checkWorkspace(auditTool == "--workspace-dark" ? "dark" : "light")
+        }
+        if let reader {
+            try require(runningReader()?.processIdentifier == reader.processIdentifier,
+                        "VoiceOver quit or restarted during the operation")
+            report["voiceover_active"] = true
         }
         report["status"] = "passed"
     } catch {

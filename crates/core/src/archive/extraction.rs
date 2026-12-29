@@ -4201,7 +4201,7 @@ impl ExistingRoot {
             .kind()
         {
             io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => invalid(),
-            _ => error.into(),
+            _ => super::destination::extraction_folder_error(error),
         })?;
         let identity = directory_identity(&dir)?;
         Ok(Self {
@@ -5029,16 +5029,7 @@ fn extract_selected<'s>(
             free_space::volume_space(&target.parent),
             needed.saturating_sub(staged_bytes(&HashSet::new())),
         )?;
-        target
-            .parent
-            .create_dir_with(&target.leaf, &root_builder(options))
-            .map_err(|error| {
-                if error.kind() == io::ErrorKind::AlreadyExists {
-                    target.exists_error()
-                } else {
-                    ArchiveError::from(error)
-                }
-            })?;
+        create_extraction_root(&target, options)?;
         Root::New(target)
     } else {
         let existing = existing.expect("an existing destination for this placement");
@@ -5332,9 +5323,23 @@ fn extract_selected<'s>(
     Ok(report)
 }
 
-/// Makes the new folder that an extraction writes into.
-fn root_builder(options: &ExtractionOptions) -> cap_std::fs::DirBuilder {
-    directory_builder(Usual::of(None, true, options).to_create())
+/// The parent may still be readable after losing write access. Only
+/// this first creation failure can safely offer a fresh destination.
+fn create_extraction_root(
+    target: &DestinationParent,
+    options: &ExtractionOptions,
+) -> Result<(), ArchiveError> {
+    let builder = directory_builder(Usual::of(None, true, options).to_create());
+    target
+        .parent
+        .create_dir_with(&target.leaf, &builder)
+        .map_err(|error| {
+            if error.kind() == io::ErrorKind::AlreadyExists {
+                target.exists_error()
+            } else {
+                super::destination::extraction_folder_error(error)
+            }
+        })
 }
 
 /// The paths where the outputs of an extraction went that did not get those

@@ -9,6 +9,25 @@ use same_file::Handle;
 use super::ArchiveError;
 use super::folder;
 
+/// Keep a refusal at the chosen extraction folder distinct from a
+/// failure reading the source, decoding a member or writing an output.
+/// The Mac can offer a new folder before any output has been created.
+pub(super) fn extraction_folder_error(error: std::io::Error) -> ArchiveError {
+    #[cfg(target_os = "macos")]
+    if matches!(
+        error.kind(),
+        std::io::ErrorKind::PermissionDenied
+            | std::io::ErrorKind::ReadOnlyFilesystem
+            | std::io::ErrorKind::NotFound
+            | std::io::ErrorKind::NotADirectory
+    ) {
+        return ArchiveError::InvalidDestination(format!(
+            "cannot use the selected folder ({error})"
+        ));
+    }
+    error.into()
+}
+
 pub(super) struct DestinationParent {
     pub path: PathBuf,
     pub parent_path: PathBuf,
@@ -30,10 +49,18 @@ impl DestinationParent {
         if matches!(final_component, b"" | b"." | b"..") {
             return Err(ArchiveError::InvalidDestination(description.into()));
         }
-        Self::open(destination, description)
+        Self::open_with(destination, description, ArchiveError::from)
     }
 
     pub fn open(destination: &Path, description: &str) -> Result<Self, ArchiveError> {
+        Self::open_with(destination, description, extraction_folder_error)
+    }
+
+    fn open_with(
+        destination: &Path,
+        description: &str,
+        folder_error: fn(std::io::Error) -> ArchiveError,
+    ) -> Result<Self, ArchiveError> {
         let invalid = || ArchiveError::InvalidDestination(description.into());
         if destination.as_os_str().is_empty() {
             return Err(invalid());
@@ -45,7 +72,7 @@ impl DestinationParent {
         };
         let leaf = path.file_name().ok_or_else(invalid)?.to_owned();
         let parent_path = path.parent().ok_or_else(invalid)?.to_owned();
-        let parent = folder::open(&parent_path)?;
+        let parent = folder::open(&parent_path).map_err(folder_error)?;
         let identity = directory_identity(&parent)?;
         Ok(Self {
             path,

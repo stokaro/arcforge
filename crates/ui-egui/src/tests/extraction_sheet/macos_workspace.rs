@@ -752,12 +752,16 @@ fn macos_folder_retry_never_redirects_retained_output_or_another_selection() {
     use crate::tests::temporary_copies::script_alerts;
     enum Case {
         Retained,
+        SourceRead,
+        NameTaken,
         OtherSelection,
         OtherDocument,
         PanelCanceled,
     }
     for case in [
         Case::Retained,
+        Case::SourceRead,
+        Case::NameTaken,
         Case::OtherSelection,
         Case::OtherDocument,
         Case::PanelCanceled,
@@ -790,6 +794,8 @@ fn macos_folder_retry_never_redirects_retained_output_or_another_selection() {
                 folder: native_path::display(&destination),
                 native: Box::new(destination.clone()),
             }),
+            Case::SourceRead => Err(ArchiveError::Io("Permission denied".into())),
+            Case::NameTaken => Err(ArchiveError::DestinationExists("Pictures".into())),
             _ => Err(low_space()),
         };
         jobs.send(Reply {
@@ -805,10 +811,10 @@ fn macos_folder_retry_never_redirects_retained_output_or_another_selection() {
         let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(0)]);
         workspace.service_extraction_report(&NoNativeParent, &context);
         let action = &asked.lock().unwrap()[0].actions[0].label;
-        if matches!(case, Case::Retained) {
-            assert_eq!(action, "Copy Destination");
-        } else {
-            assert_eq!(action, "Choose Another Folder…");
+        match case {
+            Case::Retained => assert_eq!(action, "Copy Destination"),
+            Case::SourceRead | Case::NameTaken => assert_eq!(action, "Edit Destination"),
+            _ => assert_eq!(action, "Choose Another Folder…"),
         }
         if matches!(case, Case::PanelCanceled) {
             let (mut picker, result) = controlled_picker(workspace.generation, &context);
@@ -1059,6 +1065,86 @@ fn macos_field_notes_changed_source_and_reviewed_save_as() {
         Some(arcforge_core::archive::EntryVerdict::Verified { .. })
     ));
     check(&root, "saved");
+}
+
+#[test]
+fn macos_foreground_access_loss_offers_a_new_folder_without_reusing_decisions() {
+    use crate::tests::temporary_copies::script_alerts;
+    use ExtractionFormAction as Action;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    // None moves the folder. Permission bits distinguish a lost read
+    // grant from a parent that can still be opened but no longer written.
+    for (mode, wrapped) in [
+        (None, false),
+        (Some(0o000), false),
+        (Some(0o000), true),
+        (None, true),
+        (Some(0o555), true),
+    ] {
+        let context = egui::Context::default();
+        let (_fixture, root, mut workspace) = field_notes(&context);
+        let out = root.join("Projects");
+        let moved = root.join("Former Projects");
+        if wrapped {
+            workspace.select_row_key(&RowKey::Entry(2), egui::Modifiers::SHIFT, &context);
+            finish_job(&mut workspace);
+            workspace.set_native_extraction_form_attached(true);
+            workspace.review_extraction_parent(ExtractionScope::Selected, out.clone(), false);
+            let serial = workspace.native_extraction_form().unwrap().serial;
+            for action in [
+                Action::Options(true),
+                Action::NewFolder(true),
+                Action::FolderName("Pictures".into()),
+            ] {
+                workspace.answer_native_extraction_form(serial, action, &context);
+            }
+            assert_eq!(workspace.extraction.target(), out.join("Pictures"));
+        } else {
+            review_illustrations(&mut workspace, &out, &context);
+        }
+        let jobs = hold_jobs(&mut workspace);
+        if wrapped {
+            start_default_extraction(&mut workspace, &context);
+        } else {
+            workspace.apply_conflict_step(ConflictStep::Extract, &context);
+        }
+        let write = jobs.try_recv().unwrap();
+        let permissions = out.metadata().unwrap().permissions();
+        if let Some(bits) = mode {
+            fs::set_permissions(&out, fs::Permissions::from_mode(bits)).unwrap();
+        } else {
+            fs::rename(&out, &moved).unwrap();
+        }
+        jobs.run(&write, &context);
+        if mode.is_some() {
+            fs::set_permissions(&out, permissions).unwrap();
+        } else {
+            assert!(!out.exists());
+            fs::rename(&moved, &out).unwrap();
+        }
+        workspace.poll();
+        let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(0)]);
+        workspace.service_extraction_report(&NoNativeParent, &context);
+        let alert = &asked.lock().unwrap()[0];
+        assert_eq!(
+            alert.actions[0].label, "Choose Another Folder…",
+            "mode={mode:?}, wrapped={wrapped}: {}",
+            alert.detail
+        );
+        assert_eq!(alert.dismiss.label(), "Cancel");
+        assert!(matches!(
+            workspace.native_picker_request,
+            Some(NativePickerPurpose::ExtractionParent {
+                scope: ExtractionScope::Selected,
+                keep_name: true,
+            })
+        ));
+        assert!(workspace.extraction.request.is_none());
+        assert_eq!(workspace.selected_entries, BTreeSet::from([0, 1, 2]));
+        assert!(jobs.try_recv().is_err());
+        check(&root, "before");
+    }
 }
 
 /// D09, E06 and E08. Hold the job between the reviewed choices and the first write.

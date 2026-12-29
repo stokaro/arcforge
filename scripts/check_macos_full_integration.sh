@@ -160,27 +160,6 @@ prepare_private_fixture() {
   python3 -B scripts/macos_workspace.py prepare "$REPLAY_FIXTURES"
 }
 
-check_extraction() (
-  set -e
-  local run="$output/workspace-$1"
-  isolate_recovery
-  mkdir "$run"
-  prepare_private_fixture
-  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" "--workspace-$1" "$run"
-  jq -e --arg sha "$PACKAGE_COMMIT" --argjson canceled "$2" '
-    .source_commit == $sha and .untouched and .canceled == $canceled
-    and .status == "passed" and .failures == []
-    and (["D02", "D03", "D06", "D07", "D08", "D09"] - .frames == [])
-    and (if $canceled then (.frames | index("D09-canceled") != null)
-         else (["D11", "D15", "D19", "D20", "D09-resolved", "extraction-complete", "E08-finder", "E11-report", "E11", "E11-cleared"] - .frames == [])
-            and .steps[-1].detail.reported == ["Alpine lake 2.png", "Blue hour.png", "First light 2.png"]
-            and .steps[-1].detail.finder_selected == .steps[-1].detail.reported
-            and .steps[-1].detail.cancel_preserved_report == true
-            and .steps[-1].detail.cleared_portable_history == true end)
-  ' "$run/replay.json"
-  python3 -B scripts/macos_workspace.py "$3" "$REPLAY_FIXTURES"
-)
-
 check_opening() (
   set -e
   local run="$output/workspace-opening"
@@ -474,29 +453,6 @@ check_mail() (
   python3 -B scripts/macos_workspace.py mail "$REPLAY_FIXTURES"
 )
 
-check_save() (
-  set -e
-  local run="$output/workspace-save"
-  isolate_recovery
-  mkdir "$run"
-  prepare_private_fixture
-  python3 -B scripts/macos_workspace.py prepare-damage "$REPLAY_FIXTURES"
-  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-save "$run"
-  jq -e --arg sha "$PACKAGE_COMMIT" '
-    .source_commit == $sha and .refused_overwrite and .tested_entries == 89
-    and .status == "passed" and .failures == []
-    and .steps[0].detail.canceled and (.steps[0].detail.help | contains("Blue hour.png") and contains("already in use"))
-    and .steps[5].detail.member == "Illustrations/First light.png" and .steps[5].detail.other_intact == 88
-    and .steps[5].detail.escape_kept_alert and .steps[5].detail.return_kept_selection
-    and .fixture == ["Field notes.zip", "Field damage.zip"]
-    and .steps[5].detail.previous == "README.txt" and .steps[5].detail.verdict == "Intact"
-    and .steps[6].detail.selected == "First light.png" and .steps[6].detail.untouched
-    and .steps[6].detail.verdict == "Damaged: Invalid checksum"
-    and (["G25", "G03", "G04", "G05", "G07", "G07-revert", "G15", "H01", "H02", "H02-intact", "H22"] - .frames == [])
-  ' "$run/replay.json"
-  python3 -B scripts/macos_workspace.py saved "$REPLAY_FIXTURES"
-)
-
 check_batch() (
   set -e
   local run="$output/workspace-batch"
@@ -542,11 +498,11 @@ restore_motion
 trap - EXIT
 appearance=light
 set +e
-check_extraction cancel true canceled
+bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" cancel light
 check_result "$?" "Cancel at the late conflict"
-check_extraction extract false completed
+bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" extract light
 check_result "$?" "Extract the reviewed files"
-check_save
+bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" save light
 check_result "$?" "Save As after revalidating the staged rename"
 check_recovery
 check_result "$?" "Recover or discard an interrupted verified replacement"

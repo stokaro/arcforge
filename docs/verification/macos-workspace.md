@@ -336,6 +336,24 @@ the native windows, motion preference and keyboard in both appearances.
   outline focus and all three selected images. Keep only the speech
   verdict from the file panel to avoid retaining recent paths. This
   checks the return from a canceled destination, without placing files.
+- The manual workflow also repeats the late collision, cancellation and
+  Save As runs with VoiceOver active in a dark 900 × 580 point window.
+  Look for `workspace-voiceover-cancel`, `workspace-voiceover-extract`
+  and `workspace-voiceover-save`. The [same assertions](../../scripts/check_macos_workspace_operation.jq)
+  and independent byte checks apply to both passes. The driver requires
+  the same reader process at the beginning and end of each run. It measures
+  the initial document and checks the selected View > Appearance menu item.
+  Repeat both checks in the new process for Field damage.zip. These runs exercise
+  keyboard and AppKit actions with the reader on. Only the separate
+  speech report establishes which names and controls were spoken.
+- In `workspace-voiceover-moved` and `workspace-voiceover-denied`, first
+  resolve the two collisions in Projects. After D08, either move the
+  fixture directory or remove its permissions. Require an alert with
+  Choose Another Folder and Cancel before restoring the fixture. Cancel
+  the picker and check that all three selected images return in the draft
+  and then in the document. Compare the original ZIP and all existing
+  outputs. A recreated destination, an extra file or a changed byte fails
+  the check.
 - Keep the input, accessibility and display changes on the disposable
   desktop. Record missing permissions, skipped steps and missing phrases
   separately from a successful capture.

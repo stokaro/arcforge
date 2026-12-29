@@ -256,6 +256,31 @@ jobs:
             then .[0] + {source_commit:$sha, capture:"controller"} else error("Unexpected outline") end
           ' "$input/outline.json" > "$out/outline.json"
           test -s "$out/I12.png"
+      - name: Repeat the extraction and save checks in a narrow dark window with VoiceOver
+        if: ${{ !cancelled() && steps.desktop.outputs.program != '' }}
+        env:
+          PROGRAM: ${{ steps.desktop.outputs.program }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_ACTIONS" == true && "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          root=$(mktemp -d "$RUNNER_TEMP/arcforge-assisted.XXXXXX")
+          swiftc -warnings-as-errors scripts/check_macos_keyboard_workflow.swift -o "$root/keyboard"
+          trap 'osascript -e "tell application \"VoiceOver\" to quit" >/dev/null' EXIT
+          /System/Library/CoreServices/VoiceOver.app/Contents/MacOS/VoiceOverStarter
+          ready=false
+          for _ in {1..20}; do
+            if osascript -e 'tell application "VoiceOver" to return content of last phrase' >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = true
+          failed=0
+          for mode in cancel extract save moved denied; do
+            bash scripts/check_macos_workspace_operation.sh "$root/keyboard" "$PROGRAM" "$mode" assisted || failed=1
+          done
+          exit "$failed"
       # No app, scratch directory, settings, editor copy or fixture archive.
       - name: Retain the reports and synthetic scenes
         if: always() && !cancelled()

@@ -166,6 +166,7 @@ impl ArchiveWorkspace {
                     needed: Some(_),
                     ..
                 } | ArchiveError::DestinationNotWritable { .. }
+                    | ArchiveError::InvalidDestination(_)
                     | ArchiveError::FolderNotGranted { .. }
             )
     }
@@ -258,10 +259,10 @@ impl ArchiveWorkspace {
             ExtractionState::Finished(Err(error)) => {
                 #[cfg(target_os = "macos")]
                 if self.offer_other_folder(error) {
-                    alert.question = if matches!(error, ArchiveError::InsufficientSpace { .. }) {
-                        "Not enough space to extract"
-                    } else {
-                        "Cannot write to this folder"
+                    alert.question = match error {
+                        ArchiveError::InsufficientSpace { .. } => "Not enough space to extract",
+                        ArchiveError::InvalidDestination(_) => "Cannot use this destination",
+                        _ => "Cannot write to this folder",
                     }
                     .into();
                     alert.kind = AlertKind::Warning;

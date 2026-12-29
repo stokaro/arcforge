@@ -3331,11 +3331,13 @@ One product decision (#494, #553) concerns the AppleDouble files that macOS writ
 
 ### Existing folders and conflicts
 
-On Mac, if the destination has too little space before writing, choose
-**Choose Another Folder…**. The system panel opens again. The selected
-items, folder name, layout and other form choices stay in the draft.
-Check the new destination before extracting. If space runs out after
-writing starts, inspect the report for the files already there.
+On Mac, use **Choose Another Folder…** if the selected folder disappears,
+cannot be opened or has too little space before writing begins. You can
+also return to the panel if ArcForge cannot create the requested folder
+because the parent became read-only. Canceling the panel returns to the
+draft. The selected items, folder name, layout and form choices stay in
+place. Review conflicts again for the new destination. If writing has
+already started, inspect the report for the files that remain.
 
 On macOS, editions with Automation offer **More Options > Filters…**
 for a single extraction.
