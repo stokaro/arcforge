@@ -1,0 +1,390 @@
+{
+  "status": "failed",
+  "stage": "icons only, cancel and confirm revert",
+  "appearance": "light",
+  "input": "SendInput keyboard events",
+  "focus": "Microsoft Active Accessibility in the Win32 windows, UI Automation in the archive window",
+  "product": {
+    "application_sha256": "862be2aa7458886a4e656bc464c884acc53a3744811ab1d4019e353f8b69c99d",
+    "driver_commit": "bcf7206f3f08f5da6e06613c6587b6768fa5cb93",
+    "product_commit": "bcf7206f3f08f5da6e06613c6587b6768fa5cb93"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "steps": [
+    {
+      "step": "open Select by filter",
+      "keys": [
+        "Alt+E",
+        "Down",
+        "Enter"
+      ],
+      "focus": {
+        "class": "ComboBox",
+        "role": "combo box",
+        "name": "Filter",
+        "value": "New filter"
+      }
+    },
+    {
+      "step": "type a value: harbr",
+      "keys": [
+        "harbr"
+      ],
+      "focus": {
+        "class": "Edit",
+        "role": "editable text",
+        "name": "Value",
+        "value": "harbr"
+      },
+      "observed": [
+        "Affected entries: finding them…",
+        "Affected entries: none"
+      ]
+    },
+    {
+      "step": "type a value: Left, o",
+      "keys": [
+        "Left, o"
+      ],
+      "focus": {
+        "class": "Edit",
+        "role": "editable text",
+        "name": "Value",
+        "value": "harbor"
+      },
+      "observed": [
+        "Affected entries: finding them…",
+        "Affected entries: 8 files, 478.5 KiB"
+      ]
+    },
+    {
+      "step": "type a value: x",
+      "keys": [
+        "x"
+      ],
+      "focus": {
+        "class": "Edit",
+        "role": "editable text",
+        "name": "Value",
+        "value": "harboxr"
+      },
+      "observed": [
+        "Affected entries: finding them…",
+        "Affected entries: none"
+      ]
+    },
+    {
+      "step": "type a value: Backspace",
+      "keys": [
+        "Backspace"
+      ],
+      "focus": {
+        "class": "Edit",
+        "role": "editable text",
+        "name": "Value",
+        "value": "harbor"
+      },
+      "observed": [
+        "Affected entries: finding them…",
+        "Affected entries: 8 files, 478.5 KiB"
+      ]
+    },
+    {
+      "step": "choose Photos without previews",
+      "keys": [
+        "Tab",
+        "Home",
+        "Down"
+      ],
+      "focus": {
+        "class": "ComboBox",
+        "role": "combo box",
+        "name": "Filter",
+        "value": "Photos without previews"
+      }
+    },
+    {
+      "step": "type a value: Ctrl+A, Photos/Day 1/**",
+      "keys": [
+        "Ctrl+A, Photos/Day 1/**"
+      ],
+      "focus": {
+        "class": "Edit",
+        "role": "editable text",
+        "name": "Value",
+        "value": "Photos/Day 1/**"
+      },
+      "observed": [
+        "Affected entries: finding them…",
+        "Affected entries: 1 file, 39.1 KiB"
+      ]
+    },
+    {
+      "step": "choose New filter",
+      "keys": [
+        "Tab",
+        "Home",
+        "Down"
+      ],
+      "focus": {
+        "class": "ComboBox",
+        "role": "combo box",
+        "name": "Filter",
+        "value": "New filter"
+      }
+    },
+    {
+      "step": "type a value: Ctrl+A, nothing like it",
+      "keys": [
+        "Ctrl+A, nothing like it"
+      ],
+      "focus": {
+        "class": "Edit",
+        "role": "editable text",
+        "name": "Value",
+        "value": "nothing like it"
+      },
+      "observed": [
+        "Affected entries: finding them…",
+        "Affected entries: none"
+      ]
+    },
+    {
+      "step": "choose Photos without previews",
+      "keys": [
+        "Tab",
+        "Home",
+        "Down"
+      ],
+      "focus": {
+        "class": "ComboBox",
+        "role": "combo box",
+        "name": "Filter",
+        "value": "Photos without previews"
+      }
+    },
+    {
+      "step": "select the entries",
+      "keys": [
+        "Tab",
+        "Space"
+      ],
+      "focus": {
+        "name": "Harbor 1.raw",
+        "control_type": "TreeItem",
+        "automation_id": "",
+        "value": null,
+        "selected": true,
+        "keyboard_focus": true
+      }
+    }
+  ],
+  "frames": [
+    {
+      "name": "00-icons.png",
+      "pixels": [
+        1182,
+        641
+      ],
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "01-edit-menu.png",
+      "pixels": [
+        1182,
+        641
+      ],
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "02-filter-new.png",
+      "pixels": [
+        615,
+        726
+      ],
+      "title": "Select by filter",
+      "dpi": 96
+    },
+    {
+      "name": "03-filter-typed.png",
+      "pixels": [
+        615,
+        726
+      ],
+      "title": "Select by filter",
+      "dpi": 96
+    },
+    {
+      "name": "04-filter-saved.png",
+      "pixels": [
+        615,
+        726
+      ],
+      "title": "Select by filter",
+      "dpi": 96
+    },
+    {
+      "name": "05-filter-changed.png",
+      "pixels": [
+        615,
+        726
+      ],
+      "title": "Select by filter",
+      "dpi": 96
+    },
+    {
+      "name": "06-filter-takes-nothing.png",
+      "pixels": [
+        615,
+        726
+      ],
+      "title": "Select by filter",
+      "dpi": 96
+    },
+    {
+      "name": "07-filter-selected.png",
+      "pixels": [
+        1182,
+        641
+      ],
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "08-icons-only.png",
+      "pixels": [
+        1182,
+        641
+      ],
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96
+    }
+  ],
+  "original": "C0FEB1D9F0F25B42AA92716BFC792A748BC9EE71596791F93208B98BC121BF63",
+  "selection": [
+    ".DS_Store",
+    "Day 1",
+    "Harbor 1.jpg",
+    "Harbor 1.raw",
+    "Day 2",
+    "Harbor 2.jpg",
+    "Harbor 2.raw",
+    "Day 3",
+    "Harbor 3.jpg",
+    "Harbor 3.raw",
+    "Day 4",
+    "Harbor 4.jpg",
+    "Harbor 4.raw",
+    "Plan.txt"
+  ],
+  "reason": "Timed out waiting for staged rename.",
+  "position": "At D:\\a\\arcforge\\arcforge\\scripts\\windows_desktop_input.ps1:1015 char:5\r\n+     throw \"Timed out waiting for $Description.\"\r\n+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+  "visible_windows": [
+    "Window Class | *Field notes.zip - ArcForge | owner=0 | handle=262510 | foreground",
+    "Winit Thread Event Target |  | owner=0 | handle=655426"
+  ],
+  "popups": [],
+  "focused": {
+    "class": "Window Class",
+    "role": "window",
+    "name": "*Field notes.zip - ArcForge"
+  },
+  "texts": [
+    "Search archive",
+    "Files",
+    "Open",
+    "Add files",
+    "Extract 1 file",
+    "Extract options",
+    "Test",
+    "Save changes",
+    "Undo",
+    "View",
+    "Inspector",
+    "More commands",
+    "17 visible rows · 15 archive entries",
+    "ArcForge 0.4.0-dev",
+    "1 pending rename or move",
+    "1 selected",
+    "1 pending change",
+    "Save",
+    "Only staged changes",
+    "Search Files",
+    "Refresh folder",
+    "Pin Folder to Sidebar",
+    "Unpin Folder",
+    "Rename Pinned Folder",
+    "Move Location Up",
+    "Move Location Down",
+    "Desktop",
+    "Documents",
+    "Downloads",
+    "No archives",
+    "Recent archives…",
+    "Resize panel",
+    "Preview",
+    "Info",
+    "Hex",
+    "Trip.txt",
+    "Open Preview Window (Space)",
+    "26 bytes · Data verified",
+    "Harbor, old town, forest.",
+    "Path",
+    "Archive root",
+    "Kind",
+    "Plain text",
+    "Size",
+    "26 bytes",
+    "Compressed",
+    "28 bytes",
+    "Modified",
+    "2026-01-15 10:30:00",
+    "Attributes",
+    "-rw-------",
+    "Ratio",
+    "107%",
+    "Filename and archive metadata",
+    "Field notes.zip",
+    "›",
+    "Back",
+    "Forward",
+    "Outline",
+    "Archive contents",
+    "Name",
+    "Packed",
+    "Photos",
+    "Collapse Photos",
+    ".DS_Store",
+    "Day 1",
+    "Collapse Day 1",
+    "Harbor 1.jpg",
+    "Harbor 1.raw",
+    "Day 2",
+    "Collapse Day 2",
+    "Harbor 2.jpg",
+    "Harbor 2.raw",
+    "Day 3",
+    "Collapse Day 3",
+    "Harbor 3.jpg",
+    "Harbor 3.raw",
+    "Day 4",
+    "Collapse Day 4",
+    "Harbor 4.jpg",
+    "Harbor 4.raw",
+    "Trip.txt, Renamed from Plan.txt",
+    "Vertical scroll bar"
+  ]
+}
