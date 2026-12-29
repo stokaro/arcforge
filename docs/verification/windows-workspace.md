@@ -43,7 +43,7 @@ Run `python3 scripts/check_windows_workspace_inventory.py` after regenerating th
 | OpenMountedFolder / UnmountArchive | Finder archive folders | Explorer archive folders | Live mount required. Opening or closing a read-only view leaves the archive intact | I · [integration](../automation.md#read-an-archive-as-a-folder-on-windows) |
 | ForgetRememberedPassword / ForgetAllRememberedPasswords | Keychain, Archive or Settings | Credential store, Archive or Settings | Only eligible stored credentials, with native confirmation where required | I · [credential conditions](../../crates/ui-egui/src/desktop_menu.rs) |
 | NewArchiveWith / ExtractWith | Preset menus | File, Archive and Extract arrow | Existing preset and provider support required, review draft before output | I · [preset handling](../../crates/ui-egui/src/preset_use.rs) |
-| ExtractResults | Filter then select matches | Filtered list, Extract results | Exact matches only. Empty or stale results cannot submit. Cancel returns to list | I · [pane tests](../../crates/ui-egui/src/tests/extraction_sheet.rs) |
+| ExtractResults | Filter then select matches | Filtered list, Extract results | Exact matches only. Empty or stale results cannot submit. Cancel returns to list | V · [x64 zero and one match](../../screenshots/windows-workspace/README.md#extract-search-results-without-selecting-a-row), [pane tests](../../crates/ui-egui/src/tests/extraction_sheet.rs) |
 | ExtractTo | Destination panel | Files folder menu, pinned destination or Files drop | Valid source and unchanged drag generation. Open the plan without writing | I · [Files and archive commands](../../crates/ui-egui/src/row_menu.rs) |
 | MovePayload | Drag selected rows to another folder | Drag, Ctrl-drag copy | Editable destination, prevent cycles. Escape leaves membership unchanged | I · [move and copy](../../crates/ui-egui/src/moving.rs) |
 | External file drag | Finder | Explorer | Outside the window, use the platform transfer protocol. Replay cancellation and a changed source separately | V · [x64 and ARM64 cancellation and retry](../../screenshots/windows-workspace/README.md#explorer-transfer-cancellation-and-another-drop), U · source replacement |
@@ -59,7 +59,21 @@ Run `python3 scripts/check_windows_workspace_inventory.py` after regenerating th
 | Hide or reorder toolbar | Customize toolbar | Hide toolbar or remove Extract, Ctrl+Shift+P, unzip | Extract all remains reachable. Extract selected needs a selection. Escape writes nothing | V · [x64 in two configurations](../../screenshots/windows-workspace/README.md#hidden-and-customized-toolbar) |
 | Document ownership | Raise an open document | Reopen North, cancel close in foreground and when minimized, return to South | No duplicate window, no change to South’s filter or destination on cancel | V · [x64 two documents](../../screenshots/windows-workspace/README.md#two-document-windows) |
 | Screen reader and contrast | VoiceOver | Narrator, Tab, Ctrl+1, Ctrl+2 and Ctrl+Comma | Hear file, position, state, level in Outline, checksum algorithm and General tab | V · [x64 Speech recap](../../screenshots/windows-workspace/README.md#narrator-in-a-windows-contrast-theme) |
+| Focus after a native context menu | Platform keyboard navigation | Shift+F10, Escape, F10 twice | File heading, then the original selected tree item | V · [x64 focus trail](../../screenshots/windows-workspace/README.md#immediate-f10-after-shiftf10) |
+| Extract with a screen reader | Platform accessibility services | Narrator in a Windows contrast theme | Hear scope, action, result and Done. After dismissal the selection remains and Inspector has focus | V · [x64 speech and bytes](../../screenshots/windows-workspace/README.md#narrator-through-extraction-and-the-first-late-arrival-observation) |
 | Late conflict after two decisions | Shared planner | Preflight, revalidate before extraction | Another file appears at a planned path. Do not start the write | V · [Linux CLI](../../screenshots/windows-workspace/linux/outputs.json), U · desktop replay |
+
+## Code and CLI checks
+
+The application code and Rust tests below are at 5d8d16dfbe1fd8cb5fa8fbbe3a6a334572e40e32. Later evidence commits and desktop observers are tracked by the [capture notes](../../screenshots/windows-workspace/README.md). These checks ran on Debian 13 x86-64 with Rust 1.100.1.
+
+| Command | Observed result |
+| --- | --- |
+| `cargo xtask check` | Exit 0 including the final all-features build. Summed test summaries give 6,907 passed and 38 ignored. A native temporary directory under /var/tmp supports permissions and ACL tests. Two self-spawning tests in a prior concurrent run lost the previous test binary. Both passed separately and again in the complete run. |
+| `cargo test --locked -p arcforge-ui-egui --all-features --lib windows_` | Both new extraction tests failed before the placement and preference changes. All 31 focused tests passed on the updated code. The complete run also checked the Settings save and reload cycle. |
+| `cargo check --locked --tests --target x86_64-pc-windows-msvc -p arcforge-ui-egui -p arcforge-platform-windows -p arcforge --features arcforge/native-capture` | Exit 0 for the x64 MSVC target. Native observations are listed separately. |
+| `cargo tree --locked -p arcforge --target x86_64-pc-windows-msvc --edges normal --prefix none` | No WinUI, XAML or Windows App SDK package. The Cargo manifests, lockfile and installer manifests are unchanged from 1106d2c. |
+| `python3 -B scripts/check_workspace_outputs.py --cli target/debug/afc` | The [recorded digests](../../screenshots/windows-workspace/linux/outputs.json) matched after the final build. Covers clean extraction, cancellation, retry, a late collision and Keep both, Skip and Replace. |
 
 ## Reproduction and follow-up
 
