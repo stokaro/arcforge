@@ -54,7 +54,13 @@ function Measure-ArchiveWindow([string]$Name, [string]$Binary, [string]$Revision
         # to the very last entry, outside the helper's 40-row search range.
         $null = Move-FocusToList $app.Id 'archive'
         $sample.first_pixels = [ArcForgeDesktop]::Capture($window, $app.Id, (Join-Path $Output "$Name-open.png"))
-        $bounds = (Find-Row $window 'Note 000000.txt').Current.BoundingRectangle
+        $bounds = Wait-For 'first record geometry after moving the window' {
+            $row = Find-Row $window 'Note 000000.txt'
+            if ($row) {
+                $rect = $row.Current.BoundingRectangle
+                if ($rect -is [Windows.Rect] -and -not $rect.IsEmpty) { $rect }
+            }
+        }
         $x = [int]($bounds.Left + $bounds.Width / 2)
         $y = [int]($bounds.Top + 85)
         # Compare the same native wheel input on both builds. The original
@@ -64,7 +70,9 @@ function Measure-ArchiveWindow([string]$Name, [string]$Binary, [string]$Revision
             [ArcForgeDesktop]::WheelAt($window, $x, $y, $ticks)
             $null = Wait-For 'archive list scrolled' {
                 $first = Find-Row $window 'Note 000000.txt'
-                if ($ticks -lt 0) { -not $first -or -not (Test-Shown $first) } else { $first -and (Test-Shown $first) }
+                # Only visible rows are materialized. A removed row no longer
+                # has a bounding rectangle when Automation asks for it.
+                if ($ticks -lt 0) { -not $first } else { [bool]$first }
             } 30
             $key = if ($ticks -lt 0) { 'down' } else { 'up' }
             $sample["wheel_${key}_ms"] = $timer.ElapsedMilliseconds
@@ -100,6 +108,9 @@ function Measure-ArchiveWindow([string]$Name, [string]$Binary, [string]$Revision
     }
 }
 try {
+    if ((Get-FileHash -LiteralPath $Baseline).Hash -ceq (Get-FileHash -LiteralPath $Application).Hash) {
+        throw 'Identical executables cannot be used for this comparison.'
+    }
     # Keep both observations even when the previous build cannot perform a step.
     $failures = [Collections.Generic.List[string]]::new()
     try { Measure-ArchiveWindow 'baseline' $Baseline $BaselineCommit }

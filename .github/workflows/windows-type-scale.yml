@@ -170,9 +170,10 @@ jobs:
           key: ${{ env.TARGET }}-workspace-measurement
       - name: Build both products with the same toolchain and features
         run: |
-          cargo build --manifest-path workspace-baseline/Cargo.toml --locked --target $env:TARGET --target-dir target -p arcforge --features native-capture
+          cargo build --manifest-path workspace-baseline/Cargo.toml --locked --target $env:TARGET --target-dir "$env:RUNNER_TEMP/arcforge-baseline" -p arcforge --features native-capture
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Move-Item "target/$env:TARGET/debug/arcforge.exe" "target/$env:TARGET/debug/arcforge-baseline.exe"
+          New-Item -ItemType Directory -Force -Path "target/$env:TARGET/debug" | Out-Null
+          Move-Item "$env:RUNNER_TEMP/arcforge-baseline/$env:TARGET/debug/arcforge.exe" "target/$env:TARGET/debug/arcforge-baseline.exe"
           cargo build --locked --target $env:TARGET -p arcforge --features native-capture
       - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Measure first row, End, Home and memory on the same display
