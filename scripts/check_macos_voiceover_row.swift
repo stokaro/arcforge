@@ -559,6 +559,12 @@ func readPackagedControl(_ app: AXUIElement, link: Bool) {
 /// M08 and M16. Start with a keyboard range, then move only the
 /// VoiceOver cursor to its middle row. A spoken name cannot prove the
 /// selection survived, so read all physical rows again after the move.
+func announcesWorkspace(_ phrase: String) -> Bool {
+    let line = phrase.lowercased()
+    return line.contains("field notes.zip") || line.contains("first light.png")
+        || line.contains("archive contents")
+}
+
 func readWorkspaceRange(_ app: AXUIElement) {
     let names = ["Alpine lake.png", "Blue hour.png", "First light.png"]
     report["source_commit"] = environment["GITHUB_SHA"]
@@ -609,23 +615,22 @@ func readWorkspaceRange(_ app: AXUIElement) {
     let starter = "/System/Library/CoreServices/VoiceOver.app/Contents/MacOS/VoiceOverStarter"
     let started = run(starter, [], timeout: 15)
     note("VoiceOverStarter", ["status": started.0])
-    // A successful launch does not mean that VoiceOver can answer an
-    // Apple event yet. Check readiness separately from the archive focus.
+    // VoiceOver can answer Apple events while its welcome message still
+    // owns the cursor. Wait for speech about this window before asking
+    // for a different row. Never accept startup speech as the result.
+    spoken.start()
     var status: Int32 = -1
+    var announced = false
     let ready = waitFor {
-        status = lastPhrase().0
-        return status == 0
-    }
-    note("VoiceOver readiness", ["status": status])
-    guard ready else {
-        problems.append("VoiceOver did not make its last phrase available.")
-        return
-    }
-    guard waitFor({
         if !active() { NSRunningApplication(processIdentifier: application.processIdentifier)?.activate() }
-        return active() && focusIsIn(app, "Archive contents")
-    }) else {
-        problems.append("The archive did not regain keyboard focus after VoiceOver started.")
+        if status != 0 { status = lastPhrase().0 }
+        announced = announced || spoken.take().contains { announcesWorkspace($0.phrase) }
+        return status == 0 && announced && active() && focusIsIn(app, "Archive contents")
+    }
+    note("VoiceOver readiness", ["status": status, "announced_workspace": announced])
+    guard ready else {
+        problems.append(status == 0 ? "VoiceOver did not reach the focused archive during startup."
+                                    : "VoiceOver did not make its last phrase available.")
         return
     }
     guard selection(app) == names, let list = outline(app, "Archive contents"),
@@ -636,7 +641,6 @@ func readWorkspaceRange(_ app: AXUIElement) {
     }
     let visible = area.intersection(box)
     let point = CGPoint(x: visible.midX, y: visible.midY)
-    spoken.start()
     CGWarpMouseCursorPosition(point)
     CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?
         .post(tap: .cghidEventTap)

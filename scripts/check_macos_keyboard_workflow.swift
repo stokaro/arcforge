@@ -2688,12 +2688,13 @@ func checkWorkspaceHelp() throws {
         try findExtract("extract selected", frame: "K05-selected")
         try key(Key.down, name: "Down to the matching command")
         try key(Key.returnKey, name: "Return (Extract Selected)")
-        _ = try awaitState("The search result did not ask for a destination") {
+        let destination = try awaitState("The search result did not ask for a destination") {
             sheet(withButton: ["Choose", "Open"])
         }
-        try key(Key.escape, name: "Escape (cancel destination)")
-        _ = try awaitState("Help search did not return to the same selection and queries") {
-            sheets().isEmpty && unchanged() && queries() == previous ? true : nil
+        // Escape above dismisses Help. The separate Open panel can
+        // expose its buttons before its list takes the keyboard.
+        try pressFormButton("Cancel", on: destination) {
+            sheets().isEmpty && unchanged() && queries() == previous
         }
         return ["found": "Extract Selected", "destination_canceled": true, "queries_unchanged": true, "selected": selected]
     }
