@@ -90,26 +90,34 @@ try {
     Move-MenuTo $app.Id 'Open as folder'
     Shot 'command'
     Press 'Enter'
-    $null = Wait-For 'storage error' { Find-NamesContaining $window 'folder' | Where-Object {$_ -match 'local storage|cannot|could not|NTFS|Cloud Files'} } 40
-    Start-Sleep -Milliseconds 1100
-    $report.notice = @(Find-NamesContaining $window ' ' |Where-Object {$_ -match 'local storage|cannot|could not|NTFS|Cloud Files'})
-    Shot 'storage'
-    $report.selected = Test-Selected $window 'North.txt'
-    if (!$report.selected) {throw 'Selection changed.'}
+    $alert=Owned-Prompt 'storage restriction'
+    $null=Wait-For 'Extract all in the Windows warning' { Find-NamesContaining $alert 'Extract all' }
+    Start-Sleep -Milliseconds 550
+    Shot 'warning'
+    Press 'Escape'
+    $null=Wait-For 'original selection' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Test-Selected $window 'North.txt') }
+    Start-Sleep -Milliseconds 450
+    Shot 'cancel'
+    $report.selected=Test-Selected $window 'North.txt'
     $report.stage='review extraction as an alternative'
-    Press 'Alt+A'
-    $null=Wait-For 'Archive menu' { [ArcForgeDesktop]::PopupContains($app.Id,'Extract all') }
-    Move-MenuTo $app.Id 'Extract all'
+    Press 'Alt+F'
+    $null = Wait-For 'File menu again' { [ArcForgeDesktop]::PopupContains($app.Id,'Open archive') }
+    Move-MenuTo $app.Id 'Open as folder'
+    Press 'Enter'
+    $alert=Owned-Prompt 'retry'
+    $null=Wait-For 'native alternative' {Find-NamesContaining $alert 'Extract all'}
+    $report.default=(Get-Focused $app.Id).Current.Name
     Press 'Enter'
     $null=Wait-For 'normal pending plan' {Find-Named $window 'Browse…'}
-    Start-Sleep -Milliseconds 1100
+    Start-Sleep -Milliseconds 900
     Shot 'plan'
+    if (Get-ChildItem -LiteralPath $work -Recurse -File -Filter '*.txt') {throw 'Already wrote extracted data.'}
     Press 'Escape'
     Start-Sleep -Milliseconds 600
-    Shot 'cancel'
+    Shot 'return'
     $report.selectionRestored = Test-Selected $window 'North.txt'
     if (!$report.selectionRestored -or (Get-FileHash -LiteralPath $archive).Hash -cne $report.original) {throw 'Original archive or selection changed.'}
-    $report.status='observed'
+    $report.status='passed'
 } catch {
     $report.error = $_.Exception.Message
     $report.trace = $_.ScriptStackTrace

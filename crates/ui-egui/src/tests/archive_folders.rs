@@ -1044,3 +1044,57 @@ mod finder {
         );
     }
 }
+
+#[test]
+fn windows_folder_failure_offers_a_plan_for_the_same_archive_only() {
+    use super::temporary_copies::script_alerts;
+    use crate::lifecycle::NativeAlertAnswer::{Action, Cancel};
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"proof.txt");
+    let original = fs::read(&fixture.path).unwrap();
+    for (answer, stale, plan) in [
+        (Cancel, false, false),
+        (Action(0), true, false),
+        (Action(0), false, true),
+    ] {
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.windows_workspace = true;
+        let first = workspace.document.as_ref().unwrap().snapshot.entries[0].id;
+        workspace.selected_entries.insert(first);
+        workspace.set_archive_folders(
+            |_, _, _, _| Err("Windows Cloud Files is unavailable.".into()),
+            no_show,
+        );
+        let asked = script_alerts(&mut workspace, &[answer]);
+        workspace.dispatch_command(WorkspaceCommand::OpenAsFolder, &context);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while workspace.file_job_active() && !workspace.archive_folders.asking() {
+            workspace.poll();
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(workspace.archive_folders.asking());
+        assert!(!workspace.extraction.open);
+        if stale {
+            workspace.generation += 1;
+        }
+        workspace.service_folder_consent(&NoNativeParent, &context);
+        let alerts = asked.lock().unwrap();
+        assert_eq!(alerts.len(), usize::from(!stale));
+        if !stale {
+            assert_eq!(alerts[0].default_label(), "Extract all…");
+            assert!(
+                alerts[0]
+                    .detail
+                    .contains("Windows Cloud Files is unavailable.")
+            );
+        }
+        assert_eq!(workspace.extraction.open, plan);
+        if plan {
+            assert_eq!(workspace.extraction.scope, ExtractionScope::All);
+            assert!(workspace.extraction.pane.is_some());
+        }
+        assert!(workspace.selected_entries.contains(&first));
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    }
+}
