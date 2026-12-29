@@ -232,11 +232,19 @@ with zipfile.ZipFile(sys.argv[1]) as outer, zipfile.ZipFile(sys.argv[2]) as copy
         Save-Scene 'nested-confirm'
         # The Shell can leave this confirmation open after Escape. Decline
         # explicitly on its own HWND, without relying on the default button.
-        $decline = Wait-For 'No in the replacement question' {
-            $no = Find-Typed $prompt 'No' ([System.Windows.Automation.ControlType]::Button)
-            if ($no -and (Test-Shown $no) -and $no.Current.IsEnabled) { $no.Current.BoundingRectangle }
+        if ([ArcForgeDesktop]::GetForegroundWindow() -ne $prompt -or
+            $manifest.nested.prompt -cne 'Confirm Save As') { throw 'Unexpected replacement question.' }
+        # The common item dialog exposes IDNO, even on desktops where UIA
+        # only exposes the message text. Some versions use a windowless button.
+        try { $bounds = [ArcForgeDesktop]::ItemBounds($prompt, 7) }
+        catch { $bounds = $null }
+        if ($bounds) {
+            $manifest.nested.decline = 'IDNO'
+            [ArcForgeDesktop]::ClickAt($prompt, (($bounds[0]+$bounds[2])/2), (($bounds[1]+$bounds[3])/2), $true)
+        } else {
+            $manifest.nested.decline = 'Alt+N'
+            Send-Chord $process.Id 'Alt+N'
         }
-        [ArcForgeDesktop]::ClickAt($prompt, ($decline.Left + $decline.Width / 2), ($decline.Top + $decline.Height / 2), $true)
         $null = Wait-For 'the save panel or archive after declining replacement' {
             $front = [ArcForgeDesktop]::GetForegroundWindow()
             $front -eq $window -or [ArcForgeDesktop]::Title($front) -eq 'Save ZIP As'
