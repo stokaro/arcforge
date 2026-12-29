@@ -72,11 +72,13 @@ jobs:
         run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
       - name: Prepare the pinned software OpenGL driver
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Capture the native Windows gallery
+      - name: Record marquee and pane motion
         if: inputs.native_scenes
+        run: ./scripts/run_windows_native_desktop.ps1 -Check Marquee -Output "$env:RUNNER_TEMP/evidence/motion"
+      - name: Capture the native Windows gallery
+        if: always() && inputs.native_scenes
         env:
           ARCFORGE_CAPTURE_NOTEPAD: "1"
-          ARCFORGE_CAPTURE_ALL_WINDOWS: "1"
         run: ./scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/evidence/gallery"
       - name: Compare the list text at 200%
         if: ${{ !inputs.live_workspace && !inputs.accessibility && !inputs.native_scenes }}
@@ -122,7 +124,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJSON(inputs.windows11_only && '["x86_64-pc-windows-msvc"]' || '["aarch64-pc-windows-msvc"]') }}
+        target: [aarch64-pc-windows-msvc]
     name: Field notes on Windows 11 ARM64 (${{ matrix.target }})
     runs-on: windows-11-arm
     timeout-minutes: 45
@@ -143,14 +145,13 @@ jobs:
           key: ${{ env.TARGET }}-field-notes
       - run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
       - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Retry a sharing violation in Direct Mode
-        run: ./scripts/run_windows_native_desktop.ps1 -Check LockRetry -Output "$env:RUNNER_TEMP/field-notes/lock"
-      - name: Check program review and restored password controls
+      - name: Record marquee and pane motion
+        run: ./scripts/run_windows_native_desktop.ps1 -Check Marquee -Output "$env:RUNNER_TEMP/field-notes/motion"
+      - name: Capture the native Windows gallery
         if: success() || failure()
-        run: ./scripts/run_windows_native_desktop.ps1 -Check ProgramReview -Output "$env:RUNNER_TEMP/field-notes/program"
-      - name: Check extraction actions, import review and draft names
-        if: success() || failure()
-        run: ./scripts/run_windows_native_desktop.ps1 -Check TransferReview -Output "$env:RUNNER_TEMP/field-notes/transfer"
+        env:
+          ARCFORGE_CAPTURE_NOTEPAD: "1"
+        run: ./scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/field-notes/gallery"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:

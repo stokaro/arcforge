@@ -48,14 +48,19 @@ impl ArchiveWorkspace {
         if self.current.is_some() || self.new_archive.is_some() {
             return Ok(None);
         }
-        if self.capture_password_scene != Some(scene) {
+        if self.capture_password_scene.map(|(asked, _)| asked) != Some(scene) {
             if self.has_unsaved_changes() {
                 return Err(format!(
                     "{}: the encrypted RAR must replace a clean document",
                     scene.name()
                 ));
             }
-            self.capture_password_scene = Some(scene);
+            let retained = self
+                .document
+                .as_ref()
+                .filter(|_| self.windows_workspace)
+                .map(|_| self.document_token);
+            self.capture_password_scene = Some((scene, retained));
             self.capture_unlock_prompt_request = None;
             if scene == Scene::WrongPasswordRetry {
                 // The worker refuses the password by the archive's check
@@ -101,7 +106,7 @@ impl ArchiveWorkspace {
     /// means Cancel opened a document or did not say the file was not
     /// opened.
     pub(super) fn capture_unlock_prompt_closed(&mut self, scene: Scene) -> Result<bool, String> {
-        let Some(asked) = self.capture_password_scene else {
+        let Some((asked, retained)) = self.capture_password_scene else {
             return Ok(true);
         };
         if asked == scene {
@@ -111,13 +116,14 @@ impl ArchiveWorkspace {
             return Ok(false);
         }
         let expected = format!("“{LOCKED_FIXTURE}” was not opened without its password.");
-        if self.document.is_some()
+        let current = self.document.as_ref().map(|_| self.document_token);
+        if current != retained
             || self.open_failure.is_some()
             || self.error.is_some()
             || self.status != expected
         {
             return Err(format!(
-                "{}: Cancel left the workspace with “{}” and {:?}",
+                "{}: Cancel left document {current:?} (expected {retained:?}) with “{}” and {:?}",
                 asked.name(),
                 self.status,
                 self.error

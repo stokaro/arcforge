@@ -1295,11 +1295,10 @@ pub struct ArchiveWorkspace {
     /// Scene 70 has opened the RAR fixture.
     #[cfg(feature = "native-capture")]
     capture_rar_open_requested: bool,
-    /// Scene 74 or 81 has opened the RAR whose headers are encrypted, and
-    /// the password prompt it presented. The next scene starts once the
-    /// prompt is canceled.
+    /// Scene 74 or 81 and the expected document token after cancellation.
+    /// On Windows a failed open leaves the previous document in place.
     #[cfg(feature = "native-capture")]
-    capture_password_scene: Option<native_capture::Scene>,
+    capture_password_scene: Option<(native_capture::Scene, Option<u64>)>,
     #[cfg(feature = "native-capture")]
     capture_unlock_prompt_request: Option<password_prompt::PasswordRequest>,
     /// Scene 83 or 84 has asked its alert about temporary copies; the next

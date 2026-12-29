@@ -1280,3 +1280,74 @@ fn new_archive_scenes_show_every_page_and_open_what_they_create() {
     assert!(workspace.new_archive.is_none());
     assert!(!directory.join("Agenda.txt.gz").exists());
 }
+
+#[test]
+fn windows_gallery_cancels_both_password_prompts_without_retiring_the_clean_rar() {
+    let dir = PinnableDirectory::new("windows-unlock");
+    let source = dir.0.join("Field Notes.rar");
+    fs::write(
+        &source,
+        hex_bytes(include_str!(
+            "../../../../tests/fixtures/rar-field-notes.hex"
+        )),
+    )
+    .unwrap();
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/rars/rar50/header_encrypted.rar"),
+        dir.0.join("locked.rar"),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.windows_workspace = true;
+    files_sidebar(&mut workspace, &context);
+    workspace.open(source.clone(), &context);
+    finish_job(&mut workspace);
+    let original = workspace.document.clone().unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let answer = cancel.clone();
+    workspace.set_native_password_prompt(Box::new(move |_, _| {
+        Box::pin(PromptUntilCanceled(answer.clone()))
+    }));
+    let mut frame = 0;
+    for scene in [
+        Scene::EncryptedOpenPassword,
+        Scene::WrongPasswordRetry,
+        Scene::RarStagedEdit,
+    ] {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let ready = loop {
+            native_workspace_frame(
+                &context,
+                &mut workspace,
+                egui::vec2(1280., 800.),
+                frame,
+                vec![],
+            );
+            frame += 1;
+            if let Some(ready) = workspace
+                .prepare_native_capture(scene, &context, &source)
+                .unwrap()
+            {
+                break ready;
+            }
+            workspace.service_native_picker(&NoNativeParent, &context);
+            assert!(std::time::Instant::now() < deadline, "{}", scene.name());
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        };
+        if scene == Scene::RarStagedEdit {
+            assert!(matches!(ready, ReadyScene::RarEdit(_)));
+            assert!(workspace.capture_password_scene.is_none());
+            break;
+        }
+        let ReadyScene::UnlockPrompt(prompt) = ready else {
+            panic!("expected prompt")
+        };
+        assert_eq!(prompt.retry, scene == Scene::WrongPasswordRetry);
+        cancel.store(true, Ordering::Release);
+        workspace.service_native_picker(&NoNativeParent, &context);
+        assert!(Arc::ptr_eq(&original, workspace.document.as_ref().unwrap()));
+        assert!(!workspace.has_unsaved_changes());
+    }
+}
