@@ -187,7 +187,8 @@ let contents: [String: String] = [
     guide: "ArcForge native desktop smoke test.\n",
     notes: "Rename this staged entry.\n",
 ]
-let fixtures = output.appendingPathComponent("Archive fixtures", isDirectory: true)
+let fixtures = environment["REPLAY_FIXTURES"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+    ?? output.appendingPathComponent("Archive fixtures", isDirectory: true)
 let original = fixtures.appendingPathComponent(archiveName)
 let saved = fixtures.appendingPathComponent(savedName)
 let destination = fixtures.appendingPathComponent("Extracted", isDirectory: true)
@@ -1649,6 +1650,7 @@ func checkWorkspaceDocuments() throws {
         try key(Key.returnKey, name: "Return (Open)")
         _ = try awaitState("The two windows did not identify their sources") {
             active(second) && sheets().isEmpty && documents().count == 2 && shown(name)
+                && focusPlace() == "archive list"
                 && text(first, "AXTitle") == previous && text(second, "AXTitle") == current ? true : nil
         }
         if !isSelected(name) { try key(Key.down, name: "Down (select the nested ZIP)") }
@@ -1672,9 +1674,21 @@ func checkWorkspaceDocuments() throws {
         _ = try awaitState("Open Recent did not activate the existing owner") {
             active(second) && documents().count == 2 && isSelected(name) && focusPlace() == "archive list" ? true : nil
         }
-        try key(Key.w, .maskCommand, name: "Command-W")
+        // Close Archive leaves the window available for a new document.
+        // The standard close button then returns focus to the first owner.
+        try key(Key.w, .maskCommand, name: "Command-W (close only the archive)")
+        let close = try awaitState("Closing Annex did not leave its own empty window") {
+            guard active(second), text(second, "AXTitle") == "Untitled",
+                  buttons(second).contains("Open Archive…"), text(first, "AXTitle") == name,
+                  documents().count == 1 else { return nil as AXUIElement? }
+            return element(second, "AXCloseButton")
+        }
+        keyLog.append("AXPress (close the empty window)")
+        try require(AXUIElementPerformAction(close, "AXPress" as CFString) == .success,
+                    "Could not close the empty window")
         _ = try awaitState("Closing the namesake affected the first archive") {
-            active(first) && documents().count == 1 && windowTitle() == name && isSelected(selected) ? true : nil
+            active(first) && !children(appElement, "AXWindows").contains { CFEqual($0, second) }
+                && documents().count == 1 && windowTitle() == name && isSelected(selected) ? true : nil
         }
         return ["reused_owner": true, "remaining_documents": documents().count]
     }
@@ -1984,7 +1998,15 @@ func checkWorkspaceBatch() throws {
         }
     }
     func each(_ form: AXUIElement) -> AXUIElement? {
-        descendants(form).first { text($0, "AXRole") == "AXCheckBox" && label($0) == "One archive for each item" }
+        // The native NSSwitch exposes different roles across AppKit
+        // releases. Match the form row identifier and its accessible name.
+        let matches = descendants(form).filter { node in
+            text(node, "AXIdentifier") == "row.62"
+                && ["AXTitle", "AXDescription", "AXLabel"].contains {
+                    text(node, $0) == "One archive for each item"
+                }
+        }
+        return matches.count == 1 ? matches.first : nil
     }
     try step("F20 choose two inputs and one archive for each") {
         try key(45, .maskCommand, name: "Command-N")
@@ -2016,7 +2038,10 @@ func checkWorkspaceBatch() throws {
             try pressFormButton("Continue", on: form) { onPage(question) }
         }
         let box = try awaitState("Missing One archive for each item") { panel(["Create"]).flatMap(each) }
-        try require(AXUIElementPerformAction(box, "AXPress" as CFString) == .success, "Could not choose separate outputs")
+        try require((attribute(box, "AXValue") as? NSNumber)?.boolValue == false, "Separate outputs already selected")
+        let switched = AXUIElementPerformAction(box, "AXPress" as CFString)
+        try require([.success, .cannotComplete, .invalidUIElement, .failure].contains(switched),
+                    "Could not choose separate outputs (\(switched.rawValue))")
         let ready = try awaitState("The separate batch is not ready") {
             guard let form = panel(["Create"]), let box = each(form),
                   (attribute(box, "AXValue") as? NSNumber)?.boolValue == true else { return nil as AXUIElement? }

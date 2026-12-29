@@ -60,6 +60,25 @@ fn full_screen_owner(mtm: MainThreadMarker) {
     root.setContentSize(NSSize::new(700.0, 420.0));
     root.center();
     let original = root.frame();
+    // macOS moves the inactive owner back to the launch origin before
+    // restoring the launch size on the way out of the preview's Space.
+    // SAFETY: AppKit provides this immutable name on the main thread.
+    let moving = unsafe { objc2_app_kit::NSWindowWillMoveNotification };
+    assert_ne!(launch.origin, original.origin);
+    notify(enter, &preview);
+    root.setFrameOrigin(launch.origin);
+    notify(moving, &root);
+    root.setFrame_display(launch, false);
+    notify(leave, &preview);
+    assert_eq!(root.frame(), original);
+    // A move to a different position still belongs to the user.
+    notify(enter, &preview);
+    notify(moving, &root);
+    root.setFrameOrigin(launch.origin);
+    let moved = root.frame();
+    notify(leave, &preview);
+    assert_eq!(root.frame(), moved);
+    root.setFrame_display(original, false);
     notify(enter, &preview);
     root.setContentSize(NSSize::new(960.0, 540.0));
     let changed = root.frame();

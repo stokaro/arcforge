@@ -3763,6 +3763,14 @@ struct DocumentMenus {
 }
 
 impl DocumentMenus {
+    fn forget_frame(&self) {
+        if self.preview_return.get().is_some() || self.late_return.get().is_some() {
+            self.trace_preview("move or live resize");
+        }
+        self.preview_return.set(None);
+        self.late_return.set(None);
+    }
+
     // The disposable keyboard run compares these AppKit measurements with
     // the external AX frames. The owner is absent from AX in another Space.
     fn trace_preview(&self, phase: &str) {
@@ -3887,14 +3895,30 @@ define_class!(
             self.ivars().restore_document();
         }
 
-        // SAFETY: Observes AppKit's move and resize notifications on the document.
-        #[unsafe(method(documentWillMoveOrResize:))]
-        fn forget_frame(&self, _notification: &NSNotification) {
-            if self.ivars().preview_return.get().is_some() || self.ivars().late_return.get().is_some() {
-                self.ivars().trace_preview("move or live resize");
+        // SAFETY: Only the owner's NSWindowWillMoveNotification.
+        #[unsafe(method(documentWillMove:))]
+        fn will_move(&self, _notification: &NSNotification) {
+            // Returning from a full-screen preview can move the inactive
+            // document to its launch origin before resetting its size.
+            // AppKit sends WillMove *after* that first step. Never treat a
+            // live resize or a move of the active owner as a Space change.
+            if let Some((frame, display)) = self.ivars().preview_return.get()
+                && let Some(window) = self.ivars().document.load()
+                && !window.isKeyWindow() && !window.inLiveResize()
+                && window.frame().origin == self.ivars().launch_frame.origin
+                && window.frame().size == frame.size
+                && window.screen().is_some_and(|screen| screen.frame() == display)
+            {
+                self.ivars().trace_preview("Space moved inactive owner");
+                return;
             }
-            self.ivars().preview_return.set(None);
-            self.ivars().late_return.set(None);
+            self.ivars().forget_frame();
+        }
+
+        // SAFETY: Observes the document's live resize notification.
+        #[unsafe(method(documentWillResize:))]
+        fn forget_frame(&self, _notification: &NSNotification) {
+            self.ivars().forget_frame();
         }
     }
 );
@@ -3912,13 +3936,19 @@ impl DocumentMenuObserver {
         // SAFETY: Both notifications have an NSNotification argument and
         // are delivered on the owning document's main thread.
         unsafe {
-            for name in [
-                objc2_app_kit::NSWindowWillStartLiveResizeNotification,
-                objc2_app_kit::NSWindowWillMoveNotification,
+            for (name, action) in [
+                (
+                    objc2_app_kit::NSWindowWillStartLiveResizeNotification,
+                    sel!(documentWillResize:),
+                ),
+                (
+                    objc2_app_kit::NSWindowWillMoveNotification,
+                    sel!(documentWillMove:),
+                ),
             ] {
                 NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
                     &observer,
-                    sel!(documentWillMoveOrResize:),
+                    action,
                     Some(name),
                     Some(window),
                 );

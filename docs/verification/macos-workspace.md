@@ -135,8 +135,9 @@ the native windows, motion preference and keyboard in both appearances.
 - A01, A14, A20, M13 and N02–N03 use `--workspace-documents`. Open a
   second, compact window and verify both native actions. Open a different
   Field notes.zip there. Switch by the Window menu and by Open Recent.
-  Check each selection, keyboard focus and the checkmark, then close
-  the second window. Hide the toolbar and find with Command-F. Move
+  Check each selection, keyboard focus and the checkmark. Command-W must
+  leave the second window empty. Close it with the title bar button and
+  verify the first window's selection. Hide the toolbar and find with Command-F. Move
   the second file, cancel Locate, cancel the question, then remove
   that path. Verify the single remaining path in the saved preferences
   and both original files. The [workspace tests](../../crates/ui-egui/src/tests.rs)
@@ -164,7 +165,9 @@ the native windows, motion preference and keyboard in both appearances.
   also posts AppKit notifications to two different windows. Only the
   preview can restore its owner, and a user resize cancels restoration.
   The test also applies the launch frame after the exit notification and
-  repeats it with a live resize. Only the automatic change should revert.
+  repeats it with a live resize. Replay the move of an inactive owner
+  to its launch origin before the automatic resize. Only the automatic
+  change should revert.
   Inspect the owner frame before, during and immediately after full
   screen in the keyboard report. When the window is absent from the
   accessibility tree in another Space, compare the `Preview frame`
@@ -264,6 +267,15 @@ the native windows, motion preference and keyboard in both appearances.
   outcomes leave the old files intact. For E06 and E08 they request
   Stop after the last write but before the UI receives the reply. The
   result must say Completed and match all three files byte for byte.
+- E01–E05 use the [job meter](../../crates/ui-egui/src/extraction_progress.rs)
+  and [Activity tests](../../crates/ui-egui/src/tests/activity.rs). Sample
+  a steady transfer every half second with known, unknown and solid totals.
+  Hold the extraction while a second archive has the same numeric entry ID.
+  The sheet and Activity must use the first archive's name, progress and
+  destination. Retry a waiting decision, dismiss it and verify the original
+  output bytes. Check an encrypted header and a queue of two extractions
+  from an encrypted parent. The proposed subfolder and decrypted names
+  must not appear in the progress sheet or the copied Activity entry.
 - H22 starts with a preview of the intact second Report.txt. In the
   [archive test](../../crates/ui-egui/src/tests/testing.rs), Select Damaged
   Entries must reveal the first Report.txt and retire the other preview.

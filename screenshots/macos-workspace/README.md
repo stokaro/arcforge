@@ -148,3 +148,20 @@ selection with Shift-Down twice. The 900 × 580 window shows three
 thumbnails and a matching total. The table leaves little space for
 the last column. This frame predates the pane sizing change. The same
 full-screen return failed on Apple silicon in this run.
+
+## Empty second window
+
+[A01 · Compact window](A01.png) comes from the
+[packaged workspace run](https://github.com/stokaro/arcforge/actions/runs/52441937440/job/162226864249)
+at `3093cb04cf2085a83416dcf386d8d8d26b6189c1`. The hosted Apple silicon
+Mac ran macOS 26.7.3 (25G342) in Light appearance, 1024 × 768 points at
+1×. The full direct package ran the `--workspace-documents` route from
+[the integration script](../../scripts/check_macos_full_integration.sh).
+Open Field notes.zip, select Alpine lake.png, press Option-Command-N
+and resize the new window to 900 × 440 points.
+
+The capture includes the native title bar. Both actions fit below the
+drop target, the Inspector is empty and the toolbar keeps Search visible
+beside overflow. The driver verified two enabled AppKit buttons inside
+the measured frame. The subsequent M13 attempt showed the right archive
+but did not select its row. This capture covers only the empty window.

@@ -150,12 +150,22 @@ check_workspace() (
   python3 -B scripts/macos_workspace.py before "$run/Archive fixtures"
 )
 
+# Keep names of runner accounts and checkout directories out of the
+# displayed destination, recent paths and the resulting screen captures.
+# The hosted VM discards these synthetic files with the rest of the run.
+prepare_private_fixture() {
+  local root
+  root=$(mktemp -d /private/tmp/ArcForge.XXXXXX)
+  export REPLAY_FIXTURES="$root/Archive fixtures"
+  python3 -B scripts/macos_workspace.py prepare "$REPLAY_FIXTURES"
+}
+
 check_extraction() (
   set -e
   local run="$output/workspace-$1"
   isolate_recovery
   mkdir "$run"
-  python3 -B scripts/macos_workspace.py prepare "$run/Archive fixtures"
+  prepare_private_fixture
   REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" "--workspace-$1" "$run"
   jq -e --arg sha "$PACKAGE_COMMIT" --argjson canceled "$2" '
     .source_commit == $sha and .untouched and .canceled == $canceled
@@ -164,7 +174,7 @@ check_extraction() (
     and (if $canceled then (.frames | index("D09-canceled") != null)
          else (["D09-resolved", "extraction-complete"] - .frames == []) end)
   ' "$run/replay.json"
-  python3 -B scripts/macos_workspace.py "$3" "$run/Archive fixtures"
+  python3 -B scripts/macos_workspace.py "$3" "$REPLAY_FIXTURES"
 )
 
 check_opening() (
@@ -172,7 +182,7 @@ check_opening() (
   local run="$output/workspace-opening"
   isolate_recovery
   mkdir "$run"
-  python3 -B scripts/macos_workspace.py prepare "$run/Archive fixtures"
+  prepare_private_fixture
   REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-opening "$run"
   jq -e --arg sha "$PACKAGE_COMMIT" '
     .source_commit == $sha and .status == "passed" and .failures == [] and .untouched
@@ -188,7 +198,7 @@ check_documents() (
   local run="$output/workspace-documents"
   isolate_recovery
   mkdir "$run"
-  python3 -B scripts/macos_workspace.py prepare "$run/Archive fixtures"
+  prepare_private_fixture
   REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-documents "$run"
   jq -e --arg sha "$PACKAGE_COMMIT" '
     .source_commit == $sha and .status == "passed" and .failures == []
@@ -203,14 +213,14 @@ check_save() (
   local run="$output/workspace-save"
   isolate_recovery
   mkdir "$run"
-  python3 -B scripts/macos_workspace.py prepare "$run/Archive fixtures"
+  prepare_private_fixture
   REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-save "$run"
   jq -e --arg sha "$PACKAGE_COMMIT" '
     .source_commit == $sha and .refused_overwrite and .tested_entries == 89
     and .status == "passed" and .failures == []
     and (["G03", "G04", "G05", "G07", "G07-revert", "G15", "H01"] - .frames == [])
   ' "$run/replay.json"
-  python3 -B scripts/macos_workspace.py saved "$run/Archive fixtures"
+  python3 -B scripts/macos_workspace.py saved "$REPLAY_FIXTURES"
 )
 
 check_batch() (
@@ -218,7 +228,7 @@ check_batch() (
   local run="$output/workspace-batch"
   isolate_recovery
   mkdir "$run"
-  python3 -B scripts/macos_workspace.py prepare "$run/Archive fixtures"
+  prepare_private_fixture
   REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-batch "$run"
   jq -e --arg sha "$PACKAGE_COMMIT" '
     .source_commit == $sha and .status == "passed" and .failures == []
@@ -226,7 +236,7 @@ check_batch() (
     and .steps[-1].detail.selection_retained
     and (["F01", "F20", "F21", "F24", "F24-finder", "F24-return"] - .frames == [])
   ' "$run/replay.json"
-  python3 -B scripts/macos_workspace.py batch "$run/Archive fixtures"
+  python3 -B scripts/macos_workspace.py batch "$REPLAY_FIXTURES"
 )
 
 # Preserve each failing status and still gather independent evidence.
