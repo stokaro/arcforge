@@ -276,6 +276,32 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires an empty, disposable small volume with the default Windows Recycle Bin"]
+    fn oversized_post_action_keeps_the_original_file() {
+        let volume =
+            std::env::var_os("ARCFORGE_RECYCLE_FIXTURE").expect("disposable test directory");
+        let dir = Path::new(&volume).join(format!("arcforge-bin-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let small = dir.join("small.zip");
+        std::fs::write(&small, b"save this file").unwrap();
+        let saved = recycle(&small)
+            .unwrap()
+            .expect("item reached the Recycle Bin");
+        assert!(!small.exists());
+        assert_eq!(std::fs::read(saved).unwrap(), b"save this file");
+        let path = dir.join("oversized.zip");
+        let bytes = 40 * 1024 * 1024;
+        std::fs::File::create_new(&path)
+            .unwrap()
+            .set_len(bytes)
+            .unwrap();
+        let result = recycle(&path);
+        assert!(path.exists(), "original missing after {result:?}");
+        assert!(result.is_err());
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), bytes);
+    }
+
+    #[test]
     fn the_shell_gets_a_drive_path_without_its_prefix() {
         let text = |path: &str| {
             String::from_utf16(&plain(Path::new(path)))

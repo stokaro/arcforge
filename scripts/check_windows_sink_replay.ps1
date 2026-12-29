@@ -71,7 +71,7 @@ try {
     }
     if (!$tiny -or !$large) {throw 'Both output paths must belong to the test image.'}
     $env:ARCFORGE_RECYCLE_FIXTURE=$tiny
-    cargo test --locked --target $env:TARGET -p arcforge-platform-windows --lib probe_recycle_flags -- --ignored --nocapture
+    cargo test --locked --target $env:TARGET -p arcforge-platform-fs --lib oversized_post_action -- --ignored --nocapture
     if ($LASTEXITCODE) {throw 'Could not verify shell flags.'}
     $report.status='observed'
 } catch {
