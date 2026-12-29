@@ -186,8 +186,90 @@ function Test-FilteredExtraction {
     }
     $report.extracted = @{ name = 'Guide.txt'; sha256 = (Get-FileHash -LiteralPath $expected).Hash }
 }
+function Test-ViewAndHelpRoutes {
+    function Open-Heading([string]$Chord, [string]$Item) {
+        Send-Chord $app.Id $Chord
+        $null = Wait-For "$Item in the native menu" { [ArcForgeDesktop]::PopupContains($app.Id, $Item) }
+    }
+    function Close-Heading {
+        for ($count = 0; $count -lt 3 -and [ArcForgeDesktop]::Popups($app.Id).Count; $count++) {
+            Send-Chord $app.Id 'Escape'
+            Start-Sleep -Milliseconds 200
+        }
+        $null = Wait-For 'no popups' { [ArcForgeDesktop]::Popups($app.Id).Count -eq 0 }
+    }
+    Open-Heading 'Alt+H' 'Copy diagnostics'
+    Move-MenuTo $app.Id 'Copy diagnostics'
+    Save-Scene 'help'
+    Send-Chord $app.Id 'Enter'
+    # Only examine ArcForge's own diagnostics on this disposable runner.
+    # Record the checks, never the clipboard text.
+    $null = Wait-For 'local ArcForge diagnostics on the clipboard' {
+        $summary = Get-Clipboard -Raw
+        if ($summary -match 'ArcForge' -and $summary -match 'Renderer: eframe' -and $summary -match 'Providers:') {
+            if ($summary -match '(?i)Field notes\.zip|Notes\.txt|[A-Z]:[\\/]' -or $summary.Contains($profileDir)) {
+                throw 'Private document or profile information in diagnostics.'
+            }
+            $true
+        }
+    }
+    $report.diagnostics = 'ArcForge, renderer and providers present. No fixture name, drive path or settings directory.'
+    Save-Scene 'diagnostics'
+    Open-Heading 'Alt+H' 'Desktop setup'
+    Move-MenuTo $app.Id 'Desktop setup'
+    Send-Chord $app.Id 'Enter'
+    $null = Wait-For 'an owned Desktop Setup report' {
+        $front = [ArcForgeDesktop]::GetForegroundWindow()
+        [ArcForgeDesktop]::Owner($front) -eq $window -and [ArcForgeDesktop]::ProcessOf($front) -eq $app.Id -and
+            ((Find-NamesContaining $front 'Desktop Setup') -or (Find-NamesContaining $front 'Copy Report'))
+    } 30
+    Save-Scene 'setup'
+    Send-Chord $app.Id 'Escape'
+    $null = Wait-For 'return to the same window' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window }
+    Open-Heading 'Alt+V' 'Visible columns'
+    Save-Scene 'menu'
+    foreach ($item in 'Sort by','Visible columns') {
+        Move-MenuTo $app.Id $item
+        Send-Chord $app.Id 'Right'
+        $null = Wait-For 'secondary column or sort keys' { [ArcForgeDesktop]::PopupContains($app.Id,'Method') }
+        Save-Scene ($item.Replace(' ','-').ToLowerInvariant())
+        Close-Heading
+        if ($item -eq 'Sort by') { Open-Heading 'Alt+V' 'Visible columns' }
+    }
+    $null = Select-ArchiveRow $app.Id 'Illustrations'
+    if (-not (Find-Row $window 'Alpine lake.png')) {
+        Send-Chord $app.Id 'Right'
+        $null = Wait-For 'expanded image folder' { Find-Row $window 'Alpine lake.png' }
+    }
+    $null = Select-ArchiveRow $app.Id 'Alpine lake.png'
+    $null = Wait-For 'loaded and verified image' { Find-NamesContaining $window 'Data verified' } 30
+    Send-Chord $app.Id 'Shift+Down'
+    $null = Wait-For 'two image rows' { (Test-Selected $window 'Blue hour.png') -and (Find-Named $window 'Extract 2 files') }
+    Send-Chord $app.Id 'Shift+F10'
+    $null = Wait-For 'selection menu' { [ArcForgeDesktop]::Popups($app.Id).Count -gt 0 }
+    Save-Scene 'context'
+    Close-Heading
+    Send-Chord $app.Id 'Up'
+    $report.views = [ordered]@{}
+    foreach ($pair in @(@('Ctrl+1','list'), @('Ctrl+5','flat'), @('Ctrl+3','columns'), @('Ctrl+4','icons'), @('Ctrl+2','outline'))) {
+        Send-Chord $app.Id $pair[0]
+        Start-Sleep -Milliseconds 1000
+        $null = Wait-For 'the original archive after changing views' {
+            [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and
+                [ArcForgeDesktop]::Title($window) -ceq 'Field notes.zip - ArcForge' -and
+                ((Find-NamesContaining $window 'Alpine lake.png') -or (Find-NamesContaining $window 'Illustrations'))
+        }
+        $report.views[$pair[1]] = @{
+            shortcut = $pair[0]
+            labels = @(Find-NamesContaining $window '' | Where-Object { $_ -in @('List','Full paths','Flat List','Icons','Columns','Outline','Extract 1 file','Extract all') })
+            selected = Test-Selected $window 'Alpine lake.png'
+        }
+        Save-Scene $pair[1]
+    }
+    if ((Get-FileHash -LiteralPath $views).Hash -cne $report.views_input) { throw 'View commands changed the ZIP.' }
+}
 try {
-    foreach ($mode in 'hidden', 'custom', 'large', 'results') {
+    foreach ($mode in 'hidden', 'custom', 'large', 'results', 'views') {
         $profileDir = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString()))).FullName
         $items = foreach ($name in 'inspector', 'search', 'delete', 'open', 'view', 'files', 'save', 'add', 'undo', 'test', 'extract') {
             @{ id = $name; visible = $name -in @('inspector', 'search', 'delete', 'open', 'view') }
@@ -196,7 +278,13 @@ try {
             appearance = 'light'
             window = @{ width = 1000; height = 640 }
         }
-        if ($mode -in 'large', 'results') {
+        if ($mode -eq 'views') {
+            $inputDir = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
+            python "$PSScriptRoot/windows_workspace_fixtures.py" $inputDir
+            if ($LASTEXITCODE) { throw 'Could not create Field notes.zip.' }
+            $views = Join-Path $inputDir 'Field notes.zip'
+            $report.views_input = (Get-FileHash -LiteralPath $views).Hash
+        } elseif ($mode -in 'large', 'results') {
             $settings.extraction_options = $true
         } else {
             $settings.desktop_toolbar_visible = $mode -eq 'custom'
@@ -206,20 +294,23 @@ try {
         $start = [Diagnostics.ProcessStartInfo]::new($Application)
         $start.UseShellExecute = $false
         $start.Environment['ARCFORGE_PORTABLE_HOME'] = $profileDir
-        $start.ArgumentList.Add($fixture)
+        $inputArchive = if ($mode -eq 'views') { $views } else { $fixture }
+        $start.ArgumentList.Add($inputArchive)
         $app = if ($mode -eq 'large') { Start-WithLargeText $start }
             else { [Diagnostics.Process]::Start($start) }
         $window = [IntPtr]::Zero
         try {
             $window = Wait-For 'archive list in the foreground' {
-                $w = [ArcForgeDesktop]::Find($app.Id, 'Command catalog.zip', $false)
-                if ($w -ne [IntPtr]::Zero -and (Find-Row $w 'Guide.txt')) {
+                $w = [ArcForgeDesktop]::Find($app.Id, [IO.Path]::GetFileName($inputArchive), $false)
+                $row = if ($mode -eq 'views') { 'Illustrations' } else { 'Guide.txt' }
+                if ($w -ne [IntPtr]::Zero -and (Find-Row $w $row)) {
                     if ($w -eq [ArcForgeDesktop]::GetForegroundWindow()) { $w }
                     else { [void][ArcForgeDesktop]::SetForegroundWindow($w) }
                 }
             } 30
             [ArcForgeDesktop]::MoveIntoView($window)
             [ArcForgeDesktop]::MovePointer(4, 4)
+            if ($mode -eq 'views') { Test-ViewAndHelpRoutes; continue }
             if ($mode -eq 'results') { Test-SettingsPages }
             if ($mode -in 'large', 'results') {
                 Measure-TextLayout
