@@ -8537,6 +8537,177 @@ fn compact_application_file_menu_reaches_the_last_command_with_mouse_and_keyboar
     assert!(!egui::Popup::is_any_open(&context));
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_missing_recent_waits_for_the_staged_filter() {
+    let source = Fixture::new(b"first.txt");
+    let context = egui::Context::default();
+    let (mut workspace, _) =
+        workspace_with_native_alerts(&source, &context, NativeAlertAnswer::Cancel);
+    let path = source.directory.join("absent.zip");
+    workspace.recent_archives.push(path.clone());
+    workspace.dispatch_command(WorkspaceCommand::ToggleStagedChanges, &context);
+    assert!(workspace.show_changes && !workspace.applied_show_changes);
+    workspace.open_recent_archive(path, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.native_alert_pending());
+    workspace.service_missing_recent(&NoNativeParent, &context);
+    assert!(workspace.applied_show_changes && workspace.show_changes);
+    assert_eq!(workspace.rows.len(), 1);
+    assert_eq!(workspace.rows[0].entry, Some(0));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_missing_recent_waits_for_the_preview() {
+    let source = Fixture::new(b"first.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&source, &context);
+    let path = source.directory.join("absent.zip");
+    workspace.recent_archives.push(path.clone());
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    assert!(workspace.current.is_some());
+    workspace.open_recent_archive(path, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.native_alert_pending());
+    workspace.answer_missing_recent(NativeAlertAnswer::Cancel, &context);
+    assert!(workspace.preview.is_some());
+    assert_eq!(workspace.selected, Some(0));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_missing_recent_in_another_window_goes_to_its_owner_first() {
+    let source = Fixture::new(b"first.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&source, &context);
+    let path = source.directory.join("absent.zip");
+    workspace.set_managed_windows();
+    workspace.recent_archives.push(path.clone());
+    workspace.open_recent_archive(path.clone(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.take_window_open_request().as_ref(), Some(&path));
+    assert!(workspace.finish_window_open_request(&path));
+    assert!(!workspace.native_alert_pending());
+    assert_eq!(entry_name(&workspace, 0), "first.txt");
+    workspace.open_recent_archive(path.clone(), &context);
+    assert_eq!(workspace.take_window_open_request().as_ref(), Some(&path));
+    workspace.open_window_request(path.clone(), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.native_alert_pending());
+    workspace.answer_missing_recent(NativeAlertAnswer::Cancel, &context);
+    workspace.open_recent_archive(path.clone(), &context);
+    assert_eq!(workspace.take_window_open_request().as_ref(), Some(&path));
+    assert!(workspace.next_generation());
+    workspace.open_window_request(path, &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.native_alert_pending());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_missing_recent_does_not_replace_the_current_document_or_ask_to_discard_edits() {
+    let source = Fixture::new(b"first.txt");
+    let other = Fixture::new(b"second.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&source, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let bytes = workspace.preview.as_ref().unwrap().preview.bytes.clone();
+    let old = other.directory.join(source.path.file_name().unwrap());
+    assert_ne!(source.path, old);
+    fs::remove_file(&other.path).unwrap();
+    workspace.recent_archives.push(old.clone());
+    let recents = workspace.recent_archives.clone();
+    let original = workspace.document.clone().unwrap();
+    workspace.open_recent_archive(old, &context);
+    finish_job(&mut workspace);
+    assert!(
+        workspace
+            .document
+            .as_ref()
+            .is_some_and(|d| Arc::ptr_eq(d, &original))
+    );
+    assert_eq!(workspace.selected, Some(0));
+    assert!(Arc::ptr_eq(
+        &bytes,
+        &workspace.preview.as_ref().unwrap().preview.bytes
+    ));
+    assert_eq!(workspace.recent_archives, recents);
+    assert!(workspace.native_alert_pending());
+    assert!(workspace.transition.is_none());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_missing_recent_answers_are_scoped_to_the_chosen_path_and_keep_edits() {
+    let source = Fixture::new(b"first.txt");
+    let other = Fixture::new(b"second.txt");
+    fs::remove_file(&other.path).unwrap();
+    let context = egui::Context::default();
+    for answer in [
+        NativeAlertAnswer::Action(0),
+        NativeAlertAnswer::Action(1),
+        NativeAlertAnswer::Cancel,
+    ] {
+        let (mut workspace, alerts) =
+            workspace_with_native_alerts(&source, &context, answer.clone());
+        workspace.recent_archives.push(other.path.clone());
+        let mut expected = workspace.recent_archives.clone();
+        let generation = workspace.generation;
+        workspace.open_recent_archive(other.path.clone(), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.transition.is_none());
+        assert!(workspace.hold_window_close());
+        workspace.service_missing_recent(&NoNativeParent, &context);
+        let asked = alerts.lock().unwrap();
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].actions[0].label, "Locate…");
+        assert_eq!(asked[0].actions[1].label, "Remove from Recents");
+        assert!(asked[0].detail.contains(&native_path::display(&other.path)));
+        if matches!(answer, NativeAlertAnswer::Action(0)) {
+            let purpose = workspace.native_picker_request.take().unwrap();
+            assert!(matches!(purpose, NativePickerPurpose::OpenArchive));
+            let (mut picker, send) = controlled_picker(generation, &context);
+            picker.purpose = purpose;
+            workspace.native_picker = Some(picker);
+            send.send(None).unwrap();
+            workspace.poll_native_picker(&context);
+        } else {
+            assert!(workspace.native_picker_request.is_none());
+        }
+        if matches!(answer, NativeAlertAnswer::Action(1)) {
+            expected.retain(|path| path != &other.path);
+        }
+        assert_eq!(workspace.recent_archives, expected);
+        assert_eq!(workspace.generation, generation);
+        assert_eq!(entry_name(&workspace, 0), "memo.txt");
+        assert!(workspace.has_staged_edits());
+        assert!(workspace.transition.is_none());
+        assert!(!workspace.native_alert_pending());
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_missing_recent_replaced_before_the_check_finishes_is_not_offered() {
+    let source = Fixture::new(b"first.txt");
+    let other = Fixture::new(b"second.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&source, &context);
+    workspace.recent_archives.push(other.path.clone());
+    workspace.open_recent_archive(other.path.clone(), &context);
+    workspace.change_recent_archives(RecentArchiveChange::Removed(other.path.clone()), &context);
+    finish_job(&mut workspace);
+    assert_eq!(entry_name(&workspace, 0), "first.txt");
+    assert!(!workspace.native_alert_pending());
+    workspace.recent_archives.push(other.path.clone());
+    workspace.open_recent_archive(other.path.clone(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(entry_name(&workspace, 0), "second.txt");
+    assert!(!workspace.native_alert_pending());
+}
+
 #[test]
 fn recent_archives_from_two_windows_are_present_on_the_next_launch() {
     let first = Fixture::new(b"first.txt");

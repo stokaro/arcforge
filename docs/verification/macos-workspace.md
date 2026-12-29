@@ -132,6 +132,17 @@ For the separate sandboxed Finder route, also set `app_store=true`.
 The [direct replay](../../scripts/check_macos_full_integration.sh) checks
 the native windows, motion preference and keyboard in both appearances.
 
+- A01, A14, A20, M13 and N02–N03 use `--workspace-documents`. Open a
+  second, compact window and verify both native actions. Open a different
+  Field notes.zip there. Switch by the Window menu and by Open Recent.
+  Check each selection, keyboard focus and the checkmark, then close
+  the second window. Hide the toolbar and find with Command-F. Move
+  the second file, cancel Locate, cancel the question, then remove
+  that path. Verify the single remaining path in the saved preferences
+  and both original files. The [workspace tests](../../crates/ui-egui/src/tests.rs)
+  also exercise an unfinished preview, a filter, a superseded request
+  and a canceled picker. The [name editor test](../../crates/ui-egui/src/tests/inline_rename.rs)
+  checks the typed name before and after cancellation.
 - C10–C11 compare the document frame before and after Space, after
   leaving full screen with the first Escape and again after closing the
   preview. A [native window test](../../crates/platform-macos/tests/form_window/quick_look.rs)

@@ -17,6 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-documents OUTPUT_DIR
 // Run it only on a disposable hosted runner: it drives the real desktop.
 
 import AppKit
@@ -1327,6 +1328,10 @@ func pressFormButton(_ title: String, on form: AXUIElement) throws {
                   formText(review).contains("Review Extraction Paths") else { return nil as Bool? }
             return true
         }
+    } else if title == "Locate…" && (response == .cannotComplete || response == .invalidUIElement) {
+        _ = try awaitState("Locate did not replace the alert with Open (\(response.rawValue))") {
+            sheet(withButton: [title]) == nil && sheet(withButton: ["Open"]) != nil ? true : nil
+        }
     } else {
         try require(response == .success, "Could not press \(title) (\(response.rawValue))")
     }
@@ -1455,6 +1460,193 @@ func checkWorkspaceExtraction(cancel: Bool) throws {
     try require(try Data(contentsOf: source) == original, "The original archive changed")
     report["untouched"] = true
     report["canceled"] = cancel
+}
+
+// A01, A14, A20, M13 and N02–N03. Use two different ZIPs with
+// identical names. Neither window can be identified by its name alone.
+func checkWorkspaceDocuments() throws {
+    let source = try startFieldNotes(range: false)
+    let name = source.lastPathComponent
+    let selected = "Alpine lake.png"
+    let originalBytes = try Data(contentsOf: source)
+    let other = fixtures.appendingPathComponent("Annex").appendingPathComponent(name)
+    let moved = fixtures.appendingPathComponent("Later.zip")
+    try FileManager.default.createDirectory(at: other.deletingLastPathComponent(), withIntermediateDirectories: false)
+    let otherBytes = try Data(contentsOf: fixtures.appendingPathComponent("Delivery.zip"))
+    try otherBytes.write(to: other, options: .withoutOverwriting)
+    guard let first = archiveWindow() else { throw Failure("Field notes has no window") }
+
+    func active(_ window: AXUIElement) -> Bool {
+        guard let focused = element(appElement, "AXFocusedWindow"), CFEqual(window, focused), foreground() else {
+            return false
+        }
+        knownArchiveWindow = window
+        return true
+    }
+    func documents() -> [AXUIElement] {
+        children(appElement, "AXWindows").filter { text($0, "AXTitle")?.hasPrefix(name) == true }
+    }
+    func operation(_ menu: String) throws {
+        guard let heading = menuBarItem(menu) else { throw Failure("No \(menu) menu") }
+        keyLog.append("AXPress (\(menu))")
+        _ = AXUIElementPerformAction(heading, "AXPress" as CFString)
+        _ = try awaitState("The \(menu) menu is not active") {
+            highlighted(menuBarItems()) == menu ? true : nil
+        }
+    }
+    func recents() throws -> [AXUIElement] {
+        try operation("File")
+        func items() -> [AXUIElement] { menuItems(of: menuBarItem("File")) }
+        _ = try moveHighlight(to: "Open Recent", key: Key.down, name: "Down") { items() }
+        try key(Key.right, name: "Right (Open Recent)")
+        return try awaitState("Open Recent did not open") {
+            let recent = items().first { text($0, "AXTitle") == "Open Recent" }
+            let choices = menuItems(of: recent)
+            return highlighted(choices) == nil ? nil : choices
+        }
+    }
+    func chooseOther() throws {
+        let options = try recents()
+        let names = options.compactMap { text($0, "AXTitle") }.filter { $0.hasSuffix(name) }
+        guard names.count == 2, names.contains(where: { $0.hasSuffix("/Archive fixtures/" + name) }),
+              let title = names.first(where: { $0.hasSuffix("/Annex/" + name) }) else {
+            throw Failure("Open Recent must distinguish both parent paths")
+        }
+        _ = try moveHighlight(to: title, key: Key.down, name: "Down") { options }
+        if !frames.contains("A20") { capture("A20", frame: display) }
+        try key(Key.returnKey, name: "Return (Annex)")
+    }
+
+    var second: AXUIElement?
+    try step("A01 reach both native buttons in a compact new window") {
+        try key(45, [.maskCommand, .maskAlternate], name: "Option-Command-N")
+        let empty = try awaitState("New Window did not activate an empty document") {
+            guard let front = element(appElement, "AXFocusedWindow"), !CFEqual(front, first),
+                  active(front), buttons(front).contains("Open Archive…") else { return nil as AXUIElement? }
+            return front
+        }
+        second = empty
+        var size = CGSize(width: 900, height: 440)
+        var origin = CGPoint(x: floor(display.midX - size.width / 2), y: floor(display.midY - size.height / 2))
+        guard let dimensions = AXValueCreate(.cgSize, &size), let position = AXValueCreate(.cgPoint, &origin),
+              AXUIElementSetAttributeValue(empty, "AXSize" as CFString, dimensions) == .success,
+              AXUIElementSetAttributeValue(empty, "AXPosition" as CFString, position) == .success else {
+            throw Failure("Could not place the empty window")
+        }
+        let frame = try awaitState("Both native actions must fit in the compact document") {
+            guard let frame = bounds(empty), frame.size == size, display.contains(frame) else { return nil as CGRect? }
+            let actions = descendants(empty).filter {
+                text($0, "AXRole") == "AXButton" && ["1", "true"].contains(text($0, "AXEnabled") ?? "")
+                    && ["ArcForge.StartupOpenArchive", "ArcForge.StartupNewArchive"].contains(text($0, "AXIdentifier") ?? "")
+            }
+            guard Set(actions.compactMap(label)) == ["Open Archive…", "New Archive…"] else { return nil }
+            let rects = actions.compactMap(bounds)
+            guard rects.count == 2, rects.allSatisfy({ frame.contains($0) && $0.height >= 20 }),
+                  !rects[0].intersects(rects[1]) else { return nil }
+            return frame
+        }
+        capture("A01", frame: frame)
+        return ["window_points": [frame.width, frame.height], "native_actions": 2]
+    }
+    guard let second else { throw Failure("The second document disappeared") }
+    let previous = "\(name) — Archive fixtures", current = "\(name) — Annex"
+    try step("M13 open the namesake through the owned system panel") {
+        try key(Key.o, .maskCommand, name: "Command-O")
+        _ = try awaitState("The empty window did not own Open") { sheet(withButton: ["Open"]) }
+        pause(0.5)
+        _ = try goTo(other.path, name: "Annex archive", then: "go to the file")
+        try key(Key.returnKey, name: "Return (Open)")
+        _ = try awaitState("The two windows did not identify their sources") {
+            active(second) && sheets().isEmpty && documents().count == 2 && shown(name)
+                && text(first, "AXTitle") == previous && text(second, "AXTitle") == current ? true : nil
+        }
+        if !isSelected(name) { try key(Key.down, name: "Down (select the nested ZIP)") }
+        _ = try awaitState("The second list did not select its own entry") { isSelected(name) ? true : nil }
+        capture("M13", frame: display)
+        return ["documents": documents().count]
+    }
+    try step("N02 switch owners, then open an already represented recent") {
+        try operation("Window")
+        func items() -> [AXUIElement] { menuItems(of: menuBarItem("Window")) }
+        let marksByName = marks(items())
+        try require(marksByName[previous] == "" && !(marksByName[current] ?? "").isEmpty,
+                    "The Window menu did not mark just the foreground ZIP")
+        _ = try moveHighlight(to: previous, key: Key.down, name: "Down") { items() }
+        capture("N02", frame: display)
+        try key(Key.returnKey, name: "Return (Archive fixtures)")
+        _ = try awaitState("The first document lost its selection or keyboard focus") {
+            active(first) && isSelected(selected) && focusPlace() == "archive list" ? true : nil
+        }
+        try chooseOther()
+        _ = try awaitState("Open Recent did not activate the existing owner") {
+            active(second) && documents().count == 2 && isSelected(name) && focusPlace() == "archive list" ? true : nil
+        }
+        try key(Key.w, .maskCommand, name: "Command-W")
+        _ = try awaitState("Closing the namesake affected the first archive") {
+            active(first) && documents().count == 1 && windowTitle() == name && isSelected(selected) ? true : nil
+        }
+        return ["reused_owner": true, "remaining_documents": documents().count]
+    }
+    try step("N03 find from a hidden toolbar") {
+        try key(17, [.maskCommand, .maskAlternate], name: "Option-Command-T")
+        try operation("View")
+        _ = try awaitState("Hide Toolbar did not change the View menu") {
+            menuItems(of: menuBarItem("View")).contains { text($0, "AXTitle") == "Show Toolbar" }
+                && windowTitle() == name && isSelected(selected) ? true : nil
+        }
+        try closeMenus()
+        capture("N03")
+        try key(Key.f, .maskCommand, name: "Command-F")
+        _ = try awaitState("Find did not restore the toolbar search field") {
+            focusPlace() == "toolbar search" ? true : nil
+        }
+        try key(Key.escape, name: "Escape (return to the archive)")
+        _ = try awaitState("Find changed the active document or selection") {
+            active(first) && isSelected(selected) && focusPlace() == "archive list" ? true : nil
+        }
+        return ["search_restored": true]
+    }
+    try FileManager.default.moveItem(at: other, to: moved)
+    try step("A14 cancel the locator, cancel the question, then remove only Annex") {
+        for action in ["Locate…", "Cancel", "Remove from Recents"] {
+            try chooseOther()
+            let alert = try awaitState("The missing recent did not present a choice") {
+                sheet(withButton: ["Locate…"])
+            }
+            try require(buttons(alert).contains("Remove from Recents") && buttons(alert).contains("Cancel")
+                        && formText(alert).contains { $0.contains("/Annex/" + name) },
+                        "The missing file alert did not identify Annex")
+            if action == "Locate…" { capture("A14") }
+            try pressFormButton(action, on: alert)
+            if action == "Locate…" {
+                _ = try awaitState("Locate did not open the system panel") { sheet(withButton: ["Open"]) }
+                try key(Key.escape, name: "Escape (cancel Locate)")
+            }
+            _ = try awaitState("The missing recent disturbed the current archive") {
+                active(first) && sheets().isEmpty && isSelected(selected) && documents().count == 1 ? true : nil
+            }
+        }
+        let choices = try recents().compactMap { text($0, "AXTitle") }.filter { $0.hasSuffix(name) }
+        try require(choices == [name], "Open Recent did not retain only the original file")
+        try closeMenus()
+        // Either file would display the same basename as the only recent.
+        // Check the path bytes the next process will actually read.
+        let expected = [source.path, source.resolvingSymlinksInPath().path].map {
+            $0.utf8.map { String(format: "%02x", $0) }.joined()
+        }
+        _ = try awaitState("The persisted recent was not the original ZIP") {
+            guard let data = try? Data(contentsOf: preferences.appendingPathComponent("settings.json")),
+                  let settings = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  let recent = settings["recent_archives"] as? [[String: String]], recent.count == 1,
+                  recent[0]["encoding"] == "unix-bytes-hex", let path = recent[0]["value"],
+                  expected.contains(path.lowercased()) else { return nil as Bool? }
+            return true
+        }
+        try require(try Data(contentsOf: source) == originalBytes && Data(contentsOf: moved) == otherBytes,
+                    "A file changed during window navigation")
+        report["verified_owners"] = true
+        return ["remaining_recents": choices.count, "unchanged": true]
+    }
 }
 
 // G03–G07, G15 and H01. Use two revisions of the same disposable file.
@@ -2062,9 +2254,12 @@ func checkWorkspace(_ appearance: String) throws {
     report["untouched"] = true
 }
 
-if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-save", "--workspace-batch"].contains(auditTool) {
+if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel",
+    "--workspace-save", "--workspace-batch", "--workspace-documents"].contains(auditTool) {
     do {
-        if auditTool == "--workspace-batch" {
+        if auditTool == "--workspace-documents" {
+            try checkWorkspaceDocuments()
+        } else if auditTool == "--workspace-batch" {
             try checkWorkspaceBatch()
         } else if auditTool == "--workspace-save" {
             try checkWorkspaceSave()

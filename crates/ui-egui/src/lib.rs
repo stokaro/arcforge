@@ -62,6 +62,8 @@ mod listing;
 mod marquee;
 mod memory_prompt;
 mod message_export;
+#[cfg(target_os = "macos")]
+mod missing_recent;
 mod moving;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub use moving::outbound::{AppCopies, ArchiveDragWork, PlannedAppCopies};
@@ -306,6 +308,8 @@ pub enum WorkspaceCommand {
     /// What Pro and Ultimate have, in the window of the store (#1162).
     ShowLevels,
     OpenArchive,
+    #[cfg(target_os = "macos")]
+    OpenRecentArchive(PathBuf),
     OpenByPath,
     /// File > Open As: ask which other interpretation of the open file to
     /// open (#53).
@@ -1212,6 +1216,12 @@ pub struct ArchiveWorkspace {
     drop_choice: Option<disk_drop::DropChoice>,
     /// How to open a file that is an archive of another program (#1057).
     open_choice: Option<open_choice::OpenChoice>,
+    #[cfg(target_os = "macos")]
+    missing_recent: Option<missing_recent::MissingRecent>,
+    #[cfg(target_os = "macos")]
+    recent_route: Option<u64>,
+    #[cfg(target_os = "macos")]
+    recent_after_job: Option<(Ticket, PathBuf)>,
     document_choice: Option<system_open::DocumentChoice>,
     /// The platform shell could not attach (#664).
     native_shell_failure: Option<shell_failure::ShellFailure>,
@@ -1773,6 +1783,12 @@ impl ArchiveWorkspace {
             native_alerts: None,
             drop_choice: None,
             open_choice: None,
+            #[cfg(target_os = "macos")]
+            missing_recent: None,
+            #[cfg(target_os = "macos")]
+            recent_route: None,
+            #[cfg(target_os = "macos")]
+            recent_after_job: None,
             document_choice: None,
             native_shell_failure: None,
             memory_prompt: None,
@@ -3025,11 +3041,32 @@ impl ArchiveWorkspace {
 
     /// Finish the exact request before opening its archive or focusing another owner.
     pub fn finish_window_open_request(&mut self, path: &Path) -> bool {
-        self.window_open_request
-            .take_if(
-                |request| matches!(request, WindowOpenRequest::Routing(source) if source == path),
-            )
-            .is_some()
+        if !self.is_routing_window_open(path) {
+            return false;
+        }
+        self.window_open_request = None;
+        #[cfg(target_os = "macos")]
+        {
+            self.recent_route = None;
+        }
+        true
+    }
+
+    /// No other window owns this source. Only now can a recent path be missing.
+    pub fn open_window_request(&mut self, path: PathBuf, context: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        let recent = self.recent_route;
+        if !self.finish_window_open_request(&path) {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(generation) = recent {
+            if self.generation == generation {
+                self.check_recent(path, context);
+            }
+            return;
+        }
+        self.open_routed_archive(path, context);
     }
 
     pub fn is_routing_window_open(&self, path: &Path) -> bool {
@@ -3124,6 +3161,19 @@ impl ArchiveWorkspace {
                 self.open_settings(Some(SettingsPage::Presets));
             }
             WorkspaceCommand::OpenArchive => self.request_open_archive(),
+            #[cfg(target_os = "macos")]
+            WorkspaceCommand::OpenRecentArchive(path)
+                if self.can_open_archive()
+                    && self.recent_archives.contains(&path)
+                    && self.inline_rename.is_none() =>
+            {
+                if self.managed_windows {
+                    self.open(path, context);
+                    self.recent_route = Some(self.generation);
+                } else {
+                    self.check_recent(path, context);
+                }
+            }
             WorkspaceCommand::OpenByPath if self.can_open_by_path() => {
                 self.context_menu = None;
                 self.drawn_menu = None;
@@ -3562,6 +3612,8 @@ impl ArchiveWorkspace {
         self.service_shell_failure(parent, context);
         self.service_drop_choice(parent, context);
         self.service_open_choice(parent, context);
+        #[cfg(target_os = "macos")]
+        self.service_missing_recent(parent, context);
         self.service_drop_test_report(parent, context);
         #[cfg(target_os = "macos")]
         self.service_finder_drop_conflict(parent, context);
@@ -4742,11 +4794,23 @@ impl ArchiveWorkspace {
     }
 
     fn apply(&mut self, reply: Reply) {
+        #[cfg(target_os = "macos")]
+        let recent = self
+            .recent_after_job
+            .take_if(|(ticket, _)| *ticket == reply.ticket);
         let finished = self.activity.job_finished(&reply);
         if self.apply_result(reply)
             && let Some(finished) = finished
         {
             self.record_activity(finished);
+        }
+        #[cfg(target_os = "macos")]
+        if let Some((ticket, path)) = recent
+            && ticket.generation == self.generation
+            && ticket.request == self.request
+            && let Some(context) = self.repaint.clone()
+        {
+            self.check_recent(path, &context);
         }
     }
 
@@ -4866,6 +4930,8 @@ impl ArchiveWorkspace {
             Ok(Completed::Filenames(completed)) => self.apply_filename_completion(completed),
             Ok(Completed::CleanupPlanned(plan)) => self.cleanup_ready(plan),
             Ok(Completed::DroppedArchive(path)) => self.ask_disk_drop(path),
+            #[cfg(target_os = "macos")]
+            Ok(Completed::CheckedRecent { path, missing }) => self.recent_checked(path, missing),
             Ok(Completed::InputsPlanned {
                 plan,
                 summary,
@@ -5500,6 +5566,10 @@ impl ArchiveWorkspace {
 
     fn open(&mut self, path: PathBuf, context: &egui::Context) {
         if self.managed_windows {
+            #[cfg(target_os = "macos")]
+            {
+                self.recent_route = None;
+            }
             self.window_open_request = Some(WindowOpenRequest::Queued(path));
             context.request_repaint();
         } else {
@@ -5739,6 +5809,10 @@ impl ArchiveWorkspace {
     }
 
     fn cancel_worker(&mut self) {
+        #[cfg(target_os = "macos")]
+        {
+            self.recent_after_job = None;
+        }
         self.opening_rows = None;
         if self.file_job_active() {
             self.cancel();
@@ -7483,7 +7557,7 @@ impl ArchiveWorkspace {
             return true;
         }
         #[cfg(target_os = "macos")]
-        if self.finder_drop_alert_open() {
+        if self.finder_drop_alert_open() || self.missing_recent.is_some() {
             return true;
         }
         #[cfg(feature = "native-capture")]
@@ -9333,6 +9407,9 @@ impl ArchiveWorkspace {
     /// Run a recent documents menu action from the native shell.
     pub fn open_recent_archive(&mut self, path: PathBuf, context: &egui::Context) {
         if self.can_open_archive() && self.recent_archives.contains(&path) {
+            #[cfg(target_os = "macos")]
+            self.dispatch_command(WorkspaceCommand::OpenRecentArchive(path), context);
+            #[cfg(not(target_os = "macos"))]
             self.open_files_archive(path, context);
         }
     }

@@ -287,6 +287,13 @@ transition preserves the previous Forward destination. A search, a hidden
 selection or a new document discards the retry. Explicit preview requests
 are never replayed automatically.
 
+On macOS, Open Recent stages an inline rename before routing to an
+existing window. If no window owns the path, the document worker checks
+it under the usual access grants before a document transition. A check
+queued behind a list or preview belongs to that ticket. The routing
+request and the missing-file sheet both belong to the document
+generation. Removing the recent record invalidates a late reply.
+
 The document's AppKit observer listens for full-screen transitions only
 on its registered preview. It records the document frame and display
 on entry and consumes them on exit. A user move or resize cancels that

@@ -557,6 +557,13 @@ unsuccessful open leaves the current document's name in place.
 
 **File > Open Recent** keeps the last 12 successfully opened archive paths across launches. When two archives have the same filename, the menu shows their paths. Use **Remove from Recents** to forget a single archive or **Clear Recent Archives** to forget the whole list. Archives with encrypted names and archives opened from a managed temporary copy, including through a link, stay out of the list.
 
+On macOS, choosing a recent archive first brings forward any window that
+already owns it. If the file is missing, **Locate…** opens the system
+file panel. Canceling either the question or that panel keeps the current
+archive, its edits and both recent paths when two names match. **Remove
+from Recents** forgets just the selected path. An access refusal still
+uses the ordinary permission request.
+
 The sandboxed macOS editions can keep a security-scoped bookmark for each
 recent archive. The bookmark gives read-only access to that file. If Save
 needs write permission, the system file panel asks for the open archive.

@@ -167,6 +167,21 @@ check_extraction() (
   python3 -B scripts/macos_workspace.py "$3" "$run/Archive fixtures"
 )
 
+check_documents() (
+  set -e
+  local run="$output/workspace-documents"
+  isolate_recovery
+  mkdir "$run"
+  python3 -B scripts/macos_workspace.py prepare "$run/Archive fixtures"
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-documents "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == []
+    and .verified_owners and .steps[-1].detail.remaining_recents == 1
+    and .steps[-1].detail.unchanged
+    and (["A01", "M13", "N02", "N03", "A20", "A14"] - .frames == [])
+  ' "$run/replay.json"
+)
+
 check_save() (
   set -e
   local run="$output/workspace-save"
@@ -232,5 +247,7 @@ check_save
 check_result "$?" "Save As after revalidating the staged rename"
 check_batch
 check_result "$?" "New Archive batch and Finder selection"
+check_documents
+check_result "$?" "Matching archive names and a moved recent"
 set -e
 exit "$failed"

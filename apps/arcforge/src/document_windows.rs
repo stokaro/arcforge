@@ -855,9 +855,7 @@ impl DocumentDesktop {
             return;
         }
         if target == ViewportId::ROOT && !self.root_hidden {
-            if self.root.workspace.finish_window_open_request(&path) {
-                self.root.workspace.open_routed_archive(path, context);
-            }
+            self.root.workspace.open_window_request(path, context);
         } else if let Some(child) = self.children.get_mut(&target)
             && child.window.workspace.is_routing_window_open(&path)
         {
@@ -1273,10 +1271,8 @@ impl eframe::App for DocumentDesktop {
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             self.wayland_targets
                 .associate(frame, context, &child.window.wayland_drops);
-            if let Some(path) = child.pending_open.take()
-                && child.window.workspace.finish_window_open_request(&path)
-            {
-                child.window.workspace.open_routed_archive(path, context);
+            if let Some(path) = child.pending_open.take() {
+                child.window.workspace.open_window_request(path, context);
             }
             #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             for (path, action) in std::mem::take(&mut child.pending_file_actions) {

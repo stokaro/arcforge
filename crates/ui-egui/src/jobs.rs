@@ -1262,6 +1262,8 @@ pub(super) enum SaveDestination {
 }
 
 pub(super) enum Task {
+    #[cfg(target_os = "macos")]
+    CheckRecent(PathBuf),
     ReviewConversion(super::conversion::Request),
     ConvertArchive(super::conversion::Request),
     PlanCleanup {
@@ -1568,6 +1570,8 @@ impl Task {
                 paths.extend(after.iter().flat_map(FollowUp::paths));
             }
             Self::ExportListing { destination, .. } => paths.push(destination),
+            #[cfg(target_os = "macos")]
+            Self::CheckRecent(path) => paths.push(path),
             Self::ExportMessages { target, .. } => paths.push(target.path()),
             Self::Open { path, sidecars, .. } => {
                 paths.push(path);
@@ -1673,6 +1677,11 @@ pub(super) enum Completed {
     Unlocked,
     Filenames(super::filename_review::FilenameCompleted),
     DroppedArchive(PathBuf),
+    #[cfg(target_os = "macos")]
+    CheckedRecent {
+        path: PathBuf,
+        missing: bool,
+    },
     InputsPlanned {
         plan: InputPlan,
         summary: PlanSummary,
@@ -2262,6 +2271,8 @@ pub(super) fn complete(
 ) -> Result<Completed, ArchiveError> {
     let _recent = match &request.task {
         Task::Open { path, .. } => access.hold_recent_archive(path),
+        #[cfg(target_os = "macos")]
+        Task::CheckRecent(path) => access.hold_recent_archive(path),
         _ => None,
     };
     let _held = if access.is_sandboxed() {
@@ -2691,6 +2702,17 @@ pub(super) fn execute(
     super::edition::check(request.edition, &request.task)?;
     let write_limits = request.zip_write_profile.limits();
     let result = match &request.task {
+        #[cfg(target_os = "macos")]
+        Task::CheckRecent(path) => {
+            // Only a missing path is a moved-file question. A refused
+            // grant must still go through the ordinary access request.
+            let missing = matches!(path.try_exists(), Ok(false));
+            check_cancel(&request.cancel)?;
+            return Ok(Completed::CheckedRecent {
+                path: path.clone(),
+                missing,
+            });
+        }
         Task::ReviewConversion(conversion) => {
             return super::conversion::review(conversion, &write_limits, &request.cancel)
                 .map(|report| Completed::Conversion(Box::new(report)));

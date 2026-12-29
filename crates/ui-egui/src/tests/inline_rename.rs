@@ -540,6 +540,24 @@ fn opening_edit_with_the_pointer_keeps_rename_and_undoes_only_its_text() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn macos_missing_recent_stages_the_unfinished_name_before_asking() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let (mut workspace, _) = editing(&fixture, &context, "manual.txt");
+    let path = fixture.directory.join("absent.zip");
+    workspace.recent_archives.push(path.clone());
+    workspace.open_recent_archive(path, &context);
+    finish_job(&mut workspace);
+    native_workspace_frame(&context, &mut workspace, SIZE, 3, vec![]);
+    finish_job(&mut workspace);
+    assert!(workspace.native_alert_pending());
+    workspace.answer_missing_recent(NativeAlertAnswer::Cancel, &context);
+    assert_eq!(entry_name(&workspace, 0), "manual.txt");
+    assert!(workspace.has_staged_edits());
+}
+
+#[test]
 fn a_command_from_the_toolbar_or_menu_runs_after_the_typed_name_is_staged() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();

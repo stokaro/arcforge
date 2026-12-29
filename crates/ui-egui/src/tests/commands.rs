@@ -103,6 +103,8 @@ commands! {
     C::ExtractWith(_) => C::ExtractWith(PresetChoice::Nothing), ONE_PER_PRESET, PRO;
     C::OpenPresetSettings => C::OpenPresetSettings, IN_A_MENU, PRO;
     C::OpenArchive => C::OpenArchive, IN_A_MENU, EVERY;
+    #[cfg(target_os = "macos")]
+    C::OpenRecentArchive(_) => C::OpenRecentArchive("/example/notes.zip".into()), Some("one per recent archive"), EVERY;
     C::OpenByPath => C::OpenByPath, IN_A_MENU, EVERY;
     C::OpenAs => C::OpenAs, IN_A_MENU, EVERY;
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]

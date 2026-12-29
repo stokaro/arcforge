@@ -474,6 +474,9 @@ fn a_revoked_recent_file_needs_fresh_consent_for_that_file_only() {
             return; // Root can read the fixture regardless of its mode.
         }
         answer(consent);
+        #[cfg(target_os = "macos")]
+        workspace.open_recent_archive(file.clone(), &context);
+        #[cfg(not(target_os = "macos"))]
         workspace.open(file.clone(), &context);
         finish_job(&mut workspace);
         fs::set_permissions(file, permissions.clone()).unwrap();
