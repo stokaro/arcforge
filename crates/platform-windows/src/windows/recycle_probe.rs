@@ -24,7 +24,11 @@ impl IFileOperationProgressSink_Impl for Recycle_Impl {
             "recycle probe pre {flags:x} recyclable={}",
             flags & (TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32) != 0
         );
-        Err(E_ABORT.into())
+        if flags & (TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32) != 0 {
+            Ok(())
+        } else {
+            Err(E_ABORT.into())
+        }
     }
     fn PostDeleteItem(
         &self,
@@ -163,6 +167,8 @@ fn probe_recycle_flags() {
     let _com = ComApartment::enter().unwrap();
     let dir = std::env::var_os("ARCFORGE_RECYCLE_FIXTURE").unwrap();
     let dir = Path::new(&dir);
+    assert_eq!(dir.file_name().unwrap(), "Review");
+    assert_eq!(dir.components().count(), 3);
     for size in [123, 40 * 1024 * 1024] {
         let path = dir.join(format!("created-by-this-test-{size}.zip"));
         std::fs::File::create_new(&path)
@@ -174,6 +180,10 @@ fn probe_recycle_flags() {
             "recycle probe size={size} result={result:?} exists={}",
             path.exists()
         );
-        assert!(path.exists());
+        if size > 123 {
+            assert!(path.exists(), "Shell did not retain the oversized fixture");
+        } else {
+            assert!(!path.exists());
+        }
     }
 }
