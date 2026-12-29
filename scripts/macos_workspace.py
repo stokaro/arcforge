@@ -1,11 +1,14 @@
 """Reproduce the Mac workspace review and check results with Python's ZIP reader."""
 
 import argparse
+from email import policy
+from email.parser import BytesParser
 from functools import lru_cache
 import io
 import os
 from pathlib import Path
 import re
+import unicodedata
 import warnings
 from zipfile import ZIP_STORED, ZipFile
 import zlib
@@ -233,11 +236,82 @@ def check_batch(root):
             raise ValueError(f"The new ZIP has the wrong contents for {name}")
 
 
+MAIL_SUBJECTS = {
+    "Inbox/0001 Bcc.eml": "Bcc",
+    "Inbox/0002 Headers.eml": "Headers",
+    "Inbox/0003 Page 2.eml": "Page",
+    "Inbox/0004 Exchange.eml": "Exchange",
+    "Inbox/0005 Отчёт за год Отчёт за год Отчёт за год Отчёт.eml": ("Отчёт за год " * 12).strip(),
+    "Inbox/0006 Attached.eml": "Attached",
+    "Inbox/Secured/0001 Signed.eml": "Signed",
+    "Inbox/Secured/0002 Encrypted.eml": "Encrypted",
+    "Inbox/Secured/0003 With a version.eml": "With a version",
+    "Inbox/Secured/0004 Two files.eml": "Two files",
+}
+
+
+def damaged_mail():
+    # The second picture has its own block in this synthetic Outlook file.
+    # Keep the original checksum. This mirrors the UI message export test.
+    data = bytearray((FIXTURES / "outlook/export.pst").read_bytes())
+    marker = bytes.fromhex("5a4b3f9b98d18dcf")
+    if data.count(marker) != 1:
+        raise ValueError("The fixture no longer identifies a single image2.png block")
+    data[data.index(marker)] ^= 1
+    return data
+
+
+def prepare_mail(root):
+    (root / "Field mail.pst").write_bytes(damaged_mail())
+    inbox = root / "Mail/Inbox"
+    inbox.mkdir(parents=True)
+    (inbox / "0003 Page.eml").write_bytes(b"Keep me.\n")
+
+
+def check_mail(root):
+    store = root / "Field mail.pst"
+    if store.is_symlink() or store.read_bytes() != damaged_mail():
+        raise ValueError("Export changed the original Outlook file")
+    folder = root / "Mail"
+    expected = set(MAIL_SUBJECTS) | {"Inbox", "Inbox/Secured", "Inbox/0003 Page.eml"}
+    seen = set()
+    if folder.is_symlink():
+        raise ValueError("Mail was redirected")
+    for path in folder.rglob("*"):
+        name = unicodedata.normalize("NFC", path.relative_to(folder).as_posix())
+        if path.is_symlink() or name in seen:
+            raise ValueError(f"Unexpected link or duplicate at {name}")
+        if path.name == ".DS_Store" and path.is_file() and (
+            path.parent == folder or name.rsplit("/", 1)[0] in {"Inbox", "Inbox/Secured"}
+        ):
+            continue
+        seen.add(name)
+    if seen != expected:
+        raise ValueError(f"Wrong mail hierarchy or incomplete output: {seen ^ expected}")
+    if (folder / "Inbox/0003 Page.eml").read_bytes() != b"Keep me.\n":
+        raise ValueError("Export overwrote the occupied name")
+    for name, subject in MAIL_SUBJECTS.items():
+        msg = BytesParser(policy=policy.default).parsebytes((folder / name).read_bytes())
+        if msg.defects or msg.get_all("Subject") != [subject]:
+            raise ValueError(f"Unexpected message in {name}")
+        missing = [part for part in msg.walk() if part.get_filename() == "Not in this file.txt"]
+        if subject != "Page":
+            if missing:
+                raise ValueError(f"An omission belongs to a different message, not {name}")
+            continue
+        images = [part.get_filename() for part in msg.walk() if part.get_content_type() == "image/png"]
+        if images != ["image1.png", "image3.png"] or len(missing) != 1:
+            raise ValueError("The rebuilt Page message lost a good picture or its omission notice")
+        notice = missing[0].get_payload(decode=True) or b""
+        if b"image2.png" not in notice or b"wrong checksum" not in notice:
+            raise ValueError("The omission must identify image2.png and its checksum error")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("step", choices=(
         "prepare", "documents", "before", "canceled", "completed", "written", "saved", "batch",
-        "prepare-move", "moved", "nested",
+        "prepare-move", "moved", "nested", "prepare-mail", "mail",
     ))
     parser.add_argument("root", type=Path)
     args = parser.parse_args()
@@ -249,6 +323,10 @@ def main():
         check_save(args.root)
     elif args.step == "prepare-move":
         prepare_move(args.root)
+    elif args.step == "prepare-mail":
+        prepare_mail(args.root)
+    elif args.step == "mail":
+        check_mail(args.root)
     elif args.step == "moved":
         check_move(args.root, final=True)
     elif args.step == "nested":

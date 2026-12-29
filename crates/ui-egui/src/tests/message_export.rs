@@ -252,6 +252,72 @@ fn cancel_ends_the_export_and_says_how_much_is_there() {
     assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
 }
 
+/// A stopped export can already have published a message that lacks an
+/// attachment. Account for both outcomes and use the actual free name.
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_stopped_export_keeps_the_omission_with_the_published_message() {
+    use arcforge_core::archive::{ExtractionLimits, ExtractionStatus};
+    let (mut mail, source) = damaged();
+    let original = fs::read(&source).unwrap();
+    mail.select("Inbox");
+    let workspace = &mail.workspace;
+    let cancel = CancellationToken::new();
+    let messages = crate::message_export::prepare(
+        workspace.document.as_ref().unwrap(),
+        workspace.selected_entries.clone(),
+        workspace.selected_folders.clone(),
+        &cancel,
+    )
+    .unwrap();
+    let page = "Inbox/0003 Page.eml";
+    let kept = "Inbox/0003 Page 2.eml";
+    let index = messages.paths().position(|name| name == page).unwrap();
+    assert!(index + 1 < messages.count());
+    let out = mail.fixture.directory.join("Recovered");
+    fs::create_dir_all(out.join("Inbox")).unwrap();
+    fs::write(out.join(page), b"previous").unwrap();
+    let report = messages
+        .write_into(&out, &ExtractionLimits::default(), &cancel, &mut |now| {
+            if now.completed_entries == (index + 1) as u64 {
+                cancel.cancel();
+            }
+        })
+        .unwrap();
+    assert_eq!(report.status, ExtractionStatus::Cancelled);
+    assert_eq!(report.planned, 10);
+    assert_eq!(report.files.len(), index + 1);
+    assert_eq!(report.files[index].path, kept);
+    assert_eq!(fs::read(out.join(page)).unwrap(), b"previous");
+    for (number, file) in report.files.iter().enumerate() {
+        let bytes = fs::read(out.join(&file.path)).unwrap();
+        assert_eq!(bytes.len() as u64, file.bytes_written);
+        assert_eq!(!file.damaged.is_empty(), number == index);
+        if number == index {
+            assert!(String::from_utf8_lossy(&bytes).contains("Not in this file.txt"));
+        }
+    }
+    assert_eq!(fs::read(&source).unwrap(), original);
+    assert_eq!(fs::read_dir(out.join("Inbox")).unwrap().count(), index + 2);
+    let alert = workspace.incomplete_alert(&report);
+    assert!(
+        alert.detail.contains(&format!("{kept}: image2.png: ")),
+        "{}",
+        alert.detail
+    );
+    assert!(alert.question.contains("canceled"), "{}", alert.question);
+    assert!(
+        alert
+            .question
+            .contains(&format!("{} of 10 messages", index + 1))
+    );
+    let mut failed = report;
+    failed.status = ExtractionStatus::Failed;
+    let stopped = workspace.incomplete_alert(&failed);
+    assert!(stopped.question.contains("stopped"));
+    assert!(stopped.detail.contains("image2.png"));
+}
+
 /// Scene 165 of the native captures.
 #[cfg(feature = "native-capture")]
 #[test]

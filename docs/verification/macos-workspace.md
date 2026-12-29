@@ -358,6 +358,17 @@ the native windows, motion preference and keyboard in both appearances.
   the empty window and returns to the three images. The separate Python
   comparison checks the retained files. The [AppKit test](../../crates/platform-macos/tests/form_window/tables.rs)
   measures both notices between the search field and the list.
+- H15 and H27 use `--workspace-mail`. In a private copy of the
+  [synthetic Outlook file](../../tests/fixtures/outlook/export.pst)
+  damage the block of image2.png and reserve Inbox/0003 Page.eml.
+  Select Inbox and export to Mail. Verify the warning and Activity
+  both identify Inbox/0003 Page 2.eml and the missing attachment.
+  [Python](../../scripts/macos_workspace.py) reads all ten MIME messages,
+  checks the hierarchy, subjects and other two pictures, and requires
+  the omission notice only in Page. The source and occupied name must
+  remain byte-identical. The [Mac test](../../crates/ui-egui/src/tests/message_export.rs)
+  also stops the job just after Page. The [export tests](../../crates/core/src/archive/outlook/tests/export.rs)
+  stop during a write and check that only complete files remain.
 - H22 starts with a preview of the intact second Report.txt. In the
   [archive test](../../crates/ui-egui/src/tests/testing.rs), Select Damaged
   Entries must reveal the first Report.txt and retire the other preview.

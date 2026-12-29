@@ -1,5 +1,6 @@
 """Check the evidence inputs independently of the desktop being exercised."""
 
+from email.message import EmailMessage
 import io
 from pathlib import Path
 import tempfile
@@ -15,6 +16,40 @@ class WorkspaceTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name) / "run"
         workspace.prepare(self.root)
+
+    def test_mail_omission_belongs_to_the_rebuilt_page_only(self):
+        workspace.prepare_mail(self.root)
+        folder = self.root / "Mail"
+        taken = folder / "Inbox/0003 Page.eml"
+        original = taken.read_bytes()
+        with self.assertRaises(ValueError):
+            workspace.check_mail(self.root)
+        for name, subject in workspace.MAIL_SUBJECTS.items():
+            path = folder / name
+            path.parent.mkdir(exist_ok=True)
+            message = EmailMessage()
+            message["Subject"] = subject
+            message.set_content("Test")
+            if subject == "Page":
+                for number in [1, 3]:
+                    message.add_attachment(b"image", maintype="image", subtype="png", filename=f"image{number}.png")
+                message.add_attachment("image2.png: wrong checksum", filename="Not in this file.txt")
+            path.write_bytes(message.as_bytes())
+        workspace.check_mail(self.root)
+        taken.write_bytes(b"replaced")
+        with self.assertRaises(ValueError):
+            workspace.check_mail(self.root)
+        taken.write_bytes(original)
+        page = folder / "Inbox/0003 Page 2.eml"
+        data = page.read_bytes()
+        page.write_bytes(data.replace(b"image2.png", b"image1.png"))
+        with self.assertRaises(ValueError):
+            workspace.check_mail(self.root)
+        page.write_bytes(data)
+        other = folder / "Inbox/0001 Bcc.eml"
+        other.write_bytes(data.replace(b"Subject: Page", b"Subject: Bcc"))
+        with self.assertRaises(ValueError):
+            workspace.check_mail(self.root)
 
     def test_nested_save_preserves_the_child_copy_and_publishes_only_that_copy(self):
         destination = self.root / "Projects/Field notes.zip"

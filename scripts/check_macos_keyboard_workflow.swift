@@ -18,6 +18,7 @@
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-mail OUTPUT_DIR
 // Run it only on a disposable hosted runner: it drives the real desktop.
 
 import AppKit
@@ -343,7 +344,8 @@ func archiveWindow() -> AXUIElement? {
     knownArchiveWindow = windows.first { window in
         guard let toolbar = children(window).first(where: { text($0, "AXRole") == "AXToolbar" }) else { return false }
         // Extract can be in AppKit's overflow menu at the compact width.
-        if auditTool.hasPrefix("--workspace-") && text(window, "AXTitle") == "Field notes.zip" { return true }
+        if auditTool.hasPrefix("--workspace-") &&
+            ["Field notes.zip", "Field mail.pst"].contains(text(window, "AXTitle") ?? "") { return true }
         return descendants(toolbar).contains { label($0) == "Extract" }
     }
     return knownArchiveWindow
@@ -1991,6 +1993,75 @@ func replaceField(_ value: String) throws {
     }
 }
 
+// H15 and H27. A ten-message Inbox includes one unreadable attachment.
+// The report and MIME output must use the free name beside an older EML.
+func checkWorkspaceMail() throws {
+    let source = fixtures.appendingPathComponent("Field mail.pst")
+    let folder = fixtures.appendingPathComponent("Mail")
+    let taken = folder.appendingPathComponent("Inbox/0003 Page.eml")
+    let original = try Data(contentsOf: source)
+    let previous = try Data(contentsOf: taken)
+    let missing = "Inbox/0003 Page 2.eml: image2.png:"
+    try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz keyboard and AppKit accessibility actions"
+    report["appearance"] = "light"
+    report["fixture"] = source.lastPathComponent
+    try start(source, showing: ["Inbox"])
+    try step("H15 export Inbox through the document’s folder panel") {
+        for _ in 0..<8 where !isSelected("Inbox") { try key(Key.down, name: "Down") }
+        try require(isSelected("Inbox"), "Could not select Inbox")
+        try operation("Archive")
+        _ = try moveHighlight(to: "Export as EML…", key: Key.down, name: "Down") {
+            menuItems(of: menuBarItem("Archive"))
+        }
+        capture("H15", frame: display)
+        try key(Key.returnKey, name: "Return (Export as EML)")
+        _ = try awaitState("Missing the mail destination panel") { sheet(withButton: ["Choose", "Open"]) }
+        pause(0.4)
+        _ = try goTo(folder.path, name: "Mail", then: "open Mail")
+        let picker = try awaitState("The panel did not navigate to Mail") {
+            guard let panel = sheet(withButton: ["Choose", "Open"]), descendants(panel).contains(where: {
+                text($0, "AXRole") == "AXPopUpButton" && [label($0), text($0, "AXValue")].contains("Mail")
+            }) else { return nil as AXUIElement? }
+            return panel
+        }
+        try require(try Data(contentsOf: taken) == previous, "The occupied name changed before export")
+        try pressFormButton(buttons(picker).contains("Choose") ? "Choose" : "Open", on: picker)
+        return ["selected": "Inbox", "folder": "Mail"]
+    }
+    try step("H27 distinguish the ten messages from their one missing picture") {
+        let alert = try awaitState("The export omitted the attachment warning", timeout: 40) {
+            (sheets() + children(appElement, "AXWindows")).first { window in
+                let words = formText(window).joined(separator: "\n")
+                return buttons(window).contains("OK") && words.contains("10 of 10 messages")
+                    && words.contains(missing) && words.contains("wrong checksum")
+            }
+        }
+        capture("H27")
+        try pressFormButton("OK", on: alert)
+        _ = try awaitState("The warning did not return to Inbox") {
+            archiveHasKeyboard() && isSelected("Inbox") && sheets().isEmpty ? true : nil
+        }
+        try require(try Data(contentsOf: taken) == previous, "The occupied message was replaced")
+        try require(try Data(contentsOf: source) == original, "Export changed the PST")
+        try key(Key.zero, [.maskAlternate, .maskCommand], name: "Option-Command-0")
+        let log = try awaitState("No Activity report for the export") {
+            children(appElement, "AXWindows").first { text($0, "AXIdentifier") == "ArcForgeActivity" }
+        }
+        NSPasteboard.general.clearContents()
+        try pressFormButton("Copy", on: log)
+        _ = try awaitState("Activity attributed the missing attachment to the wrong file") {
+            guard let entry = NSPasteboard.general.string(forType: .string),
+                  entry.contains(missing), entry.contains("wrong checksum"),
+                  !entry.contains("Inbox/0003 Page.eml: image2.png:") else { return nil as Bool? }
+            return true
+        }
+        capture("H27-activity", frame: bounds(log))
+        return ["messages": 10, "missing": missing, "untouched": true]
+    }
+}
+
 func checkWorkspaceNested() throws {
     let outer = fixtures.appendingPathComponent("Delivery.zip")
     let projects = fixtures.appendingPathComponent("Projects")
@@ -2785,9 +2856,11 @@ func checkWorkspace(_ appearance: String) throws {
 
 if ["--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening",
-    "--workspace-transfer", "--workspace-nested"].contains(auditTool) {
+    "--workspace-transfer", "--workspace-nested", "--workspace-mail"].contains(auditTool) {
     do {
-        if auditTool == "--workspace-nested" {
+        if auditTool == "--workspace-mail" {
+            try checkWorkspaceMail()
+        } else if auditTool == "--workspace-nested" {
             try checkWorkspaceNested()
         } else if auditTool == "--workspace-transfer" {
             try checkWorkspaceTransfer()

@@ -255,6 +255,24 @@ check_nested() (
   python3 -B scripts/macos_workspace.py nested "$REPLAY_FIXTURES"
 )
 
+check_mail() (
+  set -e
+  local run="$output/workspace-mail"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  python3 -B scripts/macos_workspace.py prepare-mail "$REPLAY_FIXTURES"
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-mail "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == []
+    and .steps[0].detail.selected == "Inbox" and .steps[0].detail.folder == "Mail"
+    and .steps[1].detail.messages == 10 and .steps[1].detail.untouched
+    and .steps[1].detail.missing == "Inbox/0003 Page 2.eml: image2.png:"
+    and (["H15", "H27", "H27-activity"] - .frames == [])
+  ' "$run/replay.json"
+  python3 -B scripts/macos_workspace.py mail "$REPLAY_FIXTURES"
+)
+
 check_save() (
   set -e
   local run="$output/workspace-save"
@@ -330,6 +348,8 @@ check_transfer
 check_result "$?" "Cut between documents and undo the source removal"
 check_nested
 check_result "$?" "Save a separate child copy and publish its parent"
+check_mail
+check_result "$?" "Export Outlook messages with an unreadable picture"
 check_opening
 check_result "$?" "Canceling a protected open and scanning an incomplete ZIP"
 set -e
