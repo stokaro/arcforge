@@ -1,0 +1,90 @@
+{
+  "product": {
+    "application_sha256": "1ed9d901a24f449ed5ccc80fcacd06e4ebf2cd215709bb17d2d88a972ca2be83",
+    "driver_commit": "04eff7a74bb5e362064c906f044aa412717b5a93",
+    "product_commit": "04eff7a74bb5e362064c906f044aa412717b5a93"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "FA1AE631540476A3E78690A997E1235DC2AF94EB369E31BA1D851D4C49E81BCB",
+  "frames": {
+    "move-start": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "move-selected": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "move-refused": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "move-return": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "move two onto an occupied name",
+  "observed": [
+    "Search archive",
+    "Add files",
+    "Extract 2 files",
+    "Extract options",
+    "Save changes",
+    "More commands",
+    "2 archive entries map to the same output path \"Photos/Alpine lake.png\"",
+    "ArcForge 0.4.0-dev",
+    "2 selected",
+    "Operation did not complete.",
+    "Search Files",
+    "Refresh folder",
+    "Pin Folder to Sidebar",
+    "Unpin Folder",
+    "Rename Pinned Folder",
+    "Move Location Up",
+    "Move Location Down",
+    "No archives",
+    "Recent archives…",
+    "Resize panel",
+    "2 items selected",
+    "2 files",
+    "25 bytes",
+    "25 bytes",
+    "Packed ratio",
+    "Resize panel",
+    "Field notes.zip",
+    "Field notes.zip",
+    "Archive contents",
+    "Alpine lake.png",
+    "Blue hour.png",
+    "Expand Photos"
+  ]
+}

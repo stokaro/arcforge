@@ -1,0 +1,69 @@
+{
+  "product": {
+    "application_sha256": "1ed9d901a24f449ed5ccc80fcacd06e4ebf2cd215709bb17d2d88a972ca2be83",
+    "driver_commit": "04eff7a74bb5e362064c906f044aa412717b5a93",
+    "product_commit": "04eff7a74bb5e362064c906f044aa412717b5a93"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "7CE4A443CF94CB9057E07A2192EFEC9AE76ED2B99549A7A8659647DB9709B0F9",
+  "frames": {
+    "cleanup-start": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "cleanup-menu": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "cleanup-review": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "cleanup-staged": {
+      "title": "*Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "cleanup-return": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "Portable cleanup",
+  "review": [
+    "Portable Cleanup",
+    "Stage removal of 1 archive entry. Save applies the removals to the archive. Keep 1 unverified candidate.\n\nRemove · ._Notes.txt · AppleDouble metadata (resource fork)\nKeep · .DS_Store · Metadata format could not be verified",
+    "Stage Removals"
+  ]
+}
