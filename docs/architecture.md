@@ -411,6 +411,12 @@ retains the Automation requirement and the count excluded for missing
 metadata. Password checks use only the reviewed records. A destination
 retry requires the original scope and a matching result in that document.
 
+On macOS, releasing an archive drag while a folder opens can leave a
+move or copy waiting for the list. Escape withdraws that edit before
+the list can submit it. The folder can finish opening. Canceling the
+worker or restoring the previous list also discards a pending drop.
+The edit still validates all selected records together.
+
 On macOS, Open Recent stages an inline rename before routing to an
 existing window. If no window owns the path, the document worker checks
 it under the usual access grants before a document transition. A check

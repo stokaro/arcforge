@@ -88,6 +88,8 @@ mod macos_external_copy;
 #[cfg(target_os = "macos")]
 mod macos_hex;
 #[cfg(target_os = "macos")]
+mod macos_move;
+#[cfg(target_os = "macos")]
 mod macos_name_evidence;
 mod native_path;
 mod native_stops;
@@ -1553,6 +1555,10 @@ pub struct ArchiveWorkspace {
     pending_layout: Option<PendingLayout>,
     #[cfg(target_os = "macos")]
     after_delete: Option<(Ticket, RowKey, egui::Context)>,
+    #[cfg(target_os = "macos")]
+    moving_to: Option<(Ticket, String)>,
+    #[cfg(target_os = "macos")]
+    move_conflict: Option<macos_move::Conflict>,
     /// The last preview started with a selection and not because the user
     /// asked for it.
     preview_automatic: bool,
@@ -2038,6 +2044,10 @@ impl ArchiveWorkspace {
             pending_layout: None,
             #[cfg(target_os = "macos")]
             after_delete: None,
+            #[cfg(target_os = "macos")]
+            moving_to: None,
+            #[cfg(target_os = "macos")]
+            move_conflict: None,
             range_preview: None,
             preview_automatic: false,
             save_request: None,
@@ -3794,6 +3804,8 @@ impl ArchiveWorkspace {
         #[cfg(target_os = "macos")]
         self.service_external_copy(parent, context);
         #[cfg(target_os = "macos")]
+        self.service_move_conflict(parent, context);
+        #[cfg(target_os = "macos")]
         self.service_missing_recent(parent, context);
         self.service_drop_test_report(parent, context);
         #[cfg(target_os = "macos")]
@@ -4682,9 +4694,18 @@ impl ArchiveWorkspace {
             .is_none_or(PendingTransition::saving)
             && !self.native_picker_pending()
             && !self.modal_archive_alert_pending()
-            && ui.input_mut(|input| keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape))
+            && ui.input_mut(|input| {
+                keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)
+                    || (cfg!(target_os = "macos")
+                        && self.pending_drop.is_some()
+                        && keys::consume(input, egui::Modifiers::ALT, egui::Key::Escape))
+            })
         {
-            if self.marquee.is_some() {
+            if cfg!(target_os = "macos") && self.pending_drop.take().is_some() {
+                // The spring-loaded folder can finish listing. Escape
+                // withdraws the edit even if its rows just arrived.
+                self.status = "Drop canceled.".into();
+            } else if self.marquee.is_some() {
                 self.cancel_marquee();
             } else if self.column_move.take().is_some() {
             } else if let Some(menu) = self.drawn_menu.take() {
@@ -5048,6 +5069,11 @@ impl ArchiveWorkspace {
             .after_delete
             .take()
             .filter(|(ticket, _, _)| *ticket == reply.ticket);
+        #[cfg(target_os = "macos")]
+        let moving_to = self
+            .moving_to
+            .take()
+            .filter(|(ticket, _)| *ticket == reply.ticket);
         let conversion = self.conversion.running.take();
         let saving = self.saving.take().is_some();
         if saving {
@@ -5743,6 +5769,15 @@ impl ArchiveWorkspace {
                 self.error = Some(native_path::archive_error(&error));
                 self.select_after_rename = None;
                 self.command_after_rename = None;
+                #[cfg(target_os = "macos")]
+                if let Some((ticket, destination)) = moving_to
+                    && let ArchiveError::PathCollision { path, .. } = &error
+                {
+                    let conflict = macos_move::Conflict::new(ticket, &destination, path);
+                    self.status = "Nothing was moved.".into();
+                    self.error = Some(conflict.detail.clone());
+                    self.move_conflict = Some(conflict);
+                }
                 if let Some(rename) = renamed {
                     self.reopen_rename(rename);
                     #[cfg(target_os = "macos")]
@@ -6271,6 +6306,8 @@ impl ArchiveWorkspace {
         {
             self.recent_after_job = None;
             self.after_delete = None;
+            self.moving_to = None;
+            self.pending_drop = None;
         }
         self.opening_rows = None;
         if self.file_job_active() {
@@ -6587,6 +6624,7 @@ impl ArchiveWorkspace {
         #[cfg(target_os = "macos")]
         {
             self.pending_layout = None;
+            self.pending_drop = None;
         }
         self.query = self.applied_query.clone();
         self.folder = self.applied_folder.clone();
@@ -8135,6 +8173,7 @@ impl ArchiveWorkspace {
         if self.finder_drop_alert_open()
             || self.missing_recent.is_some()
             || self.external_copy.is_some()
+            || self.move_conflict.is_some()
         {
             return true;
         }

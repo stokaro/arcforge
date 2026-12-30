@@ -397,6 +397,18 @@ the native windows, motion preference and keyboard in both appearances.
   Cancel and reopen a reviewed replacement. Test Archive must verify
   all 89 entries. Python checks the revised ZIP and the other writer's
   original independently.
+- G23 and H19 use the [drag target tests](../../crates/ui-egui/src/tests/drag_targets.rs).
+  Hold the listing of a folder that opened under the pointer. Press
+  Escape before or after release, both with and without Option held.
+  Neither route may queue an edit,
+  even after the listing arrives. Repeat without Escape and expect one
+  move. For H19, move Notes.txt first, then drag two images into Photos
+  where one name is occupied. Inspect the alert and dismiss it with OK.
+  Keep both source IDs selected and all three image names intact.
+  The next Undo must reverse only the move of Notes.txt. Report an
+  extraction failure under the sheet and check that the reply leaves
+  the newer error and status in place. These tests use a scripted
+  presenter.
 - G22 uses `--workspace-inside`. Put Field notes.zip in a new
   Delivery.zip with an encrypted entry. Verify the encryption flag
   and inner bytes independently. Unlock without remembering a password.

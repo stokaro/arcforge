@@ -887,6 +887,11 @@ impl ArchiveWorkspace {
         }
         #[cfg(target_os = "macos")]
         let next = self.after_member_delete(&document, &action);
+        #[cfg(target_os = "macos")]
+        let moving_to = match &action {
+            EditAction::Move { destination, .. } => Some(destination.clone()),
+            _ => None,
+        };
         self.submit(
             Task::Edit {
                 document,
@@ -904,6 +909,7 @@ impl ArchiveWorkspace {
         self.edit_pending = self.current.is_some();
         #[cfg(target_os = "macos")]
         {
+            self.moving_to = self.current.zip(moving_to);
             self.after_delete = self
                 .current
                 .zip(next)
