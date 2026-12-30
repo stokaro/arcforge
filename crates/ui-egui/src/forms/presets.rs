@@ -126,7 +126,7 @@ impl PresetWork {
     }
 }
 
-fn key(item: &Saved<Preset>) -> u32 {
+pub(super) fn key(item: &Saved<Preset>) -> u32 {
     table_key(item.id.bytes())
 }
 
@@ -278,6 +278,15 @@ impl ArchiveWorkspace {
                 };
                 let added = list.add(&name, value);
                 let id = added.clone().ok();
+                #[cfg(target_os = "macos")]
+                if self.appkit_forms()
+                    && let Some(item) = id.as_ref().and_then(|id| list.get(id))
+                {
+                    let mut state = preset::State::new(item.id.clone());
+                    state.begin(None, item.clone());
+                    self.open_preset_window(state);
+                    return;
+                }
                 self.add_preset(&list, added, None, true, context);
                 if let Some(id) = id {
                     self.open_preset(id);
@@ -377,6 +386,20 @@ impl ArchiveWorkspace {
     }
 
     fn open_preset_window(&mut self, state: preset::State) {
+        #[cfg(target_os = "macos")]
+        let state = if self.appkit_forms() {
+            if self.forms.preset.is_some() {
+                self.forms.activate[FormWindow::Preset as usize] = true;
+                return;
+            }
+            let mut state = state;
+            if let Some(item) = self.presets.get(&state.id) {
+                state.begin(Some(item), item.clone());
+            }
+            state
+        } else {
+            state
+        };
         if self.forms.is_modal(FormWindow::Settings) && self.forms.settings.is_some() {
             self.forms.return_to = self.forms.settings.take();
             self.forms.waiting_preset = Some(state);
@@ -677,6 +700,12 @@ impl ArchiveWorkspace {
                 if !self.settings_read_only()
                     && let Some(store) = self.credentials.clone()
                 {
+                    #[cfg(target_os = "macos")]
+                    if self.appkit_forms() {
+                        self.draft_password(&preset, password);
+                        context.request_repaint();
+                        return;
+                    }
                     self.preset_job(context, move || {
                         let kept = CredentialId::new()
                             .map_err(|error| error.to_string())

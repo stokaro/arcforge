@@ -604,10 +604,16 @@ impl FormHost {
         self.notify(FormEvent::Files(files));
     }
 
-    /// Press the button of an assistant that starts the work. False when the
-    /// window is no assistant.
+    /// Commit the field first so validation sees the final keystroke.
     pub(super) fn finish(&self) -> bool {
         let form = self.form();
+        if let Some(editor) = &form.editor {
+            self.commit_edits();
+            if editor.can_save {
+                self.notify(FormEvent::Finish);
+            }
+            return true;
+        }
         let Some(assistant) = &form.assistant else {
             return false;
         };

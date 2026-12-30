@@ -88,6 +88,8 @@ mod key {
     pub const COLUMN_WIDTHS: u16 = 16;
     pub const DOWNLOAD_MARK: u16 = 20;
     pub const MAC_METADATA: u16 = 21;
+    #[cfg(target_os = "macos")]
+    pub const EXTRACTION_OPTIONS: u16 = 22;
     pub const NEW_ARCHIVE_STEPS: u16 = 84;
     pub const WRITE_LIMITS: u16 = 30;
     pub const ENCODING: u16 = 40;
@@ -604,6 +606,16 @@ impl ArchiveWorkspace {
 
     fn extracting_rows(&self) -> Vec<Row> {
         vec![
+            #[cfg(target_os = "macos")]
+            Row {
+                keywords: &["expanded", "compact", "more options", "sheet"],
+                ..row(
+                    key::EXTRACTION_OPTIONS,
+                    "Open Extract with all options",
+                    "Show More Options when a new extraction starts.",
+                    Control::Toggle(self.stored.extraction_options()),
+                )
+            },
             Row {
                 keywords: &["quarantine", "mark of the web", "internet", "security"],
                 ..row(
@@ -1016,6 +1028,8 @@ impl ArchiveWorkspace {
                 self.save_setting(Change::OpenArchivesAsFolders(on), context);
             }
             key::NEW_ARCHIVE_STEPS => self.save_setting(Change::NewArchiveSteps(on), context),
+            #[cfg(target_os = "macos")]
+            key::EXTRACTION_OPTIONS => self.save_setting(Change::ExtractionOptions(on), context),
             key::EVERY_VOLUME => {
                 self.set_every_volume_listed(on);
                 self.save_setting(Change::ListEveryVolume(on), context);

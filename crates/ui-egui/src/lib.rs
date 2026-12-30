@@ -8421,8 +8421,14 @@ impl ArchiveWorkspace {
         self.extraction_form_serial = self.extraction_form_serial.wrapping_add(1);
         #[cfg(target_os = "macos")]
         let mut preset = preset;
+        let expanded = keep_name && self.extraction.expanded;
+        #[cfg(target_os = "macos")]
+        let expanded = expanded
+            || (!keep_name
+                && self.native_extraction_form_attached
+                && self.stored.extraction_options());
         self.extraction = ExtractionDialog {
-            expanded: keep_name && self.extraction.expanded,
+            expanded,
             open: true,
             #[cfg(target_os = "macos")]
             space: extraction_space::Disclosure::new(keep_name && self.extraction.space.visible()),

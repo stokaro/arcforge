@@ -6158,20 +6158,27 @@ if let fixture = environment["ARCFORGE_CAPTURE_WRITER"] {
         try press(Key.space)
         let preset = try awaitState("Edit did not show the preset") { formWindow("ArcForgePreset") }
         pause(1)
+        func weekly() -> [String: Any]? {
+            guard let data = try? Data(contentsOf: settingsFile),
+                  let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let presets = dict["presets"] as? [[String: Any]], presets.count == 1,
+                  presets.first?["name"] as? String == "Weekly" else { return nil }
+            return presets.first?["value"] as? [String: Any]
+        }
+        func checkDraft() throws {
+            guard let value = weekly(), value["threads"] as? Int == 2, value["name_pattern"] == nil else {
+                throw Failure("Editing Weekly changed its saved values before Save")
+            }
+        }
+        try checkDraft()
         if environment["ARCFORGE_CAPTURE_NAMING"] == "1" {
             try reach("row.8")
             try shoot("01-pattern-before", window: preset)
             try press(Key.a, .maskCommand)
             try type("Weekly-{name}-final")
             try press(Key.tab)
-            let _: Bool = try awaitState("The name pattern was not saved") {
-                guard let data = try? Data(contentsOf: settingsFile),
-                      let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let presets = dict["presets"] as? [[String: Any]],
-                      let value = presets.first?["value"] as? [String: Any],
-                      value["name_pattern"] as? String == "Weekly-{name}-final" else { return nil }
-                return true
-            }
+            pause(0.5)
+            try checkDraft()
             record("edit the name pattern", keys: "Tab, Command-A, Weekly-{name}-final, Tab")
             try shoot("01-pattern-after", window: preset)
         }
@@ -6186,18 +6193,18 @@ if let fixture = environment["ARCFORGE_CAPTURE_WRITER"] {
         pause(0.5)
         try press(Key.down)
         try press(Key.enter)
-        let saved = try awaitState("The thread count did not change") { () -> [String: Any]? in
-            guard let data = try? Data(contentsOf: settingsFile),
-                  let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let presets = dict["presets"] as? [[String: Any]],
-                  let value = presets.first?["value"] as? [String: Any],
-                  value["threads"] as? Int == 3 else { return nil }
+        pause(0.5)
+        try checkDraft()
+        record("choose 3 compression threads", keys: "Tab, Space, Down, Return")
+        try shoot("04-chosen", window: preset)
+        try pressButton("Save", in: preset)
+        let expectedPattern = environment["ARCFORGE_CAPTURE_NAMING"] == "1" ? "Weekly-{name}-final" : nil
+        let saved = try awaitState("Save did not commit the edited preset") { () -> [String: Any]? in
+            guard formWindow("ArcForgePreset") == nil, let value = weekly(),
+                  value["threads"] as? Int == 3, value["name_pattern"] as? String == expectedPattern else { return nil }
             return value
         }
         report["writer"] = saved
-        record("choose 3 compression threads", keys: "Tab, Space, Down, Return")
-        try shoot("04-chosen", window: preset)
-        try press(Key.w, .maskCommand)
     }
     quit()
     defaults("delete", "-g", "AppleKeyboardUIMode")

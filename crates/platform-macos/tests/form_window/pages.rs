@@ -19,6 +19,7 @@ use super::drive::{Driven, address, labels, send, wait, window};
 use super::forms::{self, AFFECTED, FOLDER, HIDDEN, RESET, SAVE_AS, SUFFIX, THEME, VALUE};
 
 pub(crate) const TESTS: &[Test] = &[
+    ("save_and_cancel_edit_a_draft", edit_draft),
     (
         "every_control_sends_its_event_once",
         every_control_sends_its_event_once,
@@ -632,6 +633,37 @@ fn an_input_method_is_not_interrupted(_: MainThreadMarker) {
     assert_eq!(driven.editor().selectedRange(), NSRange::new(1, 0));
     driven.type_text("!");
     assert_eq!(driven.events(), [edit(VALUE, "貝!")]);
+}
+
+fn edit_draft(_: MainThreadMarker) {
+    let mut form = forms::settings();
+    form.editor = Some(arcforge_form::Editor {
+        can_save: true,
+        status: "Changes apply when you save this preset.".into(),
+    });
+    let driven = Driven::new(form.clone());
+    assert!(driven.find("search").is_some());
+    let save = driven.view::<objc2_app_kit::NSButton>("finish");
+    assert_eq!(save.title().to_string(), "Save");
+    driven.focus(&name(FOLDER));
+    driven.type_text("New");
+    driven.click("finish");
+    assert_eq!(
+        driven.events(),
+        [
+            FormEvent::Edit {
+                row: FOLDER,
+                text: "New".into()
+            },
+            FormEvent::Finish,
+        ]
+    );
+    form.editor.as_mut().unwrap().can_save = false;
+    driven.update(form.clone());
+    assert!(!save.isEnabled());
+    driven.click("cancel");
+    assert_eq!(driven.events(), [FormEvent::Closed]);
+    nothing_overlaps_in(form);
 }
 
 fn an_edit_is_reported_first(_: MainThreadMarker) {

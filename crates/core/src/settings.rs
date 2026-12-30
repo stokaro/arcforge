@@ -57,6 +57,8 @@ pub const ARCHIVE_COLUMN_SLOTS: usize = u16::BITS as usize;
 pub const MIN_ARCHIVE_COLUMN_WIDTH: u16 = 40;
 pub const MAX_ARCHIVE_COLUMN_WIDTH: u16 = 16_384;
 const NEW_ARCHIVE_STEPS: &str = "new_archive_steps";
+#[cfg(target_os = "macos")]
+const EXTRACTION_OPTIONS: &str = "extraction_options";
 const ZIP_WRITE_PROFILE: &str = "zip_write_profile";
 const APPLE_DOUBLE: &str = "apple_double";
 const LAST_NEW_ARCHIVE: &str = "last_new_archive";
@@ -506,6 +508,18 @@ impl Settings {
 
     pub fn set_new_archive_steps(&mut self, steps: bool) {
         self.values.insert(NEW_ARCHIVE_STEPS.into(), steps.into());
+    }
+
+    /// The initial disclosure state of the next native Extract sheet.
+    #[cfg(target_os = "macos")]
+    pub fn extraction_options(&self) -> bool {
+        self.flag(EXTRACTION_OPTIONS, false)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn set_extraction_options(&mut self, expanded: bool) {
+        self.values
+            .insert(EXTRACTION_OPTIONS.into(), expanded.into());
     }
 
     /// Schema recorded by the file. An unversioned file reports zero.
@@ -1127,6 +1141,8 @@ impl Settings {
             FOLDERS_FIRST,
             ZIP_WRITE_PROFILE,
             NEW_ARCHIVE_STEPS,
+            #[cfg(target_os = "macos")]
+            EXTRACTION_OPTIONS,
             LAST_NEW_ARCHIVE,
             APPLE_DOUBLE,
             LEGACY_TAR_APPLE_DOUBLE,

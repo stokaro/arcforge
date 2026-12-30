@@ -220,7 +220,16 @@ impl Footer {
         footer
     }
 
-    /// True when a button needs another width.
+    fn apply_editor(&self, editor: &arcforge_form::Editor) {
+        self.back.setHidden(true);
+        self.forward.setHidden(true);
+        self.finish.setTitle(&text("Save"));
+        self.finish.setEnabled(editor.can_save);
+        self.finish.setKeyEquivalent(&text("\r"));
+        self.status.setStringValue(&text(&editor.status));
+        self.status.setToolTip(Some(&text(&editor.status)));
+    }
+
     fn apply(&self, form: &Form, assistant: &Assistant) {
         let next = form.next_page();
         let detail = form.detail_button();
@@ -335,6 +344,10 @@ impl FormHost {
         }
         if let (Some(footer), Some(assistant)) = (&root.footer, &form.assistant) {
             footer.apply(form, assistant);
+            root.content.setNeedsLayout(true);
+        }
+        if let (Some(footer), Some(editor)) = (&root.footer, &form.editor) {
+            footer.apply_editor(editor);
             root.content.setNeedsLayout(true);
         }
         let Some(sidebar) = &root.sidebar else {
@@ -459,8 +472,9 @@ impl FormHost {
         content.addSubview(&scroll);
 
         let search = matches!(kind, Kind::Pages | Kind::Table).then(|| self.search_field("search"));
-        let footer =
-            matches!(kind, Kind::Assistant | Kind::Brief).then(|| Footer::new(self, &content));
+        let footer = (matches!(kind, Kind::Assistant | Kind::Brief)
+            || self.form().editor.is_some())
+        .then(|| Footer::new(self, &content));
         let (sidebar, split) = if matches!(kind, Kind::Pages | Kind::Assistant) {
             let sidebar = self.sidebar(search.as_deref(), kind == Kind::Assistant);
             let split = split_controller(mtm, &sidebar.view, &content, size);

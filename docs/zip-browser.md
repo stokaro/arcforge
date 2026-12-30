@@ -3392,7 +3392,12 @@ In the desktop, Extract All/Selected opens a native folder panel to choose a fol
 
 For Directly in, the sheet offers **If a file exists** (Ask, Replace, Replace if newer, Keep both, Skip) and **If a folder exists** (Merge, Ask, Keep both, Skip). Ask is the core's Stop: when the extraction stops at existing items, the sheet checks the folder again and lists every item that needs a choice, with what is there now, a choice per row and Apply to all buttons. A row offers only choices that can resolve it: a folder in the way of a file, a file in the way of a folder, and the source archive can only be skipped or kept with a new name. An item whose name the folder cannot hold is in the same list, with its new name as the choice that is set, so Extract writes it under that name unless the user picks Skip ([names](#names-the-destination-cannot-use)). This list also opens for a new folder. Extract stays unavailable until every row has a choice, and nothing is written before that. If another item appears in the meantime, the extraction stops again and the list shows only the new items; the earlier choices are kept. Back returns to the options and drops the choices, because changed options can change the outputs. Cancel, Escape and the close button end the list without writing. Extract in the list waits while another task of the window runs, such as a save, and never cancels it; if an edit, Undo or another filename interpretation changed the archive meanwhile, the sheet returns to the options. **Leave out the archive's folders** and **Leave out empty folders** set the layout options. In a new folder, the flat layout adds **If names repeat** (Ask, Keep both, Skip the later file) for two files with the same name. The sheet remembers these options while ArcForge runs, except Replace and Replace if newer: they apply to the extraction they were chosen for, and the next one starts at Ask, so a later extraction into another folder never replaces files without a list.
 
-On macOS, the short sheet shows **Scope** when the archive has a
+On macOS, **Settings → Extracting → Open Extract with all options**
+expands the next extraction sheet. The default is the short sheet.
+Changing this preference leaves a sheet already in use as it is, including
+when you return from choosing another destination.
+
+The short sheet on macOS shows **Scope** when the archive has a
 selection. A named extraction preset starts with the entire archive.
 Switch to **Selected** to limit this run to the highlighted items.
 ArcForge suggests the placement again unless the preset or the user

@@ -94,6 +94,8 @@ pub(super) enum Change {
     },
     FoldersFirst(bool),
     NewArchiveSteps(bool),
+    #[cfg(target_os = "macos")]
+    ExtractionOptions(bool),
     ZipWriteProfile(ZipWriteProfile),
     /// What the next New Archive starts with.
     LastNewArchive(Box<CreatePreset>),
@@ -179,6 +181,8 @@ impl FilterChange {
 /// command line may have changed another one.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum PresetChange {
+    #[cfg(target_os = "macos")]
+    Edit(Box<PresetEdit>),
     /// Save a new or a changed preset.
     Put {
         preset: Box<Saved<Preset>>,
@@ -195,9 +199,66 @@ pub(super) enum PresetChange {
     DropBar(String, bool),
 }
 
+/// The editor saves its own choices in one settings transaction. Edits to
+/// another preset or to the other default still come from the current file.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PresetEdit {
+    pub(crate) original: Option<Saved<Preset>>,
+    pub(crate) item: Saved<Preset>,
+    pub(crate) default: Option<bool>,
+    pub(crate) drop_bar: Option<bool>,
+    pub(crate) approval: Option<bool>,
+    pub(crate) fresh_password: Option<CredentialId>,
+}
+
+#[cfg(target_os = "macos")]
+impl PresetEdit {
+    pub(crate) fn apply(&self, settings: &mut Settings) -> bool {
+        let id = &self.item.id;
+        let mut list = settings.presets();
+        if list.get(id) != self.original.as_ref()
+            || list.put(self.item.clone(), None).is_err()
+            || list.get(id) != Some(&self.item)
+        {
+            return false;
+        }
+        let Ok(value) = &self.item.value else {
+            return false;
+        };
+        let mut next = settings.clone();
+        next.set_presets(&list);
+        match self.approval {
+            Some(true) => next.approve_preset_programs(id),
+            Some(false) => next.revoke_preset_programs(id),
+            None => {}
+        }
+        if let Some(on) = self.default {
+            if on {
+                if next.set_default_preset(id).is_err() {
+                    return false;
+                }
+            } else if next.default_preset_id(value.kind()) == Some(id.as_str()) {
+                next.clear_default_preset(value.kind());
+            }
+        }
+        if let Some(on) = self.drop_bar
+            && next.set_in_drop_bar(id, on).is_err()
+        {
+            return false;
+        }
+        *settings = next;
+        true
+    }
+}
+
 impl PresetChange {
     fn apply(&self, settings: &mut Settings) {
         match self {
+            #[cfg(target_os = "macos")]
+            Self::Edit(edit) => {
+                edit.apply(settings);
+            }
             Self::Put {
                 preset,
                 after,
@@ -233,6 +294,8 @@ impl PresetChange {
 impl Change {
     fn fresh_password(&self) -> Option<&CredentialId> {
         match self {
+            #[cfg(target_os = "macos")]
+            Self::Preset(PresetChange::Edit(edit)) => edit.fresh_password.as_ref(),
             Self::Preset(PresetChange::Put { fresh_password, .. }) => fresh_password.as_ref(),
             _ => None,
         }
@@ -271,6 +334,8 @@ impl Change {
             }
             Self::FoldersFirst(value) => settings.set_folders_first(*value),
             Self::NewArchiveSteps(steps) => settings.set_new_archive_steps(*steps),
+            #[cfg(target_os = "macos")]
+            Self::ExtractionOptions(expanded) => settings.set_extraction_options(*expanded),
             Self::ZipWriteProfile(profile) => settings.set_zip_write_profile(*profile),
             Self::LastNewArchive(choices) => settings.set_last_new_archive((**choices).clone()),
             Self::AppleDouble(policy) => settings.set_apple_double(*policy),
@@ -331,6 +396,8 @@ impl Change {
             Self::ArchiveColumns { .. } => "archive columns",
             Self::FoldersFirst(_) => "folder ordering",
             Self::NewArchiveSteps(_) => "New Archive window",
+            #[cfg(target_os = "macos")]
+            Self::ExtractionOptions(_) => "Extract sheet",
             Self::ZipWriteProfile(_) => "ZIP write limits",
             Self::LastNewArchive(_) => "choices for new archives",
             Self::AppleDouble(_) => "choice for macOS metadata in archives",
@@ -356,10 +423,39 @@ impl Change {
     }
 }
 
+// Keep the secret separate from the clonable settings change. The same
+// worker owns the Keychain write and the settings update through shutdown.
+#[cfg(target_os = "macos")]
+struct SettingsWrite(Change, Option<arcforge_core::archive::ArchivePassword>);
+
+#[cfg(not(target_os = "macos"))]
+type SettingsWrite = Change;
+
+#[cfg(target_os = "macos")]
+impl SettingsWrite {
+    fn prepare(self, store: Option<&RememberedPasswords>, warning: &mut Option<String>) -> Change {
+        let Self(change, password) = self;
+        let Some(password) = password else {
+            return change;
+        };
+        if let (Some(store), Some(id)) = (store, change.fresh_password())
+            && store
+                .remember(&CredentialKey::for_preset(id), &password)
+                .is_ok()
+        {
+            return change;
+        }
+        *warning = Some(
+            "Keychain could not remember this password. ArcForge kept the saved presets.".into(),
+        );
+        Change::Refresh
+    }
+}
+
 /// Saves choices in the order they were made. Choices made while a save
 /// runs are written together by the next one.
 pub(super) struct SettingsSaver {
-    changes: mpsc::Sender<Change>,
+    changes: mpsc::Sender<SettingsWrite>,
     /// What the file has after a save, and how many changes were in it.
     results: mpsc::Receiver<(usize, SaveReport)>,
     /// Changes sent and not reported yet.
@@ -367,6 +463,8 @@ pub(super) struct SettingsSaver {
 }
 
 struct SaveReport {
+    #[cfg(target_os = "macos")]
+    preset_conflict: bool,
     result: Result<Settings, SaveFailure>,
     #[cfg(target_os = "macos")]
     reset: bool,
@@ -397,7 +495,7 @@ impl SettingsSaver {
         credentials: Option<RememberedPasswords>,
         #[cfg(target_os = "macos")] use_system_viewer: Arc<PreviewChoice>,
     ) -> Result<Self, String> {
-        let (changes, pending) = mpsc::channel::<Change>();
+        let (changes, pending) = mpsc::channel::<SettingsWrite>();
         let (reply, results) = mpsc::channel();
         #[cfg(target_os = "macos")]
         let is_installed_settings = uses_installed_settings(&path);
@@ -406,8 +504,11 @@ impl SettingsSaver {
             .spawn(move || {
                 let mut newer_version = false;
                 while let Ok(first) = pending.recv() {
-                    let batch: Vec<Change> =
-                        std::iter::once(first).chain(pending.try_iter()).collect();
+                    let mut credential_warning = None;
+                    let incoming = std::iter::once(first).chain(pending.try_iter());
+                    #[cfg(target_os = "macos")]
+                    let incoming = incoming.map(|write| write.prepare(credentials.as_ref(), &mut credential_warning));
+                    let batch: Vec<Change> = incoming.collect();
                     let mut names: Vec<&str> = batch
                         .iter()
                         .filter(|change| !matches!(change, Change::Refresh))
@@ -415,6 +516,8 @@ impl SettingsSaver {
                         .collect();
                     names.dedup();
                     let mut old_presets = None;
+                    #[cfg(target_os = "macos")]
+                    let mut preset_conflict = false;
                     #[cfg(target_os = "macos")]
                     let reset = batch.iter().find_map(|change| match change {
                         Change::ResetOwned { viewer_revision, .. } => Some(*viewer_revision),
@@ -439,6 +542,11 @@ impl SettingsSaver {
                                 old_presets = Some(settings.presets());
                             }
                             for change in &batch {
+                                #[cfg(target_os = "macos")]
+                                if let Change::Preset(PresetChange::Edit(edit)) = change {
+                                    preset_conflict |= !edit.apply(settings);
+                                    continue;
+                                }
                                 change.apply(settings);
                             }
                             #[cfg(target_os = "macos")]
@@ -467,13 +575,12 @@ impl SettingsSaver {
                         Err(SaveFailure::NewerVersion) => true,
                         Err(SaveFailure::Other(_)) => false,
                     };
-                    let mut credential_warning = None;
                     let mut forgotten_passwords = Vec::new();
                     if let Some(store) = &credentials {
                         if let Some(old) = &old_presets
                             && result.is_ok()
                         {
-                            credential_warning = forget_unused_preset_passwords(&path, old, store);
+                            credential_warning = forget_unused_preset_passwords(&path, old, store).or(credential_warning);
                         }
                         let mut fresh = batch.iter().filter_map(Change::fresh_password).peekable();
                         if fresh.peek().is_some() {
@@ -482,6 +589,10 @@ impl SettingsSaver {
                                 let superseded = saved.as_ref().is_some_and(|presets| {
                                     !presets.items().iter().any(|item| preset_credential(item) == Some(id))
                                 });
+                                #[cfg(target_os = "macos")]
+                                let superseded = superseded || (result.is_err() && batch.iter().any(|change|
+                                    matches!(change, Change::Preset(PresetChange::Edit(edit)) if edit.fresh_password.as_ref() == Some(id))
+                                ));
                                 if !newer_version && !superseded {
                                     continue;
                                 }
@@ -507,6 +618,8 @@ impl SettingsSaver {
                         None
                     };
                     let report = SaveReport {
+                        #[cfg(target_os = "macos")]
+                        preset_conflict,
                         result,
                         #[cfg(target_os = "macos")]
                         reset: reset.is_some(),
@@ -610,6 +723,7 @@ fn macos_settings_reset_reports_publication_warnings_after_saving() {
         send.send((
             1,
             SaveReport {
+                preset_conflict: false,
                 result: Ok(Settings::default()),
                 reset: true,
                 credential_warning: Some("Keychain is locked.".into()),
@@ -1523,7 +1637,69 @@ impl ArchiveWorkspace {
         self.queue_setting(path, change, context);
     }
 
+    #[cfg(target_os = "macos")]
+    pub(super) fn queue_preset_edit(
+        &mut self,
+        edit: Box<PresetEdit>,
+        password: Option<arcforge_core::archive::ArchivePassword>,
+        context: &egui::Context,
+    ) -> bool {
+        let Some(path) = self.settings_path.clone() else {
+            self.error = Some("The preset could not be saved without a settings file.".into());
+            return false;
+        };
+        if self.settings_read_only() || !edit.apply(&mut self.stored.clone()) {
+            self.error = Some("The preset could not be saved. Check the current settings.".into());
+            return false;
+        }
+        if !self.queue_write(
+            path,
+            Change::Preset(PresetChange::Edit(edit)),
+            context,
+            password,
+        ) {
+            self.error = Some(self.status.clone());
+            return false;
+        }
+        // Only poll_settings may activate a saved default, a newly approved
+        // program or a reference to a password accepted by Keychain.
+        true
+    }
+
+    #[cfg(all(test, target_os = "macos"))]
+    pub(super) fn await_preset_write(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while self
+            .settings_saver
+            .as_ref()
+            .is_some_and(|saver| saver.waiting != 0)
+        {
+            assert!(
+                Instant::now() < deadline,
+                "the settings worker did not answer"
+            );
+            self.poll_settings();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     fn queue_setting(&mut self, path: PathBuf, change: Change, context: &egui::Context) -> bool {
+        self.queue_write(
+            path,
+            change,
+            context,
+            #[cfg(target_os = "macos")]
+            None,
+        )
+    }
+
+    fn queue_write(
+        &mut self,
+        path: PathBuf,
+        change: Change,
+        context: &egui::Context,
+        #[cfg(target_os = "macos")] password: Option<arcforge_core::archive::ArchivePassword>,
+    ) -> bool {
         if self.settings_saver.is_none() {
             match SettingsSaver::start(
                 path,
@@ -1541,6 +1717,8 @@ impl ArchiveWorkspace {
         }
         let name = change.name();
         if let Some(saver) = &mut self.settings_saver {
+            #[cfg(target_os = "macos")]
+            let change = SettingsWrite(change, password);
             if saver.changes.send(change).is_ok() {
                 saver.waiting += 1;
                 return true;
@@ -1648,6 +1826,10 @@ impl ArchiveWorkspace {
             };
             saver.waiting = saver.waiting.saturating_sub(changes);
             let current = saver.waiting == 0;
+            #[cfg(target_os = "macos")]
+            if report.preset_conflict {
+                warnings.push("The preset changed elsewhere. ArcForge kept the saved version. Reopen it to try again.".to_owned());
+            }
             #[cfg(target_os = "macos")]
             let current = current || report.reset;
             #[cfg(target_os = "macos")]
