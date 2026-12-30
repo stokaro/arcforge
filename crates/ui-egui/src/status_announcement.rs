@@ -20,6 +20,7 @@ pub(super) struct StatusAnnouncement {
     message: String,
     last_sample: f64,
     live_status_since: Option<f64>,
+    awaiting_report: bool,
     job: Option<Ticket>,
     error: bool,
     error_revision: u64,
@@ -70,6 +71,7 @@ impl StatusAnnouncement {
     // Give the result its own node so those events cannot read its text.
     pub(super) fn begin_report(&mut self) {
         self.status_revision = self.status_revision.wrapping_add(1);
+        self.awaiting_report = true;
         self.live_status_since = None;
     }
 
@@ -142,8 +144,13 @@ impl StatusAnnouncement {
                 } else {
                     node.set_role(Role::Status);
                     if !quiet && delay.is_none() {
-                        node.set_live(Live::Polite);
-                        self.live_status_since.get_or_insert(now);
+                        let since = *self.live_status_since.get_or_insert(now);
+                        if self.awaiting_report && now < since + 0.15 {
+                            next_sample = Some(Duration::from_secs_f64(since + 0.15 - now));
+                        } else {
+                            self.awaiting_report = false;
+                            node.set_live(Live::Polite);
+                        }
                     }
                 }
             }
