@@ -4,6 +4,7 @@ use egui::{
     Align, Align2, Button, Color32, Frame, Layout, Rect, RichText, Sense, Stroke, Ui, pos2, vec2,
 };
 
+use super::appearance::ContrastScroll as _;
 use super::{
     ArchiveWorkspace, PreparedDocument, appearance, bounded_display, format_bytes,
     horizontal_hairline, level_label, native_path, quiet_color, typography,
@@ -200,6 +201,16 @@ pub(super) fn tabs(ui: &mut Ui, current: &mut u8) -> bool {
     changed
 }
 
+pub(super) fn properties(ui: &mut Ui, rows: &[(&str, String)]) -> Rect {
+    ui.vertical(|ui| {
+        for (name, value) in rows {
+            property(ui, name, value);
+        }
+    })
+    .response
+    .rect
+}
+
 pub(super) fn property(ui: &mut Ui, label: &str, value: &str) {
     let height = (ui.text_style_height(&egui::TextStyle::Body) + 4.).max(23.);
     ui.allocate_ui_with_layout(
@@ -231,7 +242,8 @@ impl ArchiveWorkspace {
         let available = ui.available_height();
         let visible = self.recent_archives.len().min(5);
         // Keep the tree scrollable when pins are expanded or text is large.
-        let free = (available - 3. * height).max(0.);
+        let tree_height = height * (rows.clamp(2, 9) as f32 + 0.6);
+        let free = (available - tree_height - height - 15.).max(0.);
         let count = visible.min((free / height) as usize);
         if count == 0 || ui.available_width() < 100. {
             let button = ui.add_enabled(
@@ -245,7 +257,7 @@ impl ArchiveWorkspace {
             return;
         }
         let size = (height * (count + 1) as f32 + 15.)
-            .max(available - height * (rows.min(6) as f32 + 0.5))
+            .max(available - tree_height)
             .min(available - height * 2.);
         egui::Panel::bottom("windows_recent_archives")
             .exact_size(size)
@@ -422,9 +434,12 @@ impl ArchiveWorkspace {
             }
         }
         ui.add_space(14.);
-        ui.collapsing("Archive comment", |ui| {
-            self.archive_comment_editor(ui, document)
-        });
+        // An unstaged draft must keep its Save and Cancel controls reachable
+        // when the user returns to the archive after inspecting an entry.
+        egui::CollapsingHeader::new("Archive comment")
+            .id_salt(("archive-comment", &document.snapshot.id))
+            .open(self.comment_draft.is_some().then_some(true))
+            .show(ui, |ui| self.archive_comment_editor(ui, document));
     }
 
     pub(super) fn windows_test_summary(&mut self, ui: &mut Ui, document: &PreparedDocument) {
@@ -507,7 +522,15 @@ impl ArchiveWorkspace {
             return false;
         };
         let width = (ui.available_width() * 0.49).min(600.);
-        let (_, bounds) = ui.allocate_space(vec2(width, ui.spacing().interact_size.y));
+        // The small font grows independently of the interaction minimum
+        // when Windows' accessibility text size changes.
+        let height = ui
+            .spacing()
+            .interact_size
+            .y
+            .max(ui.text_style_height(&egui::TextStyle::Small) + 2. * ui.spacing().button_padding.y)
+            .max(ui.text_style_height(&egui::TextStyle::Body));
+        let (_, bounds) = ui.allocate_space(vec2(width, height));
         let mut crumbs = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(bounds)
@@ -674,9 +697,33 @@ impl ArchiveWorkspace {
         kind
     }
 
-    /// A decoded image gets the first line of the Inspector. Keep the existing
-    /// preview path for incomplete images, metadata sidecars and replacements.
-    pub(super) fn windows_image_header(
+    /// Only small plain text previews use a wrapping document layout. Large
+    /// inputs and highlighted source keep the paged, virtualized renderer.
+    fn windows_plain_text(&self, entry: &super::ArchiveEntry) -> Option<&str> {
+        let p = self.preview.as_ref()?;
+        if p.preview.entry_id != entry.id
+            || p.image.is_some()
+            || p.pdf
+            || p.image_note.is_some()
+            || p.image_error.is_some()
+            || p.formatted.is_some()
+            || p.preview.bytes.len() > 16 * 1024
+            || p.text_rows.as_ref()?.len() > 256
+            || !entry
+                .name
+                .display
+                .rsplit_once('.')?
+                .1
+                .eq_ignore_ascii_case("txt")
+        {
+            return None;
+        }
+        p.preview.text().filter(|s| !s.contains('\0'))
+    }
+
+    /// Keep a decoded image above the name. For text, put the document
+    /// under its title and leave room for the integrity result below.
+    pub(super) fn windows_preview_header(
         &mut self,
         ui: &mut Ui,
         document: &PreparedDocument,
@@ -689,7 +736,7 @@ impl ArchiveWorkspace {
         {
             return false;
         }
-        let Some(picture) = self
+        let picture = self
             .preview
             .as_ref()
             .filter(|preview| {
@@ -697,17 +744,48 @@ impl ArchiveWorkspace {
                     && preview.image_note.is_none()
                     && preview.image_error.is_none()
             })
-            .and_then(|preview| preview.image.as_ref())
-        else {
+            .and_then(|preview| preview.image.as_ref());
+        if let Some(picture) = picture {
+            let [w, h] = picture.resolution();
+            let width = ui.available_width();
+            let height = (width * h as f32 / (w.max(1) as f32)).clamp(64., width * 1.1);
+            ui.allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
+                self.inspector_file_preview(ui, document, super::PreviewDisplay::ImageOrText);
+            });
+            ui.add_space(10.);
+        } else if self.windows_plain_text(entry).is_none() {
             return false;
-        };
-        let [w, h] = picture.resolution();
-        let width = ui.available_width();
-        let height = (width * h as f32 / (w.max(1) as f32)).clamp(64., width * 1.1);
-        ui.allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
-            self.inspector_file_preview(ui, document, super::PreviewDisplay::ImageOrText);
-        });
-        ui.add_space(10.);
+        }
+        self.windows_member_title(ui, entry);
+        if let Some(text) = self.windows_plain_text(entry) {
+            let subtitle = format!("Text (UTF-8) · {}", format_bytes(text.len() as u64));
+            ui.label(RichText::new(subtitle).color(quiet_color(ui)));
+            ui.add_space(8.);
+            let height = (ui.available_height() - 127.).clamp(108., ui.available_width() * 1.25);
+            Frame::NONE
+                .inner_margin(12)
+                .corner_radius(4)
+                .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+                .fill(super::content_color(ui))
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt(("text-preview", &document.snapshot.id, entry.id))
+                        .max_height(height)
+                        .auto_shrink([false, false])
+                        .show_contrasted(ui, |ui| {
+                            ui.add(egui::Label::new(text).wrap().selectable(true));
+                        });
+                });
+        } else {
+            ui.label(RichText::new(self.member_description(entry)).color(quiet_color(ui)));
+        }
+        ui.add_space(9.);
+        horizontal_hairline(ui);
+        ui.add_space(7.);
+        true
+    }
+
+    fn windows_member_title(&mut self, ui: &mut Ui, entry: &super::ArchiveEntry) {
         let name = super::display_basename(entry);
         ui.horizontal(|ui| {
             let text_width = (ui.available_width() - 70.).max(40.);
@@ -748,38 +826,35 @@ impl ArchiveWorkspace {
                 }
             });
         });
-        ui.label(RichText::new(self.member_description(entry)).color(quiet_color(ui)));
-        ui.add_space(9.);
-        horizontal_hairline(ui);
-        ui.add_space(7.);
-        true
     }
 
-    pub(super) fn windows_image_properties(
+    pub(super) fn windows_preview_properties(
         &mut self,
         ui: &mut Ui,
         document: &PreparedDocument,
         entry: &super::ArchiveEntry,
         rows: &[(&str, String)],
     ) {
-        let own = super::jobs::FolderTotals::of(entry);
-        if let Some(size) = own.known_size() {
-            property(ui, "Size", &format_bytes(size));
+        if self.preview.as_ref().is_some_and(|p| p.image.is_some()) {
+            let own = super::jobs::FolderTotals::of(entry);
+            if let Some(size) = own.known_size() {
+                property(ui, "Size", &format_bytes(size));
+            }
+            if let Some(size) = own.known_packed() {
+                property(ui, "Packed", &format_bytes(size));
+            }
+            if let (Some(size), Some(packed)) = (own.known_size(), own.known_packed())
+                && size > 0
+                && packed <= size
+            {
+                property(ui, "Space saved", &super::size_ratio(size, size - packed));
+            }
+            property(
+                ui,
+                "Modified",
+                &short_date(&super::columns::modified(entry)),
+            );
         }
-        if let Some(size) = own.known_packed() {
-            property(ui, "Packed", &format_bytes(size));
-        }
-        if let (Some(size), Some(packed)) = (own.known_size(), own.known_packed())
-            && size > 0
-            && packed <= size
-        {
-            property(ui, "Space saved", &super::size_ratio(size, size - packed));
-        }
-        property(
-            ui,
-            "Modified",
-            &short_date(&super::columns::modified(entry)),
-        );
         if !self.source_changed
             && self
                 .preview
