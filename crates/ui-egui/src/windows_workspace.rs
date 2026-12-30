@@ -468,7 +468,7 @@ impl ArchiveWorkspace {
             && size > 0
             && packed <= size
         {
-            property(ui, "Saved", &super::size_ratio(size, size - packed));
+            property(ui, "Space saved", &super::size_ratio(size, size - packed));
         }
         let encrypted = if document.properties.header_encrypted == Some(true) {
             "Encrypted headers".into()
@@ -875,8 +875,9 @@ impl ArchiveWorkspace {
                 })
                 .response
                 .rect;
-            ui.add_space(5.);
+            ui.add_space(7.);
             self.windows_member_title(ui, entry, true);
+            ui.add_space(-6.);
             ui.label(
                 RichText::new(self.member_description(entry))
                     .font(typography::regular(13.))
@@ -885,6 +886,7 @@ impl ArchiveWorkspace {
         } else {
             self.windows_plain_text(entry)?;
             self.windows_member_title(ui, entry, false);
+            ui.add_space(-4.);
             let text = self.windows_plain_text(entry)?;
             let subtitle = format!("Text (UTF-8) · {}", format_bytes(text.len() as u64));
             ui.label(
@@ -971,6 +973,7 @@ impl ArchiveWorkspace {
         rows: &[(&str, String)],
     ) -> Rect {
         if self.preview.as_ref().is_some_and(|p| p.image.is_some()) {
+            ui.spacing_mut().item_spacing.y = 3.;
             let own = super::jobs::FolderTotals::of(entry);
             if let Some(size) = own.known_size() {
                 property(ui, "Size", &format_bytes(size));

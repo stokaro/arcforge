@@ -642,7 +642,7 @@ impl ArchiveWorkspace {
         );
         ui.horizontal_wrapped(|ui| {
             ui.label("Preset");
-            let width = (ui.available_width() - 1.).max(60.);
+            let width = (ui.available_size_before_wrap().x - 1.).max(60.);
             let button = ui.add_enabled(
                 !stale,
                 egui::Button::new(&current)
@@ -834,11 +834,13 @@ impl ArchiveWorkspace {
                 .show(ui, |ui| {
                     let pinned = !self.favorite_places.is_empty() && ui.available_width() > 70.;
                     let width = (ui.available_width() - if pinned { 30. } else { 0. }).max(1.);
+                    ui.set_min_width(ui.available_width());
                     ui.horizontal_top(|ui| {
                         ui.allocate_ui_with_layout(
                             egui::vec2(width, 21.),
                             egui::Layout::top_down(egui::Align::Min),
                             |ui| {
+                                ui.set_min_width(width);
                                 ui.add(egui::Label::new(full).wrap().selectable(true))
                                     .on_hover_text(full);
                             },
@@ -908,7 +910,7 @@ impl ArchiveWorkspace {
             let top = ui.cursor().top();
             let mut allowed = false;
             let mut action = "Extract";
-            let bottom = if height >= 450. { 58. } else { 46. };
+            let bottom = if height >= 450. { 53. } else { 46. };
             egui::ScrollArea::vertical()
                 .id_salt("output-plan")
                 .max_height((height - bottom - 6.).max(20.))
@@ -953,8 +955,8 @@ impl ArchiveWorkspace {
                     };
                     let primary = self.primary_extraction();
                     let title=if !pane.stale && primary.choice == pane.scope.choice {primary.label.as_str()}else{label};
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(appearance::window_text(ui, egui::RichText::new(title).font(super::typography::semibold(17.))));
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Label::new(appearance::window_text(ui, egui::RichText::new(title).font(super::typography::semibold(17.)))).wrap());
                         if ui.available_width() > 30. {
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 let close = ui.add(egui::Button::new(egui::RichText::new("×").font(super::typography::regular(19.))).frame(false).min_size(egui::vec2(24.,24.)));
@@ -1050,8 +1052,11 @@ impl ArchiveWorkspace {
                         ui.label(appearance::window_text(ui, egui::RichText::new("Output preview").font(super::typography::semibold(13.))));
                         if grouped {
                             let text=if pane.show_all {"Show fewer"} else {"Show all"};
-                            let gap=(ui.available_width()-ui.painter().layout_no_wrap(text.into(),super::typography::regular(super::METRICS.body),super::quiet_color(ui)).size().x-6.).max(0.);
-                            ui.add_space(gap);
+                            let remaining = ui.available_size_before_wrap().x;
+                            let width = ui.painter().layout_no_wrap(text.into(),super::typography::regular(super::METRICS.body),super::quiet_color(ui)).size().x;
+                            if remaining > width + 12. {
+                                ui.add_space(remaining - width - 8.);
+                            }
                             if ui.link(text).clicked(){pane.show_all = !pane.show_all;}
                         }
                     });

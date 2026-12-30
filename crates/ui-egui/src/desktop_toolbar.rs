@@ -38,6 +38,7 @@ impl ArchiveWorkspace {
             0.0
         } + side_pane::hairline_width(ui.ctx().pixels_per_point());
         egui::Panel::top("desktop_command_strip")
+            .show_separator_line(!self.windows_workspace)
             .exact_size(
                 height
                     + if search {
@@ -56,7 +57,7 @@ impl ArchiveWorkspace {
                     Frame::NONE
                         .inner_margin(if self.windows_workspace {
                             Margin {
-                                left: 9,
+                                left: 10,
                                 right: 5,
                                 top: 9,
                                 bottom: 7,

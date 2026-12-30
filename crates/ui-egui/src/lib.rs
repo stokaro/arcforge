@@ -9787,7 +9787,7 @@ impl ArchiveWorkspace {
             .frame(
                 egui::Frame::NONE
                     .fill(chrome_color(ui))
-                    .inner_margin(egui::Margin::symmetric(if self.windows_workspace {15} else {10}, 5)),
+                    .inner_margin(if self.windows_workspace {egui::Margin{left:15,right:15,top:5,bottom:6}}else{egui::Margin::symmetric(10,5)}),
             )
             .show(ui, |ui| {
                 if self.windows_workspace {
@@ -10208,6 +10208,10 @@ impl ArchiveWorkspace {
                 // before tab stops are registered. Retain the tools throughout
                 // a keyboard visit, text edit, context menu or pin operation.
                 let tools_id = ui.make_persistent_id("files-tools");
+                let tab_visit = tools_id.with("tab");
+                if ui.memory(|m| m.has_focus(pane_focus::Pane::Archive.id())) {
+                    ui.data_mut(|d| d.remove::<bool>(tab_visit));
+                }
                 let collapse_tools = self.windows_workspace
                     && self.document.is_some()
                     && appearance::system_contrast(ui.ctx()).is_none()
@@ -10230,12 +10234,15 @@ impl ArchiveWorkspace {
                         m.has_focus(pane_focus::Pane::Files.id())
                             || m.has_focus(egui::Id::unique("files_search"))
                     })
-                    || ui.data(|d| d.get_temp::<bool>(tools_id).unwrap_or_default());
-                if !show_tools && ui.input(|i| i.key_pressed(egui::Key::Tab)) {
-                    ui.data_mut(|d| d.insert_temp(tools_id, true));
-                    ui.ctx().request_discard("Files keyboard controls");
+                    || ui.data(|d| {
+                        d.get_temp::<bool>(tools_id).unwrap_or_default()
+                            || d.get_temp::<bool>(tab_visit).unwrap_or_default()
+                    });
+                let tab_pressed = ui.input(|i| i.key_pressed(egui::Key::Tab));
+                if collapse_tools && tab_pressed {
+                    ui.data_mut(|d| d.insert_temp(tab_visit, true));
                 }
-                if show_tools {
+                if show_tools || tab_pressed {
                     footer.show(ui, |ui| {
                         if let Some((_, label)) = &mut self.favorite_label_edit {
                             ui.label("Location name");
@@ -10470,7 +10477,10 @@ impl ArchiveWorkspace {
                                 "Show Files tools (Ctrl+Shift+F to search)"
                             };
                             if button.on_hover_text(tip).clicked() {
-                                ui.data_mut(|d| d.insert_temp(tools_id, !show_tools));
+                                ui.data_mut(|d| {
+                                    d.remove::<bool>(tab_visit);
+                                    d.insert_temp(tools_id, !show_tools);
+                                });
                                 ui.ctx().request_discard("Files toolbar visibility");
                             }
                         } else {
