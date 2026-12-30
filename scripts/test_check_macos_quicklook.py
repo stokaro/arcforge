@@ -1,6 +1,6 @@
 """Exercise the Quick Look check's log and provider parsing without a Mac."""
 
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 import io
 import json
 import subprocess
@@ -747,9 +747,97 @@ class QuickSelectionTests(unittest.TestCase):
             self.assertFalse(check.shows_outline(log, version, 11), log)
         self.assertIsNone(check.moved(self.title("Untitled"), {"shows": True}, "Trip Photos.zip"))
 
+    def test_read_the_same_panel_again_without_combining_incomplete_observations(self):
+        labels = ["[DEBUG] Trip Photos.zip", "> • Trip Photos", "empty", "Readme.txt"]
+        first = dict(self.title(labels[0], "1 Trip Photos", *labels[2:]), capture={"status": "captured"})
+        self.assertFalse(check.shows_trip_photos(first))
+        png = Path("final.png")
+        for missing in [None, *labels]:
+            observed = [{"text": name} for name in labels if name != missing]
+            with patch.object(check, "helper_json", return_value={"status": "observed", "observations": observed}) as read:
+                report = dict(first)
+                self.assertEqual(check.verify_final_outline(report, Path("helper"), png), missing is None)
+                read.assert_called_once_with(Path("helper"), "--find-text", png)
+                self.assertEqual(report["texts"], first["texts"])
+                self.assertEqual(report["detail_read"]["texts"], [item["text"] for item in observed])
+        with patch.object(check, "helper_json") as read:
+            self.assertTrue(check.verify_final_outline(self.title(*labels), None, png))
+            self.assertFalse(check.verify_final_outline(dict(first, capture={}), Path("helper"), png))
+            self.assertFalse(check.verify_final_outline(dict(first, texts=["Compressed.tar.gz"]), Path("helper"), png))
+            read.assert_not_called()
+
+    def test_a_second_read_timeout_keeps_the_failed_capture_in_the_report(self):
+        first = dict(self.title("Trip Photos.zip", "1 Trip Photos", "empty", "Readme.txt"),
+                     capture={"status": "captured"})
+        with patch.object(check, "helper_json", side_effect=subprocess.TimeoutExpired("helper", 60)):
+            self.assertFalse(check.verify_final_outline(first, Path("helper"), Path("final.png")))
+        self.assertEqual(first["detail_read"], {"status": "timeout"})
+        self.assertEqual(first["capture"]["status"], "captured")
+
     def test_a_panel_one_file_short_lost_one_press(self):
         title = self.title("8 < > [DEBUG] Compressed.tar.gz", "Name", "7 items, 24 bytes, 1 hidden")
         self.assertEqual(check.presses_short(title, self.FILES), 1)
+
+    def replay_burst(self, after, before_keys, final="Trip Photos.zip", fail_key=False):
+        # A prefetched 11-row response is present even in the wraparound case.
+        def panel(name):
+            return dict(self.title(name), shows=name == "Trip Photos.zip", capture={"window_id": 662})
+
+        calls = []
+
+        def send(*args, **kwargs):
+            calls.append(args)
+            failed = fail_key and len(calls) > 1 and "key code 124" in args
+            return SimpleNamespace(returncode=int(failed), stderr="failed" if failed else "", stdout="51")
+
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(check, "run", side_effect=send))
+            for name, value in {
+                "stop": None, "now_for_log": "start", "wait_for_shown": [SHOWN],
+                "shown_requests": [SHOWN], "extension_processes": [],
+                "log_lines": [PREPARING, SHOWN], "system_log": {"crash_reports": []},
+            }.items():
+                stack.enter_context(patch.object(check, name, return_value=value))
+            stack.enter_context(patch.object(check.time, "sleep"))
+            stack.enter_context(patch.object(check.subprocess, "Popen", return_value=SimpleNamespace(pid=51)))
+            stack.enter_context(patch.object(check, "wait_for_title", side_effect=[panel(after), panel(final)]))
+            last = panel(final)
+            last["texts"].extend(["Trip Photos", "Empty", "Readme.txt"])
+            stack.enter_context(patch.object(check, "panel_title", side_effect=[*map(panel, before_keys), last]))
+            result = check.rapid_selection(
+                Path("fixtures"), Path("output"), None, SimpleNamespace(timeout=2, settle=1), "0.1.0 (0.1.0)",
+            )
+        self.assertIn("delay 0.08", calls[0])
+        return result, [args for args in calls[1:] if "key code 124" in args]
+
+    def test_a_delayed_final_title_must_not_trigger_an_extra_right_arrow(self):
+        result, presses = self.replay_burst("Weather.xapk", ["Trip Photos.zip"])
+        self.assertEqual(presses, [])
+        self.assertEqual(result["status"], "passed")
+
+    def test_recheck_each_lost_press_and_never_accept_a_wrap_to_the_first_file(self):
+        for titles, expected in [
+            (["Weather.apk", "Weather.xapk"], 2), (["Weather.xapk"], 1), (["Weather.apk", "Trip Photos.zip"], 1),
+        ]:
+            result, presses = self.replay_burst("Weather.apk", titles)
+            self.assertEqual(len(presses), expected)
+            self.assertEqual(result["lost_presses"], expected)
+            self.assertEqual(result["status"], "passed")
+        result, presses = self.replay_burst("Weather.apk", ["Weather.apk", "Weather.apk"])
+        self.assertEqual(len(presses), 1)
+        self.assertEqual(result["status"], "failed")
+        result, presses = self.replay_burst("Weather.xapk", ["Weather.xapk"], "Compressed.tar.gz")
+        self.assertEqual(len(presses), 1)
+        self.assertEqual(result["status"], "failed")
+
+    def test_do_not_guess_a_new_position_or_ignore_a_failed_arrow(self):
+        for title in ["Untitled", "Weather.apk", "Compressed.tar.gz"]:
+            result, presses = self.replay_burst("Weather.xapk", [title])
+            self.assertEqual(presses, [])
+            self.assertEqual(result["status"], "failed")
+        result, presses = self.replay_burst("Weather.xapk", ["Weather.xapk"], fail_key=True)
+        self.assertEqual(len(presses), 1)
+        self.assertEqual(result["status"], "failed")
 
     def test_the_count_is_the_distance_to_the_last_file(self):
         self.assertEqual(check.presses_short(self.title("TripPhotos.zip"), self.FILES), 3)

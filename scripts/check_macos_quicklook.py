@@ -1480,6 +1480,76 @@ def shows_trip_photos(texts: dict) -> bool:
     )
 
 
+def verify_final_outline(panel: dict, helper: Path | None, png: Path) -> bool:
+    if shows_trip_photos(panel):
+        return True
+    # At 1x Vision can read the folder icon as a leading digit. Read the
+    # same PNG at the helper's larger scale. Require all four labels in
+    # one observation, including the folder separate from the ZIP title.
+    if (panel.get("capture", {}).get("status") != "captured"
+            or panel.get("status") != "observed" or not names(panel, "Trip Photos.zip")):
+        return False
+    try:
+        detail = helper_json(helper, "--find-text", png)
+    except subprocess.TimeoutExpired:
+        panel["detail_read"] = {"status": "timeout"}
+        return False
+    panel["detail_read"] = {
+        "status": detail.get("status"),
+        "texts": [item["text"] for item in detail.get("observations", [])],
+    }
+    return shows_trip_photos(panel["detail_read"])
+
+
+def finish_selection(result: dict, files: list, pid: int, helper: Path | None, png: Path, timeout: float) -> None:
+    """Correct a short burst only while the same panel shows a known predecessor."""
+    title = result["title"]
+    remaining = presses_short(title, files)
+    if remaining is None or remaining > MAX_LOST_PRESSES:
+        return
+    result["title_after_burst"] = title
+    result["lost_presses"] = 0
+    result["before_correction"] = []
+    window = title.get("capture", {}).get("window_id")
+    if window is None:
+        result["problems"].append("could not identify the panel after the burst")
+        return
+    focused = run(
+        "osascript", "-e", 'tell application "System Events"',
+        "-e", f"set frontmost of (first process whose unix id is {pid}) to true",
+        "-e", "delay 0.5", "-e", "end tell", check=False, timeout=30,
+    )
+    if focused.returncode:
+        result["problems"].append("could not focus the panel after the burst")
+        return
+    # The title can advance while qlmanage comes forward. A single
+    # extra Right at the end wraps the panel to the first file.
+    while remaining:
+        current = panel_title(helper, pid, png, files[-1], window)
+        result["before_correction"].append(current)
+        result["title"] = current
+        if current.get("shows"):
+            return
+        short = presses_short(current, files)
+        if short is None or short > remaining:
+            result["problems"].append("the panel did not show an expected predecessor")
+            return
+        pressed = run(
+            "osascript", "-e", 'tell application "System Events"',
+            "-e", "set frontPid to unix id of first process whose frontmost is true",
+            "-e", f'if frontPid is not {pid} then error "Quick Look lost focus"',
+            "-e", "key code 124", "-e", "end tell", check=False, timeout=30,
+        )
+        if pressed.returncode:
+            result["problems"].append("could not advance the focused panel")
+            return
+        result["lost_presses"] += 1
+        remaining = short - 1
+        if remaining:
+            time.sleep(1)
+    result["title"] = wait_for_title(helper, pid, png, files[-1], timeout, window)
+
+
 def rapid_selection(fixtures: Path, output: Path, helper: Path | None, options, version: str) -> dict:
     """Press through the whole corpus 80 ms apart. Record and repeat up
     to MAX_LOST_PRESSES if the panel stops just short of the last file."""
@@ -1517,33 +1587,14 @@ def rapid_selection(fixtures: Path, output: Path, helper: Path | None, options, 
             result["reason"] = pressed.stderr.strip()
             return result
         result["title"] = wait_for_title(helper, viewer.pid, png, last["file"], options.timeout)
-        short = presses_short(result["title"], [case["file"] for case in cases])
-        if short is not None and short <= MAX_LOST_PRESSES:
-            # qlmanage on a loaded runner sometimes loses a press of the
-            # burst and stops short of the last file. The preview it shows
-            # is still judged; the remaining presses come one at a time.
-            result["lost_presses"] = short
-            result["title_after_burst"] = result["title"]
-            run(
-                "osascript",
-                "-e", "tell application \"System Events\"",
-                "-e", f"set frontmost of (first process whose unix id is {viewer.pid}) to true",
-                "-e", "delay 0.5",
-                "-e", f"repeat {short} times",
-                "-e", "key code 124",
-                "-e", "delay 1",
-                "-e", "end repeat",
-                "-e", "end tell",
-                check=False, timeout=60,
-            )
-            result["title"] = wait_for_title(helper, viewer.pid, png, last["file"], options.timeout)
+        finish_selection(result, [case["file"] for case in cases], viewer.pid, helper, png, options.timeout)
         if result["title"].get("status") != "observed" or not result["title"].get("shows"):
             problems.append(f"the panel did not end at {last['file']}")
         time.sleep(options.settle)
         final = panel_title(helper, viewer.pid, png, last["file"])
         result["capture"] = final["capture"]
         result["final_panel"] = final
-        if not shows_trip_photos(final):
+        if not verify_final_outline(final, helper, png):
             problems.append(f"the final capture did not show the contents of {last['file']}")
         result["held_open"] = sorted({
             Path(file).name for pid in extension_processes() for file in descriptors(pid)

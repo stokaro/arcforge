@@ -281,6 +281,20 @@ numbers. The final panel must show Trip Photos.zip, a separate Trip Photos
 folder, the empty folder and Readme.txt. An outline in the log alone could
 be a prefetched file.
 
+The driver sends the Right arrows 80 ms apart. When the observed title
+is one or two files short, bring the panel forward and read the same
+window again before each extra key. Stop if it already shows the target.
+Require the distance to decrease and the panel to have focus before
+sending another key. In the [Intel replay](https://github.com/stokaro/arcforge/actions/runs/52831473334/job/163543972300)
+the title was Weather.xapk before a correction, but the final frame
+showed the first file, Compressed.tar.gz. This result still fails even
+when the extension logged an 11-row response.
+
+On a 1× display Vision sometimes reads the folder icon as a leading
+digit. If the title is right but the outline check fails, the capture
+helper reads the same PNG again with its small-text mode. Keep both
+readings in the report. One reading must contain all four labels.
+
 Before the judged previews it previews a copy of one fixture that is not
 judged: the first preview after registration starts Quick Look in the
 host and the extension for the first time and is the slowest, in Finder
