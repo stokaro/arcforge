@@ -1,0 +1,841 @@
+{
+  "host": {
+    "machine": "arm64",
+    "os": "macOS",
+    "os_build": "24H241",
+    "os_version": "15.8.3",
+    "screen": {
+      "console_is_this_user": true,
+      "locked": false
+    }
+  },
+  "build": {
+    "channel": "github-release",
+    "product": "ArcForge",
+    "schema_version": 1,
+    "source_commit": "4ebc9adb9135f0693552be96a825c6438cc35be6",
+    "source_dirty": false,
+    "target": "x86_64-apple-darwin",
+    "target_manifest_sha256": "1287c59bfba07d32411c0909b5f536ee780a404b8d9a70f324794a617fcdecb3",
+    "variant": "free",
+    "version": "0.4.0-dev"
+  },
+  "report_sha256": "41098304618507095f78891aac2edcba7755e0fc74ceca2fbde73fd8c63912e0",
+  "checker_sha256": {
+    "scripts/check_macos_quicklook.py": "f46488fb83e5a49ba2253fc7393c1d5852b3d30a017ed598c908e9ffd04c8bcc",
+    "tests/fixtures/quicklook-free-declines.txt": "20e83522431974e81512599d0f6d75090ae6eb2e9bced6f92ba807efdf85b3be"
+  },
+  "extension": "0.4.0 (0.4.0)",
+  "reselect": true,
+  "both_outlines": true,
+  "open_in_app": true,
+  "cleanup": true,
+  "scenes": [
+    {
+      "fixture": "Trip Photos.zip",
+      "expected_state": "Complete",
+      "served_by_arcforge": true,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": false,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Complete"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Complete"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Encrypted Entries.zip",
+      "expected_state": "Complete",
+      "served_by_arcforge": true,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": false,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Complete"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Complete"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Truncated.zip",
+      "expected_state": "Unavailable(Corrupt)",
+      "served_by_arcforge": true,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": false,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Unavailable(Corrupt)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Unavailable(Corrupt)"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Empty.zip",
+      "expected_state": "Empty",
+      "served_by_arcforge": true,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": false,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Empty"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Empty"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Partial.zip",
+      "expected_state": "Partial(Limit(Nodes))",
+      "served_by_arcforge": true,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": false,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Partial(Limit(Nodes))"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Partial(Limit(Nodes))"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Too Many.zip",
+      "expected_state": "Unavailable(Limit(Source))",
+      "served_by_arcforge": true,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": false,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Unavailable(Limit(Source))"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Unavailable(Limit(Source))"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Sample.7z",
+      "expected_state": "Declined(Level)",
+      "served_by_arcforge": false,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": true,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Declined(Level)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Declined(Level)"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Sample RAR5.rar",
+      "expected_state": "Declined(Level)",
+      "served_by_arcforge": false,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": true,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Declined(Level)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Declined(Level)"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Sample RAR4.rar",
+      "expected_state": "Declined(Level)",
+      "served_by_arcforge": false,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": true,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Declined(Level)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Declined(Level)"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Encrypted Names.rar",
+      "expected_state": "Declined(Level)",
+      "served_by_arcforge": false,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": true,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Declined(Level)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Declined(Level)"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Volumes.part01.rar",
+      "expected_state": "Declined(Level)",
+      "served_by_arcforge": false,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": true,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Declined(Level)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Declined(Level)"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "First Part/Volumes.part01.rar",
+      "expected_state": "Declined(Level)",
+      "served_by_arcforge": false,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": true,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Declined(Level)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Declined(Level)"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Sample.tar",
+      "expected_state": "Complete",
+      "served_by_arcforge": true,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": false,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Complete"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Complete"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Sample.tar.gz",
+      "expected_state": "Complete",
+      "served_by_arcforge": true,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": false,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Complete"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Complete"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Sample.tgz",
+      "expected_state": "Complete",
+      "served_by_arcforge": true,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": false,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Complete"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Complete"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Sample.tar.bz2",
+      "expected_state": "Declined(Level)",
+      "served_by_arcforge": false,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": true,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Declined(Level)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Declined(Level)"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Sample.tar.xz",
+      "expected_state": "Complete",
+      "served_by_arcforge": true,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": false,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Complete"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Complete"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Sample.tar.zst",
+      "expected_state": "Declined(Level)",
+      "served_by_arcforge": false,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": true,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Declined(Level)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Declined(Level)"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Sample.tar.lz",
+      "expected_state": "Declined(Level)",
+      "served_by_arcforge": false,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": true,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Declined(Level)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Declined(Level)"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Sample.tar.br",
+      "expected_state": "Declined(Level)",
+      "served_by_arcforge": false,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": true,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Declined(Level)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Declined(Level)"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Readme.txt.gz",
+      "expected_state": "Declined(Level)",
+      "served_by_arcforge": false,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": true,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Declined(Level)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Declined(Level)"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Readme.txt.bz2",
+      "expected_state": "Declined(Level)",
+      "served_by_arcforge": false,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": true,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Declined(Level)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Declined(Level)"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Readme.txt.xz",
+      "expected_state": "Declined(Level)",
+      "served_by_arcforge": false,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": true,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Declined(Level)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Declined(Level)"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Readme.txt.zst",
+      "expected_state": "Declined(Level)",
+      "served_by_arcforge": false,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": true,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Declined(Level)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Declined(Level)"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Readme.txt.br",
+      "expected_state": "Declined(Level)",
+      "served_by_arcforge": false,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": true,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Declined(Level)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Declined(Level)"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Readme.txt.lz",
+      "expected_state": "Declined(Level)",
+      "served_by_arcforge": false,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": true,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Declined(Level)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Declined(Level)"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Readme.txt.lzma",
+      "expected_state": "Declined(Level)",
+      "served_by_arcforge": false,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": true,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Declined(Level)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Declined(Level)"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Readme.txt.zz",
+      "expected_state": "Declined(Level)",
+      "served_by_arcforge": false,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": true,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Declined(Level)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Declined(Level)"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Readme.txt.Z",
+      "expected_state": "Declined(Level)",
+      "served_by_arcforge": false,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": true,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Declined(Level)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Declined(Level)"
+        ],
+        "closed_logged": true
+      }
+    },
+    {
+      "fixture": "Readme.txt.lz4",
+      "expected_state": "Declined(Level)",
+      "served_by_arcforge": false,
+      "matches_expected": true,
+      "focus_ok": true,
+      "closed_logged": true,
+      "version_matches": true,
+      "qlmanage": {
+        "answers": [
+          "Declined(Level)"
+        ]
+      },
+      "finder": {
+        "answers": [
+          "Declined(Level)"
+        ],
+        "closed_logged": true
+      }
+    }
+  ],
+  "corpus": [
+    {
+      "fixture": "Japanese Names.lzh",
+      "expected_state": "Declined(Level)",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Damaged Member.lha",
+      "expected_state": "Declined(Level)",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Trip Photos.zip",
+      "expected_state": "Complete",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Solid.7z",
+      "expected_state": "Declined(Level)",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Field Notes.rar",
+      "expected_state": "Declined(Level)",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Locked Headers.rar",
+      "expected_state": "Declined(Level)",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Nested.zip",
+      "expected_state": "Complete",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Empty.zip",
+      "expected_state": "Empty",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Unknown Times.zip",
+      "expected_state": "Complete",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Unicode Names.zip",
+      "expected_state": "Complete",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Legacy Names.zip",
+      "expected_state": "Complete",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Invalid Names.zip",
+      "expected_state": "Complete",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Duplicates.zip",
+      "expected_state": "Complete",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Encrypted and Unsupported.zip",
+      "expected_state": "Complete",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Huge Declaration.zip",
+      "expected_state": "Complete",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Lying Count.zip",
+      "expected_state": "Unavailable(Corrupt)",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Damaged Directory.zip",
+      "expected_state": "Unavailable(Corrupt)",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Cut Short.zip",
+      "expected_state": "Unavailable(Corrupt)",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Not an Archive.7z",
+      "expected_state": "Unavailable(Unsupported)",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Links and Hidden.tar",
+      "expected_state": "Complete",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Compressed.tar.gz",
+      "expected_state": "Complete",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Stream.txt.gz",
+      "expected_state": "Declined(Level)",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Old Backup.arj",
+      "expected_state": "Declined(Level)",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Sources.sit",
+      "expected_state": "Declined(Level)",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Resume.hqx",
+      "expected_state": "Declined(Level)",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Drivers.cab",
+      "expected_state": "Declined(Level)",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Backup.wim",
+      "expected_state": "Declined(Level)",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Weather.apk",
+      "expected_state": "Complete",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    },
+    {
+      "fixture": "Weather.xapk",
+      "expected_state": "Complete",
+      "passed": true,
+      "matches_expected": true,
+      "version_matches": true
+    }
+  ],
+  "rapid_selection_status": "passed"
+}
