@@ -1,0 +1,164 @@
+[
+  {
+    "run": 52702580766,
+    "product": {
+      "application_sha256": "c2a80cf40c6f5914a3a481ba17b429d07ce858f4ce39d78dd04794ea79f75f4d",
+      "driver_commit": "f719c5ab0b4f85588b0392261df42523a0869603",
+      "product_commit": "f719c5ab0b4f85588b0392261df42523a0869603",
+      "target": "x86_64-pc-windows-msvc"
+    },
+    "desktop": {
+      "product": "Windows Server 2025 Datacenter",
+      "display_version": "24H2",
+      "build": "26100.34034",
+      "architecture": "X64",
+      "runner_image": "win25-vs2026",
+      "runner_image_version": "20261213.340.1",
+      "screen": [
+        1024,
+        768
+      ]
+    },
+    "frame": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "contrast": true,
+    "narrator_version": "10.0.26100.34029 (WinBuild.160101.0800)",
+    "report_sha256": "eed33c8b9e5fb5cdca039261b7d06690ee3a037d4619af0111d4b9172c3a408e",
+    "source_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+    "speech_before": 2433,
+    "speech_interval": " \rField notes.zip - ArcForge region, Fewer options, button, \rField notes.zip - ArcForge region, \rField notes.zip - ArcForge region, Files check box checked, Files (Ctrl+B), \rOpen, button, Open archive (Ctrl+O), \rAdd files, button, Add files (Ctrl+D), \rExtract 3 files, button, Review the destination and output before extracting, \rSpace\rExtract options, button, Extraction scope and presets, has popup, \rTest, button, Test archive (Ctrl+T), \rView, button, \rInspector check box checked, \rMore commands, button, \rClose search, button, \rSearch archive, edit, .png, \rnew line\rSearch Files, edit, \rnew line\rRefresh folder, button, \rPin Folder to Sidebar, button, \rFiles tree, Downloads, 3 of 3 level 1, expanded, selected, \rResize panel, separator, \rBrowse…, button, \rCopy path, button, \rCreate a subfolder check box unchecked, \rKeep folder structure check box checked, \rMore options, button, \rExtract, button, \rSpace\rArcForge dialog, Done, button, \rExtraction complete, text, read-only, \rArcForge dialog, \rArcForge dialog, Done, button, \rExtraction complete, text, read-only, \rcap D\rDone, button,",
+    "live_status_count": 0,
+    "explicit_read": false,
+    "detail_count": 0,
+    "strict_speech_checks": {
+      "dark-three": true,
+      "dark-options": true,
+      "dark-complete": false,
+      "conflicts-partial": true,
+      "conflicts-late": true,
+      "conflicts-complete": true,
+      "keys-sorted": true,
+      "keys-redo": true,
+      "keys-reopened": true
+    },
+    "saved_zip_sha256": "757c54b644ebb31d40fa5afbf9a4ff0c516c6fe8eb24a585594b4c210dfb7107",
+    "written": {
+      "Alpine lake.png": "25C3E67F6302D037785A5E09632DFC60CFD51F07813FBCA366C1292E9BFBB6ED",
+      "Blue hour.png": "86B4832AEAAD326A3117EEC29F253F4413F84BE819717AC112977143D1441CFE",
+      "First light.png": "8C9A95467F168FAC41072A005867E124CE42435AF6F5BB7614D9A540C3FE99E4"
+    }
+  },
+  {
+    "run": 52704204168,
+    "product": {
+      "application_sha256": "108f56ba07959736ecdbe34b88f2e24e765e921f49374fb0e4f769132c66073e",
+      "driver_commit": "f719c5ab0b4f85588b0392261df42523a0869603",
+      "product_commit": "f719c5ab0b4f85588b0392261df42523a0869603",
+      "target": "x86_64-pc-windows-msvc"
+    },
+    "desktop": {
+      "product": "Windows Server 2025 Datacenter",
+      "display_version": "24H2",
+      "build": "26100.34034",
+      "architecture": "X64",
+      "runner_image": "win25-vs2026",
+      "runner_image_version": "20261213.340.1",
+      "screen": [
+        1024,
+        768
+      ]
+    },
+    "frame": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "contrast": true,
+    "narrator_version": "10.0.26100.34029 (WinBuild.160101.0800)",
+    "report_sha256": "6fa3a6c528723f64189f86b0871596b4da550089983e81f0be02d38b617bfee0",
+    "source_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+    "speech_before": 1854,
+    "speech_interval": " \rField notes.zip - ArcForge region, Fewer options, button, \rField notes.zip - ArcForge region, \rField notes.zip - ArcForge region, Files check box checked, Files (Ctrl+B), \rOpen, button, Open archive (Ctrl+O), \rAdd files, button, Add files (Ctrl+D), \rExtract 3 files, button, Review the destination and output before extracting, \rSpace\rExtract options, button, Extraction scope and presets, has popup, \rTest, button, Test archive (Ctrl+T), \rView, button, \rInspector check box checked, \rMore commands, button, \rClose search, button, \rSearch archive, edit, .png, \rnew line\rSearch Files, edit, \rnew line\rRefresh folder, button, \rPin Folder to Sidebar, button, \rFiles tree, Downloads, 3 of 3 level 1, expanded, selected, \rResize panel, separator, \rBrowse…, button, \rCopy path, button, \rCreate a subfolder check box unchecked, \rKeep folder structure check box checked, \rMore options, button, \rExtract, button, \rSpace\rArcForge dialog, Done, button, \rExtraction complete, text, read-only, \rArcForge dialog, \rArcForge dialog, Done, button, \rExtraction complete, text, read-only, \rcap D\rDone, button,",
+    "live_status_count": 0,
+    "explicit_read": false,
+    "detail_count": 0,
+    "strict_speech_checks": {
+      "dark-three": true,
+      "dark-options": true,
+      "dark-complete": false,
+      "conflicts-partial": true,
+      "conflicts-late": true,
+      "conflicts-complete": true,
+      "keys-sorted": true,
+      "keys-redo": true,
+      "keys-reopened": true
+    },
+    "saved_zip_sha256": "757c54b644ebb31d40fa5afbf9a4ff0c516c6fe8eb24a585594b4c210dfb7107",
+    "written": {
+      "Alpine lake.png": "25C3E67F6302D037785A5E09632DFC60CFD51F07813FBCA366C1292E9BFBB6ED",
+      "Blue hour.png": "86B4832AEAAD326A3117EEC29F253F4413F84BE819717AC112977143D1441CFE",
+      "First light.png": "8C9A95467F168FAC41072A005867E124CE42435AF6F5BB7614D9A540C3FE99E4"
+    }
+  },
+  {
+    "run": 52708616489,
+    "product": {
+      "application_sha256": "e85cbc8e53c9999ea39c6787e241380d88a5ddbcc88695ef79b0d5b0a8654354",
+      "driver_commit": "93574bf8824f6fb93306df8e2377dc5ab0129d3a",
+      "product_commit": "93574bf8824f6fb93306df8e2377dc5ab0129d3a",
+      "target": "x86_64-pc-windows-msvc"
+    },
+    "desktop": {
+      "product": "Windows Server 2025 Datacenter",
+      "display_version": "24H2",
+      "build": "26100.34034",
+      "architecture": "X64",
+      "runner_image": "win25-vs2026",
+      "runner_image_version": "20261213.340.1",
+      "screen": [
+        1024,
+        768
+      ]
+    },
+    "frame": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "contrast": true,
+    "narrator_version": "10.0.26100.34029 (WinBuild.160101.0800)",
+    "report_sha256": "c3729deaa1178d7ada2bf23f8a709cd68b1c07175fae206351d9ce483fb48908",
+    "source_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+    "speech_before": 2433,
+    "speech_interval": " \rField notes.zip - ArcForge region, Fewer options, button, \rField notes.zip - ArcForge region, \rField notes.zip - ArcForge region, Files check box checked, Files (Ctrl+B), \rOpen, button, Open archive (Ctrl+O), \rAdd files, button, Add files (Ctrl+D), \rExtract 3 files, button, Review the destination and output before extracting, \rSpace\rExtract options, button, Extraction scope and presets, has popup, \rTest, button, Test archive (Ctrl+T), \rView, button, \rInspector check box checked, \rMore commands, button, \rClose search, button, \rSearch archive, edit, .png, \rnew line\rSearch Files, edit, \rnew line\rRefresh folder, button, \rPin Folder to Sidebar, button, \rFiles tree, Downloads, 3 of 3 level 1, expanded, selected, \rResize panel, separator, \rBrowse…, button, \rCopy path, button, \rCreate a subfolder check box unchecked, \rKeep folder structure check box checked, \rMore options, button, \rExtract, button, \rSpace\rArcForge dialog, Done, button, \rExtraction complete, text, read-only, \rArcForge dialog, \rArcForge dialog, Done, button, \rExtraction complete, text, read-only, \rcap D\rDone, button, \rCopy destination, button, Alt+ C, \rD:\\a\\_temp\\notes-7af7f1e1-3643-4bd5-bf95-bfb3c5a8bdef\\dark-input 3 files · 1 directory · 7.6 MiB 3 of 3 planned entries completed The source archive is unchanged., text, read-only, \rExtraction complete, text, read-only, \rNo previous item\rExtraction complete, text, read-only,",
+    "live_status_count": 0,
+    "explicit_read": true,
+    "detail_count": 1,
+    "strict_speech_checks": {
+      "dark-three": true,
+      "dark-options": true,
+      "dark-complete": false,
+      "conflicts-partial": true,
+      "conflicts-late": true,
+      "conflicts-complete": true,
+      "keys-sorted": true,
+      "keys-redo": true,
+      "keys-reopened": true
+    },
+    "saved_zip_sha256": "757c54b644ebb31d40fa5afbf9a4ff0c516c6fe8eb24a585594b4c210dfb7107",
+    "written": {
+      "Alpine lake.png": "25C3E67F6302D037785A5E09632DFC60CFD51F07813FBCA366C1292E9BFBB6ED",
+      "Blue hour.png": "86B4832AEAAD326A3117EEC29F253F4413F84BE819717AC112977143D1441CFE",
+      "First light.png": "8C9A95467F168FAC41072A005867E124CE42435AF6F5BB7614D9A540C3FE99E4"
+    }
+  }
+]
