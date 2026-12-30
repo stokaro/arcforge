@@ -20,7 +20,9 @@ The list is made again after each change of the rules and of the archive: a stag
 | Extract… | Selects them and asks where to extract, as Extract Selected does. The filter of a default preset does not count: what was in the list is extracted |
 | Delete | Stages their deletion. Nothing is written before Save, and Undo brings all of them back at once |
 
-On macOS, Escape closes the rule editor and keeps the previous selection and search. Select returns keyboard focus to the matching rows and clears the text in the toolbar search field. Extract also clears that field when it reveals the matches.
+On macOS, changing a rule or staging an archive edit disables the previous results right away. The next scan waits 250 ms after the last change. A negative size keeps the draft open and explains how to enter a nonnegative value.
+
+Escape on macOS closes the rule editor and keeps the previous selection and search. Select returns keyboard focus to the matching rows and clears the text in the toolbar search field. Extract also clears that field when it reveals the matches.
 
 A rule that is not finished or not valid says what is wrong, beside its value. Until it is corrected the filter takes nothing.
 

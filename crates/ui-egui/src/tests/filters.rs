@@ -536,7 +536,7 @@ fn a_typed_value_counts_at_once_and_the_archive_is_read_after_a_pause() {
         ["photos/raw/b.raw", "photos/raw/b.txt", "photos/raw/"]
     );
 
-    // A choice is complete, so it does not wait.
+    // On Mac a burst of changes to the rules or archive shares one pause.
     let case = row(&mut workspace, FILTER, "Match case", &context).key;
     let on = FormEvent::Toggle {
         row: case,
@@ -544,7 +544,58 @@ fn a_typed_value_counts_at_once_and_the_archive_is_read_after_a_pause() {
     };
     workspace.apply_form_event(FILTER, on, &context);
     form(&mut workspace, FILTER, &context);
+    #[cfg(target_os = "macos")]
+    {
+        assert!(!workspace.filter_runs());
+        at(10.90);
+        form(&mut workspace, FILTER, &context);
+    }
     assert!(workspace.filter_runs());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_filter_waits_for_the_last_archive_change_before_scanning_again() {
+    let fixture = archive();
+    let context = egui::Context::default();
+    let mut workspace = opened_with(&fixture, FormHost::Modeless, &context);
+    open_filter(&mut workspace, ALL_TEXT, &context);
+    let at = |time| {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                time: Some(time),
+                ..Default::default()
+            },
+            |_| {},
+        );
+        output.textures_delta.clear();
+    };
+    for (time, name) in [(1.0, "readme.md"), (1.125, "readme.rs")] {
+        at(time);
+        workspace.edit(
+            EditAction::Rename {
+                key: RowKey::Entry(0),
+                name: name.into(),
+            },
+            &context,
+        );
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none());
+        let list = affected(&mut workspace, &context);
+        for action in ["Select", "Extract…", "Delete"] {
+            assert!(!button_enabled(&list, action));
+        }
+        assert!(!workspace.filter_runs());
+    }
+    at(1.374);
+    form(&mut workspace, FILTER, &context);
+    assert!(!workspace.filter_runs());
+    at(1.375);
+    form(&mut workspace, FILTER, &context);
+    assert!(workspace.filter_runs());
+    workspace.finish_filter(&context);
+    let list = affected(&mut workspace, &context);
+    assert_eq!(first_cells(&list), ["photos/raw/b.txt", "docs/guide.txt"]);
 }
 
 #[test]
