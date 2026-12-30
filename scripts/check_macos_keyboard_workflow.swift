@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-budgets|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-movement|--workspace-collection|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-movement|--workspace-collection|--workspace-policies|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
@@ -187,7 +187,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
@@ -7544,6 +7544,193 @@ func checkWorkspaceCollection() throws {
     report["untouched"] = true
 }
 
+// H09–H13. Exercise the Archive commands on a private fixture.
+// Only synthetic text goes into the two secure fields.
+func checkWorkspacePolicies() throws {
+    let source = fixtures.appendingPathComponent("Projects/Private.zip")
+    let member = "Brief.txt"
+    _ = try python("""
+    import pathlib, subprocess, sys, zipfile
+    target = pathlib.Path(sys.argv[1])
+    assert not target.exists()
+    items = ["Brief.txt", "Notes.txt", "Outline.txt"]
+    for name in items:
+        with (target.parent / name).open("xb") as item:
+            item.write(name.encode())
+    subprocess.run(["/usr/bin/zip", "-q", "-P", "pine", target.name, *items], cwd=target.parent, check=True)
+    with zipfile.ZipFile(target) as archive:
+        assert archive.namelist() == items and all(item.flag_bits & 1 for item in archive.infolist())
+        assert all(archive.read(name,pwd=b"pine")==name.encode() for name in items)
+    """, [source.path])
+    let original = try Data(contentsOf: source)
+    try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
+    let settings = preferences.appendingPathComponent("settings.json")
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: settings)
+    report["input"] = "Quartz keyboard and AppKit accessibility actions"
+    report["fixture"] = source.lastPathComponent
+    report["appearance"] = "light"
+    try start(source, showing: [member])
+    try sizeWorkflowDocument()
+    guard let win = archiveWindow() else { throw Failure("No document") }
+    func choose(_ command: String) throws {
+        try operation("Archive")
+        let item = try awaitState("Missing Archive command \(command)") {
+            menuItems(of: menuBarItem("Archive")).first {
+                text($0, "AXTitle") == command && ["true","1"].contains(text($0,"AXEnabled") ?? "")
+            }
+        }
+        keyLog.append("AXPress (\(command))")
+        _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+    }
+    func preference(_ key: String) -> String? {
+        guard let data = try? Data(contentsOf: settings), let json = try? JSONSerialization.jsonObject(with: data) as? [String:Any]
+        else { return nil }
+        return json[key] as? String
+    }
+    func returned(edited: Bool = false) throws {
+        _ = try awaitState("Unexpected document or pending changes") {
+            guard active(win), sheets().isEmpty, shown(member) else { return nil as Bool? }
+            let changed = text(win, "AXEdited").map { ["true","1"].contains($0) }
+                ?? (text(win,"AXTitle")?.hasSuffix(" – Edited") == true || formText(win).contains("Edited"))
+            return changed == edited ? true : nil
+        }
+        try require(try Data(contentsOf: source) == original, "The protected ZIP changed before Save")
+    }
+    try step("H09 set Standard and cancel the next limit change") {
+        try choose("ZIP Write Limits…")
+        let prompt = try awaitState("Missing ZIP Write Limits") { sheet(withButton: ["Use Standard"]) }
+        try require(formText(prompt).contains { $0.contains("Active · No Limits") }, "Missing active limit")
+        try pressFormButton("Use Standard", on: prompt) { sheets().isEmpty && preference("zip_write_profile") == "standard" }
+        try choose("ZIP Write Limits…")
+        let next = try awaitState("Missing ZIP Write Limits after a change") { sheet(withButton: ["Remove Limits"]) }
+        try require(formText(next).contains { $0.contains("Active · Standard") }, "Wrong active profile")
+        capture("H09")
+        try key(Key.escape, name:"Escape (ZIP Write Limits)")
+        try returned()
+        try require(preference("zip_write_profile") == "standard", "Cancel changed write limits")
+        return ["initial":"No Limits","retained":"Standard"]
+    }
+    try step("H10 inspect the four choices and change metadata to Ask") {
+        try choose("macOS Metadata in Archives…")
+        let prompt = try awaitState("Missing AppleDouble options") { sheet(withButton:["Apply to Files"]) }
+        let choices = ["Apply to Files", "Keep as ._ Files", "Leave Out", "Ask"]
+        try require(choices.allSatisfy(buttons(prompt).contains) &&
+                    formText(prompt).contains { $0.contains("Active · Apply to Files") }, "Wrong Mac defaults")
+        capture("H10")
+        try pressFormButton("Ask", on: prompt) { sheets().isEmpty && preference("apple_double") == "ask" }
+        try choose("macOS Metadata in Archives…")
+        let next = try awaitState("Missing metadata after a change") { sheet(withButton: ["Ask"]) }
+        try require(formText(next).contains { $0.contains("Active · Ask") }, "Wrong active metadata")
+        try key(Key.escape, name:"Escape (Metadata)")
+        try returned()
+        try require(preference("apple_double") == "ask", "Cancel changed the metadata choice")
+        return ["choices":choices,"initial":choices[0],"retained":"Ask"]
+    }
+    let change = "Change Password…", remove = "Remove Password…"
+    func prompt() throws -> AXUIElement {
+        try choose("Set Password…")
+        let panel = try awaitState("Missing Change and Remove Password choices") { sheet(withButton:[change]) }
+        try require(Set(buttons(panel)) == Set([change,remove,"Cancel"]) &&
+                    formText(panel).contains { $0.contains("Private.zip") }, "Wrong actions for an encrypted ZIP")
+        return panel
+    }
+    func removal() throws -> AXUIElement {
+        let panel = try prompt()
+        try pressFormButton(remove, on: panel) { sheet(withButton:["Stage Removal"]) != nil }
+        let review = try awaitState("Missing removal review") { sheet(withButton:["Stage Removal"]) }
+        let words = formText(review).joined(separator:" ")
+        try require(words.contains("Private.zip") && words.contains("anyone with this archive") && words.contains("before saving")
+                    && Set(buttons(review)) == Set(["Stage Removal","Cancel"]), "Missing removal consequences")
+        return review
+    }
+    try step("H11 review the choice and cancel") {
+        _ = try prompt()
+        capture("H11")
+        try key(Key.escape, name:"Escape (Set Password)")
+        try returned()
+        return ["actions":[change,remove],"unchanged":true]
+    }
+    try step("H13 Return cancels removal and explicit consent is undoable") {
+        _ = try removal()
+        capture("H13")
+        try key(Key.returnKey, name:"Return (Cancel)")
+        try returned()
+        let panel = try removal()
+        try pressFormButton("Stage Removal", on: panel) { sheets().isEmpty }
+        try returned(edited:true)
+        capture("H13-staged")
+        try key(6,.maskCommand,name:"Command-Z")
+        try returned()
+        return ["return_canceled":true,"staged":true,"undone":true]
+    }
+    try step("H12 require matching fields to stage a change") {
+        let panel = try prompt()
+        let action = "Stage Change"
+        try pressFormButton(change, on: panel) { sheet(withButton:[action]) != nil }
+        let form = try awaitState("Missing password change") { sheet(withButton:[action]) }
+        func canSubmit(_ expected: Bool) -> Bool {
+            guard let item = descendants(form).first(where: { text($0,"AXRole") == "AXButton" && label($0) == action }),
+                  let state = text(item,"AXEnabled") else { return false }
+            return ["true","1"].contains(state) == expected
+        }
+        let fields = descendants(form).filter { text($0,"AXSubrole") == "AXSecureTextField" }
+        try require(fields.count == 2 && !formText(form).contains("Remember this password in my keychain") &&
+                    canSubmit(false) && focused().map { CFEqual($0,fields[0]) } == true, "No focused secure fields")
+        try type("winter",name:"new fixture text")
+        try key(Key.tab,name:"Tab (Verify)")
+        _ = try awaitState("No focus on Verify") { focused().map { CFEqual($0,fields[1]) } == true ? true : nil }
+        try type("winte",name:"incomplete confirmation")
+        _ = try awaitState("The mismatch must disable staging") {
+            canSubmit(false) && formText(form).contains("The passwords do not match.") ? true : nil
+        }
+        capture("H12-mismatch")
+        try type("r",name:"finish confirmation")
+        _ = try awaitState("The match did not enable staging") {
+            canSubmit(true) && formText(form).contains("The passwords match.") ? true : nil
+        }
+        capture("H12")
+        try key(Key.returnKey,name:"Return (Stage Change)")
+        try returned(edited:true)
+        try key(6,.maskCommand,name:"Command-Z")
+        try returned()
+        return ["secure_fields":fields.count, "mismatch_blocked":true, "matched":true, "undone":true]
+    }
+    try step("H13 and H12 cancel both actions in Direct Mode") {
+        try operation("File")
+        let mode = try awaitState("Missing File > Direct Mode") {
+            menuItems(of: menuBarItem("File")).first {
+                text($0, "AXTitle") == "Direct Mode" && ["true","1"].contains(text($0,"AXEnabled") ?? "")
+            }
+        }
+        keyLog.append("AXPress (Direct Mode)")
+        _ = AXUIElementPerformAction(mode, "AXPress" as CFString)
+        let enable = try awaitState("No Direct Mode question") { sheet(withButton:["Turn On"]) }
+        try pressFormButton("Turn On", on: enable) { sheets().isEmpty }
+        try returned()
+        let panel = try prompt()
+        try require(formText(panel).contains { $0.contains("Direct Mode") }, "Missing Direct Mode warning")
+        try pressFormButton(remove, on: panel) { sheet(withButton:["Remove Password"]) != nil }
+        let review = try awaitState("Missing immediate removal") { sheet(withButton:["Remove Password"]) }
+        let words = formText(review).joined(separator:" ")
+        try require(words.contains("Private.zip") && words.contains("anyone with this archive") &&
+                    words.contains("Direct Mode") && words.contains("cannot undo") &&
+                    Set(buttons(review)) == Set(["Remove Password","Cancel"]), "Missing Direct Mode consequences")
+        capture("H13-direct")
+        try key(Key.returnKey, name:"Return (Cancel Direct Mode removal)")
+        try returned()
+        let another = try prompt()
+        try pressFormButton(change, on: another) { sheet(withButton:["Save Change"]) != nil }
+        let form = try awaitState("Missing immediate change") { sheet(withButton:["Save Change"]) }
+        try require(formText(form).contains { $0.contains("Direct Mode saves this change immediately") &&
+                    $0.contains("cannot undo") }, "Missing immediate save warning")
+        capture("H12-direct")
+        try key(Key.escape, name:"Escape (Save Change)")
+        try returned()
+        return ["direct":true, "return_canceled":true, "escape_canceled":true, "unchanged":true]
+    }
+    report["untouched"] = true
+}
+
 func checkWorkspaceSave() throws {
     let source = try startFieldNotes(range: false)
     let original = try Data(contentsOf: source)
@@ -10960,7 +11147,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -10976,7 +11163,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
@@ -11025,6 +11212,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceMovement()
         } else if auditTool == "--workspace-collection" {
             try checkWorkspaceCollection()
+        } else if auditTool == "--workspace-policies" {
+            try checkWorkspacePolicies()
         } else if auditTool == "--workspace-flat" {
             try checkWorkspaceFlat()
         } else if auditTool == "--workspace-creation" || auditTool == "--workspace-create-free" {

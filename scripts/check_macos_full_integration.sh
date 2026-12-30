@@ -855,6 +855,27 @@ check_mail() (
   python3 -B scripts/macos_workspace.py mail "$REPLAY_FIXTURES"
 )
 
+check_policies() (
+  set -e
+  local run="$output/workspace-policies"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-policies "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Private.zip" and (.steps | length == 6 and all(.ok == true))
+    and .steps[0].detail == {"initial":"No Limits","retained":"Standard"}
+    and .steps[1].detail == {"choices":["Apply to Files","Keep as ._ Files","Leave Out","Ask"],
+                             "initial":"Apply to Files","retained":"Ask"}
+    and .steps[2].detail == {"actions":["Change Password…","Remove Password…"],"unchanged":true}
+    and .steps[3].detail == {"return_canceled":true,"staged":true,"undone":true}
+    and .steps[4].detail == {"secure_fields":2,"mismatch_blocked":true,"matched":true,"undone":true}
+    and .steps[5].detail == {"direct":true,"return_canceled":true,"escape_canceled":true,"unchanged":true}
+    and .frames == ["H09","H10","H11","H13","H13-staged","H12-mismatch","H12","H13-direct","H12-direct"]
+  ' "$run/replay.json"
+)
+
 check_collection() (
   set -e
   local run="$output/workspace-collection"
@@ -1073,6 +1094,8 @@ check_protection
 check_result "$?" "Protect the source and its alias when resolving conflicts"
 bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" save light
 check_result "$?" "Save As after revalidating the staged rename"
+check_policies
+check_result "$?" "Inspect ZIP limits and metadata, confirm password changes and cancel direct writes"
 check_collection
 check_result "$?" "Cancel Open, keep literal paths and collect files copied in Finder"
 check_movement

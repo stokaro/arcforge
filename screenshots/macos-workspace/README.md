@@ -1025,6 +1025,27 @@ Two names were taken. Use Free Name chose Alpine prints (2).zip.
 The 1092 × 666 point document captures include the native title bar and
 toolbar. The 743 × 384 point Finder capture shows the content area only.
 
+## ZIP settings and passwords on macOS 27
+
+The [Archive menu replay](../../docs/verification/macos-workspace.md)
+ran with `--workspace-policies` and an ad hoc signed Full debug app at
+`9599a9148a1c3285b09e5de2448ba42702902f92`. The disposable Apple silicon guest ran
+macOS 27.3 (26C62), Light at 1×. All nine 1092 × 666 point captures
+include window chrome. Private.zip and both field values are synthetic.
+
+- [H09](H09.png) shows Standard after a change from No Limits.
+  [H10](H10.png) explains the four metadata options. Ask survives
+  canceling the next question.
+- [H11](H11.png) offers change and removal separately. Return in
+  [H13](H13.png) chooses Cancel. Explicitly choosing Stage Removal shows
+  [Edited](H13-staged.png) and Command-Z clears it.
+- [H12 with a mismatch](H12-mismatch.png) disables Stage Change until
+  [both entries match](H12.png). Return stages the change. Undo restores
+  the clean document.
+- In Direct Mode, [removal](H13-direct.png) and [change](H12-direct.png)
+  identify the immediate write and loss of Undo. Return canceled removal.
+  Escape canceled the new password. The ZIP stayed byte-for-byte intact.
+
 ## Collecting and opening files on macOS 27
 
 The [opening and collection replay](../../docs/verification/macos-workspace.md)

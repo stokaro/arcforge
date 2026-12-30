@@ -33,7 +33,7 @@ class ReplayStatusTest(unittest.TestCase):
         expected = {"check_flat", "check_empty_folder", "check_extraction_presets",
                     "check_protection", "check_creation", "check_direct", "check_members",
                     "check_additions", "check_comment", "check_inside", "check_movement",
-                    "check_collection"}
+                    "check_collection", "check_policies"}
         self.assertFalse(expected - checked)
 
 

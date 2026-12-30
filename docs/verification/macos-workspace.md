@@ -1301,6 +1301,19 @@ the native windows, motion preference and keyboard in both appearances.
   checks the local and central names, both UTF-8 flags, the comment, both
   payloads and both original files. The [Mac tests](../../crates/ui-egui/src/tests.rs)
   also check the fields to remove, the choice on reopening and Reset.
+- H09 through H13 use `--workspace-policies`. Start with three protected
+  files in Private.zip. Change ZIP Write Limits to Standard and macOS
+  Metadata in Archives to Ask. Reopen each question, cancel and check
+  both preferences on disk. [Review the native sheets](../../screenshots/macos-workspace/README.md#zip-settings-and-passwords-on-macos-27).
+  Cancel Set Password, then press Return in the removal confirmation.
+  Reopen it and explicitly stage removal. Undo. Type a mismatch in two
+  secure fields, complete the match, stage and undo the change. Turn on
+  Direct Mode. Verify both immediate save warnings, cancel removal with
+  Return and cancel the change with Escape. Compare the source after
+  every dismissal. The [password tests](../../crates/ui-egui/src/tests/archive_passwords.rs)
+  also exercise the current password prompt, removal on Save, retry
+  warnings and reopening with the new password. The GUI replay does
+  not authorize a direct write.
 - H14 uses `--workspace-listing` to rename a collapsed folder and open the
   three menu levels by keyboard. Follow the approved native macOS behavior
   for H14. Escape closes all menus and returns to the document with the
