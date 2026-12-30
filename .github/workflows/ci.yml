@@ -1875,8 +1875,9 @@ jobs:
     if: ${{ !inputs.macos_signing_smoke && !inputs.sign_macos && (github.ref == 'refs/heads/main' || contains(github.event.pull_request.labels.*.name, 'ci-screenshots')) }}
     name: Full edition macOS ARM64
     runs-on: macos-15
-    # Include the full Quick Look corpus and the editing workflows.
-    timeout-minutes: 100
+    # A cold package, the Quick Look corpus and the expanded desktop
+    # replay took 87 minutes before the variant tests even started.
+    timeout-minutes: 140
     defaults:
       run:
         shell: bash
