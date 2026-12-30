@@ -666,7 +666,8 @@ the native windows, motion preference and keyboard in both appearances.
   Projects empty. Python compares each result with the original ZIP
   member and checks the entire directory. The [sheet tests](../../crates/ui-egui/src/tests/extraction_sheet/macos_workspace.rs)
   also go back, change the destination, restore the folder hierarchy and
-  cancel. Neither destination may contain new files.
+  cancel. Neither destination may contain new files. See the [Full
+  capture](../../screenshots/macos-workspace/README.md#d10-on-macos-27).
 - D09 exercises two different policies followed by a late directory. The
   [extraction regression](../../crates/ui-egui/src/tests/extraction_sheet.rs)
   inspects the actual conflict list, output bytes and untouched source.

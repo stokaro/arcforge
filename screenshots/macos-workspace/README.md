@@ -703,6 +703,20 @@ The replay compared the ZIP and Projects against the initial fixture.
 This capture predates the follow-up changes to discard queued archive
 queries and wait 250 ms after an archive edit or rule change.
 
+## D10 on macOS 27
+
+The [output review](D10.png) shows North/View.png and South/View.png
+beside their proposed names in Prints. The question mark is legal on
+this volume. The 1092 × 666 point capture includes the native document
+frame and sheet. Run `--workspace-flat` with the [driver](../../scripts/check_macos_keyboard_workflow.swift)
+from `ff548698e`. It creates Prints.zip in a fresh directory, checks
+that review left Projects empty, then compares each output with the
+corresponding ZIP member using Python. The original ZIP stayed intact.
+
+The ad hoc Full direct package from
+`e1ebea66aed8db3eff54d52ce2d66fff08ad3bce` ran on Apple silicon in a
+disposable macOS 27.3 (26C62) guest, Light, 1920 × 1080 at 1×.
+
 ## M12 on macOS 27
 
 Run `--workspace-navigation` with the [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
