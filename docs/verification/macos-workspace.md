@@ -1172,6 +1172,19 @@ the native windows, motion preference and keyboard in both appearances.
   count after the changes. The renderer never saves column preferences.
   Verify the physical clicks and Finder panel separately with the installed
   provider. I11 and I13–I15 require the corresponding packaged extension.
+- For L02–L04, L06–L13 and L15–L17 compare the
+  [packaged windows](../../screenshots/macos-workspace/README.md#levels-and-unpacker-on-macos-15).
+  The [purchase driver](../../scripts/check_macos_store_purchases.py)
+  checks the empty ledger between opening the comparison and starting
+  the trial. Buy Pro with 75 seconds left in a test trial. Require the
+  original deadline after both purchases are verified, then watch the
+  same window through expiry. Check the elapsed time and the upgrade
+  offer. Restore a paid purchase and an empty account separately.
+  The [message checks](../../scripts/check_macos_restore.swift) also
+  cover an incomplete scan and a lost paid level during a trial.
+  They do not simulate Apple's signature verification. An actual
+  unverified response, TestFlight and live account behavior need
+  separate evidence.
 - [L05](../../screenshots/macos-workspace/README.md#repeated-upgrade-request)
   uses the [local test store](../../crates/store-macos/test-store/HostTests/Session.swift).
   Two clicks on the same offer in one window must leave a single request.

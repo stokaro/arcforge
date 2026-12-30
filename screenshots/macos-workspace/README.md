@@ -353,6 +353,39 @@ the two sizes through Accessibility and checks them before capture.
 The images here do not establish later keyboard steps, Intel behavior,
 VoiceOver speech or motion cadence. This change targets only macOS.
 
+## Levels and Unpacker on macOS 15
+
+The [packaged tests](https://github.com/stokaro/arcforge/actions/runs/52729770704)
+used `3e547242f71555584a1c39b081c5e746ca30274d` for the apps and drivers.
+The hosted Apple silicon Macs ran macOS 15.8.3 (24H241) at 1024 × 768
+points and 1×. Use `cargo xtask package` and `cargo xtask verify-package`
+with `--target aarch64-apple-darwin` and the appropriate variant.
+Frames include native chrome. Light appearance unless marked Dark.
+
+Run [the purchase replay](../../scripts/check_macos_store_purchases.py)
+with the `app-store` package and Xcode's local store on a disposable Mac.
+The dates and prices belong to this test. The host checks transactions
+and grants separately from the visible cards.
+
+| Frame | Size in points | What to check |
+| --- | --- | --- |
+| [L02](L02.png) | 1024 × 716 | Open Field Data.rar at Free. The alert names Pro and offers a trial. The capture includes the menu bar and edge of the Dock. |
+| [L03](L03.png) | 720 × 536 | Follow the offer. The Pro card has a blue border, the trial has a separate button and the terms explain what happens at expiry. |
+| [L04](L04.png) | 720 × 480 | Start the trial. A local date and time replace the trial button. |
+| [L06](L06.png) | 720 × 536 | After a declined upgrade, reopen the window. Pro remains bought and only the difference is offered. |
+| [L07](L07.png) | 720 × 475 | Relaunch after buying Ultimate and restore it. Both cards show Bought and the confirmation fits above Restore Purchases. |
+| [L08](L08.png) | 720 × 493 | With Pro owned, inject the test store network failure. The unavailable price and Try Again leave ownership clear. |
+| [L09](L09.png) | 720 × 568 | Refund the base while retaining the upgrade. Pro features remain available and the offer names the missing base. |
+
+Use the `unpacker-free` variant for the `unpacker` scene in the
+[capture driver](../../scripts/capture_macos_settings_activity.swift).
+Compare the [empty document](L15.png) with [Trip Photos.zip in Dark](L16.png),
+both 1024 × 681. The referral below the drop target disappears. The
+Inspector shows the selected text and the archive stays read-only.
+The [File menu](L17.png) crop includes the system menu bar and measures
+760 × 420. Create Archives with ArcForge is separate from Open.
+Continue with [protected documents](#unpacker-and-protected-documents).
+
 ## Repeated upgrade request
 
 [09 · Request already sent](09-already-requested.png) is the
