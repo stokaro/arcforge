@@ -957,6 +957,26 @@ impl std::fmt::Debug for FoundCopy {
 }
 
 impl FoundCopy {
+    // Another Save As may arrive during a long recovery. Remove only
+    // empty parents of the files we moved, deepest first. Leave copy.json
+    // intact if anything remains, so the next scan can offer it.
+    #[cfg(target_os = "macos")]
+    fn finish_drag_recovery(&self, dir: &Dir) -> io::Result<()> {
+        let folder = dir.open_dir_nofollow(&self.directory)?;
+        let mut parents = std::collections::BTreeSet::new();
+        for path in std::iter::once(&self.payload).chain(&self.related_payloads) {
+            for parent in path.ancestors().skip(1) {
+                if parent.as_os_str().is_empty() || !parents.insert(parent) {
+                    break;
+                }
+            }
+        }
+        for parent in parents.into_iter().rev() {
+            folder.remove_dir(parent)?;
+        }
+        Ok(())
+    }
+
     // The session lock excludes another recovery scan, but the original
     // editor may still be writing after the user chose Quit Anyway.
     #[cfg(target_os = "macos")]
@@ -971,9 +991,7 @@ impl FoundCopy {
             RemoveFailure::Locked => "another app still has the file open".to_string(),
             RemoveFailure::Failed(message) => message,
         };
-        for (path, expected) in &self.offered {
-            macos::recheck(&folder, path, expected, started).map_err(explain)?;
-        }
+        macos::recheck_all(&folder, &self.offered, started).map_err(explain)?;
         check_payload_count(&folder, &self.payload, self.offered.len(), started).map_err(explain)
     }
 
@@ -1302,6 +1320,21 @@ impl AbandonedSession {
             }
         }
         self.saves = unmoved;
+        #[cfg(target_os = "macos")]
+        if recovered.failed.is_empty() {
+            for copy in self.copies.iter().filter(|copy| copy.dragged) {
+                if copy.offered.len() > 1 + copy.related_payloads.len() {
+                    // The unchanged original was not among the files to
+                    // move. Leave it for a fresh scan of its current version.
+                    self.grace_copies.push(copy.directory.clone());
+                } else if copy.finish_drag_recovery(dir).is_err() {
+                    recovered.failed.push(format!(
+                        "{} was recovered, but the working folder could not be cleared. Review it again.",
+                        copy.describe()
+                    ));
+                }
+            }
+        }
         if recovered.failed.is_empty() {
             self.copies.clear();
             match self.discard_session() {
@@ -1311,6 +1344,11 @@ impl AbandonedSession {
         }
         recovered
     }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+thread_local! {
+    pub(super) static AFTER_RECOVER: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
 }
 
 fn recover_one(
@@ -1329,7 +1367,12 @@ fn recover_one(
         ));
     }
     let source = session_path.join(&copy.directory).join(payload);
-    place_new(&copy_folder, payload, &source, folder, Naming::Recovered)
+    let target = place_new(&copy_folder, payload, &source, folder, Naming::Recovered)?;
+    #[cfg(all(test, target_os = "macos"))]
+    if let Some(after) = AFTER_RECOVER.take() {
+        after(&source);
+    }
+    Ok(target)
 }
 
 const SPOOL_PREFIX: &str = "arcforge-spool-";

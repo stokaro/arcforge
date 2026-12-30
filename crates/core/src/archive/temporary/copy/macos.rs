@@ -3,8 +3,9 @@
 //! discarding the offered version.
 
 use std::fs::{File, TryLockError};
+use std::os::fd::AsRawFd as _;
 use std::os::unix::fs::MetadataExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{self, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -77,16 +78,9 @@ pub(in crate::archive::temporary) fn inspect(
     path: &Path,
     started: Instant,
 ) -> Result<Written, RemoveFailure> {
-    let file = open_regular_at(dir, path).map_err(|_| unknown())?;
-    let before = observed_file(&file).map_err(|_| unknown())?;
-    match file.try_lock() {
-        Err(TryLockError::WouldBlock) => return Err(RemoveFailure::Locked),
-        Err(TryLockError::Error(_)) => return Err(unknown()),
-        // Do not block a writer while checking for other processes.
-        Ok(()) => file.unlock().map_err(|_| unknown())?,
-    }
+    let (file, before) = open_for_check(dir, path)?;
     if !crate::BuildVariant::CURRENT.is_sandboxed() {
-        check_owners(&file, started)?;
+        check_owners(std::slice::from_ref(&file), started)?;
     }
     // TextEdit can replace the file atomically while the first handle
     // remains open. Check the current name through the private directory.
@@ -96,17 +90,60 @@ pub(in crate::archive::temporary) fn inspect(
     Ok(before)
 }
 
-// An editor need not take an advisory lock. Ask for PIDs only and name
-// the open inode through /.vol so no private name reaches a command line.
-fn check_owners(file: &File, started: Instant) -> Result<(), RemoveFailure> {
+fn open_for_check(dir: &Dir, path: &Path) -> Result<(File, Written), RemoveFailure> {
+    let file = open_regular_at(dir, path).map_err(|_| unknown())?;
+    let before = observed_file(&file).map_err(|_| unknown())?;
+    match file.try_lock() {
+        Err(TryLockError::WouldBlock) => return Err(RemoveFailure::Locked),
+        Err(TryLockError::Error(_)) => return Err(unknown()),
+        // Do not block a writer while checking for other processes.
+        Ok(()) => file.unlock().map_err(|_| unknown())?,
+    }
+    Ok((file, before))
+}
+
+/// Check the Save As siblings under the same deadline. A separate system
+/// process for every name could exhaust it even after the editor quit.
+pub(in crate::archive::temporary) fn recheck_all(
+    dir: &Dir,
+    offered: &[(PathBuf, Written)],
+    started: Instant,
+) -> Result<(), RemoveFailure> {
+    for batch in offered.chunks(32) {
+        let mut files = Vec::with_capacity(batch.len());
+        for (path, expected) in batch {
+            let (file, before) = open_for_check(dir, path)?;
+            if before != *expected {
+                return Err(changed());
+            }
+            files.push(file);
+        }
+        if !crate::BuildVariant::CURRENT.is_sandboxed() {
+            check_owners(&files, started)?;
+        }
+    }
+    for (path, expected) in offered {
+        if version(dir, path)? != *expected {
+            return Err(changed());
+        }
+    }
+    Ok(())
+}
+
+// An editor need not take an advisory lock. Request PIDs and descriptors
+// only. Refer to each open inode through /.vol to keep names private.
+fn check_owners(files: &[File], started: Instant) -> Result<(), RemoveFailure> {
     let deadline = (started + Duration::from_secs(8)).min(Instant::now() + Duration::from_secs(4));
     if Instant::now() >= deadline {
         return Err(unknown());
     }
-    let meta = file.metadata().map_err(|_| unknown())?;
-    let mut child = Command::new("/usr/sbin/lsof")
-        .args(["-n", "-P", "-w", "-t", "--"])
-        .arg(format!("/.vol/{}/{}", meta.dev(), meta.ino()))
+    let mut command = Command::new("/usr/sbin/lsof");
+    command.args(["-n", "-P", "-w", "-Fpf", "--"]);
+    for file in files {
+        let meta = file.metadata().map_err(|_| unknown())?;
+        command.arg(format!("/.vol/{}/{}", meta.dev(), meta.ino()));
+    }
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -127,15 +164,59 @@ fn check_owners(file: &File, started: Instant) -> Result<(), RemoveFailure> {
     }
     let output = child.wait_with_output().map_err(|_| unknown())?;
     let list = std::str::from_utf8(&output.stdout).map_err(|_| unknown())?;
-    // Our open descriptor is a positive control for the lookup.
-    if !output.status.success() || list.is_empty() {
+    if !output.status.success() {
         return Err(unknown());
     }
+    confirm_owners(
+        list,
+        process::id(),
+        files.iter().map(File::as_raw_fd).collect(),
+    )
+}
+
+fn confirm_owners(
+    list: &str,
+    owner: u32,
+    mut pending: std::collections::BTreeSet<i32>,
+) -> Result<(), RemoveFailure> {
+    let mut saw_owner = false;
     for line in list.lines() {
-        let pid = line.parse::<u32>().map_err(|_| unknown())?;
-        if pid != process::id() {
-            return Err(RemoveFailure::Locked);
+        if let Some(pid) = line.strip_prefix('p') {
+            if pid.parse::<u32>().map_err(|_| unknown())? != owner {
+                return Err(RemoveFailure::Locked);
+            }
+            saw_owner = true;
+        } else if let Some(fd) = line.strip_prefix('f')
+            && saw_owner
+        {
+            pending.remove(&fd.parse::<i32>().map_err(|_| unknown())?);
+        } else {
+            return Err(unknown());
         }
     }
-    Ok(())
+    // Each descriptor is a separate positive control for its lookup.
+    if saw_owner && pending.is_empty() {
+        Ok(())
+    } else {
+        Err(unknown())
+    }
+}
+
+#[test]
+fn owner_results_need_every_descriptor_and_no_other_process() {
+    let check = |list| confirm_owners(list, 42, [4, 17].into());
+    assert!(check("p42\nf17\nf4\n").is_ok());
+    assert!(matches!(
+        check("p42\nf4\nf17\np13\nf4\n"),
+        Err(RemoveFailure::Locked)
+    ));
+    for incomplete in [
+        "",
+        "p42\n",
+        "p42\nf17\nf17\n",
+        "f4\np42\nf17\n",
+        "p42\nf4\nf17\n?",
+    ] {
+        assert!(matches!(check(incomplete), Err(RemoveFailure::Failed(_))));
+    }
 }

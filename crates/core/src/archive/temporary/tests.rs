@@ -1051,6 +1051,93 @@ fn a_new_save_as_file_invalidates_the_quit_and_recovery_decisions() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn recovery_checks_the_whole_set_of_dragged_save_as_files_together() {
+    if crate::BuildVariant::CURRENT.is_sandboxed() {
+        return;
+    }
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    zip_with(&archive, &[("notes.txt", b"original")]);
+    let session = Session::start(&scratch.root()).unwrap();
+    let snapshot = open(&archive);
+    let mut copy = copy_of(&session, &snapshot, 0);
+    copy.mark_dragged_out(&snapshot).unwrap();
+    let path = copy.path().to_owned();
+    fs::write(&path, b"changed").unwrap();
+    for i in 0..32_u8 {
+        fs::write(path.with_file_name(format!("{i}.txt")), [i]).unwrap();
+    }
+    copy.retain().unwrap();
+    end_session(session);
+    let next = Session::start(&scratch.root()).unwrap();
+    let offered = || {
+        next.scan(&ScanLimits::default(), &CancellationToken::new())
+            .sessions
+            .pop()
+            .unwrap()
+    };
+    let out = scratch.0.join("recovered");
+    fs::create_dir(&out).unwrap();
+    let mut editor = std::process::Command::new("/bin/sleep")
+        .arg("30")
+        .stdin(fs::File::open(path.with_file_name("29.txt")).unwrap())
+        .spawn()
+        .unwrap();
+    let blocked = offered().recover_into(&out);
+    let _ = editor.kill();
+    editor.wait().unwrap();
+    assert!(blocked.moved.is_empty());
+    assert_eq!(blocked.failed.len(), 1);
+    assert!(fs::read_dir(&out).unwrap().next().is_none());
+    let result = offered().recover_into(&out);
+    assert!(result.failed.is_empty(), "{:?}", result.failed);
+    assert_eq!(result.moved.len(), 33);
+    assert_eq!(fs::read(out.join("notes.txt")).unwrap(), b"changed");
+    for i in 0..32_u8 {
+        assert_eq!(fs::read(out.join(format!("{i}.txt"))).unwrap(), [i]);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_late_save_as_after_the_first_move_survives_recovery_cleanup() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    let path = dragged_copy_edited_after_quit(&scratch, &archive);
+    fs::write(path.with_file_name("other.txt"), b"other").unwrap();
+    let next = Session::start(&scratch.root()).unwrap();
+    let offered = || {
+        next.scan(&ScanLimits::default(), &CancellationToken::new())
+            .sessions
+            .pop()
+            .unwrap()
+    };
+    let out = scratch.0.join("recovered");
+    fs::create_dir(&out).unwrap();
+    let session = offered();
+    super::scan::AFTER_RECOVER.set(Some(|source| {
+        assert!(!source.exists());
+        fs::write(source.with_file_name("late.txt"), b"last save").unwrap();
+    }));
+    let first = session.recover_into(&out);
+    assert_eq!(first.moved.len(), 2, "{first:?}");
+    let late = path.with_file_name("late.txt");
+    assert_eq!(fs::read(&late).unwrap(), b"last save");
+    assert!(!first.removed);
+    assert_eq!(first.failed.len(), 1);
+    let second = offered().recover_into(&out);
+    assert!(second.failed.is_empty() && second.removed, "{second:?}");
+    assert_eq!(second.moved, [out.join("late.txt")]);
+    assert_eq!(fs::read(&second.moved[0]).unwrap(), b"last save");
+    assert_eq!(fs::read(out.join("other.txt")).unwrap(), b"other");
+    assert_eq!(
+        fs::read(out.join(path.file_name().unwrap())).unwrap(),
+        b"editor saved after quit"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn a_drag_edit_cannot_be_offered_after_the_owner_check_budget_expires() {
     if crate::BuildVariant::CURRENT.is_sandboxed() {
         return;
