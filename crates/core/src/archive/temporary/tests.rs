@@ -952,6 +952,26 @@ fn dragged_out_copies_survive_release_and_a_new_process_during_the_grace_period(
     assert!(!path.exists());
 }
 
+/// Model a fresh launch after each recovery decision. A concurrent spawn
+/// can briefly retain the previous offer's session lock, just as it can
+/// retain the original process lock in end_session. Wait only for that
+/// lock. The editor may still hold the payload throughout the next scan.
+#[cfg(target_os = "macos")]
+fn drag_recovery_offers(next: &Session) -> impl Fn() -> AbandonedSession + '_ {
+    let previous = std::cell::OnceCell::<PathBuf>::new();
+    move || {
+        if let Some(path) = previous.get() {
+            session::wait_for_unlock(path);
+        }
+        let mut scan = next.scan(&ScanLimits::default(), &CancellationToken::new());
+        assert_eq!(scan.sessions.len(), 1, "{scan:?}");
+        let offer = scan.sessions.pop().unwrap();
+        let path = next.root().join(offer.name());
+        assert_eq!(previous.get_or_init(|| path.clone()), &path);
+        offer
+    }
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn a_locked_drag_edit_waits_for_the_editor_and_recovers_the_last_write() {
@@ -978,12 +998,7 @@ fn a_locked_drag_edit_waits_for_the_editor_and_recovers_the_last_write() {
     drop(retry); // Quit Anyway, even before the editor finishes writing.
     end_session(session);
     let next = Session::start(&scratch.root()).unwrap();
-    let offered = || {
-        next.scan(&ScanLimits::default(), &CancellationToken::new())
-            .sessions
-            .pop()
-            .expect("recovery must keep offering the held file")
-    };
+    let offered = drag_recovery_offers(&next);
     assert!(offered().discard().is_err());
     let out = scratch.0.join("recovered");
     fs::create_dir(&out).unwrap();
@@ -993,13 +1008,13 @@ fn a_locked_drag_edit_waits_for_the_editor_and_recovers_the_last_write() {
     assert!(fs::read_dir(&out).unwrap().next().is_none());
     let old_offer = offered();
     editor.write_all(b" and last").unwrap();
+    editor.unlock().unwrap();
     drop(editor);
     assert!(old_offer.discard().is_err(), "cannot discard a later edit");
-    let scan = next.scan(&ScanLimits::default(), &CancellationToken::new());
-    assert_eq!(scan.sessions.len(), 1);
-    assert_eq!(scan.sessions[0].copies.len(), 1);
+    let latest = offered();
+    assert_eq!(latest.copies.len(), 1);
     assert_eq!(fs::read(&path).unwrap(), b"first and last");
-    let result = scan.sessions.into_iter().next().unwrap().recover_into(&out);
+    let result = latest.recover_into(&out);
     assert!(result.failed.is_empty());
     assert_eq!(result.moved.len(), 1);
     assert_eq!(fs::read(&result.moved[0]).unwrap(), b"first and last");
@@ -1028,12 +1043,7 @@ fn a_new_save_as_file_invalidates_the_quit_and_recovery_decisions() {
     end_session(session);
 
     let next = Session::start(&scratch.root()).unwrap();
-    let offered = || {
-        next.scan(&ScanLimits::default(), &CancellationToken::new())
-            .sessions
-            .pop()
-            .unwrap()
-    };
+    let offered = drag_recovery_offers(&next);
     let old = offered();
     let last = path.with_file_name("last.txt");
     fs::write(&last, b"last").unwrap();
@@ -1070,12 +1080,7 @@ fn recovery_checks_the_whole_set_of_dragged_save_as_files_together() {
     copy.retain().unwrap();
     end_session(session);
     let next = Session::start(&scratch.root()).unwrap();
-    let offered = || {
-        next.scan(&ScanLimits::default(), &CancellationToken::new())
-            .sessions
-            .pop()
-            .unwrap()
-    };
+    let offered = drag_recovery_offers(&next);
     let out = scratch.0.join("recovered");
     fs::create_dir(&out).unwrap();
     let mut editor = std::process::Command::new("/bin/sleep")
@@ -1106,12 +1111,7 @@ fn a_late_save_as_after_the_first_move_survives_recovery_cleanup() {
     let path = dragged_copy_edited_after_quit(&scratch, &archive);
     fs::write(path.with_file_name("other.txt"), b"other").unwrap();
     let next = Session::start(&scratch.root()).unwrap();
-    let offered = || {
-        next.scan(&ScanLimits::default(), &CancellationToken::new())
-            .sessions
-            .pop()
-            .unwrap()
-    };
+    let offered = drag_recovery_offers(&next);
     let out = scratch.0.join("recovered");
     fs::create_dir(&out).unwrap();
     let session = offered();
@@ -1146,12 +1146,7 @@ fn a_replacement_of_an_offered_sibling_survives_the_first_move() {
     let other = path.with_file_name("other.txt");
     fs::write(&other, b"version shown").unwrap();
     let next = Session::start(&scratch.root()).unwrap();
-    let offered = || {
-        next.scan(&ScanLimits::default(), &CancellationToken::new())
-            .sessions
-            .pop()
-            .unwrap()
-    };
+    let offered = drag_recovery_offers(&next);
     let out = scratch.0.join("recovered");
     fs::create_dir(&out).unwrap();
     super::scan::AFTER_RECOVER.set(Some(|dir, source| {
@@ -1185,12 +1180,7 @@ fn reopening_an_unmodified_sibling_during_cleanup_keeps_later_writes() {
     let other = path.with_file_name("other.txt");
     fs::write(&other, b"version shown").unwrap();
     let next = Session::start(&scratch.root()).unwrap();
-    let offered = || {
-        next.scan(&ScanLimits::default(), &CancellationToken::new())
-            .sessions
-            .pop()
-            .unwrap()
-    };
+    let offered = drag_recovery_offers(&next);
     let out = scratch.0.join("recovered");
     fs::create_dir(&out).unwrap();
     super::scan::AFTER_RECOVER.set(Some(|dir, source| {
