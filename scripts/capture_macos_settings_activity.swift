@@ -2887,6 +2887,18 @@ func captureAppStoreAssociationDenial() throws {
         try press(Key.tab)
     }
     _ = try select("ZIP", in: window, table: "row.50")
+    let search = try awaitState("The Formats search field was missing") {
+        node("row.50.search", in: window).flatMap(bounds)
+    }
+    clickRow(at: CGPoint(x: search.midX, y: search.midY), kinds: [.mouseMoved, .leftMouseDown, .leftMouseUp], button: .left)
+    try type("zip")
+    func filteredZIP() -> Bool? {
+        guard node("row.50.search", in: window).flatMap({ text($0, "AXValue") }) == "zip",
+              let row = node("row.50", in: window).flatMap({ selected($0).first }),
+              cells(row).contains("ZIP") else { return nil }
+        return true
+    }
+    _ = try awaitState("The ZIP filter lost the selection before the request") { filteredZIP() }
     let button = try awaitState("The selected ZIP row did not offer Always Open with ArcForge") {
         node("row.50.button.1", in: window).flatMap {
             label($0) == "Always Open with ArcForge" && text($0, "AXEnabled") == "1" ? $0 : nil
@@ -2899,6 +2911,7 @@ func captureAppStoreAssociationDenial() throws {
     }
     report["denial_notice"] = notice
     report["zip_handler_unchanged"] = handler("zip") == before
+    report["zip_filter_preserved"] = try awaitState("Formats lost its filter or ZIP selection after denial") { filteredZIP() }
     try shoot("01-default-application-denied", window: window)
     try require(handler("zip") == before, "The ZIP default application changed despite the denial")
     try require(notice.contains("Finder") && notice.contains("Get Info") && notice.contains("Change All"),
@@ -4887,7 +4900,7 @@ func captureAppStorePurchases() throws {
             return action
         }
     }
-    func openLevels() throws {
+    func openLevels(fromFreeMenu: Bool = false) throws {
         // After a relaunch Control-F2 can leave the Apple menu selected.
         // Target the app menu by name before inspecting the purchase command.
         _ = try awaitState("The workspace did not appear before opening the levels", timeout: 60) { archiveWindow() }
@@ -4895,7 +4908,20 @@ func captureAppStorePurchases() throws {
         guard let item = elements(menu).first(where: { text($0, "AXTitle")?.contains("Ultimate") == true }) else {
             throw Failure("The menu of ArcForge has no command for the levels: \(lines(menu))")
         }
-        AXUIElementPerformAction(item, "AXPress" as CFString)
+        if fromFreeMenu {
+            let title = "ArcForge Pro and Ultimate…"
+            try require(text(item, "AXTitle") == title && text(item, "AXEnabled") == "1",
+                        "The free level has no active comparison command")
+            try highlight(title, in: menu)
+            guard let frame = bounds(menu), let document = archiveWindow().flatMap(bounds) else {
+                throw Failure("The menu or the free document disappeared")
+            }
+            try require(shoot("L01", area: frame.union(document).intersection(display)),
+                        "Could not capture the comparison command")
+            try press(Key.enter)
+        } else {
+            AXUIElementPerformAction(item, "AXPress" as CFString)
+        }
         _ = try awaitState("The window of the levels did not open", levels)
     }
     func restart() throws {
@@ -5146,8 +5172,37 @@ func captureAppStorePurchases() throws {
     try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: notes)
     _ = try awaitState("The ZIP did not open", timeout: 30) { recentArchiveListing("Notes.zip", entry: "Plan.txt") }
     try checkToolbar("free")
-    try openLevels()
+    // L01. Check the actual command names before opening the comparison.
+    // Skip dynamic submenus such as Recents, which can include a RAR name.
+    let toolbarNames = toolbars["free"] ?? []
+    try requireAbsent(toolbarNames, "Free toolbar")
+    try require(Set(toolbarNames).isSuperset(of: ["Extract", "Test"]), "The free toolbar lost Extract or Test")
+    for (heading, expected) in [("File", ["New Archive…"]), ("Edit", []), ("Archive", ["Extract All…", "Test Archive"])] {
+        let (menu, _) = try openMenu(heading, keyboardFirst: false)
+        let commands = elements(menu).compactMap { text($0, "AXTitle") }
+        try require(!commands.isEmpty && Set(commands).isSuperset(of: expected),
+                    "The free level lost commands in \(heading)")
+        try requireAbsent(commands, heading)
+        try require(heading != "File" || Set(commands).isDisjoint(with: ["Save", "Save As…"]),
+                    "The free level offers editing in File")
+        try require(heading != "Edit" || !commands.contains("Rename…"), "The free level offers editing in Edit")
+        for _ in 0..<4 where highlighted(headings()) != nil || bounds(menu) != nil { try press(Key.escape) }
+    }
+    let freeSettings = try openSettings()
+    let pages = node("pages", in: freeSettings).map { elements($0, "AXRows").map { cells($0).joined(separator: " ") } } ?? []
+    try require(pages.contains("Formats") && Set(pages).isDisjoint(with: ["Presets", "Filters"]),
+                "The free level has unexpected Settings pages")
+    try press(Key.w, .maskCommand)
+    _ = try awaitState("The free document did not return from Settings") {
+        guard formWindow("ArcForgeSettings") == nil, let doc = archiveWindow(),
+              focusedWindow().map({ CFEqual($0, doc) }) == true else { return nil as Bool? }
+        return true
+    }
+    try openLevels(fromFreeMenu: true)
     try shows("Try everything for 14 days")
+    try store("only")
+    try store("grants")
+    report["free_menu_opened_comparison"] = true
     try shoot("01-levels-and-prices", window: levels()!)
     audits["\(look) levels"] = audit(levels()!)
 

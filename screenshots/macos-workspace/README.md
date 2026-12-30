@@ -141,6 +141,21 @@ abbreviates the similar names in the middle. The Inspector shows the full
 selected name and the text preview. All ten original display checks passed.
 This run does not cover physical display cadence or the later M14 outline.
 
+## I02 on macOS 27
+
+[Postcards.zip during preparation](I02.png) shows the whole 1092 × 666
+point window with the native toolbar and a Stop button at the bottom.
+Run [the keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
+with `--workspace-preparing` in a fresh disposable guest. The fixture
+has Cover.txt and 96,000 compressed entries in Cards. Command-Period
+stopped preparation, Cover.txt could be selected again and no archive
+volume remained mounted. The ZIP matched its original bytes.
+
+The capture used the ad hoc Full debug build of
+`8639027716f92ff76c501bd3bb4ed34612df902d` on Apple silicon,
+macOS 27.3 (26C62), Light, 1920 × 1080 at 1×. The hosted check repeats
+the route on the packaged app.
+
 ## I06 on Apple silicon
 
 [A program waiting for Late.txt](finder/03-waiting-macos-27.png)
@@ -1588,6 +1603,26 @@ Name stayed fixed. The off switch below the table kept manual sizing.
 Command-W returned to the same selection. In a new process the replay
 selected the image again, checked that Size was hidden, showed it and
 measured the same 148 points. The source bytes matched.
+
+## Free and default applications on macOS 15
+
+These are complete native windows of the App Store variant from
+`f09a89460cd753402e621fdeac44061db05fd9df` on macOS 15.8.3 (24H241),
+Apple silicon, 1024 × 768 points at 1×, Light.
+
+- [L01, Free with Notes.zip](L01-toolbar.png), 1024 × 684. The
+  [local store replay](https://github.com/stokaro/arcforge/actions/runs/52772847510/job/163357824211)
+  cleared purchases, opened the one-member ZIP and recorded the toolbar
+  before the trial. The trial added commands to the same window. This
+  frame predates the separate app menu and Settings assertions.
+- [J22, ZIP still opens in Archive Utility](J22-denied.png), 800 × 540.
+  The [association replay](https://github.com/stokaro/arcforge/actions/runs/52772847510/job/163357824103)
+  selected ZIP under Formats and requested the change. macOS denied it.
+  The ZIP row remained selected, the system returned the same handler
+  and the explanation above the table described the Finder alternative.
+  This capture predates the filter check. See the [earlier direct
+  package results](../settings-and-activity/README.md#macos) for approval
+  and a partially changed TAR family on macOS 26.
 
 ## Settings, Help and installation
 

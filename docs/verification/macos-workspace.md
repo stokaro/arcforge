@@ -674,7 +674,9 @@ the native windows, motion preference and keyboard in both appearances.
   The [Files tests](../../crates/ui-egui/src/tests/keyboard.rs) also
   compare the painted selection and the target folder for commands.
 - For C07 the VoiceOver run uses a separate copy of Field notes.zip.
-  After the Files check, select README.md and move the reader to the
+  After the Files check, return keyboard focus from the Inspector to
+  the archive. Check the selection after each arrow key until README.md
+  is the only selected row. Move the reader to the
   rendered heading with VO-Shift-F5. Require a single heading in the
   Inspector and the words “Morning ferry” without the Markdown marker,
   URL or hidden script. Confirm the file is still selected and compare
@@ -968,7 +970,10 @@ the native windows, motion preference and keyboard in both appearances.
 - C29 ends this replay. Enable Keyboard navigation for the run and restore
   the previous setting afterward. In Overview, focus the image row, move to
   the Inspector and use Tab twice. Return on Open Preview Window must open
-  the selected image. Escape must restore focus to the button. The next Tab
+  the selected image. Pass the compiled [pixel checker](../../scripts/check_macos_workspace_pixels.swift)
+  as `REPLAY_PREVIEW_PIXELS`. Allow up to 15 seconds for all nine tiles
+  in the same focused window. A title over a spinner fails this check.
+  Escape must restore focus to the button. The next Tab
   must leave it with the original member and ZIP intact. See the
   [focused button and Preview](../../screenshots/macos-workspace/README.md#c29-on-macos-27).
 - C19 continues in Information. Open Filename and Archive Metadata
@@ -1414,6 +1419,14 @@ the native windows, motion preference and keyboard in both appearances.
   Entries must reveal the first Report.txt and retire the other preview.
   Check the hidden member too. If a folder has to open, reveal the row
   only after the new list is ready. The damaged archive stays unchanged.
+- I02 runs as `--workspace-preparing` in the
+  [hosted Finder check](../../scripts/check_macos_workspace_folders.sh).
+  Wait for Cancel Operation to become available while Open as Folder
+  in Finder is disabled. Press Command-Period. Select Cover.txt again,
+  require the two commands to reverse availability and check the source
+  bytes and mount table. The [preparation frame](../../screenshots/macos-workspace/README.md#i02-on-macos-27)
+  shows Stop. The [workspace test](../../crates/ui-egui/src/tests/archive_folders.rs)
+  also holds the worker at 1,024 entries and clicks Stop.
 - I01, I03–I05 and I07–I09 run in the [hosted Finder check](../../scripts/check_macos_workspace_folders.sh)
   with the verified full direct package. Open Photos.zip as a folder and
   compare both files through the read-only filesystem. Close Finder and
@@ -1452,6 +1465,15 @@ the native windows, motion preference and keyboard in both appearances.
   count after the changes. The renderer never saves column preferences.
   Verify the physical clicks and Finder panel separately with the installed
   provider. I11 and I13–I15 require the corresponding packaged extension.
+- L01 uses Notes.zip with one text file and a cleared Xcode store.
+  Compare the [Free toolbar](../../screenshots/macos-workspace/README.md#free-and-default-applications-on-macos-15)
+  with File, Edit and Archive. Require New Archive, Extract All and
+  Test Archive, and check that paid editing commands and the Presets
+  and Filters pages are absent. Choose ArcForge Pro and Ultimate from
+  the app menu. Opening the comparison must leave the ledger empty.
+  See the [edition tests](../../crates/ui-egui/src/tests/editions.rs)
+  for the supported commands and formats. This replay does not test
+  a live store or every result in Help search.
 - For L02–L04, L06–L13 and L15–L17 compare the
   [packaged windows](../../screenshots/macos-workspace/README.md#levels-and-unpacker-on-macos-15).
   The [purchase driver](../../scripts/check_macos_store_purchases.py)
@@ -1825,6 +1847,19 @@ presenter. A packaged Activity retry with a real Keychain remains unverified.
 | [I25](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/I.md#i25 "Share from the archive toolbar") | Package | System sharing with a saved document | [sharing](../../crates/ui-egui/src/tests/sharing.rs) | [toolbar settings](../../screenshots/toolbar-settings/) |
 
 ## J · Settings, filters and presets
+
+J07 and J22 use the [Settings driver](../../scripts/capture_macos_settings_activity.swift).
+In a disposable Mac guest, check the ZIP and TAR handlers with Keep,
+Use and a mixed answer across the TAR types. Read each handler again
+after the system prompt. Check the selected row, the list of unchanged
+types and the button state. The [form tests](../../crates/ui-egui/src/tests/forms.rs)
+cover a refused change and partial success. On the packaged Store route,
+filter the selected ZIP row with `zip`, require the
+[denial and Finder instructions](../../screenshots/macos-workspace/README.md#free-and-default-applications-on-macos-15)
+and verify the original ZIP handler directly. Require the same query
+and selected row after the refusal. Earlier
+[ZIP and TAR prompts](../../screenshots/settings-and-activity/README.md#macos)
+include both answers on macOS 26.
 
 B02, B22, B23 and J02 share the [toolbar replay](../../scripts/check_macos_keyboard_workflow.swift).
 Use `--workspace-toolbar` with `ARCFORGE_DISPOSABLE_MAC=1` and

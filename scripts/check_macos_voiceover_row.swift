@@ -1007,21 +1007,35 @@ func readWorkspaceRange(_ app: AXUIElement) {
         // C07. A visible heading must reach the reader as text. Archive
         // names, URLs and hidden HTML cannot stand in for the rendered label.
         let entry = "README.md"
-        guard sameDocument(), let list = outline(app, "Archive contents"), let content = frame(list),
-              let row = tree(list).first(where: { string($0, "AXRole") == "AXRow" && rowName($0) == entry }),
-              let box = frame(row), !box.intersection(content).isEmpty else {
+        // The VoiceOver cursor just visited Files. Return the keyboard to
+        // the archive before moving the selection. A row rectangle can
+        // still describe its position before the sidebar disclosed.
+        guard sameDocument() else {
+            problems.append("The archive selection changed while reading Files.")
+            return
+        }
+        if !focusIsIn(app, "Archive contents") {
+            send(123, [.maskAlternate, .maskCommand]) // Focus Previous Pane from the Inspector.
+        }
+        guard waitFor({ sameDocument() && focusIsIn(app, "Archive contents") }) else {
+            problems.append("The archive list did not take the keyboard for the rendered note.")
+            return
+        }
+        let rows = rowLabels(app)
+        guard let start = rows.firstIndex(of: selected), let end = rows.firstIndex(of: entry) else {
             problems.append("The rendered document row is unavailable.")
             return
         }
-        let item = box.intersection(content)
-        let click = CGPoint(x: item.minX + min(85, item.width / 2), y: item.midY)
-        guard item.contains(click) else { problems.append("The rendered document row moved."); return }
-        for kind in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
-            let event = CGEvent(mouseEventSource: source, mouseType: kind, mouseCursorPosition: click, mouseButton: .left)
-            event?.setIntegerValueField(.mouseEventClickState, value: 1)
-            event?.post(tap: .cghidEventTap)
-            pause(0.1)
+        let direction = end > start ? 1 : -1
+        for index in stride(from: start, to: end, by: direction) {
+            send(direction == 1 ? 125 : 126, [])
+            guard waitFor({ currentDocument() && focusIsIn(app, "Archive contents")
+                && selection(app) == [rows[index + direction]] }) else {
+                problems.append("Keyboard selection did not reach the next archive row.")
+                return
+            }
         }
+        report["heading_keyboard_steps"] = abs(end - start)
         // Keep only counts and fixture checks. An unrelated AX label or
         // phrase from another window does not belong in the report.
         var observed: [String: Any] = [:]

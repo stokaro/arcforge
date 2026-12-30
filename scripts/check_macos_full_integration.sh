@@ -475,13 +475,15 @@ check_checksum() (
   mkdir "$run"
   prepare_private_fixture
   enable_keyboard_navigation
-  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-checksum "$run"
+  REPLAY_PREVIEW_PIXELS="$work/preview-pixels" REPLAY_SOURCE="$PACKAGE_COMMIT" \
+    "$work/keyboard" "$program" --workspace-checksum "$run"
   restore_keyboard
   trap - EXIT
   python3 -B scripts/macos_workspace.py before "$REPLAY_FIXTURES"
   jq -e --arg sha "$PACKAGE_COMMIT" '
     .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
     and .fixture == "Field notes.zip" and all(.steps[]; .ok == true)
+    and .image_samples >= 1 and .image_seconds > 0
     and [.steps[].detail] == [
       {"member":"Alpine lake.png","dimensions":"960 × 640","recorded_crc":"692b4356"},
       {"verified_digits":64},

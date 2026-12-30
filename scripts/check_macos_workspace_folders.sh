@@ -30,6 +30,17 @@ jq -e --arg sha "$GITHUB_SHA" '
   and (["I03", "I04", "I07", "I08", "I09-folder", "I09", "I05"] - .frames == [])
 ' "$run/replay.json"
 python3 -B scripts/macos_workspace.py folders "$REPLAY_FIXTURES"
+prepare="$output/workspace-preparing"
+mkdir "$prepare"
+"$work/keyboard" "$program" --workspace-preparing "$prepare"
+jq -e --arg sha "$GITHUB_SHA" '
+  .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+  and .fixture == "Postcards.zip" and .frames == ["I02"]
+  and (.steps | length == 1 and .[0].ok == true)
+  and .steps[0].detail == {"cancel_available":true,"mounted":false,"selected":"Cover.txt","stopped":true}
+  and (.steps[0].keys | index("Command-Period") != null)
+' "$prepare/replay.json"
+test -s "$prepare/I02.png"
 hdiutil info > "$work/images"
 if grep -q 'arcforge-volumes-' "$work/images"; then
   echo "An archive disk image is still attached" >&2

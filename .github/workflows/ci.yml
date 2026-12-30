@@ -1199,7 +1199,7 @@ jobs:
         run: |
           cargo clippy --locked -p arcforge-core -p arcforge-ui-egui -p arcforge-quicklook-macos --all-targets --all-features -- -D warnings
           cargo test --locked -p arcforge-core --lib -- build_variant access:: file_grants a_sandboxed_edition
-          cargo test --locked -p arcforge-ui-egui --lib -- help:: file_access:: a_sandboxed_edition
+          cargo test --locked -p arcforge-ui-egui --lib -- help:: file_access:: a_sandboxed_edition tests::presets::mac_sandbox_removes_imported_programs_only_after_save
           cargo test --locked -p arcforge-quicklook-macos --all-features
           cargo test --locked -p arcforge-store-macos
       - name: Upload the App Store bundle
@@ -1347,7 +1347,8 @@ jobs:
           output="$RUNNER_TEMP/arcforge-mas-association"
           xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-association
           jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
-            and .zip_handler_unchanged and .finder_guidance_visible and .failures == []' "$output/report.json"
+            and .zip_handler_unchanged == true and .zip_filter_preserved == true
+            and .finder_guidance_visible == true and .failures == []' "$output/report.json"
       - name: Verify the split ZIP folder grant, cancellation, and relaunch
         if: matrix.scene == 'split-zip'
         run: |
@@ -1491,7 +1492,7 @@ jobs:
           output="$RUNNER_TEMP/arcforge-mas-purchases"
           python3 -B scripts/check_macos_store_purchases.py --app "$ARCFORGE_MAS_CI_APP" --output "$output"
           jq -e --arg sha "$PACKAGE_COMMIT" --arg os "${{ matrix.os }}" '.package_source_commit == $sha
-            and .comparison_before_trial == true and .pro_after_trial == true
+            and .free_menu_opened_comparison == true and .comparison_before_trial == true and .pro_after_trial == true
             and .return_after_try_free_starts_the_trial and .trial_ended_while_running and .refund_arrived_while_running and .pro_kept_without_network
             and .purchase_and_approval_from_elsewhere and .pro_refund_kept_upgrade
             and .declined_upgrade_kept_pro and .duplicate_request_blocked and .same_window_retry_bought_pro

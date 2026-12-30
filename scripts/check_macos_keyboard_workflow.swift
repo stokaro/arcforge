@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-budgets|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-movement|--workspace-collection|--workspace-policies|--workspace-relocation|--workspace-forks|--workspace-updates|--workspace-trash|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-movement|--workspace-collection|--workspace-policies|--workspace-relocation|--workspace-forks|--workspace-updates|--workspace-trash|--workspace-preparing|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
@@ -187,7 +187,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
@@ -4513,8 +4513,34 @@ func checkWorkspaceChecksum() throws {
                   text(current, "AXTitle") == name + " — Preview" else { return nil as AXUIElement? }
             return current
         }
-        pause(0.65)
-        if let frame = bounds(preview) { capture("C29-preview", frame: frame) }
+        // C29 can display a spinner after the title is already correct.
+        // Require the pixels of the selected fixture before closing.
+        guard let sampler = environment["REPLAY_PREVIEW_PIXELS"] else {
+            throw Failure("Pass the compiled workspace pixel checker in REPLAY_PREVIEW_PIXELS")
+        }
+        let started = Date()
+        var attempts = 0
+        _ = try awaitState("The preview did not render the Alpine lake color grid", timeout: 15, interval: 0.3) {
+            guard foreground(), let front = element(appElement, "AXFocusedWindow"), CFEqual(front, preview),
+                  text(front, "AXTitle") == name + " — Preview", let frame = bounds(front),
+                  selectedArchiveLabels() == [name] else { return nil as Bool? }
+            let count = frames.count
+            capture("C29-preview", frame: frame)
+            guard frames.count == count + 1 else { return nil }
+            attempts += 1
+            let check = Process()
+            check.executableURL = URL(fileURLWithPath: sampler)
+            check.arguments = [output.path, "--checksum"]
+            check.standardError = FileHandle.nullDevice
+            if (try? check.run()) != nil {
+                check.waitUntilExit()
+                if check.terminationStatus == 0 { return true }
+            }
+            frames.removeLast()
+            return nil
+        }
+        report["image_samples"] = attempts
+        report["image_seconds"] = Date().timeIntervalSince(started)
         try key(Key.escape, name: "Escape (Preview)")
         _ = try awaitState("Closing the image did not return to its button") {
             focusedPreviewButton() && !children(appElement, "AXWindows").contains { CFEqual($0, preview) } ? true : nil
@@ -8130,6 +8156,68 @@ func checkWorkspaceTrash(_ source: URL, _ before: Data, _ win: AXUIElement, _ ar
     report["untouched"] = true
 }
 
+// I02. Exercise the app's own image helper and its cancellation path.
+func checkWorkspacePreparing() throws {
+    let source = fixtures.appendingPathComponent("Postcards.zip")
+    _ = try python("""
+    import sys, zipfile
+    with zipfile.ZipFile(sys.argv[1],'x',compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr('Cover.txt',b'Mountain views')
+        for n in range(96000):
+            z.writestr(f'Cards/{n//500:03d}/{n:05d}.txt',b'Blue hour')
+    """,[source.path])
+    let original = try Data(contentsOf:source)
+    let manager = FileManager.default
+    let volumes = """
+    import subprocess
+    for line in subprocess.check_output(['/sbin/mount'],text=True).splitlines():
+        if '/arcforge-volumes-' in line: print('mounted')
+    """
+    try require(try python(volumes,[]).isEmpty,"An archive is already mounted")
+    try manager.createDirectory(at:preferences,withIntermediateDirectories:false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to:preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz keyboard and accessibility actions in ArcForge"
+    report["appearance"] = "light"
+    report["fixture"] = source.lastPathComponent
+    try start(source, showing:["Cover.txt"])
+    try sizeWorkflowDocument()
+    try step("I02 stop preparing the volume and keep browsing the original") {
+        try operation("File")
+        _ = try moveHighlight(to:"Open as Folder in Finder",key:Key.down,name:"Down",maximum:60) {
+            menuItems(of:menuBarItem("File"))
+        }
+        try key(Key.returnKey,name:"Return (Open as Folder in Finder)")
+        func availability(_ name:String) -> Bool? {
+            guard let item = menuItems(of:menuBarItem("File")).first(where: { text($0,"AXTitle") == name }),
+                  let state = text(item,"AXEnabled"), ["1","true","0","false"].contains(state) else { return nil }
+            return ["1","true"].contains(state)
+        }
+        _ = try awaitState("Cancel Operation never became available", timeout:10) {
+            availability("Cancel Operation") == true && availability("Open as Folder in Finder") == false ? true : nil
+        }
+        capture("I02")
+        try key(47,.maskCommand,name:"Command-Period")
+        _ = try awaitState("Cancel Operation did not end preparation",timeout:40) {
+            guard let window = archiveWindow() else { return nil as Bool? }
+            let labels = formText(window)
+            return !labels.contains(where: { $0.contains("Opening archive as a folder") }) && !labels.contains("Stop") && foreground() ? true : nil
+        }
+        pause(0.5)
+        try clickArchiveRow("Cover.txt")
+        _ = try awaitState("The document did not accept a new selection") {
+            selectedArchiveLabels() == ["Cover.txt"] && foreground() ? true : nil
+        }
+        try operation("File")
+        try require(availability("Open as Folder in Finder") == true &&
+                    availability("Cancel Operation") == false,"Preparation is still pending")
+        try key(Key.escape,name:"Escape")
+        try require(try python(volumes,[]).isEmpty,"A canceled volume appeared in Finder")
+        try require(try Data(contentsOf:source) == original,"Cancellation changed the archive")
+        return ["cancel_available":true,"stopped":true,"selected":"Cover.txt","mounted":false]
+    }
+    report["untouched"] = true
+}
+
 func checkWorkspaceSave() throws {
     let source = try startFieldNotes(range: false)
     let original = try Data(contentsOf: source)
@@ -11550,7 +11638,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -11566,7 +11654,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
@@ -11625,6 +11713,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceUpdates()
         } else if auditTool == "--workspace-trash" {
             try checkWorkspaceFiles()
+        } else if auditTool == "--workspace-preparing" {
+            try checkWorkspacePreparing()
         } else if auditTool == "--workspace-flat" {
             try checkWorkspaceFlat()
         } else if auditTool == "--workspace-creation" || auditTool == "--workspace-create-free" {
