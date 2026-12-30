@@ -13716,6 +13716,35 @@ impl ArchiveWorkspace {
         ];
         macos_inspector_card(ui, &rows);
         ui.add_space(18.0);
+        #[cfg(target_os = "macos")]
+        if document.snapshot.inside_encrypted_layer()
+            && let Some(parent) = self.parent_archive_label()
+        {
+            ui.strong("Read-only archive");
+            let capabilities = document.snapshot.capabilities();
+            let message = if capabilities.supports(ArchiveCapability::Preview)
+                && capabilities.supports(ArchiveCapability::Extract)
+            {
+                "This copy came from an encrypted entry. You can preview and extract its files."
+            } else {
+                "This copy came from an encrypted entry. You can’t save changes to it."
+            };
+            ui.label(message);
+            ui.add_space(6.0);
+            if ui
+                .add_enabled_ui(self.workspace_idle(), |ui| {
+                    ui.link(format!("Back to {parent}"))
+                })
+                .inner
+                .clicked()
+            {
+                self.leave_levels(1, ui.ctx());
+                return;
+            }
+        } else {
+            ui.label("Select an item to see its properties and preview.");
+        }
+        #[cfg(not(target_os = "macos"))]
         ui.label("Select an item to see its properties and preview.");
         ui.add_space(18.0);
         self.archive_comment_editor(ui, document);

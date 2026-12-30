@@ -1661,6 +1661,67 @@ fn a_zip_encrypted_entry_opens_after_the_password() {
         assert!(archive.inside_encrypted_layer());
         assert!(!archive.entry(child).unwrap().encrypted);
         check_private_drag(&mut workspace, child);
+
+        let opened = workspace.document.clone().unwrap();
+        workspace.set_native_toolbar_attached(true);
+        workspace.set_native_inspector_in_titlebar(false);
+        let size = egui::vec2(1092.0, 666.0);
+        workspace.clear_selection();
+        native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+        let overview = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+        assert!(
+            painted_text_rect(&overview, "Read-only archive").is_some(),
+            "{:?}",
+            painted_texts(&overview)
+        );
+        assert!(painted_text_rect(&overview, "Back to fixture.zip").is_some());
+        let state = workspace.toolbar_state();
+        assert!(state.can_go_back && state.can_test && state.can_extract_all);
+        assert!(state.can_export_listing);
+        assert!(!state.can_add && !state.can_new_folder && !state.can_edit_comment);
+        assert!(!state.can_save && !state.can_save_as && !state.can_toggle_direct_mode);
+        select(&mut workspace, child, &context);
+        let state = workspace.toolbar_state();
+        assert!(
+            state.can_extract_selected && state.can_preview && state.can_export_listing_selection
+        );
+        assert!(!state.can_delete && !state.can_move && !state.can_rename);
+        assert_eq!(workspace.hashable_selection(), Some(child));
+        workspace.start_entry_hash(child, &context);
+        finish_job(&mut workspace);
+        assert_eq!(
+            workspace.entry_hash(child).unwrap().sha256.as_deref(),
+            Some("8ed3f6ad685b959ead7022518e1af76cd816f8e8ec7ccdda1ed4018e8f2223f8")
+        );
+        go(&mut workspace, WorkspaceCommand::GoBack, &context);
+        assert_eq!(shown(&workspace), (None, Some(id), vec![id]));
+        assert!(workspace.toolbar_state().can_go_forward);
+        answers.lock().unwrap().push_back(Some("outer-77"));
+        workspace.dispatch_command(WorkspaceCommand::GoForward, &context);
+        settle(&mut workspace);
+        assert_eq!(workspace.levels.depth(), 1);
+        let reopened = workspace.document.as_ref().unwrap();
+        assert!(!Arc::ptr_eq(&opened, reopened));
+        assert!(!Arc::ptr_eq(&opened.source, &reopened.source));
+        assert!(reopened.snapshot.inside_encrypted_layer());
+        assert_eq!(names(&workspace), ["a.txt"]);
+        assert!(!workspace.toolbar_state().can_add);
+
+        workspace.clear_selection();
+        let overview = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+        let (link, clip) = painted_text_rect(&overview, "Back to fixture.zip").unwrap();
+        assert!(clip.contains_rect(link));
+        click_workspace(
+            &context,
+            &mut workspace,
+            size,
+            link.center(),
+            egui::PointerButton::Primary,
+            3,
+        );
+        assert_eq!(workspace.levels.depth(), 0);
+        assert_eq!(shown(&workspace), (None, Some(id), vec![id]));
+        assert!(workspace.toolbar_state().can_go_forward);
     }
 }
 

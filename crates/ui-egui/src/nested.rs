@@ -203,6 +203,12 @@ impl ArchiveWorkspace {
             .or(self.document.as_deref())
     }
 
+    #[cfg(target_os = "macos")]
+    pub(super) fn parent_archive_label(&self) -> Option<String> {
+        let parent = self.levels.outer().last()?;
+        Some(level_label(&parent.kept.document.snapshot))
+    }
+
     pub(super) fn nested_save_parent(&self) -> Option<NestedSaveParent> {
         let outer = self.levels.outer().last()?;
         let kept = &outer.kept;
