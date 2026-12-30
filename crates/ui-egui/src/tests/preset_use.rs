@@ -800,6 +800,17 @@ fn without_fields_the_prompt_of_the_system_asks_for_the_password() {
 /// question.
 #[test]
 fn the_choices_can_be_saved_as_a_preset() {
+    let confirm = |stage: &mut Stage| {
+        #[cfg(target_os = "macos")]
+        {
+            let (field, row) = stage.form().assistant.unwrap().enter.unwrap();
+            assert_eq!(field, key::PRESET_NAME);
+            stage.send(arcforge_form::FormEvent::Press { row });
+            stage.settle();
+        }
+        #[cfg(not(target_os = "macos"))]
+        stage.press(Step::Save, key::SAVE_PRESET);
+    };
     let mut stage = Stage::new(|_, _| {});
     stage.begin(C::NewArchive);
     stage.choose(Step::Purpose, key::PURPOSE, "A backup that can be repaired");
@@ -808,7 +819,7 @@ fn the_choices_can_be_saved_as_a_preset() {
     stage.password(same("sentinel"));
     stage.press(Step::Save, key::SAVE_PRESET);
     stage.text(Step::Save, key::PRESET_NAME, "Weekly Backup");
-    stage.press(Step::Save, key::SAVE_PRESET);
+    confirm(&mut stage);
     let row = stage.row(Step::Save, key::SAVE_PRESET);
     assert_eq!(row.label, "Saved as “Weekly Backup”.");
     let saved = stage.workspace.presets.named("Weekly Backup").unwrap();
@@ -821,7 +832,7 @@ fn the_choices_can_be_saved_as_a_preset() {
     // The same name again is refused, and the name can be changed.
     stage.press(Step::Save, key::SAVE_PRESET);
     stage.text(Step::Save, key::PRESET_NAME, "Weekly Backup");
-    stage.press(Step::Save, key::SAVE_PRESET);
+    confirm(&mut stage);
     assert!(stage.find(Step::Save, key::PRESET_NAME).is_some());
     assert_eq!(stage.workspace.presets.items().len(), 1);
 }

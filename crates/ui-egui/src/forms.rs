@@ -225,6 +225,11 @@ impl ArchiveWorkspace {
         self.forms.host = host;
     }
 
+    #[cfg(target_os = "macos")]
+    pub(super) fn appkit_forms(&self) -> bool {
+        self.forms.host == FormHost::Modeless
+    }
+
     pub fn form_window_open(&self, window: FormWindow) -> bool {
         self.forms.is_open(window)
     }

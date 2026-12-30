@@ -3,6 +3,166 @@ use arcforge_core::archive::{
     CancellationToken, StreamLimits, create_and_open_archive, create_archive_batch,
 };
 
+#[test]
+fn macos_fixing_a_password_mismatch_does_not_require_a_format_change() {
+    let mut window = Window::open(&["Alpine.tiff"]);
+    let protect = |on| FormEvent::Toggle {
+        row: key::PROTECT,
+        on,
+    };
+    window.send(protect(true));
+    window.send(FormEvent::Password {
+        row: key::PASSWORD,
+        entry: PasswordEntry::Differs,
+    });
+    let form = window.form();
+    assert!(form.row(key::PASSWORD).is_some());
+    assert!(!window.can_create());
+    assert!(window.status().contains("not the same"));
+    assert!(form.row(key::NO_PASSWORD).is_none());
+    window.send(FormEvent::Password {
+        row: key::PASSWORD,
+        entry: same("synthetic fixture"),
+    });
+    assert!(window.can_create());
+
+    window.kind("7z");
+    window.choose(
+        Step::Protection,
+        key::PROTECT,
+        "A password for the files and their names",
+    );
+    window.send(FormEvent::Detail(false));
+    window.send(protect(false));
+    assert!(!window.draft().protected());
+    window.send(protect(true));
+    assert!(window.draft().hide_names);
+    assert!(
+        !window.can_create(),
+        "enabling protection needs a fresh password"
+    );
+    window.kind("ZIP");
+    window.send(FormEvent::Detail(false));
+    let form = window.form();
+    assert!(
+        form.row(key::NO_PASSWORD)
+            .unwrap()
+            .label
+            .contains("cannot hide names")
+    );
+    assert!(!window.can_create());
+}
+
+#[test]
+fn macos_save_preset_keeps_the_question_open_if_settings_are_read_only() {
+    for newer in [true, false] {
+        let mut window = Window::new();
+        window.workspace.set_form_host(crate::FormHost::Modeless);
+        window.start(&["Alpine.tiff"]);
+        window.workspace.settings_from_newer_version = newer;
+        window.workspace.settings_unreadable = !newer;
+        window.press(Step::Save, key::SAVE_PRESET);
+        window.send(FormEvent::Press {
+            row: key::CONFIRM_PRESET,
+        });
+        window.settle();
+        let form = window.form();
+        assert!(form.row(key::PRESET_NAME).is_some());
+        assert!(form.row(key::PROBLEM).unwrap().label.contains("read-only"));
+        assert!(window.workspace.presets.items().is_empty());
+        window.send(FormEvent::Press {
+            row: key::CANCEL_PRESET,
+        });
+        assert!(window.can_create());
+    }
+}
+
+#[test]
+fn macos_save_preset_is_a_separate_question_in_the_archive_draft() {
+    use arcforge_core::archive::preset::{DestinationPolicy, Preset};
+    use arcforge_form::FormEvent::{Edit, Press, Toggle};
+    let mut window = Window::new();
+    window.workspace.set_form_host(crate::FormHost::Modeless);
+    window.start(&["Alpine.tiff", "Blue.tiff"]);
+    window.choose(Step::Protection, key::PROTECT, "A password for the files");
+    window.password(same("synthetic fixture"));
+    window.choose(Step::Parts, key::PARTS, "Several parts");
+    let before = window.draft().parts;
+    let folder = window.folder.path().to_path_buf();
+    window
+        .workspace
+        .creation_folder_picked(Some(folder.clone()));
+    window.settle();
+    window.press(Step::Save, key::SAVE_PRESET);
+    let form = window.form();
+    let question = form.assistant.as_ref().unwrap();
+    assert!(!form.accepts_files());
+    assert_eq!(question.finish, "Save Preset");
+    assert_eq!(form.brief().unwrap().focus, key::PRESET_NAME);
+    let (save, cancel) = question.question.unwrap();
+    assert_eq!(question.enter, Some((key::PRESET_NAME, save)));
+    assert_eq!(form.pages.len(), 1);
+    assert!(matches!(
+        form.row(key::INCLUDE_FOLDER).unwrap().control,
+        Control::Toggle(false)
+    ));
+    let edit = || Edit {
+        row: key::PRESET_NAME,
+        text: "Print Delivery".into(),
+    };
+    window.send(edit());
+    window.send(Toggle {
+        row: key::INCLUDE_FOLDER,
+        on: true,
+    });
+    window.send(FormEvent::Finish);
+    window.send(Press { row: cancel });
+    window.send(edit());
+    window.send(Press { row: save });
+    window.settle();
+    assert_eq!(window.form().page, window.page_of(Step::Save));
+    assert!(window.form().accepts_files());
+    assert!(window.form().row(key::PRESET_NAME).is_none());
+    assert!(window.workspace.presets.items().is_empty());
+    assert_eq!(window.draft().parts, before);
+    assert!(window.can_create());
+    for (name, include) in [("Print Delivery", false), ("At Home", true)] {
+        window.press(Step::Save, key::SAVE_PRESET);
+        assert!(matches!(
+            window.form().row(key::INCLUDE_FOLDER).unwrap().control,
+            Control::Toggle(false)
+        ));
+        window.send(Edit {
+            row: key::PRESET_NAME,
+            text: name.into(),
+        });
+        if include {
+            window.send(Toggle {
+                row: key::INCLUDE_FOLDER,
+                on: true,
+            });
+        }
+        window.send(Press { row: save });
+        window.send(Press { row: save });
+        window.settle();
+        let saved = window.workspace.presets.named(name).unwrap();
+        let Ok(Preset::Create(values)) = &saved.value else {
+            panic!("missing creation preset")
+        };
+        assert_eq!(
+            values.destination,
+            include.then(|| DestinationPolicy::Folder(folder.clone()))
+        );
+        assert_eq!(values.password, Some(PasswordPolicy::Ask));
+        assert!(values.volume_size.is_some());
+        assert!(window.can_create());
+        assert_eq!(window.form().page, window.page_of(Step::Save));
+        assert!(window.form().row(key::PRESET_NAME).is_none());
+    }
+    assert_eq!(window.workspace.presets.items().len(), 2);
+    assert_eq!(std::fs::read_dir(folder).unwrap().count(), 2);
+}
+
 pub(super) fn parts(each: bool, desktop: Arc<Shows>) -> Window {
     let mut window = Window::new();
     window.workspace.set_desktop(desktop);

@@ -90,6 +90,11 @@ pub struct Assistant {
     /// Return in the text field of the first row presses the button of the
     /// second one. It neither goes on nor starts the work.
     pub enter: Option<(u16, u16)>,
+    /// A question inside an AppKit assistant. The primary button and
+    /// Cancel send these two row actions without finishing or closing
+    /// the enclosing assistant.
+    #[cfg(target_os = "macos")]
+    pub question: Option<(u16, u16)>,
     /// One page for people who do not want to go through the steps.
     pub brief: Option<Brief>,
 }
@@ -569,6 +574,14 @@ impl Form {
             rows,
             ..Page::default()
         }
+    }
+
+    /// Only the archive draft itself can accept files from Finder.
+    #[cfg(target_os = "macos")]
+    pub fn accepts_files(&self) -> bool {
+        self.assistant
+            .as_ref()
+            .is_some_and(|it| it.question.is_none())
     }
 
     /// The short form, while the window shows it.

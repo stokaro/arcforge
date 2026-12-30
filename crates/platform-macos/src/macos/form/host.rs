@@ -596,7 +596,7 @@ impl FormHost {
     }
 
     pub(super) fn takes_files(&self) -> bool {
-        self.form().assistant.is_some() && self.window().attachedSheet().is_none()
+        self.form().accepts_files() && self.window().attachedSheet().is_none()
     }
 
     pub(super) fn files_dropped(&self, files: Vec<std::path::PathBuf>) {
@@ -613,7 +613,10 @@ impl FormHost {
         };
         if assistant.can_finish {
             self.commit_edits();
-            self.notify(FormEvent::Finish);
+            self.notify(match assistant.question {
+                Some((row, _)) => FormEvent::Press { row },
+                None => FormEvent::Finish,
+            });
         }
         true
     }
@@ -622,7 +625,7 @@ impl FormHost {
     fn press_step(&self, button: isize) {
         let form = self.form();
         match button {
-            root::CANCEL => self.leave(),
+            root::CANCEL => self.dismiss_step(),
             root::BACK => {
                 if let Some((_, steps)) = form.detail_button() {
                     self.commit_edits();
@@ -662,7 +665,7 @@ impl FormHost {
     }
 
     /// Close the window as the user does.
-    pub(super) fn leave(&self) {
+    fn leave(&self) {
         if self.ivars().parent.is_none() {
             self.window().performClose(None);
             return;
@@ -1040,12 +1043,21 @@ impl FormHost {
         }
     }
 
-    /// Escape: clear the search, or close the window.
+    /// A secondary question must not close the underlying assistant.
+    pub(super) fn dismiss_step(&self) {
+        if let Some((_, row)) = self.form().assistant.as_ref().and_then(|it| it.question) {
+            self.notify(FormEvent::Press { row });
+        } else {
+            self.leave();
+        }
+    }
+
+    /// Escape clears the search or dismisses the current question.
     pub(super) fn cancel(&self) {
         if !self.query().is_empty() {
             self.clear_search();
         } else if !self.clear_table_search() {
-            self.leave();
+            self.dismiss_step();
         }
     }
 
@@ -1179,6 +1191,15 @@ impl FormHost {
         if control.downcast_ref::<NSSearchField>().is_none() {
             let form = self.form();
             let enter = form.assistant.as_ref().and_then(|it| it.enter);
+            if command == sel!(cancelOperation:)
+                && form
+                    .assistant
+                    .as_ref()
+                    .is_some_and(|it| it.question.is_some())
+            {
+                self.dismiss_step();
+                return true;
+            }
             if command == sel!(insertNewline:)
                 && let Some((field, button)) = enter
                 && control.tag() == tag_of(field)

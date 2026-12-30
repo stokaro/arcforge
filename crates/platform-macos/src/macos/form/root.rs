@@ -224,6 +224,7 @@ impl Footer {
     fn apply(&self, form: &Form, assistant: &Assistant) {
         let next = form.next_page();
         let detail = form.detail_button();
+        self.back.setHidden(assistant.question.is_some());
         self.forward.setHidden(form.brief().is_some());
         for (button, title, enabled) in [
             (

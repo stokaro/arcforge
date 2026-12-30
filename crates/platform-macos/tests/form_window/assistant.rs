@@ -41,6 +41,7 @@ pub(crate) const TESTS: &[Test] = &[
     ("nothing_overlaps_in_an_assistant", overlaps),
     ("delete_removes_the_selected_file", delete),
     ("escape_leaves_an_assistant_once", escape),
+    ("a_question_keeps_the_assistant_open", question),
 ];
 
 fn on(page: usize) -> Form {
@@ -344,6 +345,36 @@ fn escape(_: MainThreadMarker) {
     driven.command(sel!(cancelOperation:));
     wait();
     assert_eq!(driven.events(), [FormEvent::Closed]);
+}
+
+fn question(_: MainThreadMarker) {
+    let mut form = on(0);
+    form.pages = vec![form.pages.remove(4)];
+    let assistant = form.assistant.as_mut().unwrap();
+    assistant.question = Some((81, 82));
+    assistant.brief = Some(arcforge_form::Brief {
+        shown: true,
+        focus: NAME,
+        ..Default::default()
+    });
+    let driven = Driven::new(form);
+    driven.focus(&name(NAME));
+    driven.command(sel!(cancelOperation:));
+    wait();
+    assert_eq!(driven.events(), [FormEvent::Press { row: 82 }]);
+    driven.click("cancel");
+    assert_eq!(driven.events(), [FormEvent::Press { row: 82 }]);
+    driven.click("finish");
+    assert_eq!(driven.events(), [FormEvent::Press { row: 81 }]);
+    assert!(driven.shortcut("\r"));
+    assert_eq!(driven.events(), [FormEvent::Press { row: 81 }]);
+    assert!(driven.shortcut("w"));
+    assert_eq!(driven.events(), [FormEvent::Press { row: 82 }]);
+    assert!(button(&driven, "back").isHidden());
+    assert!(button(&driven, "forward").isHidden());
+    driven.update(on(4));
+    assert!(!button(&driven, "back").isHidden());
+    assert!(!button(&driven, "forward").isHidden());
 }
 
 fn batch_footer(_: MainThreadMarker) {
