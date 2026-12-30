@@ -333,6 +333,12 @@ fn paint_with_targets(
     selected_all: bool,
 ) {
     let (position, galley, response) = label.selectable(!selected_all).layout_in_ui(ui);
+    // Custom selection painting bypasses the label widget's accessibility
+    // information. Describe just the visible runs, including inert link text.
+    #[cfg(target_os = "macos")]
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), galley.text())
+    });
     let hovered = response.hover_pos().and_then(|pointer| {
         let index = galley.cursor_from_pos(pointer - position).index.0;
         ranges

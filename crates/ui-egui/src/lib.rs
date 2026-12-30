@@ -6837,12 +6837,16 @@ impl ArchiveWorkspace {
             return false;
         }
         #[cfg(target_os = "macos")]
-        let canceled_pdf = self.preparing_system_pdf();
+        let return_to_page = self.preparing_system_pdf()
+            || self.range_preview.as_ref().is_some_and(|page| {
+                self.preview_show_image && page.raster.is_some() && page.image.is_none()
+            });
         if !self.cancel_preview_request() {
             return false;
         }
         #[cfg(target_os = "macos")]
-        if canceled_pdf {
+        if return_to_page {
+            // The page and the last Text or Hex choice are still available.
             self.preview_show_image = false;
         }
         self.status = "Preview canceled.".into();
@@ -13579,7 +13583,11 @@ impl ArchiveWorkspace {
                         false,
                         ui.visuals().text_color(),
                     );
-                    let notice = ui.weak("Preview unavailable for this file.");
+                    let notice = if cfg!(target_os = "macos") && preview.preview.crc32_verified {
+                        ui.weak("Data verified · No visual preview")
+                    } else {
+                        ui.weak("Preview unavailable for this file.")
+                    };
                     if let Some(error) = image_error {
                         notice.on_hover_text(error);
                     }
@@ -14441,6 +14449,9 @@ impl ArchiveWorkspace {
             "Load this large file on demand."
         } else {
             match paged {
+                #[cfg(target_os = "macos")]
+                Some(PagedPreview::Direct) => "4 KiB per page · Checksum unchecked",
+                #[cfg(not(target_os = "macos"))]
                 Some(PagedPreview::Direct) => "Jump to any part of this file.",
                 Some(PagedPreview::Prepare) => "Preparing this preview uses temporary disk space.",
                 None => "This file is too large to preview.",

@@ -1,10 +1,104 @@
-//! C10, C16 and C27. Exercise the boundary to the native viewer without
+//! C07, C10, C16 and C27. Exercise the boundary to the native viewer without
 //! relying on any particular Quick Look generator installed on the test Mac.
 
 use super::*;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+
+#[test]
+fn a_mac_binary_preview_requires_a_payload_check_before_saying_verified() {
+    // Two single-file RAR 5 archives with identical stored bytes. Only
+    // the second file header carries a CRC for the payload.
+    for (header, checked) in [
+        ("715551971402020300032000000b", false),
+        ("952c0e9b18020203040320df6e61ac00000b", true),
+    ] {
+        let hex = format!(
+            "526172211a070100c51a333203010000{header}50726f66696c652e646174ff00801d77565103050400"
+        );
+        let bytes: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+            .collect();
+        let mut fixture = Fixture::new(b"Profile.dat");
+        fixture.path.set_extension("rar");
+        fs::write(&fixture.path, bytes).unwrap();
+        let context = egui::Context::default();
+        configure_style(&context);
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.set_native_toolbar_attached(true);
+        workspace.set_native_inspector_in_titlebar(false);
+        workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+        finish_job(&mut workspace);
+        let preview = &workspace.preview.as_ref().unwrap().preview;
+        assert_eq!(preview.bytes.as_slice(), [0xff, 0, 0x80]);
+        assert_eq!(preview.crc32_verified, checked);
+        let size = egui::vec2(1092.0, 666.0);
+        let frame = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+        assert!(painted_text_rect(&frame, "View in Hex").is_some());
+        assert_eq!(
+            painted_text_rect(&frame, "Data verified · No visual preview").is_some(),
+            checked
+        );
+        assert_eq!(workspace.status.contains("Data verified"), checked);
+    }
+}
+
+#[test]
+fn rendered_mac_documents_expose_the_visible_text_once_without_active_links_or_markup() {
+    use egui::accesskit::Role;
+
+    for (name, data) in [
+        (
+            "Notes.md",
+            "# Morning ferry\n\n[Boarding time](https://fixture.invalid/)\n\n<script>Hidden script</script>",
+        ),
+        (
+            "Notes.html",
+            "<h1>Morning ferry</h1><p><a href='https://fixture.invalid/'>Boarding time</a></p><script>Hidden script</script>",
+        ),
+    ] {
+        let fixture = Fixture::new(name.as_bytes());
+        fs::write(&fixture.path, stored_zip(name.as_bytes(), data.as_bytes())).unwrap();
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        configure_style(&context);
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.set_native_toolbar_attached(true);
+        workspace.set_native_inspector_in_titlebar(false);
+        workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+        finish_job(&mut workspace);
+        let size = egui::vec2(1092.0, 666.0);
+        native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+        let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+        let tree = output
+            .platform_output
+            .accesskit_update
+            .expect("Mac accessibility tree");
+        for expected in ["Morning ferry", "Boarding time"] {
+            let mut matching = tree
+                .nodes
+                .iter()
+                .filter(|(_, node)| node.role() != Role::TextRun)
+                .filter(|(_, node)| node.label().or(node.value()) == Some(expected));
+            let (_, node) = matching
+                .next()
+                .unwrap_or_else(|| panic!("{name} omitted {expected}"));
+            assert_eq!(node.role(), Role::Label);
+            assert!(node.bounds().is_some());
+            assert!(matching.next().is_none(), "{name} repeated {expected}");
+        }
+        for text in tree
+            .nodes
+            .iter()
+            .flat_map(|(_, node)| [node.label(), node.value()])
+            .flatten()
+        {
+            assert!(!text.contains("fixture.invalid") && !text.contains("Hidden script"));
+        }
+    }
+}
 
 fn open_picture(context: &egui::Context) -> (Fixture, ArchiveWorkspace, Vec<u8>) {
     let fixture = Fixture::new(b"Lake.png");

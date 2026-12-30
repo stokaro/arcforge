@@ -5162,6 +5162,24 @@ fn the_preview_window_renders_a_jpeg_above_the_whole_entry_budget() {
         workspace.current.is_none(),
         "selection keeps the automatic budget"
     );
+    #[cfg(target_os = "macos")]
+    {
+        workspace.show_inspector = true;
+        workspace.set_native_toolbar_attached(true);
+        workspace.set_native_inspector_in_titlebar(false);
+        let frame = native_workspace_frame(
+            &context,
+            &mut workspace,
+            egui::vec2(1092.0, 666.0),
+            0,
+            vec![],
+        );
+        assert!(painted_text_rect(&frame, "Open Paged Preview").is_some());
+        assert!(painted_text_rect(&frame, "4 KiB per page · Checksum unchecked").is_some());
+        assert!(workspace.current.is_none());
+        workspace.show_inspector = false;
+        workspace.set_native_toolbar_attached(false);
+    }
     workspace.open_preview_window(&context);
     finish_job(&mut workspace);
     assert!(workspace.preview.is_none(), "no whole payload was loaded");
@@ -5207,6 +5225,16 @@ fn the_preview_window_renders_a_jpeg_above_the_whole_entry_budget() {
 
     workspace.worker = real_worker;
     let output = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+    #[cfg(target_os = "macos")]
+    let (button, _) = {
+        assert!(workspace.preview_hex && !workspace.preview_show_image);
+        assert!(painted_text_rect(&output, "Copy Page").is_some());
+        assert!(painted_text_rect(&output, "Partial preview · Checksum unchecked").is_some());
+        assert!(painted_text_rect(&output, "Load Image").is_none());
+        assert!(workspace.current.is_none());
+        painted_text_rect(&output, "Image").unwrap()
+    };
+    #[cfg(not(target_os = "macos"))]
     let (button, _) = painted_text_rect(&output, "Load Image").unwrap();
     click_workspace(
         &context,
@@ -8591,6 +8619,9 @@ fn macos_binary_preview_opens_hex_from_the_overview() {
     let overview = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
     let (button, clip) = painted_text_rect(&overview, "View in Hex")
         .expect("Hex action for the binary entry on the first tab");
+    let (summary, area) = painted_text_rect(&overview, "Data verified · No visual preview")
+        .expect("a missing renderer is separate from verifying the ZIP entry");
+    assert!(area.contains_rect(summary));
     assert!(clip.contains_rect(button));
     assert!(painted_text_rect(&overview, hex_row).is_none());
     let hex = click_workspace(

@@ -2579,6 +2579,14 @@ HTML (`.html`, `.htm`, `.xhtml`) and Markdown (`.md`, `.markdown` and similar) p
 
 On macOS, Windows, and Linux, press **Space** with one file selected or use the **Open Preview Window** button in its inspector. The resizable window shares the verified preview with the inspector and offers Rendered, Text, Image, PDF, and Hex when available. Use **Command/Ctrl+A** to select all preview text or Hex and **Command/Ctrl+C** to copy it. In the PDF tab, **Page Up** and **Page Down** move to the previous or next page in the continuous view. Press **Escape** or **Space**, or use the window's close control. It closes when the selection or archive changes. An entry above the automatic limit shows its size and offers **Load Full Preview** if it fits the whole-entry budget.
 
+On macOS, the accessibility tree includes the visible text of rendered
+HTML and Markdown, including link captions. Switching to Text exposes the
+source. In the PDF view, each visible page has its own number and any
+error belongs to that page. A binary file without a visual preview still
+offers **View in Hex**. The Mac preview reports **Data verified** for a
+RAR 5 member only if its data carries a check that the reader validated.
+For a hard link or copy, this is the original member’s check.
+
 On macOS with Keyboard navigation enabled, use Tab to reach **Open Preview
 Window** in Overview. Return or Space opens the preview. Escape closes
 the preview and returns focus to the button. Tab continues through the
@@ -2595,7 +2603,7 @@ archive discards a pending Inspector copy. Both views check for a newer
 pasteboard item before publishing a deferred result. A successful write
 from the Inspector shows **Hex copied**.
 
-For a larger plain Stored ZIP entry, the Inspector offers **Open Paged Preview**. The window shows Text and Hex in 4 KiB pages and marks the checksum unchecked. Each UTF-8 character appears on the page on which its first byte falls. The Hex view shows the original byte offsets and bytes. Select All and Copy Page apply to the current page and representation. When the bytes identify JPEG, PNG, or TIFF, the Image tab starts an explicit thumbnail decode. Stop keeps the byte page available.
+For a larger plain Stored ZIP entry, the Inspector offers **Open Paged Preview**. The window shows Text and Hex in 4 KiB pages and marks the checksum unchecked. Each UTF-8 character appears on the page on which its first byte falls. The Hex view shows the original byte offsets and bytes. Select All and Copy Page apply to the current page and representation. When the bytes identify JPEG, PNG, or TIFF, the Image tab starts an explicit thumbnail decode. Stop keeps the byte page available. On macOS the Inspector discloses the page size and unchecked checksum before opening the window. Stopping a thumbnail read returns to the current Text or Hex page. Choose Image again to retry.
 
 On macOS, **Settings > General > Use system viewer for previews** is on by
 default. For eligible entries from unencrypted ZIP and ZIP64 archives, the

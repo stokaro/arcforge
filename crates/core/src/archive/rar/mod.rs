@@ -2899,6 +2899,23 @@ impl ArchiveSession for RarSession {
         Ok(bytes)
     }
 
+    // The Mac Inspector distinguishes an intact read from verified data.
+    // Both checks are optional in RAR 5. A copy takes its data and its
+    // verification from the original member, not the reference header.
+    #[cfg(target_os = "macos")]
+    fn preview_with_integrity(
+        &self,
+        entry: EntryId,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _progress: &OpenProgressSink,
+    ) -> Result<(Vec<u8>, bool), ArchiveError> {
+        let bytes = self.preview(entry, policy, limits, cancel)?;
+        let (_, member) = self.data_member(entry)?;
+        Ok((bytes, data_is_checked(member)))
+    }
+
     fn begin_stream<'a>(
         &'a self,
         _policy: &'a FilenamePolicy,
