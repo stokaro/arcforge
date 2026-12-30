@@ -1044,6 +1044,46 @@ macOS 15.8.3 (24H241), 1024 × 768 at 1×.
    The runner could not retain the old group. The warning in the sheet
    and status line remains relevant even after content verification.
 
+## Mac archive assistant on macOS 27
+
+The [creation replay](../../docs/verification/macos-workspace.md)
+used an ad hoc signed Full debug build of
+`9c51f7ac25fa603458713a8053a751f39860fe38` in a disposable macOS 27.3
+(26C62) Apple silicon guest. Run `--workspace-creation` with Field notes.zip.
+The images include native chrome, 1092 × 666 points, Light at 1×.
+Projects and Prints are synthetic folders. The driver checks their
+contents independently of the visible status.
+
+| Frames | What to check |
+| --- | --- |
+| [F14](F14.png), [F15](F15.png), [F01](F01-ready.png) | Create starts disabled. Add the four TIFFs in Projects. Collapse the list without losing the suggested name or folder. |
+| [F02 mismatch](F02.png), [after correction](F02-matched.png) | Change just the confirmation. The secure fields retain their text, Create becomes available and no format change is suggested. |
+| [F03](F03.png), [F04](F04.png), [F05](F05.png) | More Options opens Files. Return goes to Purpose. The compression slider and ZIP write limits are separate controls. |
+| [F06](F06.png), [F07](F07-review.png) | The protection page explains visible ZIP names and leaves Keychain off. Set 25 MiB parts. The four images fit into one. |
+| [F08](F08.png), [summary](F08-summary.png) | Scroll past the output name and folder to read the consequences and reach Save as Preset. |
+| [F09](F09.png) | The name question uses the same sheet size. It has spare space below the folder switch. Cancel, Escape and Command-W each restored Save. Return saved just the preset. |
+| [F10](F10.png) | The short form scrolls to the retained part size. Show returns to Parts. The replay does not verify how often VoiceOver spoke this notice. |
+| [F18](F18.png) | The incompatible TAR blocks creation. Use ZIP recovers the matching password and the previous part size. |
+| [F19](F19.png), [Save](F19-save.png) | The RAR backup starts with 5% recovery and no spare volumes. Request 30% spare parts. The summary shows both values and no longer claims the draft matches the saved ZIP preset. No RAR was written. |
+| [F16](F16.png), [result](F16-result.png) | The clipped table cell has a full explanation below the row. Prints.zip contains the four readable files. Fog.tiff stays on disk and the result names the omission. |
+
+## Free creation and RAR on macOS 27
+
+The [Free GitHub package](https://github.com/stokaro/arcforge/actions/runs/52746100089)
+at `517a925a53a658df7efdc1d1ab1720cd847b046e` passed the ZIP checksum and
+build metadata checks. Run `--workspace-create-free` with Field notes.zip
+and Field Data.rar in a disposable macOS 27.3 (26C62) Apple silicon guest.
+Light, 1×, 1092 × 666 points including the native title bar.
+
+- [F17](F17.png) starts with ZIP. [Purpose](F17-purpose.png) chooses
+  TAR with XZ. [Save](F17-save.png) updates the name. The four pages
+  omit password and volume controls. Cancel left the four TIFFs intact.
+- [L14](L14.png) names RAR and offers About ArcForge Pro and Cancel.
+  The menus omitted paid actions. The rewritten settings retained both
+  Travel ZIP and Without logs. Escape returned to the selected image.
+  The comparison file matched the package revision. This check did
+  not follow the link in a browser.
+
 ## F07, F11 and F23 on macOS 27
 
 Run `--workspace-split` with [Field notes.zip](../../docs/verification/macos-workspace.md#reproduce-the-first-route)

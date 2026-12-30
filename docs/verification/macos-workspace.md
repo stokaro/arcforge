@@ -302,6 +302,52 @@ the native windows, motion preference and keyboard in both appearances.
   measure the wrapped paths and check that Return chooses Done without
   opening Finder. Longer lists must scroll.
   Python verifies the original bytes, ZIP members, checksums and output set.
+- F01–F10 and F14–F19 use the [creation replay](../../scripts/check_macos_keyboard_workflow.swift).
+  In a disposable session, prepare Field notes.zip with
+  `scripts/macos_workspace.py prepare` in a fresh Archive fixtures folder.
+  Point `REPLAY_FIXTURES` there and set `REPLAY_SOURCE` to the app revision.
+  Run the compiled keyboard driver with the app executable,
+  `--workspace-creation` and an empty output directory. The driver
+  converts three PNGs into four TIFFs in a new Projects folder.
+  Leave the source ZIP and these four files intact.
+  - Start empty. Require disabled Create, the input controls and Start
+    Empty. Add all four files, check the selected name and collapse the list.
+    Type different passwords, then correct only the second. Reject a
+    format change prompt when ZIP can use the corrected password.
+  - Check each of the six pages. Expand ZIP compression options, verify
+    the separate write limits and leave password storage off. Set
+    25 MiB parts. Scroll to the actual summary before naming the preset.
+  - Cancel the question three ways, then save Print Delivery with
+    Return. Require a single preset on disk with ZIP, 26,214,400 bytes
+    per part, no destination or live inputs and an instruction to ask for
+    a password. No archive may appear during these four attempts.
+    The [offscreen tests](../../crates/ui-egui/src/new_archive/tests/macos_results.rs)
+    also cover read-only settings, opting into a folder, a delayed
+    confirmation and retaining the name-hiding choice on a compatible format.
+  - Collapse the draft and follow Show to Parts. Move through Purpose
+    to TAR with Zstandard. Require disabled Create until Use ZIP
+    restores the protected draft. Change to a repairable backup and
+    check RAR 5, recovery data and optional spare volumes separately.
+    The saved ZIP confirmation must disappear after the change.
+  - In a new draft in Prints, include one more TIFF without read
+    permission. Inspect Left Out and use Create Anyway. Compare all
+    four included members with their source bytes and the excluded
+    file with its original. The [late failure test](../../crates/ui-egui/src/new_archive/tests/choices.rs)
+    removes permission after the initial review.
+  See the [Full captures](../../screenshots/macos-workspace/README.md#mac-archive-assistant-on-macos-27).
+- For F17 and L14, repeat in a fresh disposable session with the Free
+  GitHub package. Copy `tests/fixtures/rars/rar50/multifile.rar` to
+  `Field Data.rar` next to Field notes.zip. Use `--workspace-create-free`.
+  The driver seeds Travel ZIP and Without logs. Check for four pages
+  and no paid controls, then choose As small as possible. Cancel
+  Projects.tar.xz without writing it. Check the File, Edit and Archive
+  menus, then open Field Data.rar and dismiss About ArcForge Pro with
+  Escape. Inspect both settings after the app updates recent files.
+  The [Free captures](../../screenshots/macos-workspace/README.md#free-creation-and-rar-on-macos-27)
+  show the sheet and alert. The comparison link goes through
+  [the level decision](../../crates/ui-egui/src/levels.rs) and
+  [Help](../../crates/ui-egui/src/help.rs) to [the level table](../levels.md).
+  The replay leaves browser navigation unverified.
 - F07, F08, F11 and F23 use `--workspace-split` with Field notes.zip. Give
   the [driver](../../scripts/check_macos_keyboard_workflow.swift) a
   fresh fixture parent for Projects. Add the generated Print.raw to a

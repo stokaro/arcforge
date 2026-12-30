@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-budgets|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-flat|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
@@ -187,7 +187,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-flat", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+           "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
@@ -1422,8 +1422,23 @@ func startFieldNotes(range: Bool, project: URL? = nil, settingsOverride: String?
     report["fixture"] = source.lastPathComponent
     try start(source, showing: ["README.txt"])
     if assisted { try checkAssistedWindow("notes_window") }
-    for _ in 0..<8 where !isSelected("Illustrations") {
-        try key(Key.down, name: "Down")
+    if auditTool == "--workspace-create-free" {
+        // Wait for each move on a cold launch so a delayed update
+        // cannot send Down again past Illustrations.
+        if selectedArchiveLabels().isEmpty {
+            try key(Key.down, name: "Down (select the first row)")
+            _ = try awaitState("The first move did not select a row") {
+                selectedArchiveLabels().count == 1 ? true : nil
+            }
+        }
+        if isSelected("Documents") {
+            try key(Key.down, name: "Down (Illustrations)")
+            _ = try awaitState("The second row is not Illustrations") { isSelected("Illustrations") ? true : nil }
+        }
+    } else {
+        for _ in 0..<8 where !isSelected("Illustrations") {
+            try key(Key.down, name: "Down")
+        }
     }
     try require(isSelected("Illustrations"), "Could not select Illustrations")
     try key(Key.right, name: "Right")
@@ -7268,6 +7283,531 @@ func checkWorkspaceSplit() throws {
     report["untouched"] = true
 }
 
+// The preset draft must leave Projects and the document intact. Only F16
+// writes an archive, with separate copies of the inputs in Prints.
+func checkWorkspaceCreation() throws {
+    let free = auditTool == "--workspace-create-free"
+    let seed = #"""
+    {"appearance":"light",
+     "presets":[{"id":"0123456789abcdef","name":"Travel ZIP","value":{"version":1,"kind":"create","format":"zip"}}],
+     "filters":[{"id":"a1","name":"Without logs","value":{"version":1,"include":"everything","exclude":{"name":{"test":"glob","value":"*.log"}}}}]}
+    """#
+    let source = try startFieldNotes(range: false, settingsOverride: free ? seed : nil)
+    let original = try Data(contentsOf: source)
+    let folder = fixtures.deletingLastPathComponent().appendingPathComponent("Projects", isDirectory: true)
+    try sizeWorkflowDocument()
+    let inputs = ["Alpine lake.tiff", "Blue hour.tiff", "First light.tiff", "Pine valley.tiff"]
+    _ = try python("""
+    import pathlib, subprocess, sys, tempfile, zipfile
+    root = pathlib.Path(sys.argv[2])
+    root.mkdir()
+    with zipfile.ZipFile(sys.argv[1]) as archive, tempfile.TemporaryDirectory() as work:
+        source = pathlib.Path(work) / "Image.png"
+        for index, name in enumerate(sys.argv[3:]):
+            member = sys.argv[3 + index % 3].replace(".tiff", ".png")
+            source.write_bytes(archive.read("Illustrations/" + member))
+            subprocess.run(["/usr/bin/sips", "-s", "format", "tiff", str(source), "--out", str(root / name)],
+                           stdout=subprocess.DEVNULL, check=True)
+    """, [source.path, folder.path] + inputs)
+    func snapshot() throws -> [String: Data] {
+        var result: [String: Data] = [:]
+        for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) where name != ".DS_Store" {
+            result[name] = try Data(contentsOf: folder.appendingPathComponent(name))
+        }
+        return result
+    }
+    let before = try snapshot()
+    try require(Set(before.keys) == Set(inputs), "Unexpected initial files")
+    func panel(_ titles: Set<String>) -> AXUIElement? {
+        let stack = sheets()
+        return (stack.flatMap { children($0, "AXSheets") } + stack + children(appElement, "AXWindows")).first {
+            !Set(buttons($0)).isDisjoint(with: titles)
+        }
+    }
+    func enabled(_ name: String, on form: AXUIElement) -> Bool? {
+        guard let item = descendants(form).first(where: { text($0, "AXRole") == "AXButton" && label($0) == name }),
+              let value = text(item, "AXEnabled") else { return nil }
+        return ["1", "true"].contains(value)
+    }
+    func brief() throws -> AXUIElement {
+        try awaitState("Missing the short New Archive form") { panel(["More Options"]) }
+    }
+    func row(_ n: Int, on form: AXUIElement) throws -> AXUIElement {
+        try awaitState("Missing control \(n)") {
+            descendants(form).first { text($0, "AXIdentifier") == "row.\(n)" }
+        }
+    }
+    func toggle(_ n: Int, on form: AXUIElement) throws {
+        let control = try row(n, on: form)
+        let result = AXUIElementPerformAction(control, "AXPress" as CFString)
+        try require([.success, .cannotComplete, .invalidUIElement, .failure].contains(result), "Could not press \(n)")
+        pause(0.35)
+    }
+    try step("F14 start with an empty input list and select four TIFF files") {
+        try key(45, .maskCommand, name: "Command-N")
+        let empty = try brief()
+        try require(enabled("Create", on: empty) == false && enabled("Add Files…", on: empty) == true
+                    && enabled("Add Folders…", on: empty) == true && enabled("Start Empty", on: empty) == true,
+                    "No way to add files or create an empty archive")
+        capture("F14")
+        try pressFormButton("Add Files…", on: empty) { panel(["Open","Choose"]) != nil }
+        pause(0.4)
+        _ = try goTo(folder.appendingPathComponent(inputs[0]).path, name: inputs[0], then: "select the first TIFF")
+        let picker = try awaitState("Missing Open") { panel(["Open","Choose"]) }
+        try key(0, .maskCommand, name: "Command-A (four TIFF files)")
+        try pressFormButton(buttons(picker).contains("Open") ? "Open" : "Choose", on: picker) {
+            guard panel(["Open","Choose"]) == nil, let form = panel(["More Options"]) else { return false }
+            return formText(form).contains { $0.contains("4 files, ") }
+        }
+        let short = try brief()
+        let values = formText(short)
+        try require(inputs.allSatisfy(values.contains) && values.contains("Projects") && values.contains("Projects.zip")
+                    && textFromFocus() == "Projects.zip" && focused().flatMap { text($0, "AXSelectedText") } == "Projects.zip",
+                    "The suggested name, destination, selection or file list did not match the inputs")
+        capture("F15")
+        return ["inputs": inputs]
+    }
+    if free {
+        try step("F17 keep the short ZIP route and only the four supported pages in Free") {
+            func checkEdition(_ form: AXUIElement) throws {
+                let hidden = ["Password", "Save as Preset…", "Preset", "Travel ZIP", "Several parts", "Recovery data",
+                              "Parts", "Protection", "A backup that can be repaired"]
+                let values = Set(formText(form))
+                try require(values.isDisjoint(with: hidden)
+                            && !descendants(form).contains { text($0, "AXIdentifier") == "row.15" },
+                            "The Free form offered a paid option")
+            }
+            let expanded = try brief()
+            if buttons(expanded).contains("Add Files…") { try toggle(90, on: expanded) }
+            let compact = try brief()
+            try checkEdition(compact)
+            try require(enabled("Create", on: compact) == true && formText(compact).contains("Projects.zip"),
+                        "Free cannot create the proposed ZIP")
+            capture("F17")
+            try pressFormButton("More Options", on: compact) { panel(["Fewer Options"]) != nil }
+            let files = try awaitState("Missing Files") { panel(["Fewer Options"]) }
+            try checkEdition(files)
+            try require(inputs.allSatisfy(formText(files).contains), "Free lost an input")
+            for title in ["What is the archive for?", "Fast or small?", "Where does it go?"] {
+                let page = try awaitState("Missing Continue") { panel(["Continue"]) }
+                try pressFormButton("Continue", on: page) {
+                    guard let next = panel(["Fewer Options"]) else { return false }
+                    return formText(next).contains(title)
+                }
+                let next = try awaitState("The form closed") { panel(["Fewer Options"]) }
+                try checkEdition(next)
+                if title == "What is the archive for?" {
+                    let small = try awaitState("No compact purpose in Free") {
+                        descendants(next).first { text($0, "AXRole") == "AXRadioButton" && label($0) == "As small as possible" }
+                    }
+                    _ = AXUIElementPerformAction(small, "AXPress" as CFString)
+                    _ = try awaitState("Free did not choose TAR with XZ") { formText(next).contains("TAR, XZ") ? true : nil }
+                    capture("F17-purpose")
+                }
+            }
+            let save = try awaitState("No Save step") { panel(["Fewer Options"]) }
+            try require(formText(save).contains("Projects.tar.xz") && enabled("Create", on: save) == true,
+                        "The supported TAR did not update the name")
+            capture("F17-save")
+            try pressFormButton("Cancel", on: save) { sheets().isEmpty && isSelected("Alpine lake.png") }
+            try require(try snapshot() == before, "Cancel created a TAR or changed a TIFF")
+            return ["free":true, "zip":true, "small":"Projects.tar.xz", "pages":4]
+        }
+        try step("L14 identify RAR in the direct download without offering a purchase") {
+            for heading in ["File", "Edit", "Archive"] {
+                try operation(heading)
+                let titles = menuItems(of: menuBarItem(heading)).compactMap { text($0, "AXTitle") }
+                let leaked = ["preset", "by filter", "Travel ZIP", "Without logs", "buy", "trial", "restore purchases"]
+                try require(!titles.isEmpty && !titles.contains { title in
+                    leaked.contains(where: title.localizedCaseInsensitiveContains)
+                }, "Missing or unexpected commands in \(heading): \(titles)")
+                try closeMenus()
+            }
+            let rar = fixtures.appendingPathComponent("Field Data.rar")
+            let bytes = try Data(contentsOf: rar)
+            try key(31, .maskCommand, name: "Command-O")
+            let picker = try awaitState("Missing Open") { panel(["Open"]) }
+            _ = try goTo(rar.path, name: "Field Data.rar", then: "select RAR")
+            try pressFormButton("Open", on: picker) { panel(["About ArcForge Pro"]) != nil }
+            let notice = try awaitState("No Pro explanation") { panel(["About ArcForge Pro"]) }
+            let values = formText(notice).joined(separator: " ")
+            try require(values.contains("The format of this file is RAR") && values.contains("opens with ArcForge Pro")
+                        && !["trial","buy","damaged","restore purchases"].contains(where: values.localizedCaseInsensitiveContains),
+                        "The RAR alert failed to distinguish the GitHub edition from the store")
+            capture("L14")
+            try key(Key.escape, name: "Escape (close the offer)")
+            _ = try awaitState("Closing the offer lost the document") { sheets().isEmpty && isSelected("Alpine lake.png") ? true : nil }
+            try require(try Data(contentsOf: rar) == bytes, "The restricted file changed")
+            let file = preferences.appendingPathComponent("settings.json")
+            let stored = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+            let expected = try JSONSerialization.jsonObject(with: Data(seed.utf8)) as? [String: Any]
+            for kind in ["presets", "filters"] {
+                guard let items = expected?[kind] as? NSArray, items.count == 1,
+                      let saved = stored?[kind] as? NSArray, items == saved else {
+                    throw Failure("Free changed the stored \(kind)")
+                }
+            }
+            try require(stored?["recent_archives"] != nil, "The settings file was never rewritten")
+            return ["identified":"RAR","action":"About ArcForge Pro","unchanged":true,"retained":["presets","filters"]]
+        }
+        try require(try snapshot() == before && Data(contentsOf: source) == original, "The Free draft changed its inputs")
+        report["untouched"] = true
+        return
+    }
+    try step("F15 collapse the list and turn on password protection") {
+        let short = try brief()
+        if buttons(short).contains("Add Files…") { try toggle(90, on: short) }
+        let form = try brief()
+        try require(enabled("Create", on: form) == true && !buttons(form).contains("Add Files…"),
+                    "The inputs did not collapse to a ready draft")
+        capture("F01-ready")
+        try toggle(40, on: form)
+        return ["compact":true]
+    }
+    try step("F02 reject a mismatch and retain the first password during correction") {
+        func secureFields(_ form: AXUIElement) -> [AXUIElement] {
+            descendants(form).filter { text($0, "AXSubrole") == "AXSecureTextField" }
+        }
+        func enter(_ index: Int, _ value: String) throws {
+            let field = try awaitState("Missing the secure fields") {
+                guard let short = panel(["More Options"]) else { return nil as AXUIElement? }
+                let fields = secureFields(short)
+                return fields.count == 2 ? fields[index] : nil
+            }
+            guard let rect = bounds(field) else { throw Failure("No secure field bounds") }
+            try clickArchive(CGPoint(x: rect.midX, y: rect.midY))
+            try require(focused().map { CFEqual(field, $0) } == true, "Secure field did not take focus")
+            try key(0, .maskCommand, name: "Command-A (secure field)")
+            try type(value, name: "synthetic input")
+        }
+        try enter(0,"lake")
+        try enter(1,"hill")
+        let rejected = try brief()
+        try require(enabled("Create", on: rejected) == false && formText(rejected).contains(where: {
+            $0.contains("do not match") || $0.contains("not the same")
+        }), "Password mismatch did not block Create with a reason")
+        try require(!buttons(rejected).contains("Use 7z"), "ZIP can handle the corrected password")
+        capture("F02")
+        try enter(1,"lake")
+        let corrected = try brief()
+        try require(enabled("Create", on: corrected) == true && formText(corrected).contains("The passwords match."),
+                    "Correcting the second password did not unlock Create")
+        capture("F02-matched")
+        try pressFormButton("More Options", on: corrected) { panel(["Fewer Options"]) != nil }
+        return ["blocked":true, "corrected":true]
+    }
+    func control(_ role: String, _ name: String) throws -> AXUIElement {
+        try awaitState("Missing \(name) in New Archive") {
+            guard let form = panel(["Create", "Continue", "Save Preset"]) else { return nil as AXUIElement? }
+            return descendants(form).first { text($0, "AXRole") == role && label($0) == name }
+        }
+    }
+    func chooseOption(_ name: String, _ option: String) throws {
+        let popup = try control("AXPopUpButton", name)
+        AXUIElementSetMessagingTimeout(popup, 1)
+        _ = AXUIElementPerformAction(popup, "AXPress" as CFString)
+        let item = try awaitState("Missing \(option) for \(name)") {
+            descendants(popup).first { text($0, "AXRole") == "AXMenuItem" && label($0) == option }
+        }
+        _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+    }
+    // Check actual clipping separately from the contents of the AX tree.
+    // The top of Save and its summary need not fit at the same time.
+    func revealSummary(_ form: AXUIElement, containing needle: String) throws {
+        guard foreground(), let sheet = bounds(form),
+              let body = descendants(form).filter({ text($0, "AXRole") == "AXScrollArea" })
+                .compactMap(bounds).filter({ sheet.intersects($0) }).max(by: { $0.width < $1.width })
+        else { throw Failure("No scroll area in New Archive") }
+        let visible = sheet.intersection(body)
+        let point = CGPoint(x: visible.midX, y: visible.midY)
+        guard !visible.isEmpty,
+              let move = CGEvent(mouseEventSource: eventSource, mouseType: .mouseMoved,
+                                 mouseCursorPosition: point, mouseButton: .left),
+              let wheel = CGEvent(scrollWheelEvent2Source: eventSource, units: .pixel,
+                                  wheelCount: 1, wheel1: -640, wheel2: 0, wheel3: 0)
+        else { throw Failure("Cannot reach the summary in New Archive") }
+        move.post(tap: .cghidEventTap)
+        pause(0.2)
+        wheel.location = point
+        wheel.post(tap: .cghidEventTap)
+        keyLog.append("Scroll to the summary")
+        pause(0.45)
+        _ = try awaitState("The summary did not fit in the viewport") {
+            descendants(form).contains { node in
+                guard text(node, "AXRole") == "AXStaticText",
+                      text(node, "AXValue")?.contains(needle) == true, let rect = bounds(node) else { return false }
+                return rect.height > 4 && visible.insetBy(dx: -1, dy: -1).contains(rect)
+            } ? true : nil
+        }
+    }
+    func verifySave() throws -> AXUIElement {
+        try awaitState("Missing the archive draft with all its choices") {
+            guard let page = panel(["Save as Preset…"]), enabled("Create", on: page) == true else { return nil as AXUIElement? }
+            let values = formText(page)
+            guard ["Where does it go?", "Projects.zip", "Projects", "Password"].allSatisfy(values.contains),
+                  values.contains(where: { $0.hasPrefix("4 files, ") }),
+                  values.contains(where: { $0.contains("25 MiB") && $0.contains("Open “Projects.zip”") }) else { return nil }
+            return page
+        }
+    }
+    for (scene,question) in [("F03","What goes into the archive?"),("F04","What is the archive for?"),
+                             ("F05","Fast or small?"),("F06","Does it need a password?"),
+                             ("F07-review","One file, or several parts?"),("F08","Where does it go?")] {
+        try step("\(scene) \(question)") {
+            let form = try awaitState("No \(question)") {
+                guard let page = panel(["Fewer Options"]), formText(page).contains(question) else { return nil as AXUIElement? }
+                return page
+            }
+            switch scene {
+            case "F03":
+                let names = formText(form)
+                try require(inputs.allSatisfy(names.contains), "The assistant lost input names")
+            case "F04":
+                let purpose = try control("AXRadioButton","Send it to anyone")
+                try require(text(purpose, "AXValue") == "1" && formText(form).contains("ZIP"),
+                            "Unexpected default writer")
+            case "F05":
+                try toggle(22, on: form)
+                let level = try control("AXSlider","Compression")
+                try require(text(level, "AXValue") == "6" && formText(form).contains("ZIP64")
+                            && formText(form).contains("ZIP write limits"), "Missing ZIP compression options")
+            case "F06":
+                let remember = try row(43, on: form)
+                let visible = formText(form)
+                try require(text(remember, "AXValue") == "0" && visible.contains("The passwords match.")
+                            && visible.contains("ZIP cannot hide names. 7z and RAR can.")
+                            && descendants(form).filter { text($0, "AXSubrole") == "AXSecureTextField" }.count == 2,
+                            "Changing pages lost protection or selected Keychain")
+            case "F07-review":
+                let parts = try control("AXRadioButton", "Several parts")
+                _ = AXUIElementPerformAction(parts, "AXPress" as CFString)
+                try chooseOption("Size of a part", "Another size")
+                let field = try control("AXTextField","Another size")
+                guard let rect = bounds(field) else { throw Failure("No size field") }
+                try clickArchive(CGPoint(x: rect.midX,y: rect.midY))
+                try require(focused().map { CFEqual(field, $0) } == true, "Size did not take focus")
+                try key(Key.right, .maskCommand, name: "Command-Right")
+                try key(Key.left, [.maskCommand, .maskShift], name: "Command-Shift-Left")
+                try paste("25 MiB", name: "part size")
+                _ = try awaitState("Missing the entered size") { textFromFocus() == "25 MiB" ? true : nil }
+                try key(Key.tab, name: "Tab (confirm size)")
+                _ = try awaitState("Part size did not apply") {
+                    let values = formText(form)
+                    return values.contains("Parts of 25 MiB") && values.contains(where: { $0.contains("Open “Projects.zip”") }) ? true : nil
+                }
+                let kind = try control("AXPopUpButton", "Kind of parts")
+                try require(text(kind, "AXValue") == "Split ZIP (.z01, .z02, .zip)", "Expected native ZIP parts")
+            default: _ = try verifySave()
+            }
+            capture(scene)
+            if scene == "F08" {
+                try revealSummary(form, containing: "Protected with a password.")
+                capture("F08-summary")
+            }
+            if scene == "F03" { try key(Key.returnKey, name: "Return (Purpose)") }
+            else if scene != "F08" { try pressFormButton("Continue", on: form) }
+            return ["page":question]
+        }
+    }
+    try step("F09 cancel just the preset, then save the reusable choices") {
+        for action in ["Cancel", "Escape", "Close", "Save"] {
+            let save = try verifySave()
+            try pressFormButton("Save as Preset…", on: save)
+            let naming = try awaitState("Missing the focused name of the preset") {
+                guard let form = panel(["Save Preset"]), let field = focused(),
+                      label(field) == "Preset name", let name = text(field, "AXSelectedText"), !name.isEmpty,
+                      text(field, "AXValue") == name else { return nil as AXUIElement? }
+                return form
+            }
+            let values = formText(naming)
+            let include = try row(74, on: naming)
+            try require(text(include, "AXValue") == "0" && enabled("Create", on: naming) == nil
+                        && values.contains(where: { $0.contains("ZIP") && $0.contains("25 MiB") })
+                        && values.contains("The preset will ask for a password each time."),
+                        "The preset hid its choices or exposed the underlying Create action")
+            try paste("Print Delivery", name: "preset name")
+            _ = try awaitState("The preset name did not change") { textFromFocus() == "Print Delivery" ? true : nil }
+            if action == "Save" {
+                capture("F09")
+                try key(Key.returnKey, name: "Return (Save Preset)")
+            } else if action == "Cancel" {
+                try toggle(74, on: naming)
+                _ = try awaitState("The destination switch did not turn on") {
+                    descendants(naming).contains {
+                        text($0, "AXIdentifier") == "row.74" && text($0, "AXValue") == "1"
+                    } ? true : nil
+                }
+                try pressFormButton("Cancel", on: naming)
+            } else if action == "Close" {
+                try key(13, .maskCommand, name: "Command-W (Cancel preset)")
+            } else {
+                try key(Key.escape, name: "Escape (Cancel preset)")
+            }
+            let restored = try verifySave()
+            try require(formText(restored).contains("Saved as “Print Delivery”.") == (action == "Save"),
+                        "The preset was saved at the wrong time")
+            try require(try snapshot() == before, "Saving the preset touched a source or created output")
+        }
+        return ["draft_retained":true,"saved":true]
+    }
+    try step("F10 keep the password and parts through Fewer Options and Show") {
+        let save = try verifySave()
+        try pressFormButton("Fewer Options", on: save)
+        let compact = try brief()
+        let values = formText(compact)
+        try require(values.contains("The passwords match.") && values.contains("Projects.zip")
+                    && values.contains(where: { $0.contains("Also set") && $0.contains("25 MiB") })
+                    && enabled("Create", on: compact) == true && enabled("Show", on: compact) == true,
+                    "The compact form lost the password or the parts summary")
+        try revealSummary(compact, containing: "Also set")
+        capture("F10")
+        try pressFormButton("Show", on: compact)
+        _ = try awaitState("Show did not return to Parts") {
+            guard let form = panel(["Continue"]), formText(form).contains("One file, or several parts?"),
+                  formText(form).contains("25 MiB") else { return nil as Bool? }
+            return true
+        }
+        return ["protected":true,"part_mib":25,"show":"Parts"]
+    }
+    func move(_ action: String, to title: String) throws {
+        let form = try awaitState("Missing \(action)") { panel([action]) }
+        try pressFormButton(action, on: form) {
+            guard let page = panel(["Fewer Options"]) else { return false }
+            return formText(page).contains(title)
+        }
+    }
+    func selectPurpose(_ name: String) throws {
+        let button = try control("AXRadioButton", name)
+        _ = AXUIElementPerformAction(button, "AXPress" as CFString)
+        _ = try awaitState("The purpose did not change to \(name)") {
+            guard let page = panel(["Fewer Options"]) else { return nil as Bool? }
+            return descendants(page).contains {
+                text($0, "AXRole") == "AXRadioButton" && label($0) == name && text($0, "AXValue") == "1"
+            } ? true : nil
+        }
+    }
+    try step("F18 refuse unprotected TAR and restore ZIP without retyping the password") {
+        try move("Back", to: "Does it need a password?")
+        try move("Back", to: "Fast or small?")
+        try move("Back", to: "What is the archive for?")
+        try selectPurpose("For Linux and servers")
+        try move("Continue", to: "Fast or small?")
+        try move("Continue", to: "Does it need a password?")
+        let blocked = try awaitState("No return to ZIP") { panel(["Use ZIP"]) }
+        try require(enabled("Create", on: blocked) == false && formText(blocked).contains(where: {
+            $0.contains("TAR with Zstandard has no password.")
+        }), "The incompatible format did not explain the missing protection")
+        capture("F18")
+        try pressFormButton("Use ZIP", on: blocked) {
+            guard let page = panel(["Fewer Options"]) else { return false }
+            return enabled("Create", on: page) == true && formText(page).contains("The passwords match.")
+        }
+        try move("Continue", to: "One file, or several parts?")
+        let zip = try awaitState("Missing ZIP parts") { panel(["Use RAR"]) }
+        try require(formText(zip).contains("Only RAR has recovery data.") && formText(zip).contains("Parts of 25 MiB"),
+                    "ZIP lost the part size or offered recovery")
+        return ["blocked":true, "restored":"ZIP", "protected":true]
+    }
+    try step("F19 review RAR 5 recovery and optional spare parts") {
+        try move("Back", to: "Does it need a password?")
+        try move("Back", to: "Fast or small?")
+        try move("Back", to: "What is the archive for?")
+        try selectPurpose("A backup that can be repaired")
+        try move("Continue", to: "Fast or small?")
+        try move("Continue", to: "Does it need a password?")
+        try move("Continue", to: "One file, or several parts?")
+        let parts = try awaitState("Missing RAR 5 parts") { panel(["Fewer Options"]) }
+        let visible = formText(parts)
+        let recovery = try control("AXPopUpButton", "Recovery data")
+        let spares = try control("AXPopUpButton", "Spare parts")
+        try require(visible.contains("RAR 5") && visible.contains("Parts of 25 MiB")
+                    && text(recovery, "AXValue") == "5%" && text(spares, "AXValue") == "None"
+                    && visible.contains(where: { $0.contains(".rev") }) && enabled("Create", on: parts) == true,
+                    "Unexpected RAR version, size or recovery defaults")
+        capture("F19")
+        try chooseOption("Spare parts", "30% of the parts")
+        _ = try awaitState("Choosing spare volumes did not update the plan") {
+            guard let form = panel(["Fewer Options"]) else { return nil as Bool? }
+            return formText(form).contains("30% of the parts") ? true : nil
+        }
+        try move("Continue", to: "Where does it go?")
+        let save = try awaitState("Missing the RAR output") { panel(["Save as Preset…"]) }
+        let summary = formText(save)
+        try require(summary.contains("Projects.rar") && summary.contains(where: {
+            $0.contains("30%") && $0.contains("5%") && $0.contains("25 MiB")
+        }), "Save lost the RAR recovery or spare parts")
+        try require(!summary.contains("Saved as “Print Delivery”.") && summary.contains("Keep these choices for other archives"),
+                    "Save still identifies the RAR choices as the saved ZIP preset")
+        try revealSummary(save, containing: "5% recovery data.")
+        capture("F19-save")
+        return ["recovery_percent":5, "spares_percent":30, "part_mib":25]
+    }
+    try key(Key.escape, name: "Escape (Cancel)")
+    _ = try awaitState("Cancel did not restore the selection") { sheets().isEmpty && isSelected("Alpine lake.png") ? true : nil }
+    try require(try snapshot() == before && Data(contentsOf: source) == original, "The draft changed an input")
+    try step("F16 show why a fifth input is left out and write exactly the other four") {
+        let prints = folder.deletingLastPathComponent().appendingPathComponent("Prints", isDirectory: true)
+        let unreadable = "Fog.tiff"
+        let omitted = prints.appendingPathComponent(unreadable)
+        let output = prints.appendingPathComponent("Prints.zip")
+        let manager = FileManager.default
+        try manager.createDirectory(at: prints, withIntermediateDirectories: false)
+        for (file, bytes) in before { try bytes.write(to: prints.appendingPathComponent(file)) }
+        let fifth = try Data(contentsOf: folder.appendingPathComponent(inputs[1]))
+        try fifth.write(to: omitted)
+        try manager.setAttributes([.posixPermissions: 0], ofItemAtPath: omitted.path)
+        defer { try? manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: omitted.path) }
+        try require(!manager.isReadableFile(atPath: omitted.path), "The fifth TIFF is still readable")
+        try key(45, .maskCommand, name: "Command-N")
+        let empty = try brief()
+        try pressFormButton("Add Files…", on: empty) { panel(["Open","Choose"]) != nil }
+        pause(0.4)
+        _ = try goTo(prints.appendingPathComponent(inputs[0]).path, name: inputs[0], then: "select a TIFF in Prints")
+        let picker = try awaitState("Missing Open") { panel(["Open","Choose"]) }
+        try key(0, .maskCommand, name: "Command-A (five TIFF files)")
+        try pressFormButton(buttons(picker).contains("Open") ? "Open" : "Choose", on: picker) {
+            panel(["Open","Choose"]) == nil && panel(["Create Anyway"]) != nil
+        }
+        let short = try brief()
+        try pressFormButton("More Options", on: short) { panel(["Show Them"]) != nil }
+        let review = try awaitState("No omitted input") { panel(["Show Them"]) }
+        try pressFormButton("Show Them", on: review) {
+            guard let page = panel(["Create Anyway"]) else { return false }
+            let values = formText(page)
+            return values.contains(unreadable) && values.contains { $0.contains("Could not be read") }
+        }
+        let files = try awaitState("No way to create the rest") { panel(["Create Anyway"]) }
+        let visible = formText(files)
+        try require(visible.contains("1 item cannot be packed.") && !inputs.contains(where: visible.contains)
+                    && enabled("Create Anyway", on: files) == true && !manager.fileExists(atPath: output.path),
+                    "The review did not isolate the unreadable file before writing")
+        capture("F16")
+        try pressFormButton("Create Anyway", on: files) { manager.fileExists(atPath: output.path) }
+        _ = try awaitState("No report of the skipped TIFF") {
+            (sheets() + children(appElement,"AXWindows")).first { item in
+                formText(item).contains { $0.contains(unreadable) && $0.contains("could not be read") }
+            }
+        }
+        capture("F16-result")
+        try require(!manager.isReadableFile(atPath: omitted.path), "Creation changed the permissions of the excluded TIFF")
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: omitted.path)
+        try require(try Data(contentsOf: omitted) == fifth, "The excluded TIFF changed")
+        _ = try python("""
+        import pathlib, sys, zipfile
+        output, original = map(pathlib.Path, sys.argv[1:3])
+        names = sys.argv[3:]
+        assert {file.name for file in output.parent.iterdir() if file.name != ".DS_Store"} == {*names, "Fog.tiff", output.name}
+        with zipfile.ZipFile(output) as archive:
+            assert sorted(archive.namelist()) == sorted(names)
+            for name in names:
+                assert archive.read(name) == (original / name).read_bytes() == (output.parent / name).read_bytes()
+        """, [output.path,folder.path] + inputs)
+        return ["omitted":unreadable, "written":inputs, "kept":true]
+    }
+    try require(try snapshot() == before && Data(contentsOf: source) == original, "The original fixtures changed")
+    report["untouched"] = true
+}
+
 func checkWorkspaceBatch() throws {
     let source = try startFieldNotes(range: true)
     let original = try Data(contentsOf: source)
@@ -9456,7 +9996,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -9472,7 +10012,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-flat", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+            "--workspace-files", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
@@ -9509,6 +10049,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceSplit()
         } else if auditTool == "--workspace-flat" {
             try checkWorkspaceFlat()
+        } else if auditTool == "--workspace-creation" || auditTool == "--workspace-create-free" {
+            try checkWorkspaceCreation()
         } else if auditTool == "--workspace-presets" {
             try checkWorkspacePresets()
         } else if auditTool == "--workspace-empty" {

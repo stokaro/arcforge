@@ -855,6 +855,37 @@ check_mail() (
   python3 -B scripts/macos_workspace.py mail "$REPLAY_FIXTURES"
 )
 
+check_creation() (
+  set -e
+  local run="$output/workspace-creation"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-creation "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Field notes.zip" and (.steps | length == 14 and all(.ok == true))
+    and .steps[0].detail.inputs == ["Alpine lake.tiff","Blue hour.tiff","First light.tiff","Pine valley.tiff"]
+    and .steps[1].detail.compact == true
+    and .steps[2].detail == {"blocked":true,"corrected":true}
+    and [.steps[3:9][].detail.page] == ["What goes into the archive?","What is the archive for?",
+      "Fast or small?","Does it need a password?","One file, or several parts?","Where does it go?"]
+    and .steps[9].detail == {"draft_retained":true,"saved":true}
+    and .steps[10].detail == {"protected":true,"part_mib":25,"show":"Parts"}
+    and .steps[11].detail == {"blocked":true,"restored":"ZIP","protected":true}
+    and .steps[12].detail == {"recovery_percent":5,"spares_percent":30,"part_mib":25}
+    and .steps[13].detail == {"omitted":"Fog.tiff","written":.steps[0].detail.inputs,"kept":true}
+    and .frames == ["F14","F15","F01-ready","F02","F02-matched","F03","F04","F05","F06",
+                    "F07-review","F08","F08-summary","F09","F10","F18","F19","F19-save","F16","F16-result"]
+  ' "$run/replay.json"
+  jq -e '
+    (.presets | length == 1) and .presets[0].name == "Print Delivery"
+    and (.presets[0].value | .kind == "create" and .format == "zip" and .volume_size == 26214400
+      and .volume_kind == "native" and .password == {"use":"ask"} and (has("destination") | not))
+    and (.presets | tostring | test("lake|hill|[.]tiff|Projects"; "i") | not)
+  ' "$run/settings/settings.json"
+)
+
 check_batch() (
   set -e
   local run="$output/workspace-batch"
@@ -918,6 +949,8 @@ bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" save
 check_result "$?" "Save As after revalidating the staged rename"
 check_recovery
 check_result "$?" "Recover or discard an interrupted verified replacement"
+check_creation
+check_result "$?" "Save protected archive choices without creating an archive"
 check_batch
 check_result "$?" "New Archive batch and Finder selection"
 check_split_zip
