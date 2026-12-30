@@ -3355,6 +3355,68 @@ fn a_checksum_without_crc32_is_reported_as_verified_data() {
 }
 
 #[test]
+fn windows_history_menu_cancels_and_revisits_the_exact_step_without_losing_forward() {
+    let fixture = Fixture::new(b"Photos/May/a.png");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_context_menus(true);
+    for folder in [Some("Photos/"), None, Some("Photos/May/")] {
+        workspace.navigate(folder.map(str::to_owned), &context);
+        finish_job(&mut workspace);
+    }
+    let initial = workspace.history.clone();
+    let open = |workspace: &mut ArchiveWorkspace, forward: bool| {
+        let document = workspace.document.clone().unwrap();
+        let mut pos = egui::Pos2::ZERO;
+        for pressed in [None, Some(true), Some(false)] {
+            let mut input = egui::RawInput::default();
+            if let Some(pressed) = pressed {
+                input.events.push(egui::Event::PointerMoved(pos));
+                input.events.push(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            let mut output = context.run_ui(input, |ui| {
+                ui.horizontal(|ui| {
+                    let advance = ICON_BUTTON_WIDTH + ui.spacing().item_spacing.x;
+                    pos = ui.next_widget_position()
+                        + egui::vec2(if forward { advance + 10.0 } else { 10.0 }, 12.0);
+                    workspace.navigation_breadcrumbs(ui, &document);
+                });
+            });
+            output.textures_delta.clear();
+        }
+        workspace.take_context_menu()
+    };
+    assert!(open(&mut workspace, false).is_none());
+    workspace.windows_workspace = true;
+    let menu = open(&mut workspace, false).expect("native Back history");
+    assert_eq!(menu.entries.len(), 3);
+    assert!(matches!(menu.entry(1), Some(MenuEntry::Item { title, .. }) if title == "Photos"));
+    workspace.answer_context_menu(None, &context);
+    assert_eq!(workspace.history, initial);
+    assert!(open(&mut workspace, false).is_some());
+    workspace.answer_context_menu(Some(2), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.history.index(), 0);
+    assert!(workspace.applied_folder.is_none());
+    assert_eq!(workspace.history.steps(), initial.steps());
+    let forward = open(&mut workspace, true).expect("native Forward history");
+    assert_eq!(forward.entries.len(), 3);
+    workspace.answer_context_menu(Some(2), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.history, initial);
+    assert_eq!(workspace.applied_folder.as_deref(), Some("Photos/May/"));
+    assert!(open(&mut workspace, false).is_some());
+    workspace.source_changed = true;
+    workspace.answer_context_menu(Some(1), &context);
+    assert_eq!(workspace.history, initial);
+}
+
+#[test]
 fn mouse_back_and_forward_buttons_follow_archive_folder_history() {
     let fixture = Fixture::new(b"Folder/guide.txt");
     let context = egui::Context::default();

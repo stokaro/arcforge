@@ -11218,30 +11218,25 @@ impl ArchiveWorkspace {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.spacing_mut().button_padding.x = 4.0;
         }
-        if icon_button(
-            ui,
-            LineIcon::Back,
-            "Back",
-            self.can_step(true) && self.workspace_idle(),
-            false,
-        )
-        .clicked()
-        {
-            self.step_history(true, ui.ctx());
-        }
-        if icon_button(
-            ui,
-            LineIcon::Forward,
-            "Forward",
-            self.can_step(false) && self.workspace_idle(),
-            false,
-        )
-        .clicked()
-        {
-            self.step_history(false, ui.ctx());
+        let name = level_label(&document.snapshot);
+        for (back, icon, label) in [
+            (true, LineIcon::Back, "Back"),
+            (false, LineIcon::Forward, "Forward"),
+        ] {
+            let button = icon_button(
+                ui,
+                icon,
+                label,
+                self.can_step(back) && self.workspace_idle(),
+                false,
+            );
+            if button.clicked() {
+                self.step_history(back, ui.ctx());
+            } else {
+                self.windows_history_menu(&button, back, &name, &document.snapshot);
+            }
         }
         ui.separator();
-        let name = level_label(&document.snapshot);
         let root = ui
             .scope(|ui| {
                 if let Some(folder) = self.folder.as_deref() {

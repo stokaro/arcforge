@@ -52,6 +52,21 @@ fn a_folder_history_steps_back_and_forward_and_drops_what_was_ahead() {
 }
 
 #[test]
+fn revisiting_an_earlier_root_keeps_the_intervening_visits() {
+    let mut history = FolderHistory::default();
+    history.visit(folder("docs/"));
+    history.visit(None);
+    history.visit(folder("docs/old/"));
+    let original = history.clone();
+    assert_eq!(history.revisit(usize::MAX), None);
+    assert_eq!(history, original);
+    assert_eq!(history.revisit(0), Some(None));
+    assert_eq!(history.step(false), Some(folder("docs/")));
+    assert_eq!(history.revisit(3), Some(folder("docs/old/")));
+    assert_eq!(history, original);
+}
+
+#[test]
 fn a_folder_history_follows_renames_and_settles_on_the_folder_shown() {
     let mut history = FolderHistory::default();
     history.visit(folder("docs/"));

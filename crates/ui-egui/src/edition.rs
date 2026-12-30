@@ -169,6 +169,7 @@ impl MenuCommand {
             Self::Workspace(command) => command.offered_in(edition),
             Self::SetAutomaticEditorSaves { .. } => edition.has(EditionFeature::EditorChanges),
             Self::OpenFolder(_)
+            | Self::RevisitFolder { .. }
             | Self::OpenItem(_)
             | Self::OpenInDefaultApp(_)
             | Self::OpenArchive(_)

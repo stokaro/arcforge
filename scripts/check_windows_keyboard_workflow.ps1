@@ -983,6 +983,63 @@ try {
     Add-Step 'independent searches' @('Ctrl+F', 'from', 'Ctrl+Shift+F', 'inner', 'Ctrl+F', 'Ctrl+Shift+F',
         'Ctrl+A', 'Backspace', 'Ctrl+F', 'Ctrl+A', 'Backspace', 'Escape') $both
 
+    # B24. Two visits to root enclose the visit to Folder. Choosing the
+    # first root must allow Forward to go into Folder, then leave it again.
+    $report.stage = 'choose a visit from the native Back menu'
+    function Open-HistoryList([string]$Name) {
+        $button = Wait-For "$Name button" {
+            $candidate = Find-Typed $workspace $Name ([System.Windows.Automation.ControlType]::Button)
+            if ($candidate -and $candidate.Current.IsEnabled) { $candidate }
+        }
+        $button.SetFocus()
+        $null = Wait-For "keyboard focus on $Name" {
+            $focus = Get-Focused $app.Id
+            $focus -and $focus.Current.Name -ceq $Name -and $focus.Current.HasKeyboardFocus
+        }
+        Press 'Shift+F10'
+        $null = Wait-For "both visits in the $Name menu" {
+            [ArcForgeDesktop]::PopupContains($app.Id, 'Folder') -and
+                [ArcForgeDesktop]::PopupContains($app.Id, 'Files pane.zip')
+        }
+        $labels = [ArcForgeDesktop]::PopupLabels($app.Id)
+        if ($labels.Count -ne 2 -or $labels[0] -cne 'Folder' -or $labels[1] -cne 'Files pane.zip') {
+            throw "$Name list in unexpected order: $($labels -join ', ')"
+        }
+        Start-Sleep -Milliseconds 250
+        Save-Frame $workspace "13-visits-$Name"
+        $labels
+    }
+    $visits = [ordered]@{ back = @(Open-HistoryList 'Back') }
+    Press 'Escape'
+    $null = Wait-For 'Back dismissed without changing the root' {
+        -not [ArcForgeDesktop]::Popups($app.Id).Count -and (Find-Row $workspace 'From Files.txt')
+    }
+    $visits.after_escape = @(Get-RowOrder)
+    $null = Open-HistoryList 'Back'
+    Press 'End'
+    $null = Wait-For 'first visit to root' { [ArcForgeDesktop]::PopupHighlighted($app.Id, 'Files pane.zip') }
+    Save-Frame $workspace '13-visits-first-root'
+    Press 'Enter'
+    $null = Wait-For 'earlier root selected' {
+        -not [ArcForgeDesktop]::Popups($app.Id).Count -and (Find-Row $workspace 'From Files.txt') -and
+            (Find-Typed $workspace 'Forward' ([System.Windows.Automation.ControlType]::Button)).Current.IsEnabled
+    }
+    $visits.forward = @(Open-HistoryList 'Forward')
+    Press 'Home'
+    $null = Wait-For 'earlier visit to Folder' { [ArcForgeDesktop]::PopupHighlighted($app.Id, 'Folder') }
+    Press 'Enter'
+    $null = Wait-For 'folder restored through the Forward list' {
+        -not [ArcForgeDesktop]::Popups($app.Id).Count -and (Find-Row $workspace 'Inside.txt') -and -not (Find-Row $workspace 'From Files.txt')
+    }
+    Save-Frame $workspace '13-visits-folder'
+    $visits.inside = @(Get-RowOrder)
+    Press 'Alt+Right'
+    $null = Wait-For 'last visit still reachable' { (Find-Row $workspace 'From Files.txt') -and -not (Find-Row $workspace 'Inside.txt') }
+    $visits.after_right = @(Get-RowOrder)
+    if ((Get-FileHash -LiteralPath (Join-Path $filesFolder 'Files pane.zip')).Hash -ne $filesOriginal) { throw 'History changed the archive.' }
+    Add-Step 'visit a folder from the native history list' @('Back', 'Shift+F10', 'Escape', 'Shift+F10', 'End', 'Enter',
+        'Forward', 'Shift+F10', 'Home', 'Enter', 'Alt+Right') $visits
+
     $report.stage = 'close with Ctrl+W'
     Press 'Ctrl+W'
     $null = Wait-For 'the empty workspace' {
