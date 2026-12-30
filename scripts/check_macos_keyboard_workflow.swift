@@ -26,8 +26,11 @@
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-mail|--workspace-listing|--workspace-names|--workspace-tools|--workspace-recovery|--workspace-repair|--workspace-folders OUTPUT_DIR
 // The full audit drives a disposable hosted desktop. The Inspector and
-// browsing replays can also run in an explicit Mac test VM. Only
-// check_macos_workspace_keychain.py in a fresh VM runs --workspace-keychain.
+// browsing replays can also run in an explicit Mac test VM.
+// In a fresh wide VM use --workspace-drop-test for the Drop Bar and
+// --workspace-drop-open for a switch with pending edits. See the A02
+// and A07 fixture recipes in docs/verification/macos-workspace.md.
+// Only check_macos_workspace_keychain.py in a fresh VM runs --workspace-keychain.
 
 import AppKit
 import ApplicationServices
@@ -188,7 +191,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context", "--workspace-private-quit",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
+           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
@@ -1217,7 +1220,7 @@ func step(_ name: String, recover: (() throws -> Void)? = nil, _ body: () throws
     entry["sheets"] = sheets().map { buttons($0) }
     steps.append(entry)
     if entry["ok"] as? Bool == false {
-        if !["--workspace-folders", "--workspace-installers", "--workspace-collection"].contains(auditTool)
+        if !["--workspace-folders", "--workspace-installers", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection"].contains(auditTool)
             && !name.hasPrefix("J21 ") && !name.hasPrefix("K05 ") {
             capture("failure-\(steps.count)", frame: display)
         }
@@ -7472,6 +7475,356 @@ func checkWorkspaceMovement() throws {
     report["untouched"] = true
 }
 
+// Sample the left dashed edges away from Finder's moving file icons.
+// This replay uses the default blue accent and a 1092 by 666 point window.
+func dropHighlights(_ file: URL, caption: CGPoint) throws -> [Int] {
+    guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+          let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+          image.width == 1092, image.height == 666,
+          let space = CGColorSpace(name: CGColorSpace.sRGB) else {
+        throw Failure("Expected a complete 1× Finder drop frame")
+    }
+    let width = image.width, height = image.height
+    var rgba = [UInt8](repeating: 0, count: width * height * 4)
+    try rgba.withUnsafeMutableBytes { raw in
+        guard let context = CGContext(data: raw.baseAddress, width: width, height: height,
+                                      bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { throw Failure("Could not read the drop highlights") }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+    }
+    func blue(edge: Int, offsets: ClosedRange<Int>) -> Int {
+        var count = 0
+        for y in offsets where (0..<height).contains(y + Int(caption.y)) {
+            for dx in -2...2 {
+                let x = Int(caption.x) + edge + dx
+                guard (0..<width).contains(x) else { continue }
+                let i = ((y + Int(caption.y)) * width + x) * 4
+                if Int(rgba[i + 2]) - Int(rgba[i]) > 60 && Int(rgba[i + 2]) - Int(rgba[i + 1]) > 25 { count += 1 }
+            }
+        }
+        return count
+    }
+    return [blue(edge: -164, offsets: 17...59), blue(edge: -66, offsets: -272...(-180))]
+}
+
+func checkDropHighlights(_ output: URL, caption: CGPoint) throws -> [[Int]] {
+    let counts = try ["A02-ready", "A02-held", "A02-away", "A02"].map {
+        try dropHighlights(output.appendingPathComponent($0 + ".png"), caption: caption)
+    }
+    guard counts[0] == [0, 0],
+          counts[1][0] > 10, counts[1][1] == 0,
+          counts[2][0] == 0, counts[2][1] > 25,
+          counts[3][0] > 10, counts[3][1] == 0
+    else { throw Failure("Expected only the current drop target to be highlighted, got \(counts)") }
+    return counts
+}
+
+// A02, A03 and A07 require two nonoverlapping windows. Only the
+// disposable guest has the fixture directory and the wide display.
+func checkWorkspaceFinderDrop(batch: Bool) throws {
+    try require(
+        disposableWorkspaceReplay() && display.size == CGSize(width: 1920, height: 1080)
+            && NSScreen.main?.backingScaleFactor == 1, "Use a disposable Mac at 1920×1080 at 1×"
+    )
+    let source = try startFieldNotes(
+        range: false,
+        settingsOverride:
+            #"{"appearance":"light","presets":[{"id":"0123456789abcdef0123456789abcdef","name":"Make ZIP","value":{"version":1,"kind":"create","format":"zip"}},{"id":"0123456789abcdef0123456789abcdeb","name":"Unpack","value":{"version":1,"kind":"extract"}}],"drop_bar_presets":{"0123456789abcdef0123456789abcdef":true,"0123456789abcdef0123456789abcdeb":true}}"#
+    )
+    report["input"] = "Finder selection and Quartz pointer drag"
+    let before = try Data(contentsOf: source)
+    try sizeWorkflowDocument()
+    guard let win = archiveWindow(), let frame = bounds(win) else { throw Failure("No document") }
+    var origin = CGPoint(x: 24, y: 105)
+    guard let pos = AXValueCreate(.cgPoint, &origin),
+        AXUIElementSetAttributeValue(win, "AXPosition" as CFString, pos) == .success
+    else { throw Failure("AppKit could not move the document beside Finder") }
+    let area = try awaitState("The document did not move") { () -> CGRect? in
+        guard let box = bounds(win), box.minX < 50, box.size == frame.size else { return nil }
+        return box
+    }
+    let folder = fixtures.appendingPathComponent("Proofs", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+
+    let names = batch ? ["Alpine.zip", "Forest.zip", "Postcards.zip"] : ["Postcards.7z"]
+    let files = names.map { folder.appendingPathComponent($0) }
+    if batch {
+        _ = try python(
+            """
+            import sys, zipfile
+            for i, path in enumerate(sys.argv[1:]):
+                with zipfile.ZipFile(path, "x") as f:
+                    f.writestr("Card%d.txt" % i, "A printed postcard %d." % i)
+            """, files.map(\.path))
+    } else {
+        try FileManager.default.copyItem(at: fixtures.appendingPathComponent(names[0]), to: files[0])
+    }
+    let inputs = try files.map { try Data(contentsOf: $0) }
+    func intact() throws {
+        let found = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0 != ".DS_Store" }
+        try require(
+            found.sorted() == names && (try files.map { try Data(contentsOf: $0) }) == inputs
+                && (try Data(contentsOf: source)) == before, "Archives or directory changed")
+    }
+    func hit(_ point: CGPoint, owner: pid_t) -> Bool {
+        var node: AXUIElement?
+        var observed: pid_t = 0
+        return AXUIElementCopyElementAtPosition(
+            AXUIElementCreateSystemWide(),
+            Float(point.x), Float(point.y), &node) == .success
+            && node.map { AXUIElementGetPid($0, &observed) == .success && observed == owner } == true
+    }
+
+    func dragFromFinder(_ chosen: [URL], to goal: CGPoint) throws {
+        let file = chosen[0]
+        NSWorkspace.shared.activateFileViewerSelecting(chosen)
+        let sourceFolder = file.deletingLastPathComponent().lastPathComponent
+        let front = try awaitState("Finder did not focus the synthetic folder") {
+            () -> (NSRunningApplication, AXUIElement)? in
+            guard let finder = NSWorkspace.shared.frontmostApplication, finder.bundleIdentifier == "com.apple.finder",
+                let window = element(AXUIElementCreateApplication(finder.processIdentifier), "AXFocusedWindow"),
+                label(window) == sourceFolder
+            else { return nil }
+            return (finder, window)
+        }
+
+        let (finder, finderWindow) = front
+        try post(18, .maskCommand, toArcForge: false)
+        pause(0.5)
+        var size = CGSize(width: 472, height: 408)
+        var origin = CGPoint(x: display.maxX - size.width - 12, y: display.minY + 126)
+        guard let sizeValue = AXValueCreate(.cgSize, &size), let position = AXValueCreate(.cgPoint, &origin) else {
+            throw Failure("Could not encode the Finder source frame")
+        }
+        try require(
+            AXUIElementSetAttributeValue(finderWindow, "AXSize" as CFString, sizeValue) == .success
+                && AXUIElementSetAttributeValue(finderWindow, "AXPosition" as CFString, position) == .success,
+            "Finder did not accept the source frame")
+
+        let source: CGPoint = try awaitState("The selected Finder item had no visible drag grip") {
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == finder.processIdentifier,
+                let finderFrame = bounds(finderWindow)
+            else { return nil }
+            let names = [file.lastPathComponent, file.deletingPathExtension().lastPathComponent]
+            let target = file.resolvingSymlinksInPath()
+            for item in descendants(finderWindow, limit: 900) {
+                let url = (attribute(item, "AXURL") as? URL)?.resolvingSymlinksInPath()
+                let labels = ["AXTitle", "AXDescription", "AXValue"].compactMap { text(item, $0) }
+                let matches = labels.contains { title in names.contains { title == $0 || title.hasPrefix($0 + ", ") } }
+                guard url == target || matches, let frame = bounds(item),
+                    frame.width < finderFrame.width / 2, frame.height < finderFrame.height / 2
+                else { continue }
+                let point = CGPoint(x: frame.midX, y: frame.minY + frame.height / 3)
+                if finderFrame.contains(point) && hit(point, owner: finder.processIdentifier) { return point }
+            }
+            return nil
+        }
+
+        _ = try awaitState("Finder did not select the expected archives") {
+            finderBatchSelection(folder, outputs: chosen)
+        }
+        guard let finderBox = bounds(finderWindow), !finderBox.intersects(area), area.contains(goal),
+            hit(goal, owner: application.processIdentifier), hit(source, owner: finder.processIdentifier)
+        else { throw Failure("Unexpected window overlap") }
+        let pointer = CGEventSource(stateID: .hidSystemState)
+        func mouse(_ kind: CGEventType, at point: CGPoint) throws {
+            guard
+                let event = CGEvent(
+                    mouseEventSource: pointer, mouseType: kind,
+                    mouseCursorPosition: point, mouseButton: .left)
+            else {
+                throw Failure("Could not construct a Finder drag pointer event")
+            }
+            event.post(tap: .cghidEventTap)
+            pause(0.08)
+        }
+        try mouse(.mouseMoved, at: source)
+        try mouse(.leftMouseDown, at: source)
+        var heldAt = source
+        var released = false
+        defer { if !released { try? mouse(.leftMouseUp, at: heldAt) } }
+        func move(to end: CGPoint, steps: Int) throws {
+            let start = heldAt
+            for index in 1...steps {
+                let fraction = CGFloat(index) / CGFloat(steps)
+                heldAt = CGPoint(x: start.x + (end.x - start.x) * fraction, y: start.y + (end.y - start.y) * fraction)
+                try mouse(.leftMouseDragged, at: heldAt)
+            }
+            pause(0.5)
+        }
+        try move(to: goal, steps: 18)
+        if batch {
+            capture("A02-held", frame: area)
+            let away = CGPoint(x: goal.x + 112, y: goal.y - 282)
+            guard area.contains(away), hit(away, owner: application.processIdentifier)
+            else { throw Failure("Expected the regular drop area") }
+            try move(to: away, steps: 8)
+            capture("A02-away", frame: area)
+            try move(to: goal, steps: 8)
+            capture("A02", frame: area)
+        }
+        try mouse(.leftMouseUp, at: goal)
+        released = true
+        _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+    }
+    if batch {
+        try checkTestTile()
+    } else {
+        try checkDroppedMember()
+    }
+    let expected = batch
+        ? ["A02-ready", "A02-held", "A02-away", "A02", "A03-result", "A03"]
+        : ["A07", "A07-review", "A07-staged", "A07-guard", "A07-canceled", "A07-opened"]
+    try require(frames == expected, "Missing a Finder drop capture")
+    report["untouched"] = true
+
+    func checkTestTile() throws {
+        try step("A02 select the Test tile from Finder") {
+            try key(Key.w, .maskCommand, name: "Command-W")
+            _ = try awaitState("No empty window") {
+                active(win) && windowTitle() == "Untitled" && buttons(win).contains("Open Archive…") ? true : nil
+            }
+            pause(0.3)
+            capture("A02-ready", frame: area)
+            let candidate = descendants(win).first { label($0) == "Or drop on" }
+            report["caption"] = candidate.flatMap(bounds).map { [$0.midX - area.minX, $0.maxY - area.minY] } ?? []
+            guard let tile = candidate.flatMap(bounds) else { throw Failure("No drop caption") }
+            // With two presets, Test sits one tile and gap left of the centered caption.
+            let point = CGPoint(x: tile.midX - 112, y: tile.maxY + 38)
+            try dragFromFinder(files, to: point)
+            let caption = CGPoint(x: tile.midX - area.minX, y: tile.maxY - area.minY)
+            let counts = try checkDropHighlights(output, caption: caption)
+            return ["inputs": names, "highlight_pixels": counts]
+        }
+        try step("A03 inspect the batch result and Activity") {
+            let alert = try awaitState("Missing combined Test report") { sheet(withButton: ["OK"]) }
+            capture("A03-result", frame: area)
+            let message = formText(alert).joined(separator: " ")
+            try require(
+                sheets().count == 1 && buttons(alert).filter { $0 == "OK" }.count == 1, "Expected one result and one OK")
+            try require(
+                message.contains("All 3 archives are intact.") && names.allSatisfy { message.contains($0) },
+                "Incomplete report")
+            try key(Key.returnKey, name: "OK")
+            _ = try awaitState("The result did not close") { active(win) && sheets().isEmpty ? true : nil }
+            try key(Key.zero, [.maskCommand, .maskAlternate], name: "Option-Command-0")
+            let log = try awaitState("No Activity") {
+                children(appElement, "AXWindows").first { text($0, "AXIdentifier") == "ArcForgeActivity" }
+            }
+            pause(0.3)
+            let history = preferences.appendingPathComponent("activity.jsonl")
+            let observations = try awaitState("Expected one completed test per archive path") { () -> [String]? in
+                guard let lines = try? String(contentsOf: history, encoding: .utf8).split(separator: "\n"),
+                    lines.count == names.count
+                else { return nil }
+                let paths = lines.compactMap { line -> String? in
+                    guard let row = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                        row["kind"] as? String == "test", row["outcome"] as? String == "completed",
+                        let path = row["source"] as? [String: String], let value = path["value"]
+                    else { return nil }
+                    return files.first(where: { $0.path.utf8.map { String(format: "%02x", $0) }.joined() == value })?
+                        .lastPathComponent
+                }
+                return paths.sorted() == names ? paths.sorted() : nil
+            }
+            let board = NSPasteboard.general
+            board.clearContents()
+            try pressFormButton("Copy All", on: log)
+            _ = try awaitState("Copy All omitted the batch") { () -> Bool? in
+                guard let value = board.string(forType: .string), observations.allSatisfy({ value.contains($0) }) else {
+                    return nil
+                }
+                return true
+            }
+            capture("A03", frame: bounds(log))
+            try intact()
+            return ["names": observations, "copied": true, "one_report": true]
+        }
+    }
+
+    func checkDroppedMember() throws {
+        let archive = files[0]
+        let name = archive.lastPathComponent
+        try clickArchiveRow("README.txt")
+        _ = try awaitState("Missing the README selection") { selectedArchiveLabels() == ["README.txt"] ? true : nil }
+        let initial = rowOrder()
+        func choose() throws -> AXUIElement {
+            let target = try awaitState("No contents area") { contentsList().flatMap(bounds) }
+            try dragFromFinder(files, to: CGPoint(x: target.midX, y: target.maxY - 42))
+            let alert = try awaitState("No choice for the dropped archive") { sheet(withButton: ["Open Archive"]) }
+            let message = formText(alert).joined(separator: " ")
+            try require(
+                Set(buttons(alert)).isSuperset(of: ["Open Archive", "Add to Archive", "Cancel"])
+                    && message.contains(name) && message.contains(source.lastPathComponent), "Wrong archive or choices")
+            try intact()
+            return alert
+        }
+        try step("A07 cancel a Finder archive drop") {
+            let alert = try choose()
+            capture("A07", frame: area)
+            try pressFormButton("Cancel", on: alert)
+            _ = try awaitState("A canceled drop changed the original selection") {
+                active(win) && sheets().isEmpty && rowOrder() == initial && selectedArchiveLabels() == ["README.txt"]
+                    ? true : nil
+            }
+            try intact()
+            return ["member": "README.txt", "canceled": true]
+        }
+        let added = name + ", Added from disk, written when you save"
+        try step("A07 stage the dropped archive as one file") {
+            try pressFormButton("Add to Archive", on: choose())
+            let review = try awaitState("No review for the whole archive") { sheet(withButton: ["Stage Changes"]) }
+            let message = formText(review).joined(separator: " ")
+            try require(
+                message.contains(name) && message.contains("1 added, 0 replaced, 0 kept, 0 removed, 0 skipped")
+                    && !message.contains("Postcard.txt"), "Expected one file")
+            capture("A07-review", frame: area)
+            try pressFormButton("Stage Changes", on: review)
+            _ = try awaitState("Missing the archive itself in the listing") {
+                sheets().isEmpty && rowOrder().count == initial.count + 1 && Set(rowOrder()) == Set(initial + [added])
+                    ? true : nil
+            }
+            capture("A07-staged", frame: area)
+            try intact()
+            return ["added": name, "one_member": true]
+        }
+        try step("A07 cancel the switch while an edit is pending") {
+            try pressFormButton("Open Archive", on: choose())
+            let question = try awaitState("No pending edit question") { sheet(withButton: ["Save"]) }
+            try require(
+                Set(buttons(question)).isSuperset(of: ["Save", "Don't Save", "Cancel"]), "Missing a save action")
+            capture("A07-guard", frame: area)
+            try pressFormButton("Cancel", on: question)
+            _ = try awaitState("Cancel lost the edit") {
+                active(win) && sheets().isEmpty && windowTitle() == source.lastPathComponent + " – Edited"
+                    && rowOrder().contains(added) && selectedArchiveLabels() == ["README.txt"] ? true : nil
+            }
+            _ = try awaitState("The resolved drop instruction is still on screen after canceling Open") {
+                let values = formText(win)
+                return values.contains("README.txt")
+                    && !values.contains(where: {
+                        $0.contains("Choose how to handle the dropped archive.")
+                    }) ? true : nil
+            }
+            capture("A07-canceled", frame: area)
+            try key(6, .maskCommand, name: "Command-Z")
+            _ = try awaitState("Undo did not remove the addition") { rowOrder() == initial ? true : nil }
+            try intact()
+            return ["preserved": name, "undo": 1]
+        }
+        try step("A07 open the dropped archive after Undo") {
+            try pressFormButton("Open Archive", on: choose())
+            _ = try awaitState("No replacement archive") {
+                active(win) && windowTitle() == name && rowOrder() == ["Postcard.txt"] ? true : nil
+            }
+            capture("A07-opened", frame: area)
+            try intact()
+            return ["archive": name, "member": "Postcard.txt"]
+        }
+    }
+}
+
 // A04, A05, A15 and A18. Use Finder's selection and Copy command. The fixtures
 // have distinct basenames and stay in two private folders throughout.
 func checkWorkspaceCollection() throws {
@@ -12339,7 +12692,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-private-quit", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
+    "--workspace-context", "--workspace-private-quit", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -12355,7 +12708,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-private-quit", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
+            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
@@ -12402,6 +12755,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceInside()
         } else if auditTool == "--workspace-movement" {
             try checkWorkspaceMovement()
+        } else if auditTool == "--workspace-drop-test" || auditTool == "--workspace-drop-open" {
+            try checkWorkspaceFinderDrop(batch: auditTool == "--workspace-drop-test")
         } else if auditTool == "--workspace-collection" {
             try checkWorkspaceCollection()
         } else if auditTool == "--workspace-policies" {
@@ -12490,7 +12845,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
                     text($0, "AXSelected") == "true" || label($0) == "Alpine lake.png"
                 }.prefix(10).map { describe($0) }
             }
-            if !["--workspace-folders", "--workspace-installers", "--workspace-collection"].contains(auditTool)
+            if !["--workspace-folders", "--workspace-installers", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection"].contains(auditTool)
             && !stage.hasPrefix("J21 ") && !stage.hasPrefix("K05 ") { capture("workspace-failure") }
         }
     }

@@ -1230,6 +1230,45 @@ include window chrome. Private.zip and both field values are synthetic.
   identify the immediate write and loss of Undo. Return canceled removal.
   Escape canceled the new password. The ZIP stayed byte-for-byte intact.
 
+## Finder drops on macOS 27
+
+Both replays used the Full direct debug build from
+`79de304b9698d216683ea2828520096484af196a`, signed ad hoc. The disposable
+Apple silicon guests ran macOS 27.3 (26C62), Light, blue accent, at
+1920 × 1080 and 1×. The document frames include the native title bar
+and measure 1092 × 666 points. Activity measures 720 × 512.
+
+Use a fresh guest for each [keyboard and pointer replay](../../scripts/check_macos_keyboard_workflow.swift).
+Prepare [Field notes.zip](../../docs/verification/macos-workspace.md#reproduce-the-first-route)
+under `/private/tmp/ArcForge-A02/Archive fixtures` or
+`/private/tmp/ArcForge-A07/Archive fixtures`. Set `REPLAY_FIXTURES` to
+that directory, `REPLAY_SOURCE` to the build revision and
+`ARCFORGE_DISPOSABLE_MAC=1`. Run the driver with the app executable,
+the mode below and a fresh output directory. Both modes use Finder for
+the selection and Quartz for the drag.
+
+- **A02.** With `--workspace-drop-test` the driver creates three ZIPs in
+  Proofs and enables Make ZIP and Unpack. Compare the [empty window](A02-ready.png),
+  [Test](A02-held.png), [regular target](A02-away.png) and
+  [return to Test](A02.png) before releasing the pointer. The blue
+  pixels on the two left borders changed from (0, 0) to (27, 0),
+  (0, 67) and (27, 0). The drag images cover some of the labels but
+  leave both sampled edges visible.
+- **A03.** Return dismissed [one result](A03-result.png) for all three
+  archives. Option-Command-0 opened [Activity](A03.png). Copy All included
+  Alpine.zip, Forest.zip and Postcards.zip. The log contained one
+  completed Test per path. Proofs still contained exactly the three
+  original files with identical bytes.
+- **A07.** Before running `--workspace-drop-open`, use 7-Zip to create
+  Postcards.7z in the fixture directory. Its only member is Postcard.txt
+  containing `A printed postcard.` followed by a newline. Cancel the
+  [first drop](A07.png), repeat it and [review one addition](A07-review.png).
+  [Stage the file](A07-staged.png) and drop again. Choose Open Archive
+  and [cancel the save prompt](A07-guard.png). The [edited ZIP](A07-canceled.png)
+  kept README.txt selected and Postcards.7z staged. The first question
+  disappeared from the status bar. Undo once, repeat the drop and
+  [open Postcards.7z](A07-opened.png). Neither archive changed on disk.
+
 ## Collecting and opening files on macOS 27
 
 The [opening and collection replay](../../docs/verification/macos-workspace.md)

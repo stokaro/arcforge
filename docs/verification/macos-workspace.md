@@ -207,6 +207,11 @@ the native windows, motion preference and keyboard in both appearances.
   original bytes, Activity entries, a drop away from the tiles and the
   one-archive restriction on extraction presets. The older Finder
   captures show individual drops. The mixed batch uses scripted input.
+  For [three real Finder items](../../screenshots/macos-workspace/README.md#finder-drops-on-macos-27)
+  run `--workspace-drop-test` on a fresh wide Mac guest. Keep the mouse
+  down while moving off Test and back. Compare the three held frames.
+  Check one result with one OK button, three completed Test records
+  with distinct paths, Copy All and the entire folder after the test.
 - A04, A05, A15 and A18 use `--workspace-collection` in a disposable
   Mac session. [Select README.txt and cancel Open](../../screenshots/macos-workspace/README.md#collecting-and-opening-files-on-macos-27).
   Open Sample.dat by path, dismiss the unknown format notice and check
@@ -228,6 +233,13 @@ the native windows, motion preference and keyboard in both appearances.
   cancel a replacement, ask about unsaved edits before switching and
   add a whole dropped archive as one file. An ordinary document goes
   directly to review. These tests inject a drop into the workspace.
+  For the [Finder replay](../../screenshots/macos-workspace/README.md#finder-drops-on-macos-27)
+  run `--workspace-drop-open` with Postcards.7z. Confirm the selected
+  row, the single staged archive and the unsaved changes sheet. Cancel
+  Open, verify the original selection and staged row, and check that
+  the status bar has stopped asking how to handle the drop. Undo once
+  and drop again. Open must now show just Postcard.txt. Compare the
+  two original files at every step.
 - For A16 and A18 use the [sandbox replays](../../screenshots/macos-workspace/README.md#opening-files-in-the-app-sandbox).
   Run the split-zip and path scenes of
   [the packaged app checks](../../scripts/capture_macos_settings_activity.swift).
@@ -1176,8 +1188,12 @@ the native windows, motion preference and keyboard in both appearances.
   download mark on the destination. Check the warning, the Activity entry and the
   Finder selection. Replace the file and require the second request to
   stop. The [external application tests](../../crates/ui-egui/src/tests/open_choice.rs)
-  check both default and chosen applications. A real share that cannot
-  store the mark still needs a packaged run.
+  check both default and chosen applications. Before testing a share,
+  write a sample mark to a disposable file there and read it back with
+  `xattr -p com.apple.quarantine`. On macOS 27.3 (26C62), both exFAT
+  and FAT32 in fresh 96 MiB images preserved the value for Postcard.txt
+  in a ._Postcard.txt sidecar. A real share that cannot store the mark
+  still needs a packaged run.
 - D21 and D23 use `--workspace-protection` on an isolated Projects
   folder. Make a ZIP and a hard link to it. Check the file and folder
   menus separately. Move the pointer through Replace to Replace if newer.
