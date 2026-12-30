@@ -39,11 +39,12 @@ $null = New-Item -ItemType Directory -Path (Join-Path $filesFolder 'Inner')
 New-FixtureZip (Join-Path $filesFolder 'Files pane.zip') ([ordered]@{ 'From Files.txt' = "Opened from the Files tree.`n"
         'Folder/Inside.txt' = "Reached through the folder.`n" })
 
+$filesOriginal = (Get-FileHash -LiteralPath (Join-Path $filesFolder 'Files pane.zip')).Hash
 $report = [ordered]@{
     status = 'failed'
     problems = [Collections.Generic.List[string]]::new()
     stage = 'launch'
-    input = 'SendInput keyboard events, UI Automation SetFocus on archive rows and one menu heading, and pointer moves without a click'
+    input = 'SendInput keyboard events, UI Automation SetFocus on archive rows, history arrows and one menu heading, and pointer moves without a click'
     product = Get-ProductIdentity $Application
     desktop = Get-DesktopIdentity
     fixture = [ordered]@{ name = $archiveName; entries = @('Guide.txt', 'Notes.txt'); sha256 = $originalHash.ToLowerInvariant() }
@@ -911,10 +912,133 @@ try {
         $arrived = try {
             Wait-For "$($move[1]) after $($move[0])" { (Find-Row $workspace $move[1]) -and -not (Find-Row $workspace $move[2]) } 6
         } catch { $false }
+        if ($arrived) {
+            Save-Frame $workspace ('13-history-' + ($move[0] -replace '\+', '-').ToLowerInvariant())
+        }
         $history.Add([ordered]@{ keys = $move[0]; rows = @(Get-RowOrder) })
         if (-not $arrived) { $report.problems.Add("$($move[0]) did not show $($move[1]). Rows: $(@(Get-RowOrder) -join ', ').") }
     }
     Add-Step 'history' @('Tab until the archive list', 'Enter on Folder', 'Alt+Up', 'Alt+Left', 'Alt+Right') ([ordered]@{ moves = $history })
+
+    # B13. The open ZIP has From Files.txt. The disk tree contains
+    # Inner and Files pane.zip. There is deliberately no shared match.
+    $report.stage = 'keep the Files and archive searches independent'
+    function Get-DiskLabels {
+        @(Get-FilesItems $workspace | ForEach-Object { $_.Current.Name })
+    }
+    function Wait-Search([string]$Name, [string]$Query) {
+        Wait-For "$Name with the text '$Query'" {
+            $edit = Get-Focused $app.Id
+            if ($edit -and $edit.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and
+                    $edit.Current.Name -ceq $Name -and (Get-ElementValue $edit) -ceq $Query) {
+                Describe-Element $edit
+            }
+        }
+    }
+    $both = [ordered]@{ before = @(Get-DiskLabels) }
+    if (-not ($both.before -match '^Files pane[.]zip(, |$)')) { throw 'The ZIP was not visible before filtering.' }
+    Press 'Ctrl+F'
+    $null = Wait-Search 'Search archive' ''
+    [ArcForgeDesktop]::TypeText($app.Id, 'from')
+    $both.archive = Wait-Search 'Search archive' 'from'
+    $null = Wait-For 'archive filtered to From Files.txt' {
+        (Find-Row $workspace 'From Files.txt') -and -not (Find-Row $workspace 'Folder')
+    }
+    Press 'Ctrl+Shift+F'
+    $null = Wait-Search 'Search Files' ''
+    [ArcForgeDesktop]::TypeText($app.Id, 'inner')
+    $both.disk = Wait-Search 'Search Files' 'inner'
+    $null = Wait-For 'hide the ZIP on disk, keep its matching member in the archive' {
+        $items = @(Get-DiskLabels)
+        ($items -match '^Inner(, |$)') -and -not ($items -match '^Files pane[.]zip(, |$)') -and
+            (Find-Row $workspace 'From Files.txt') -and -not (Find-Row $workspace 'Folder')
+    }
+    $both.filtered = @(Get-DiskLabels)
+    $both.rows = @(Get-RowOrder)
+    Save-Frame $workspace '13-files-query'
+    Press 'Ctrl+F'
+    $both.returned_archive = Wait-Search 'Search archive' 'from'
+    Save-Frame $workspace '13-archive-query'
+    Press 'Ctrl+Shift+F'
+    $both.returned_disk = Wait-Search 'Search Files' 'inner'
+    Press 'Ctrl+A'
+    Press 'Backspace'
+    $null = Wait-Search 'Search Files' ''
+    $null = Wait-For 'restore the expanded path, leave the archive filtered' {
+        (@(Get-DiskLabels) -match '^Files pane[.]zip(, |$)') -and
+            (Find-Row $workspace 'From Files.txt') -and -not (Find-Row $workspace 'Folder')
+    }
+    $both.cleared = @(Get-DiskLabels)
+    Save-Frame $workspace '13-files-restored'
+    Press 'Ctrl+F'
+    $null = Wait-Search 'Search archive' 'from'
+    Press 'Ctrl+A'
+    Press 'Backspace'
+    $null = Wait-For 'both archive rows' { (Find-Row $workspace 'From Files.txt') -and (Find-Row $workspace 'Folder') }
+    Press 'Escape'
+    $both.restored = @(Get-RowOrder)
+    $both.source = (Get-FileHash -LiteralPath (Join-Path $filesFolder 'Files pane.zip')).Hash
+    if ($both.source -ne $filesOriginal) { throw 'Browsing changed the archive.' }
+    Save-Frame $workspace '13-both-restored'
+    Add-Step 'independent searches' @('Ctrl+F', 'from', 'Ctrl+Shift+F', 'inner', 'Ctrl+F', 'Ctrl+Shift+F',
+        'Ctrl+A', 'Backspace', 'Ctrl+F', 'Ctrl+A', 'Backspace', 'Escape') $both
+
+    # B24. Two visits to root enclose the visit to Folder. Choosing the
+    # first root must allow Forward to go into Folder, then leave it again.
+    $report.stage = 'choose a visit from the native Back menu'
+    function Open-HistoryList([string]$Name, [bool]$Capture) {
+        $button = Wait-For "$Name button" {
+            $candidate = Find-Typed $workspace $Name ([System.Windows.Automation.ControlType]::Button)
+            if ($candidate -and $candidate.Current.IsEnabled) { $candidate }
+        }
+        $button.SetFocus()
+        $null = Wait-For "keyboard focus on $Name" {
+            $focus = Get-Focused $app.Id
+            $focus -and $focus.Current.Name -ceq $Name -and $focus.Current.HasKeyboardFocus
+        }
+        Press 'Shift+F10'
+        $null = Wait-For "both visits in the $Name menu" {
+            [ArcForgeDesktop]::PopupContains($app.Id, 'Folder') -and
+                [ArcForgeDesktop]::PopupContains($app.Id, 'Files pane.zip')
+        }
+        $labels = [ArcForgeDesktop]::PopupLabels($app.Id)
+        if ($labels.Count -ne 2 -or $labels[0] -cne 'Folder' -or $labels[1] -cne 'Files pane.zip') {
+            throw "$Name list in unexpected order: $($labels -join ', ')"
+        }
+        Start-Sleep -Milliseconds 250
+        if ($Capture) { Save-Frame $workspace "13-visits-$Name" }
+        $labels
+    }
+    $visits = [ordered]@{ back = @(Open-HistoryList 'Back' $true) }
+    Press 'Escape'
+    $null = Wait-For 'Back dismissed without changing the root' {
+        -not [ArcForgeDesktop]::Popups($app.Id).Count -and (Find-Row $workspace 'From Files.txt')
+    }
+    $visits.after_escape = @(Get-RowOrder)
+    $null = Open-HistoryList 'Back' $false
+    Move-MenuTo $app.Id 'Files pane.zip' -Maximum 3
+    $null = Wait-For 'first visit to root' { [ArcForgeDesktop]::PopupHighlighted($app.Id, 'Files pane.zip') }
+    Save-Frame $workspace '13-visits-first-root'
+    Press 'Enter'
+    $null = Wait-For 'earlier root selected' {
+        -not [ArcForgeDesktop]::Popups($app.Id).Count -and (Find-Row $workspace 'From Files.txt') -and
+            (Find-Typed $workspace 'Forward' ([System.Windows.Automation.ControlType]::Button)).Current.IsEnabled
+    }
+    $visits.forward = @(Open-HistoryList 'Forward' $true)
+    Move-MenuTo $app.Id 'Folder' -Maximum 3
+    $null = Wait-For 'earlier visit to Folder' { [ArcForgeDesktop]::PopupHighlighted($app.Id, 'Folder') }
+    Press 'Enter'
+    $null = Wait-For 'folder restored through the Forward list' {
+        -not [ArcForgeDesktop]::Popups($app.Id).Count -and (Find-Row $workspace 'Inside.txt') -and -not (Find-Row $workspace 'From Files.txt')
+    }
+    Save-Frame $workspace '13-visits-folder'
+    $visits.inside = @(Get-RowOrder)
+    Press 'Alt+Right'
+    $null = Wait-For 'last visit still reachable' { (Find-Row $workspace 'From Files.txt') -and -not (Find-Row $workspace 'Inside.txt') }
+    $visits.after_right = @(Get-RowOrder)
+    if ((Get-FileHash -LiteralPath (Join-Path $filesFolder 'Files pane.zip')).Hash -ne $filesOriginal) { throw 'History changed the archive.' }
+    Add-Step 'visit a folder from the native history list' @('Back', 'Shift+F10', 'Escape', 'Shift+F10', 'Down to Files pane.zip', 'Enter',
+        'Forward', 'Shift+F10', 'Down to Folder', 'Enter', 'Alt+Right') $visits
 
     $report.stage = 'close with Ctrl+W'
     Press 'Ctrl+W'

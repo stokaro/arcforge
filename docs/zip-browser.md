@@ -230,6 +230,15 @@ folder once to navigate to it, or click the archive name to go to its root.
 The mouse's Back and Forward buttons follow the same folder history as the
 navigation arrows.
 
+On Windows, right-click **Back** or **Forward**, or focus the arrow and
+press **Shift+F10**, to see folders visited in that direction. The nearest
+visit comes first. Use the arrow keys and **Enter** to return to a visit,
+or **Escape** to stay here. Returning to an earlier visit keeps the later
+ones available through **Forward**. The list covers the current archive
+level only. Use the regular Back and Forward commands to cross levels.
+The menu stays hidden when names are encrypted or an enclosing layer
+protects them.
+
 On macOS, the Inspector's first tab shows the preview below the selected
 file's name. If ArcForge reads the file but cannot render its contents, the tab shows its system icon with a **View in Hex** link. The link
 opens the **Hex** tab using the verified bytes already in memory. A file
