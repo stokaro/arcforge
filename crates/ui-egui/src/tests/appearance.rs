@@ -693,3 +693,103 @@ fn windows_keeps_one_archive_path_across_the_footer_breakpoint() {
         );
     }
 }
+
+#[test]
+fn windows_inspector_keeps_the_comment_draft_and_its_actions_in_view() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        windows_workspace: true,
+        show_inspector: true,
+        document: Some(fixture.document()),
+        ..Default::default()
+    };
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    let initial = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    assert!(painted_text_rect(&initial, "Archive comment").is_some());
+    workspace.comment_draft = Some(crate::comment::CommentDraft::new(
+        workspace.generation,
+        "A pending comment".into(),
+    ));
+    for _ in 0..15 {
+        drop(frame(&context, &mut workspace, Some(egui::Theme::Light)));
+    }
+    let output = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    for label in ["A pending comment", "Cancel", "Save"] {
+        let (bounds, clip) =
+            painted_text_rect(&output, label).unwrap_or_else(|| panic!("missing {label}"));
+        assert!(
+            clip.expand(1.).contains_rect(bounds),
+            "{label}: {bounds:?} in {clip:?}"
+        );
+    }
+    assert_eq!(
+        workspace.pending_comment_draft().as_deref(),
+        Some("A pending comment")
+    );
+}
+
+#[test]
+fn windows_text_preview_has_a_left_heading_reading_area_and_current_verdict() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        windows_workspace: true,
+        show_inspector: true,
+        document: Some(fixture.document()),
+        selected: Some(0),
+        selected_entries: BTreeSet::from([0]),
+        preview: Some(preview(0)),
+        ..Default::default()
+    };
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let output = frame(&context, &mut workspace, Some(theme));
+        let pos = |label| {
+            painted_text_rect(&output, label)
+                .unwrap_or_else(|| panic!("missing {label}"))
+                .0
+        };
+        let subtitle = pos("Text (UTF-8) · 2 B");
+        let body = pos("hi");
+        assert!(
+            painted_text_rects(&output, "guide.txt")
+                .iter()
+                .any(|(r, _)| (r.left() - subtitle.left()).abs() < 2.
+                    && r.bottom() <= subtitle.top() + 1.)
+        );
+        assert!(body.top() > subtitle.bottom() && body.left() > subtitle.left());
+        let verified = pos("CRC32 verified");
+        assert!(verified.top() - body.bottom() > 160.);
+        assert!(painted_text_rect(&output, "All file properties").is_some());
+        assert!(painted_text_rect(&output, "Attributes").is_none());
+    }
+    workspace.source_changed = true;
+    let output = frame(&context, &mut workspace, Some(egui::Theme::Dark));
+    assert!(painted_text_rect(&output, "CRC32 verified").is_none());
+}
+
+#[test]
+fn windows_new_pin_moves_the_files_cursor_to_the_new_root_and_requests_scroll() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        windows_workspace: true,
+        filesystem: Some(FilesystemBrowser::without_platform_places(context.clone()).unwrap()),
+        ..Default::default()
+    };
+    workspace.load_settings(fixture.directory.join("settings.json"), &context);
+    let base = std::env::current_dir().unwrap();
+    workspace.add_favorite(base.join("first-pin"), &context);
+    workspace.select_files_item(workspace.files_selected_index().unwrap());
+    workspace.files_scroll_to_cursor = false;
+    let last = base.join("second-pin");
+    workspace.add_favorite(last.clone(), &context);
+    let i = workspace.files_cursor_index().unwrap();
+    assert_eq!(workspace.files_selected_index(), Some(i));
+    assert_eq!(workspace.favorites_rows[i].path, last);
+    assert_eq!(workspace.favorites_rows[i].depth, 0);
+    assert!(workspace.files_scroll_to_cursor);
+}

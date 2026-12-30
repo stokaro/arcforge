@@ -45,13 +45,18 @@ function Measure-TextLayout {
         row_height = $row.Height
         field_height = $field.Height
         field_top = $field.Top
+        field_bottom = $field.Bottom
+        command_top = $button.Top
         command_bottom = $button.Bottom
+        row_top = $row.Top
     }
     Save-Scene 'text'
+    # Search lives in the caption, above the command strip. Check both
+    # boundaries at ordinary and enlarged text sizes, in desktop pixels.
+    if ($field.Bottom -gt $button.Top -or $button.Bottom -gt $row.Top) {
+        throw 'Search, the command strip and the first archive row must be vertically separated.'
+    }
     if ($mode -eq 'large') {
-        if ($button.Bottom -gt $field.Top -or $field.Bottom -gt $row.Top) {
-            throw 'Enlarged Search overlaps the strip or the first archive row.'
-        }
         [ArcForgeDesktop]::TypeText($app.Id, 'Guide')
         $null = Wait-For 'an enlarged, usable Search field' {
             (Get-ElementValue (Get-Focused $app.Id)) -ceq 'Guide' -and (Find-Row $window 'Guide.txt') -and

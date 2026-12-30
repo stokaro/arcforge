@@ -2604,6 +2604,15 @@ impl ArchiveWorkspace {
         self.keep_folder(path.clone());
         self.select_files_folder(path);
         self.persist_favorites(context);
+        // The same directory can also appear inside another root. Reveal
+        // the newly added top-level item, even below an expanded subtree.
+        if self.windows_workspace {
+            self.files_cursor = None;
+            if let Some(index) = self.files_selected_index() {
+                self.select_files_item(index);
+                self.files_scroll_to_cursor = true;
+            }
+        }
     }
 
     fn remove_selected_favorite(&mut self, context: &egui::Context) {
@@ -11704,6 +11713,10 @@ impl ArchiveWorkspace {
                             }
                         }
                     }
+                    let compact_date = self.windows_workspace
+                        && columns.iter().any(|&(column, width)| {
+                            column == Column::Modified && width < full_timestamp_width(ui)
+                        });
                     let width = columns
                         .iter()
                         .map(|(_, width)| width)
@@ -12215,7 +12228,7 @@ impl ArchiveWorkspace {
                                     let mut x = rect.left() + columns[0].1;
                                     for &(column, cell_width) in &columns[1..] {
                                         let mut value = columns::cell(&document, row, column);
-                                        if self.windows_workspace && column == Column::Modified {
+                                        if compact_date && column == Column::Modified {
                                             value = windows_workspace::short_date(&value);
                                         }
                                         let cell = egui::Rect::from_min_size(
@@ -12903,8 +12916,15 @@ impl ArchiveWorkspace {
                                 }
                                 ui.add_space(12.);
                             }
-                            inspector_section_heading(ui, "Archive metadata");
-                            ui.add_space(18.0);
+                            if self.windows_workspace {
+                                horizontal_hairline(ui);
+                                ui.add_space(10.);
+                                ui.label(egui::RichText::new("Archive metadata").font(typography::semibold(16.)));
+                                ui.add_space(6.);
+                            } else {
+                                inspector_section_heading(ui, "Archive metadata");
+                                ui.add_space(18.0);
+                            }
                             let mut rows: Vec<(&str, String)> =
                                 Vec::from([
                                     (
@@ -12978,7 +12998,11 @@ impl ArchiveWorkspace {
                                 };
                                 (detail.label, value)
                             }));
-                            let card = macos_inspector_card(ui, &rows);
+                            let card = if self.windows_workspace {
+                                windows_workspace::properties(ui,&rows)
+                            } else {
+                                macos_inspector_card(ui, &rows)
+                            };
                             // Its context menu opens the file another way
                             // when Info lists "Can also open as" (#53).
                             self.info_card_context_menu(ui, card);
@@ -12995,7 +13019,7 @@ impl ArchiveWorkspace {
                             // must still show without scrolling.
                             if let Some(row) = implementation_row(document) {
                                 ui.add_space(8.0);
-                                macos_inspector_card(ui, &[row]);
+                                self.inspector_properties(ui, &[row], MACOS_PROPERTY_ROW_HEIGHT);
                             }
                             show_unavailable_reasons(ui, document);
                             ui.add_space(8.0);
@@ -13212,10 +13236,10 @@ impl ArchiveWorkspace {
                 .and_then(|folder| document.folders.binary_search(folder).ok())
                 .map(|folder| document.folder_totals[folder]);
             let has_preview = self.uses_inspector_tabs() && !entry.is_directory && totals.is_none();
-            let windows_picture = self.windows_workspace
+            let windows_preview = self.windows_workspace
                 && has_preview
-                && self.windows_image_header(ui, document, entry);
-            if !windows_picture {
+                && self.windows_preview_header(ui, document, entry);
+            if !windows_preview {
                 self.inspector_file_heading(ui, entry, has_preview);
             }
             if let Some(input) = document.edits.files().replaced.get(&entry.id) {
@@ -13279,7 +13303,7 @@ impl ArchiveWorkspace {
             let mut section_room: Option<(f32, f32)> = None;
             // The File tab of an AppleDouble file shows its metadata in
             // place of a preview; the Hex tab keeps its bytes (#554).
-            if !windows_picture
+            if !windows_preview
                 && let Some(card) = &card
                 && self.selected_preview_entry(document).is_some()
                 && !apple_double_view::replaces_preview(document, entry)
@@ -13327,12 +13351,12 @@ impl ArchiveWorkspace {
                     preview(ui);
                 }
             }
-            if !windows_picture {
+            if !windows_preview {
                 ui.add_space(22.);
             }
-            if windows_picture {
-                self.windows_image_properties(ui, document, entry, &rows);
-            } else if let Some(card) = card {
+            if windows_preview {
+                self.windows_preview_properties(ui, document, entry, &rows);
+            } else if let Some(card) = card.filter(|_| !self.windows_workspace) {
                 card.show(ui, &rows, property_height);
             } else {
                 self.inspector_properties(ui, &rows, property_height);
@@ -14830,7 +14854,11 @@ impl Palette {
         chrome: egui::Color32::from_rgb(44, 44, 46),
         sidebar: egui::Color32::from_rgb(40, 40, 42),
         inactive_sidebar: egui::Color32::from_rgb(47, 47, 49),
-        content: egui::Color32::from_rgb(30, 30, 30),
+        content: if cfg!(windows) {
+            egui::Color32::from_rgb(26, 26, 26)
+        } else {
+            egui::Color32::from_rgb(30, 30, 30)
+        },
         stripe: egui::Color32::from_rgb(38, 38, 39),
         sidebar_selection: egui::Color32::from_rgb(66, 66, 70),
         panel: egui::Color32::from_rgb(36, 36, 38),
@@ -14878,7 +14906,6 @@ fn palette(ui: &egui::Ui) -> Palette {
                 if ui.visuals().dark_mode {
                     colors.chrome = egui::Color32::from_rgb(35, 35, 37);
                     colors.sidebar = egui::Color32::from_rgb(32, 32, 34);
-                    colors.content = egui::Color32::from_rgb(26, 26, 26);
                 } else {
                     colors.chrome = egui::Color32::from_rgb(246, 247, 249);
                     colors.sidebar = egui::Color32::from_rgb(243, 246, 250);
@@ -15752,6 +15779,19 @@ fn paint_disclosure(
 
 const CELL_HORIZONTAL_INSET: f32 = 6.0;
 
+fn full_timestamp_width(ui: &egui::Ui) -> f32 {
+    ui.painter()
+        .layout_no_wrap(
+            "8888-88-88 88:88:88".into(),
+            typography::regular(METRICS.body),
+            egui::Color32::WHITE,
+        )
+        .size()
+        .x
+        .ceil()
+        + 2. * CELL_HORIZONTAL_INSET
+}
+
 /// Keep measured widths stable while the viewport scrolls. A bounded
 /// sample of filtered rows informs the automatic preset.
 fn table_columns(
@@ -15864,8 +15904,8 @@ fn table_columns(
                     // If none of the rows has a date, give Name all the
                     // room left after the measured headers and values.
                     let preferred = if cfg!(windows) && can_fit && column == Column::Modified {
-                        // A date has no time component in the Windows list.
-                        // Leave that space for Name, even when some rows lack dates.
+                        // Start with a compact date. A wide viewport can give
+                        // Modified the exact local time after Name fits.
                         (108. * scale).round().max(content)
                     } else if can_fit && undated {
                         content
@@ -15928,6 +15968,20 @@ fn table_columns(
         && mask == Column::WINDOWS_MASK
         && order == columns::ColumnOrder::default()
     {
+        // The size cache survives a resize. Decide how much of the timestamp
+        // fits here, before assigning the remainder to Name.
+        let others: f32 = columns
+            .iter()
+            .filter(|(col, _)| !matches!(col, Column::Name | Column::Modified))
+            .map(|(_, w)| w)
+            .sum();
+        let exact = full_timestamp_width(ui);
+        let name = columns[0].1.max(280.);
+        if viewport_width >= name + others + exact
+            && let Some((_, width)) = columns.iter_mut().find(|(col, _)| *col == Column::Modified)
+        {
+            *width = (*width).max(exact);
+        }
         while columns.len() > 2
             && columns.iter().map(|(_, width)| width).sum::<f32>() > viewport_width
         {
