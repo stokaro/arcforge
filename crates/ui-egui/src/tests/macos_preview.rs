@@ -79,6 +79,151 @@ fn information_uses_the_original_image_dimensions_when_the_preview_was_reduced()
 }
 
 #[test]
+fn information_does_not_present_a_derived_stream_path_as_recorded_bytes() {
+    use std::io::Write as _;
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut fixture = Fixture::new(b"unused.txt");
+    fixture.path = fixture.directory.join("notes.txt.gz");
+    let mut encoder = flate2::write::GzEncoder::new(
+        fs::File::create(&fixture.path).unwrap(),
+        flate2::Compression::fast(),
+    );
+    encoder.write_all(b"Notes").unwrap();
+    encoder.finish().unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(1), &context);
+    let size = egui::vec2(1092.0, 900.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    workspace.dispatch_command(WorkspaceCommand::ToggleInspectorMetadata, &context);
+    let output = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    assert!(workspace.native_metadata_control().unwrap().1);
+    assert!(painted_text_rect(&output, "notes.txt").is_some());
+    assert!(painted_text_rect(&output, "Original filename bytes").is_none());
+    assert!(painted_text_rect(&output, "6E 6F 74 65 73 2E 74 78 74").is_none());
+    assert!(painted_text_rect(&output, "Derived path").is_some());
+    assert!(workspace.native_encoding_control().is_none());
+}
+
+#[test]
+fn information_scrolls_each_keyboard_stop_into_view_before_handing_it_to_appkit() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let fixture = Fixture::new(("Notes-".repeat(23) + "Original.txt").as_bytes());
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.set_native_keyboard_navigation(true);
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(1), &context);
+    let size = egui::vec2(1092.0, 414.0);
+    let mut index = 0;
+    let mut frame = |workspace: &mut ArchiveWorkspace, events| {
+        index += 1;
+        native_workspace_frame(&context, workspace, size, index, events);
+        let mut stop = None;
+        workspace.enter_native_control(&context, |control| {
+            stop = Some(control);
+            true
+        });
+        stop
+    };
+    frame(&mut workspace, vec![]);
+    frame(&mut workspace, vec![]);
+    assert!(workspace.native_metadata_control().is_none());
+    workspace.leave_native_control(NativeControl::InspectorPreview, true, &context);
+    let disclosure = (0..10).find_map(|step| {
+        let events = if step == 0 {
+            vec![]
+        } else {
+            archive_key(egui::Key::Tab, egui::Modifiers::NONE)
+        };
+        frame(&mut workspace, events).or_else(|| (0..6).find_map(|_| frame(&mut workspace, vec![])))
+    });
+    assert_eq!(disclosure, Some(NativeControl::InspectorMetadata));
+    assert!(workspace.native_metadata_control().is_some());
+    workspace.dispatch_command(WorkspaceCommand::ToggleInspectorMetadata, &context);
+    frame(&mut workspace, vec![]);
+    assert!(workspace.native_encoding_control().is_none());
+    workspace.leave_native_control(NativeControl::InspectorMetadata, true, &context);
+    let next = (0..10).find_map(|_| frame(&mut workspace, vec![]));
+    assert_eq!(next, Some(NativeControl::InspectorEncoding));
+    assert!(workspace.native_encoding_control().is_some());
+    workspace.leave_native_control(NativeControl::InspectorEncoding, false, &context);
+    let previous = (0..10).find_map(|_| frame(&mut workspace, vec![]));
+    assert_eq!(previous, Some(NativeControl::InspectorMetadata));
+    assert!(workspace.native_metadata_control().is_some());
+}
+
+#[test]
+fn information_can_scroll_to_the_saved_suffix_past_the_normal_label_limit() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let path = "Notes📚_".repeat(128) + "Original.txt";
+    let fixture = Fixture::new(path.as_bytes());
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.edit(
+        EditAction::Rename {
+            key: RowKey::Entry(0),
+            name: "Draft.txt".into(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    assert!(workspace.toolbar_state().dirty);
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(1), &context);
+    let mut index = 0;
+    let mut frame = |workspace: &mut ArchiveWorkspace, events| {
+        index += 1;
+        native_workspace_frame(
+            &context,
+            workspace,
+            egui::vec2(1092.0, 960.0),
+            index,
+            events,
+        )
+    };
+    frame(&mut workspace, vec![]);
+    frame(&mut workspace, vec![]);
+    workspace.dispatch_command(WorkspaceCommand::ToggleInspectorMetadata, &context);
+    let output = frame(&mut workspace, vec![]);
+    let (label, _) = painted_text_rect(&output, "Saved path").unwrap();
+    let hover = label.left_bottom() + egui::vec2(43.0, 30.0);
+    frame(
+        &mut workspace,
+        vec![
+            egui::Event::PointerMoved(hover),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -1800.0),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    for _ in 0..4 {
+        let output = frame(&mut workspace, vec![]);
+        if let Some((suffix, clip)) = painted_text_rect(&output, "Original.txt")
+            && clip.expand(0.5).contains_rect(suffix)
+        {
+            return;
+        }
+    }
+    panic!("the saved suffix was not reachable");
+}
+
+#[test]
 fn information_exposes_the_saved_name_when_a_rename_is_staged() {
     let context = egui::Context::default();
     configure_style(&context);

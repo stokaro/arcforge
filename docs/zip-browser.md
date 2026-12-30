@@ -2482,8 +2482,12 @@ For spreadsheet imports, set `path`, `raw_name_hex` and `metadata_revision` to t
 On macOS, select one file and expand **Filename and Archive Metadata** in
 Information. The saved path uses the source record’s current interpretation,
 even when the list shows a staged rename. The Inspector shows the original
-filename bytes when the provider supplies them. A ZIP with different local
-and central names shows the local header bytes separately. **Filename
+filename bytes when the provider supplies them. Single-file streams show
+a derived path and omit the bytes generated from the compressed file’s
+name. Other provider-supplied names and bytes are labeled as such. A ZIP
+with different local and central names shows the local header bytes
+separately. Long paths and byte lists scroll independently. With Keyboard
+navigation enabled, Tab reveals each button before focusing it. **Filename
 Encoding…** and Shift-Command-E open the same review. Inspecting the
 record leaves pending edits and the archive unchanged.
 

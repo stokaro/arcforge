@@ -453,6 +453,16 @@ The decoded raster is capped to a final 2,048-pixel side before upload.
 Cancellation checks run during the metadata scan and JPEG decode. The
 verified original payload remains the source for Hex and file operations.
 
+On macOS, the Inspector and the Preview window format a whole Hex copy
+on a worker using the same immutable bytes as the preview. The Inspector
+checks the generation, selected entry, active tab and payload identity
+again before publishing. Closing the preview cancels its pending copy.
+Both paths sample the pasteboard ownership count without reading its
+contents. AppKit checks it again before preparing the text item and
+immediately before clearing the pasteboard. This discards deferred results
+when another app or document has copied in the meantime. The final check
+and write are separate calls.
+
 Each workspace can run a paged preview beside one canceled preview whose
 read has yet to return. The bound also covers paged image decoding and
 preparation for system Quick Look. At capacity the workspace keeps the
