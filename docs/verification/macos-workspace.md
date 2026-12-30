@@ -575,13 +575,19 @@ the native windows, motion preference and keyboard in both appearances.
   check the 250 ms delay, a changed archive and unavailable actions
   during recomputation.
   See the [Full captures](../../screenshots/macos-workspace/README.md#b18-j14-and-j24-on-macos-27).
-- B19 and B24 use `--workspace-navigation` in the
+- B19, B24 and M12 use `--workspace-navigation` in the
   [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift).
   Enter Illustrations and select Blue hour.png. Go back and forward,
   then use Command-Up. In Survey, select 72.txt near the end. Click
   the archive in the lower path bar and go back. Compare the entire
   visible row order and the selected row's position within one point.
-  Up must select 71.txt. In Illustrations, use View > Sort By to
+  Up must select 71.txt. Press Control-Command-F twice to enter full
+  screen and return. The original document and 71.txt must keep focus.
+  The last row, 79.txt, must remain visible in full screen. Compare the
+  entire window frame, visible rows and lead offset after the transition.
+  Up must select 70.txt. Enter full screen again, click the newly
+  visible 50.txt and exit. The new selection must stay visible and
+  focused in the original window. In Illustrations, use View > Sort By to
   order the images by the hidden CRC-32 key, reverse the order and
   restore Archive Order. Check the marks in the menu and the same
   selection after each command. The [view test](../../crates/ui-egui/src/tests/views.rs)

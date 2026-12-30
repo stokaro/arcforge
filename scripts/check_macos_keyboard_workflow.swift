@@ -5518,6 +5518,57 @@ func checkWorkspaceNavigation() throws {
         _ = try awaitState("Up did not continue from the restored lead") { lead("71.txt") ? true : nil }
         return ["lead": name, "before_y": y, "after_y": restored, "next": "71.txt"]
     }
+
+    try step("M12 keep the active document, keyboard lead and scroll through full screen") {
+        func top(_ name: String) -> CGFloat? {
+            guard let list = contentsList().flatMap(bounds),
+                  let row = archiveRows().first(where: { label($0) == name }),
+                  let rect = bounds(row), list.contains(CGPoint(x: rect.minX + 85, y: rect.midY)) else { return nil }
+            return rect.minY - list.minY
+        }
+        func owns(_ item: String) -> Bool {
+            guard active(win), let current = archiveWindow(), CFEqual(current, win),
+                  windowTitle() == source.lastPathComponent, lead(item) else { return false }
+            return top(item) != nil
+        }
+        let item = "71.txt"
+        let y = try awaitState("Missing the active row before full screen") { owns(item) ? top(item) : nil }
+        let visible = rowOrder()
+        func toggle(_ on: Bool, keeping name: String) throws -> CGRect {
+            try key(Key.f, [.maskControl, .maskCommand], name: "Control-Command-F")
+            let rect = try awaitState("Missing document full screen state \(on)", timeout: 15) {
+                guard text(win, "AXFullScreen") == (on ? "true" : "false"),
+                      let rect = bounds(win), owns(name) else { return nil as CGRect? }
+                if on {
+                    return rect.width >= display.width - 1 && rect.height > area.height ? rect : nil
+                }
+                return rect == area ? rect : nil
+            }
+            pause(1.5)
+            try require(bounds(win) == rect && owns(name), "The active document moved after the transition")
+            if on { try require(top("79.txt") != nil, "Full screen lost the end of Survey") }
+            return rect
+        }
+        let full = try toggle(true, keeping: item)
+        capture("M12", frame: full)
+        let restored = try toggle(false, keeping: item)
+        guard let after = top(item) else { throw Failure("Lost the lead after returning to the desktop") }
+        capture("M12-restored", frame: restored)
+        try require(abs(after - y) <= 1 && rowOrder() == visible,
+                    "Full screen changed the visible rows or the lead offset from \(y) to \(after)")
+        try key(Key.up, name: "Up after full screen")
+        _ = try awaitState("The keyboard did not continue from the same row") { lead("70.txt") ? true : nil }
+        let clicked = "50.txt"
+        try require(!visible.contains(clicked), "Need a row above the desktop viewport")
+        _ = try toggle(true, keeping: "70.txt")
+        try clickArchiveRow(clicked)
+        _ = try awaitState("Click did not move the lead in full screen") { owns(clicked) ? true : nil }
+        _ = try toggle(false, keeping: clicked)
+        capture("M12-click", frame: restored)
+        return ["lead":item, "before_y":y, "after_y":after, "next":"70.txt", "clicked":clicked, "last":"79.txt",
+                "full":[full.width, full.height], "restored":[restored.width, restored.height]]
+    }
+
     try step("B19 sort by hidden CRC-32, reverse and return to archive order") {
         try key(Key.up, .maskCommand, name: "Command-Up")
         _ = try awaitState("Could not return from Survey") { shown(folder) ? true : nil }

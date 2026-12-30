@@ -274,17 +274,24 @@ check_navigation() (
   python3 -B scripts/macos_workspace.py before "$REPLAY_FIXTURES"
   jq -e --arg sha "$PACKAGE_COMMIT" '
     .source_commit == $sha and .status == "passed" and .failures == [] and .untouched and all(.steps[]; .ok == true)
-    and (.steps | length == 3)
+    and (.steps | length == 4)
     and .steps[0].detail == {"back":"Illustrations","forward":"Blue hour.png","enclosing":"Field notes.zip"}
     and (.steps[1].detail | .lead == "72.txt" and .next == "71.txt"
         and (.before_y | type == "number") and (.after_y | type == "number")
         and .before_y > 0 and (.before_y - .after_y | fabs) <= 1)
-    and .steps[2].detail == {
+    and (.window_points as $desktop | .steps[2].detail |
+        .lead == "71.txt" and .next == "70.txt" and .clicked == "50.txt" and .last == "79.txt"
+        and (.before_y | type == "number") and (.after_y | type == "number")
+        and .before_y > 0 and (.before_y - .after_y | fabs) <= 1
+        and .restored == $desktop
+        and ([$desktop, .full] | all(.[]; type == "array" and length == 2 and all(.[]; type == "number" and . > 0)))
+        and .full[0] > $desktop[0] and .full[1] > $desktop[1])
+    and .steps[3].detail == {
       "ascending":["First light.png","Alpine lake.png","Blue hour.png"],
       "descending":["Blue hour.png","Alpine lake.png","First light.png"],
       "original":["Alpine lake.png","Blue hour.png","First light.png"], "lead":"Blue hour.png"}
     and (["B24-back", "B24-forward", "B24-survey", "B24-restored",
-          "B19-menu", "B19-ascending", "B19-descending"] - .frames == [])
+          "M12", "M12-restored", "M12-click", "B19-menu", "B19-ascending", "B19-descending"] - .frames == [])
   ' "$run/replay.json"
 )
 
