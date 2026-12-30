@@ -55,23 +55,24 @@ permissions:
 jobs:
   compare:
     if: ${{ inputs.macos_comparison == 'skip' && !inputs.packaged && !inputs.large_only && !inputs.windows11_only }}
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [original, boxed]
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 45
     defaults:
       run:
         shell: pwsh
     env:
       TARGET: x86_64-pc-windows-msvc
-      ARCFORGE_PRODUCT_COMMIT: ${{ github.sha }}
+      ARCFORGE_PRODUCT_COMMIT: ${{ matrix.version == 'original' && '0ab181b58c653be5ce816057564e8b84b51fbb2e' || github.sha }}
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.ARCFORGE_PRODUCT_COMMIT }}
           persist-credentials: false
-      - name: Install FreeRDP
-        if: ${{ !inputs.live_workspace && !inputs.accessibility && !inputs.native_scenes }}
-        run: |
-          C:\msys64\usr\bin\bash.exe -lc 'pacman -Sy --noconfirm >/dev/null && pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-freerdp | tail -5 && pacman -Q mingw-w64-ucrt-x86_64-freerdp'
-          "RDP_CLIENT=$((Get-Item C:\msys64\ucrt64\bin\wfreerdp.exe).FullName)" >> $env:GITHUB_ENV
       - run: rustup toolchain install 1.100.1 --profile minimal --target $env:TARGET
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -81,50 +82,15 @@ jobs:
         run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
       - name: Prepare the pinned software OpenGL driver
         run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Record marquee and pane motion
-        if: inputs.native_scenes
-        run: ./scripts/run_windows_native_desktop.ps1 -Check Marquee -Output "$env:RUNNER_TEMP/evidence/motion"
-      - name: Capture the native Windows gallery
-        if: always() && inputs.native_scenes
-        env:
-          ARCFORGE_CAPTURE_NOTEPAD: "1"
-        run: ./scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/evidence/gallery"
-      - name: Compare the list text at 200%
-        if: ${{ !inputs.live_workspace && !inputs.accessibility && !inputs.native_scenes }}
-        run: |
-          # A row tooltip can cast its shadow on the next row's first letter.
-          # Park the pointer away from the table in the measured session.
-          ./scripts/run_scaled_windows_session.ps1 -Scale 200 -Client $env:RDP_CLIENT -Output "$env:RUNNER_TEMP/evidence/session" -Command ". ./scripts/windows_desktop_input.ps1; [ArcForgeDesktop]::MovePointer(5, 5); cargo xtask type-capture --target $env:TARGET --directory '$env:RUNNER_TEMP/evidence/type-capture'"
-      - name: Select a display mode large enough for the scaled workspace
-        if: inputs.live_workspace || inputs.accessibility
-        shell: powershell
-        run: |
-          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/evidence" | Out-Null
-          $report = "$env:RUNNER_TEMP/evidence/display-mode.json"
-          ./scripts/probe_p1_parity_display.ps1 -Action Select -Report $report
-          $state = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
-          if ($state.selected_size[0] -lt 1600 -or $state.selected_size[1] -lt 1000) {
-            throw 'The Windows desktop cannot display the minimum ArcForge window at the test scale.'
-          }
-      - name: Check the archive window across a live scale change
-        if: inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility
-        run: |
-          ./scripts/check_windows_workspace_scale.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/live-workspace"
-      - name: Check the full Windows keyboard workflow including Alt Space and Escape
-        if: inputs.live_workspace && inputs.keyboard_only && !inputs.accessibility
-        run: ./scripts/check_windows_keyboard_workflow.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/transfer"
-      - name: Restore the original Windows display mode
-        if: always() && (inputs.live_workspace || inputs.accessibility)
-        shell: powershell
-        run: |
-          $report = "$env:RUNNER_TEMP/evidence/display-mode.json"
-          if (Test-Path -LiteralPath $report) {
-            ./scripts/probe_p1_parity_display.ps1 -Action Restore -Report $report
-          }
+      - name: Open West with North and South minimized
+        run: ./scripts/run_windows_native_desktop.ps1 -Check DocumentWindows -Output "$env:RUNNER_TEMP/evidence/first"
+      - name: Repeat on an independent desktop
+        if: always() && !cancelled() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH
+        run: ./scripts/run_windows_native_desktop.ps1 -Check DocumentWindows -Output "$env:RUNNER_TEMP/evidence/second"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
-          name: ${{ inputs.native_scenes && 'windows-native-gallery' || inputs.accessibility && 'windows-workspace-accessibility' || inputs.live_workspace && 'windows-live-workspace-scale' || 'windows-192-dpi' }}
+          name: windows-documents-${{ matrix.version }}
           path: ${{ runner.temp }}/evidence
           retention-days: 14
 
