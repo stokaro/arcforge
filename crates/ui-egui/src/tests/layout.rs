@@ -1053,6 +1053,11 @@ fn the_three_scrolled_lists_keep_their_rows_when_each_pane_slides() {
         );
         rect.center()
     };
+    // On Mac, the selected file comes before the archive card. Track a
+    // visible property during the slide and reach the archive card below.
+    #[cfg(target_os = "macos")]
+    let labels = ["Place 04", "Report 05.txt", "Encryption"];
+    #[cfg(not(target_os = "macos"))]
     let labels = ["Place 04", "Report 05.txt", "Encrypted entries"];
     // Let the toolbar and bottom strip settle before targeting the rows.
     for _ in 0..3 {
@@ -1120,6 +1125,23 @@ fn the_three_scrolled_lists_keep_their_rows_when_each_pane_slides() {
             assert_eq!(workspace.native_side_pane_widths(), expected);
         }
         assert_eq!(labels.map(|label| position(&output, label)), scrolled);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        show(
+            &mut workspace,
+            vec![
+                egui::Event::PointerMoved(scrolled[2]),
+                wheel(0.0, egui::TouchPhase::Start),
+            ],
+        );
+        show(&mut workspace, vec![wheel(-350.0, egui::TouchPhase::Move)]);
+        show(&mut workspace, vec![wheel(0.0, egui::TouchPhase::End)]);
+        for _ in 0..10 {
+            output = show(&mut workspace, vec![]);
+        }
+        position(&output, "Encrypted entries");
+        assert_eq!(workspace.selected_keys(), selected);
     }
 }
 
