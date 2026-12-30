@@ -3,6 +3,7 @@
 //! discarding the offered version.
 
 use std::fs::{File, TryLockError};
+use std::io;
 use std::os::fd::AsRawFd as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
@@ -88,6 +89,18 @@ pub(in crate::archive::temporary) fn inspect(
         return Err(changed());
     }
     Ok(before)
+}
+
+pub(in crate::archive::temporary) fn check_version(
+    dir: &Dir,
+    path: &Path,
+    expected: &Written,
+) -> io::Result<()> {
+    if open_for_check(dir, path).is_ok_and(|(_, version)| version == *expected) {
+        Ok(())
+    } else {
+        Err(io::Error::other("the working file is busy or has changed"))
+    }
 }
 
 fn open_for_check(dir: &Dir, path: &Path) -> Result<(File, Written), RemoveFailure> {

@@ -1115,9 +1115,10 @@ fn a_late_save_as_after_the_first_move_survives_recovery_cleanup() {
     let out = scratch.0.join("recovered");
     fs::create_dir(&out).unwrap();
     let session = offered();
-    super::scan::AFTER_RECOVER.set(Some(|source| {
-        assert!(!source.exists());
-        fs::write(source.with_file_name("late.txt"), b"last save").unwrap();
+    super::scan::AFTER_RECOVER.set(Some(|dir, source| {
+        assert!(!dir.exists(source));
+        dir.write(source.with_file_name("late.txt"), b"last save")
+            .unwrap();
     }));
     let first = session.recover_into(&out);
     assert_eq!(first.moved.len(), 2, "{first:?}");
@@ -1133,6 +1134,99 @@ fn a_late_save_as_after_the_first_move_survives_recovery_cleanup() {
     assert_eq!(
         fs::read(out.join(path.file_name().unwrap())).unwrap(),
         b"editor saved after quit"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_replacement_of_an_offered_sibling_survives_the_first_move() {
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    let path = dragged_copy_edited_after_quit(&scratch, &archive);
+    let other = path.with_file_name("other.txt");
+    fs::write(&other, b"version shown").unwrap();
+    let next = Session::start(&scratch.root()).unwrap();
+    let offered = || {
+        next.scan(&ScanLimits::default(), &CancellationToken::new())
+            .sessions
+            .pop()
+            .unwrap()
+    };
+    let out = scratch.0.join("recovered");
+    fs::create_dir(&out).unwrap();
+    super::scan::AFTER_RECOVER.set(Some(|dir, source| {
+        let changed = source.with_file_name("replacement");
+        dir.write(&changed, b"new editor version").unwrap();
+        dir.rename(&changed, dir, source.with_file_name("other.txt"))
+            .unwrap();
+    }));
+    let first = offered().recover_into(&out);
+    assert_eq!(fs::read(&other).unwrap(), b"new editor version");
+    assert!(!first.removed && !first.failed.is_empty(), "{first:?}");
+    assert_eq!(fs::read(out.join("other.txt")).unwrap(), b"version shown");
+    let second = offered().recover_into(&out);
+    assert!(second.failed.is_empty() && second.removed, "{second:?}");
+    assert_eq!(second.moved, [out.join("other (recovered).txt")]);
+    assert_eq!(fs::read(&second.moved[0]).unwrap(), b"new editor version");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn reopening_an_unmodified_sibling_during_cleanup_keeps_later_writes() {
+    if crate::BuildVariant::CURRENT.is_sandboxed() {
+        return;
+    }
+    thread_local! {
+        static EDITOR: std::cell::Cell<Option<std::process::Child>> = const { std::cell::Cell::new(None) };
+    }
+    let scratch = Scratch::new();
+    let archive = scratch.0.join("notes.zip");
+    let path = dragged_copy_edited_after_quit(&scratch, &archive);
+    let other = path.with_file_name("other.txt");
+    fs::write(&other, b"version shown").unwrap();
+    let next = Session::start(&scratch.root()).unwrap();
+    let offered = || {
+        next.scan(&ScanLimits::default(), &CancellationToken::new())
+            .sessions
+            .pop()
+            .unwrap()
+    };
+    let out = scratch.0.join("recovered");
+    fs::create_dir(&out).unwrap();
+    super::scan::AFTER_RECOVER.set(Some(|dir, source| {
+        let held = dir
+            .open_with(
+                source.with_file_name("other.txt"),
+                cap_std::fs::OpenOptions::new().append(true),
+            )
+            .unwrap()
+            .into_std();
+        EDITOR.set(Some(
+            std::process::Command::new("/bin/cat")
+                .stdin(std::process::Stdio::piped())
+                .stdout(held)
+                .spawn()
+                .unwrap(),
+        ));
+    }));
+    let first = offered().recover_into(&out);
+    let mut editor = EDITOR.take().unwrap();
+    editor
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b" and a late write")
+        .unwrap();
+    assert!(editor.wait().unwrap().success());
+    assert_eq!(fs::read(&other).unwrap(), b"version shown and a late write");
+    assert!(!first.removed && !first.failed.is_empty(), "{first:?}");
+    assert_eq!(fs::read(out.join("other.txt")).unwrap(), b"version shown");
+    let second = offered().recover_into(&out);
+    assert!(second.failed.is_empty() && second.removed, "{second:?}");
+    assert_eq!(second.moved, [out.join("other (recovered).txt")]);
+    assert_eq!(
+        fs::read(&second.moved[0]).unwrap(),
+        b"version shown and a late write"
     );
 }
 

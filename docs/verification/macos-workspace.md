@@ -343,11 +343,16 @@ the native windows, motion preference and keyboard in both appearances.
   The [recovery tests](../../crates/core/src/archive/temporary/tests.rs)
   also attempt Discard and Recover with a live writer and test a stale
   decision after its last write or a new file from Save As. Direct builds
-  check up to 32 files at a time under one deadline, requesting just process
-  and descriptor numbers. Every descriptor must be accounted for. Hold
-  one of 33 files open in an editor, then close it and recover the full
-  set. Save another file after the first move and require it in the next
-  offer. Recovery may remove only empty payload folders. The
+  check up to 32 files at a time before accepting a group, requesting just
+  process and descriptor numbers. Every descriptor must be accounted for.
+  Hold one of 33 files open, then close it and recover the full set.
+  Recovery verifies each independent copy and checks ownership again
+  before removing each working name, with a separate deadline per file.
+  After the first move, create a sibling, replace an offered one or have
+  another process open it and append later without locking. Require the
+  latest bytes in the next offer and the reviewed bytes in the output.
+  Recovery may remove only empty payload folders. Change a visible output
+  during readback and require both versions to survive. The
   [window tests](../../crates/ui-egui/src/tests/temporary_copies.rs)
   cover N08 with a real decrypted member, a canceled Save panel and
   another chance to decide without showing the private name in an alert.

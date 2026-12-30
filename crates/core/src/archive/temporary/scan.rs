@@ -957,6 +957,72 @@ impl std::fmt::Debug for FoundCopy {
 }
 
 impl FoundCopy {
+    // Saving a group can take long enough for an editor to change or
+    // reopen a pending sibling. Check the entire group after copying,
+    // then check each pair of names before releasing the working file.
+    #[cfg(target_os = "macos")]
+    fn recover_dragged(
+        &self,
+        dir: &Dir,
+        folder: &Path,
+        recovered: &mut Recovered,
+    ) -> io::Result<()> {
+        let source = dir.open_dir_nofollow(&self.directory)?;
+        let destination = Dir::open_ambient_dir(folder, cap_std::ambient_authority())?;
+        let mut placed = Vec::new();
+        let check = (|| {
+            let versions = self
+                .offered
+                .iter()
+                .map(|(p, v)| (p, v))
+                .collect::<std::collections::BTreeMap<_, _>>();
+            for path in std::iter::once(&self.payload).chain(&self.related_payloads) {
+                let expected = *versions
+                    .get(path)
+                    .ok_or_else(|| io::Error::other("missing file version"))?;
+                let receipt = save::Placed::editor_copy(&source, path, expected, &destination)?;
+                placed.push((path, expected, receipt));
+            }
+            if placed
+                .iter()
+                .any(|(_, _, receipt)| !receipt.present(&destination))
+            {
+                return Err(io::Error::other("a recovered file changed during the copy"));
+            }
+            Ok(())
+        })();
+        if let Err(problem) = check {
+            for (_, _, receipt) in placed {
+                if receipt.present(&destination) {
+                    let _ = destination.remove_file(receipt.name);
+                }
+            }
+            return Err(problem);
+        }
+        recovered.moved.extend(
+            placed
+                .iter()
+                .map(|(_, _, receipt)| folder.join(&receipt.name)),
+        );
+        for (path, expected, receipt) in placed {
+            // An editor can open a sibling without locking or changing it.
+            // Each release has its own deadline after the potentially slow
+            // copy. A previous group lookup cannot authorize an unlink.
+            macos::recheck(&source, path, expected, Instant::now())
+                .map_err(|_| io::Error::other("the working file is busy or has changed"))?;
+            if !receipt.present(&destination) {
+                return Err(io::Error::other("a recovered file changed during the copy"));
+            }
+            macos::check_version(&source, path, expected)?;
+            source.remove_file(path)?;
+            #[cfg(test)]
+            if let Some(after) = AFTER_RECOVER.take() {
+                after(&source, path);
+            }
+        }
+        Ok(())
+    }
+
     // Another Save As may arrive during a long recovery. Remove only
     // empty parents of the files we moved, deepest first. Leave copy.json
     // intact if anything remains, so the next scan can offer it.
@@ -1281,14 +1347,21 @@ impl AbandonedSession {
             return recovered;
         };
         let session_path = self.root_path.join(&self.name);
-        #[cfg(target_os = "macos")]
-        let started = Instant::now();
         for copy in &self.copies {
             #[cfg(target_os = "macos")]
-            if let Err(problem) = copy.check_handoff(dir, started) {
+            if let Err(problem) = copy.check_handoff(dir, Instant::now()) {
                 recovered
                     .failed
                     .push(format!("{} could not be moved: {problem}", copy.describe()));
+                continue;
+            }
+            #[cfg(target_os = "macos")]
+            if copy.dragged {
+                if let Err(problem) = copy.recover_dragged(dir, folder, &mut recovered) {
+                    recovered
+                        .failed
+                        .push(format!("{} could not be moved: {problem}", copy.describe()));
+                }
                 continue;
             }
             for payload in std::iter::once(&copy.payload).chain(&copy.related_payloads) {
@@ -1348,8 +1421,11 @@ impl AbandonedSession {
 
 #[cfg(all(test, target_os = "macos"))]
 thread_local! {
-    pub(super) static AFTER_RECOVER: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+    pub(super) static AFTER_RECOVER: std::cell::Cell<Option<AfterMove>> = const { std::cell::Cell::new(None) };
 }
+
+#[cfg(all(test, target_os = "macos"))]
+type AfterMove = fn(&Dir, &Path);
 
 fn recover_one(
     dir: &Dir,
@@ -1367,12 +1443,7 @@ fn recover_one(
         ));
     }
     let source = session_path.join(&copy.directory).join(payload);
-    let target = place_new(&copy_folder, payload, &source, folder, Naming::Recovered)?;
-    #[cfg(all(test, target_os = "macos"))]
-    if let Some(after) = AFTER_RECOVER.take() {
-        after(&source);
-    }
-    Ok(target)
+    place_new(&copy_folder, payload, &source, folder, Naming::Recovered)
 }
 
 const SPOOL_PREFIX: &str = "arcforge-spool-";

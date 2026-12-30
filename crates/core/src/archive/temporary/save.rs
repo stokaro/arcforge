@@ -409,6 +409,8 @@ struct StageRef {
 #[cfg(target_os = "macos")]
 mod offer;
 #[cfg(target_os = "macos")]
+pub(super) use offer::Placed;
+#[cfg(target_os = "macos")]
 use offer::SaveOffer;
 
 /// A stage and the folders around it, open.

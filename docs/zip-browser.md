@@ -518,8 +518,16 @@ command line never names the entry. Store builds skip that process check.
 ArcForge checks again before moving or discarding a copy, including during
 recovery. If a checked file is busy, the check fails, or an editor replaces
 the version you reviewed or saves another file beside it, ArcForge leaves
-the files in place. These checks
-cannot detect an app that has closed the file and plans to save later.
+the affected files in place. These checks cannot detect an app that has
+closed the file and plans to save later.
+
+On Mac, recovering a dragged file makes an independent copy and reads
+it back before removing the working name. Allow space for both copies.
+If an editor reopens a sibling during recovery, an earlier version can
+already be in the destination. Check the next recovery offer for the
+later edits. A file that fails verification can remain in the destination
+because another app might have changed it. Keep the original until the
+new file has been checked.
 
 At startup ArcForge looks for sessions of the same user that ended without cleaning up, within fixed bounds: 64 sessions, 4096 entries per folder, 256 copies per session, 1 GiB hashed and 10 seconds. It never touches a running session (its lock is held), a folder or marker of another user, a name that is not an ArcForge session, or a link or reparse point, and it deletes only through folder handles opened inside the recovery root. Copies that are unchanged and still in their archive are removed without asking. Changed copies, copies whose contents cannot be verified within the recovery bounds, and the only copy of an archive that is gone are offered: **Do you want to recover 2 files from a session that ended unexpectedly?** lists each archive with its ordinary files by name and its decrypted files by count. **Recover…** moves them to a folder you choose without replacing anything there; **Discard** deletes them; **Cancel** asks again at the next start. Private folders other parts of ArcForge keep in a session, such as the spool copies of archives opened inside other archives, the copy of a large ZIP directory and a large TAR index, are only offered for deletion, and so are spool folders that earlier builds left beside the recovery root once they have been unchanged for a day. A session that holds nothing but such private folders, as a killed CLI run leaves, is also removed without asking by the next ArcForge process, CLI or desktop, that stages an extraction in a session folder of its own; a session with any copy that might be worth keeping is left for this offer. A failure to remove something is reported with the folder where it stays.
 

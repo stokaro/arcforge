@@ -101,6 +101,7 @@ impl StageRef {
                 placed.push(place(
                     source,
                     name,
+                    open_regular(source, name)?,
                     expected,
                     output,
                     wanted,
@@ -135,28 +136,57 @@ impl StageRef {
 }
 
 /// Keep receipts, not one open descriptor per part of a large set.
-struct Placed {
-    name: OsString,
+pub(in crate::archive::temporary) struct Placed {
+    pub(in crate::archive::temporary) name: OsString,
     identity: String,
     stamp: InputStamp,
 }
 
 impl Placed {
-    fn present(&self, folder: &Dir) -> bool {
+    /// An editor can still write through a link. Give the user a separate,
+    /// verified file and leave the working name in place until the entire
+    /// group has been checked again.
+    pub(in crate::archive::temporary) fn editor_copy(
+        source: &Dir,
+        path: &Path,
+        version: &super::super::copy::Written,
+        output: &Dir,
+    ) -> io::Result<Self> {
+        let held = super::super::copy::open_regular_at(source, path)?;
+        let mut expected = stamp(&held)?;
+        super::super::copy::macos::check_version(source, path, version)?;
+        let name = path.file_name().ok_or_else(changed)?;
+        place(
+            source,
+            path.as_os_str(),
+            held,
+            &mut expected,
+            output,
+            name,
+            false,
+        )
+    }
+
+    pub(in crate::archive::temporary) fn present(&self, folder: &Dir) -> bool {
         holds(folder, &self.name, &self.identity)
             .is_some_and(|file| checked(&file, self.stamp).is_ok())
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static EDIT_OUTPUT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 fn place(
     source: &Dir,
     name: &OsStr,
+    mut held: File,
     expected: &mut InputStamp,
     output: &Dir,
     wanted: &OsStr,
     allow_link: bool,
 ) -> io::Result<Placed> {
-    let mut held = open_regular(source, name)?;
     checked(&held, *expected)?;
     let id = file_identity(&held)?;
     for attempt in 0..100 {
@@ -191,25 +221,22 @@ fn place(
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             result => result?.into_std(),
         };
-        let copied = crate::archive::provider::copy_download_mark(
+        crate::archive::provider::copy_download_mark(
             &held,
             Path::new(name),
             &file,
             Path::new(&candidate),
-        )
-        .and_then(|_| io::copy(&mut (&mut held).take(length), &mut file))
-        .and_then(|bytes| {
-            crate::durable::sync_all(&file)?;
-            verify_copy(&mut held, *expected, &mut file, bytes)
-        });
-        // FAT can assign its final file number on the first write.
-        // Check the open destination's current identity even on failure.
+        )?;
+        let bytes = io::copy(&mut (&mut held).take(length), &mut file)?;
+        crate::durable::sync_all(&file)?;
+        #[cfg(test)]
+        if EDIT_OUTPUT.take() {
+            output.write(&candidate, b"another app")?;
+        }
+        // Once visible, even the same inode can contain a user's edits.
+        // Without a verified receipt we cannot safely unlink this name.
+        let receipt = verify_copy(&mut held, *expected, &mut file, bytes)?;
         let identity = file_identity(&file)?;
-        let receipt = copied.inspect_err(|_| {
-            if holds(output, &candidate, &identity).is_some() {
-                let _ = output.remove_file(&candidate);
-            }
-        })?;
         return Ok(Placed {
             name: candidate,
             identity,
@@ -253,6 +280,32 @@ fn verify_copy(
     checked(source, expected)?;
     checked(output, receipt)?;
     Ok(receipt)
+}
+
+#[test]
+fn a_visible_file_edited_before_recovery_readback_is_kept() {
+    let root = std::env::temp_dir().join(format!("arcforge-output-check-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let dir = Dir::open_ambient_dir(&root, ambient_authority()).unwrap();
+    let name = OsStr::new("source");
+    dir.write(name, b"archive").unwrap();
+    let held = open_regular(&dir, name).unwrap();
+    let mut expected = stamp(&held).unwrap();
+    EDIT_OUTPUT.set(true);
+    let result = place(
+        &dir,
+        name,
+        held,
+        &mut expected,
+        &dir,
+        OsStr::new("output"),
+        false,
+    );
+    let bytes = dir.read("output");
+    assert_eq!(dir.read(name).unwrap(), b"archive");
+    std::fs::remove_dir_all(root).unwrap();
+    assert!(result.is_err());
+    assert_eq!(bytes.unwrap(), b"another app");
 }
 
 #[test]
