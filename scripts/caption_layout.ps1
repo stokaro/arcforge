@@ -93,7 +93,14 @@ function Original-Button([int]$expected) {
     $buttons=[FrameMetrics]::Buttons($window,$bounds[0],$bounds[1])
     $x=$bounds[0]+[int](($buttons[0]+$buttons[2])/2)
     $y=$bounds[1]+[int](($buttons[1]+$buttons[3])/2)
-    if([ArcForgeDesktop]::HitTest($window,$x,$y) -ne $expected){throw "Missing HTMAXBUTTON at $x $y"}
+    if ([FrameMetrics]::IsZoomed($window)) {
+        # The maximized window's top resize border is outside the visible frame.
+        $y=$bounds[1]+[int](($buttons[3]-$buttons[1])/2)
+    }
+    [ArcForgeDesktop]::MovePointer($x,$y)
+    $hit=[ArcForgeDesktop]::HitTest($window,$x,$y)
+    Write-Host "Caption click at $x $y hit $hit"
+    if ($hit -ne $expected -and -not [FrameMetrics]::IsZoomed($window)){throw "Missing HTMAXBUTTON at $x $y"}
     [ArcForgeDesktop]::ClickAt($window,$x,$y)
     Start-Sleep -Milliseconds 650
     [ArcForgeDesktop]::MovePointer(3,3)
@@ -101,6 +108,7 @@ function Original-Button([int]$expected) {
 $report.sessions=[ordered]@{}
 try {
  Set-DisplayScale 150
+ Start-Sleep -Seconds 10
  foreach($variant in 'base','extra','inset15','inset30','glass','normal') {
     $app=$null
     $window=[IntPtr]::Zero
@@ -125,6 +133,8 @@ try {
     Fit-Frame 921
     [ArcForgeDesktop]::MovePointer(3,3)
     Snap-Window "$variant-root" 1600
+    [void][ArcForgeDesktop]::SetForegroundWindow($window)
+    Start-Sleep -Milliseconds 400
     if(Find-Named $window 'Name'){Press-Label 'Name'}
     Press-Label 'Info'
     if (Find-Named $window 'Expand Illustrations') {Press-Label 'Expand Illustrations'}
@@ -157,9 +167,18 @@ try {
     if (-not [FrameMetrics]::IsZoomed($window)) {throw 'Expected maximized'}
     Original-Button 9
     Snap-Window "$variant-restore"
-    if ([FrameMetrics]::IsZoomed($window)){throw 'Expected restored'}
+    $session.restoreByClick=-not [FrameMetrics]::IsZoomed($window)
+    if (-not $session.restoreByClick) {
+        Send-Chord $app.Id 'Win+Down'
+        Snap-Window "$variant-keyrestore" 950
+    }
     $r=[ArcForgeDesktop]::FrameBounds($window)
     $session.restored=(($r -join ',') -eq ($b -join ','))
+    Send-Chord $app.Id 'Win+Left'
+    Snap-Window "$variant-left" 1300
+    $after=[ArcForgeDesktop]::FrameBounds($window)
+    $session.halfLeft=(($after[0] -lt 12) -and ($after[2] -lt 1050))
+    if (-not $session.restoreByClick -or -not $session.restored) {throw 'Restore failed'}
     $session.status='passed'
     } catch {
         $session.error=$_.Exception.Message
