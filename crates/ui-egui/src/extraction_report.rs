@@ -22,7 +22,7 @@ use super::{
 
 // Opening a Windows TaskDialog immediately takes focus from the live
 // region. A single frame was insufficient for Narrator on Server 2025 x64.
-const REPORT_ANNOUNCEMENT_SECONDS: f64 = 0.25;
+const REPORT_ANNOUNCEMENT_SECONDS: f64 = 0.35;
 
 #[derive(Default)]
 pub(super) enum Presentation {
