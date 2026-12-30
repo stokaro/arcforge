@@ -256,7 +256,7 @@ impl ArchiveWorkspace {
         }
         ui.add_space(14.0);
         if count <= Self::MAX_SELECTION_SUMMARY {
-            let bytes = self.native_archive_selection().and_then(|(_, size)| size);
+            let bytes = self.current_selection_summary().and_then(|(_, size)| size);
             let folder = match parent.as_deref() {
                 None => "Multiple folders".to_owned(),
                 Some("") => "Archive root".to_owned(),

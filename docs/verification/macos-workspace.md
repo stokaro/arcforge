@@ -1541,6 +1541,12 @@ the native windows, motion preference and keyboard in both appearances.
   outside and sample the count, selected pixels and visible row indices
   at least three times over at least two seconds. Compare the
   [two directions](../../screenshots/macos-workspace/README.md#m10-and-m11-on-both-mac-architectures).
+  In a held drag the Inspector and rows draw before the rectangle updates
+  the range for the next frame. The native path bar updates after layout.
+  Keep the count and size of the drawn selection for that update. After
+  mouse-up the committed range is authoritative. The
+  [marquee test](../../crates/ui-egui/src/tests.rs) checks the count over
+  70 frames in each direction and immediately after release.
   The keyboard trace samples the native path control
   and selection label during a reversal. Read the moving origin first
   and reverse as soon as it travels two points. Reaching the endpoint

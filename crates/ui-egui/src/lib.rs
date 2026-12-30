@@ -12131,6 +12131,14 @@ impl ArchiveWorkspace {
     /// recorded size still get their exact count.
     #[cfg(target_os = "macos")]
     pub fn native_archive_selection(&self) -> Option<(usize, Option<String>)> {
+        if let Some(drag) = &self.marquee {
+            return drag.painted_selection.clone();
+        }
+        self.current_selection_summary()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn current_selection_summary(&self) -> Option<(usize, Option<String>)> {
         let document = self.document.as_ref()?;
         let count = self.selection_count();
         if count == 0 {

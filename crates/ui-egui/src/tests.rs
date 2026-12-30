@@ -16136,7 +16136,17 @@ fn archive_marquee_scrolls_in_both_directions_and_survives_pointer_exit() {
             "whitespace in a row starts selection"
         );
         for _ in 0..70 {
+            // The Inspector and file rows are drawn before the held
+            // rectangle computes the next selection for the following frame.
+            #[cfg(target_os = "macos")]
+            let painted = workspace.selection_count();
             render(&mut workspace, vec![]);
+            #[cfg(target_os = "macos")]
+            assert_eq!(
+                workspace.native_archive_selection().map(|(count, _)| count),
+                (painted != 0).then_some(painted),
+                "the path bar must describe the rows in this frame"
+            );
         }
         let after = workspace.visible_rows.start;
         assert!(
@@ -16160,6 +16170,12 @@ fn archive_marquee_scrolls_in_both_directions_and_survives_pointer_exit() {
         assert!(workspace.selection_count() >= selected);
         render(&mut workspace, vec![press(end, false)]);
         assert!(workspace.marquee.is_none());
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            workspace.native_archive_selection().unwrap().0,
+            workspace.selection_count(),
+            "release must publish the committed selection"
+        );
         assert!(
             workspace.selection_count() >= selected,
             "release outside keeps the marks"

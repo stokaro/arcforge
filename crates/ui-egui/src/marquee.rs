@@ -14,6 +14,8 @@ pub(super) struct Marquee {
     request: u64,
     selection: Vec<RowKey>,
     extend: bool,
+    #[cfg(target_os = "macos")]
+    pub(super) painted_selection: Option<(usize, Option<String>)>,
 }
 
 /// The geometry of every item in one scroll area, including unpainted rows.
@@ -129,6 +131,8 @@ impl ArchiveWorkspace {
             request: self.request,
             selection: self.selected_keys(),
             extend: modifiers.shift || modifiers.command || modifiers.ctrl,
+            #[cfg(target_os = "macos")]
+            painted_selection: None,
         });
         true
     }
@@ -217,6 +221,13 @@ impl ArchiveWorkspace {
             drag.pointer = position;
         }
         let complete = released || !down;
+        // The Inspector and rows have already drawn this frame. AppKit
+        // updates the path bar after layout, when the next frame's range
+        // can already be larger. Keep the two captions on the same range.
+        #[cfg(target_os = "macos")]
+        if !complete {
+            drag.painted_selection = self.current_selection_summary();
+        }
         let Some((lane, viewport)) = self.marquee_lanes.iter().find_map(|lane| {
             let bounds = lane.viewport.intersect(ui.clip_rect());
             (bounds.is_positive()
