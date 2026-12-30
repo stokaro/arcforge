@@ -1,0 +1,218 @@
+{
+  "target": "aarch64-apple-darwin",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "aarch64-apple-darwin",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "625dca706222803ad3ad8040ce096d3f8ddb13858dfd0309a7eec5ff51e1ef57",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "source_commit": "4ebc9adb9135f0693552be96a825c6438cc35be6",
+  "source_dirty": false,
+  "binary_sha256": "504f330923af530e039d130f0d3c45aed44f7612624cbce775a85b6e5df045ec",
+  "nested_save_back": {
+    "child": "Field Notes edited.zip",
+    "child_sha256": "cf1ea1d12f01b190accda0aebfc9026a76ee5de4b6298e4aea51e0b0af7a3408",
+    "parent": "Project files edited.zip",
+    "parent_sha256": "352c4666f1d8c53c79a9a6febb39db6565629b1e5c3c5f8e7a9900b1bb981060"
+  },
+  "scenes": [
+    {
+      "name": "159-filtered-workspace",
+      "file": "159-filtered-workspace-native-window.png",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "api": "/usr/sbin/screencapture -x -o -l",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": true
+    },
+    {
+      "name": "02-image-preview",
+      "file": "02-image-preview-native-window.png",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "api": "/usr/sbin/screencapture -x -o -l",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": true
+    },
+    {
+      "name": "05-staged-delete",
+      "file": "05-staged-delete-native-window.png",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "api": "/usr/sbin/screencapture -x -o -l",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": true
+    },
+    {
+      "name": "36-extract-conflicts",
+      "file": "36-extract-conflicts-native-window.png",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "api": "/usr/sbin/screencapture -x -o -l",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": true
+    },
+    {
+      "name": "130-nested-child-staged",
+      "file": "130-nested-child-staged-native-window.png",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "api": "/usr/sbin/screencapture -x -o -l",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": true
+    },
+    {
+      "name": "131-nested-parent-saved",
+      "file": "131-nested-parent-saved-native-window.png",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "api": "/usr/sbin/screencapture -x -o -l",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": true
+    }
+  ],
+  "manifest_sha256": "f38503257189be89ac46147523fa0c26c9e401654e574f5a1691fe4ab584662c",
+  "validated_manifest_entries": 170,
+  "archive-pointer/replay.json": {
+    "status": "passed",
+    "completed": 0,
+    "sha256": "f0168a5cc3b0a2de6d769d0ebb278318f0439e81f6dc236b6b462ea45a8f9118"
+  },
+  "nested_comparison": {
+    "input_sha256": "bcd3e5ee6f307867a639b6fbed981229d1dc2be7bbf024d1f457547b4cd6d045",
+    "original_parent_fields": {
+      "README.txt": "5cddea7ce8151c09fc0c92cbbb7fa63b04c816920aa21f04185a0b7805060ab5",
+      "Documents/Plan.txt": "24a9657b0dcbf6500f3a65e745934e639997bef79c5190557b6a0c52b8e026e1",
+      "Releases/Field Notes 1.0.zip": "7fbd9dd01b703ca981eec2ecf08dfafc0492b7ea16ea080d9a699f00dacc95dd",
+      "Releases/Field Notes 1.1.zip": "7baf5eca35d8247b7e5fce6615ec1946f55d2738a465f3504aa71a903f2f336d"
+    },
+    "written_parent_fields": {
+      "README.txt": "5cddea7ce8151c09fc0c92cbbb7fa63b04c816920aa21f04185a0b7805060ab5",
+      "Documents/Plan.txt": "24a9657b0dcbf6500f3a65e745934e639997bef79c5190557b6a0c52b8e026e1",
+      "Releases/Field Notes 1.0.zip": "cf1ea1d12f01b190accda0aebfc9026a76ee5de4b6298e4aea51e0b0af7a3408",
+      "Releases/Field Notes 1.1.zip": "7baf5eca35d8247b7e5fce6615ec1946f55d2738a465f3504aa71a903f2f336d"
+    },
+    "modified_member": "Releases/Field Notes 1.0.zip",
+    "member_timestamp": [
+      2026,
+      12,
+      30,
+      5,
+      29,
+      10
+    ],
+    "timestamp_offsets": [
+      191,
+      192,
+      193,
+      194,
+      244,
+      245,
+      246,
+      247,
+      6292828,
+      6292829,
+      6292830,
+      6292831,
+      6292895,
+      6292896,
+      6292897,
+      6292898
+    ],
+    "differing_offsets_vs_macOS": []
+  },
+  "full_zip_comparison": {
+    "input": {
+      "sha256": "bcd3e5ee6f307867a639b6fbed981229d1dc2be7bbf024d1f457547b4cd6d045",
+      "decoded": {
+        "README.txt": "5cddea7ce8151c09fc0c92cbbb7fa63b04c816920aa21f04185a0b7805060ab5",
+        "Documents/Plan.txt": "24a9657b0dcbf6500f3a65e745934e639997bef79c5190557b6a0c52b8e026e1",
+        "Releases/Field Notes 1.0.zip": {
+          "About.txt": "9411039d7abbf4b61a161ab71570dacc99fbd38e4bd4100031f41584476141c2",
+          "Notes/Readings.csv": "1629b9c94b5c4693998e4001d1c548d91f8312318884df42ec306f29411bd134",
+          "Notes/Station log.txt": "7d1f1f893243fc3d5007d13061a5a719569c2279d39296013407757490f63502",
+          "Data/samples.bin": "95c7a00c4d574e7c8995fd744de6668fc22eb03add7055014707c97be3573567"
+        },
+        "Releases/Field Notes 1.1.zip": {
+          "About.txt": "fb681e1aa58ebd4476b7a6b9fdff42542151fc7dd983413fe555ef218a287e6c",
+          "Notes/Readings.csv": "981e81df217f83d2590f7b2060f6389be638df1d5709680b942cf09bbdc984b9"
+        }
+      },
+      "byte_differences_from_macOS": {
+        "creator": [],
+        "modified_time": [],
+        "nested_CRC32": []
+      }
+    },
+    "saved_child": {
+      "sha256": "cf1ea1d12f01b190accda0aebfc9026a76ee5de4b6298e4aea51e0b0af7a3408",
+      "decoded": {
+        "About.txt": "9411039d7abbf4b61a161ab71570dacc99fbd38e4bd4100031f41584476141c2",
+        "Notes/Readings.csv": "1629b9c94b5c4693998e4001d1c548d91f8312318884df42ec306f29411bd134",
+        "Notes/Survey log.txt": "7d1f1f893243fc3d5007d13061a5a719569c2279d39296013407757490f63502",
+        "Data/samples.bin": "95c7a00c4d574e7c8995fd744de6668fc22eb03add7055014707c97be3573567"
+      },
+      "byte_differences_from_macOS": {
+        "creator": []
+      }
+    },
+    "saved_parent": {
+      "sha256": "352c4666f1d8c53c79a9a6febb39db6565629b1e5c3c5f8e7a9900b1bb981060",
+      "decoded": {
+        "README.txt": "5cddea7ce8151c09fc0c92cbbb7fa63b04c816920aa21f04185a0b7805060ab5",
+        "Documents/Plan.txt": "24a9657b0dcbf6500f3a65e745934e639997bef79c5190557b6a0c52b8e026e1",
+        "Releases/Field Notes 1.0.zip": {
+          "About.txt": "9411039d7abbf4b61a161ab71570dacc99fbd38e4bd4100031f41584476141c2",
+          "Notes/Readings.csv": "1629b9c94b5c4693998e4001d1c548d91f8312318884df42ec306f29411bd134",
+          "Notes/Survey log.txt": "7d1f1f893243fc3d5007d13061a5a719569c2279d39296013407757490f63502",
+          "Data/samples.bin": "95c7a00c4d574e7c8995fd744de6668fc22eb03add7055014707c97be3573567"
+        },
+        "Releases/Field Notes 1.1.zip": {
+          "About.txt": "fb681e1aa58ebd4476b7a6b9fdff42542151fc7dd983413fe555ef218a287e6c",
+          "Notes/Readings.csv": "981e81df217f83d2590f7b2060f6389be638df1d5709680b942cf09bbdc984b9"
+        }
+      },
+      "byte_differences_from_macOS": {
+        "creator": [],
+        "modified_time": [],
+        "nested_CRC32": []
+      }
+    }
+  }
+}
