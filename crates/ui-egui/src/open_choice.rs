@@ -208,6 +208,8 @@ pub(super) struct OpenChoice {
     /// The document the file is in.
     generation: u64,
     document: u64,
+    #[cfg(target_os = "macos")]
+    protected: bool,
     alert: Option<(NativeAlertFuture, Waker)>,
 }
 
@@ -318,16 +320,24 @@ impl ArchiveWorkspace {
         else {
             return;
         };
-        self.status = format!("Choose how to open “{}”.", entry_name(&entry));
-        self.error = None;
-        self.open_choice = Some(OpenChoice {
+        #[cfg(target_os = "macos")]
+        let protected = self
+            .document
+            .as_ref()
+            .is_some_and(|doc| super::macos_external_copy::protected(doc, entry.entry_id));
+        let choice = OpenChoice {
             entry,
             copy,
             found,
+            #[cfg(target_os = "macos")]
+            protected,
             generation: self.generation,
             document: self.document_token,
             alert: None,
-        });
+        };
+        self.status = format!("Choose how to open “{}”.", choice.display_name());
+        self.error = None;
+        self.open_choice = Some(choice);
     }
 
     /// Open the file as an archive in this window: from the copy that was
@@ -397,18 +407,14 @@ impl ArchiveWorkspace {
         let Some(choice) = &mut self.open_choice else {
             return;
         };
-        let name = entry_name(&choice.entry);
-        let Found::Choice(program) = &choice.found else {
-            if let Some(choice) = self.open_choice.take().filter(|it| self.shows(it)) {
-                self.open_choice_here(choice, context);
-            }
-            return;
-        };
+        let name = choice.display_name();
         if choice.alert.is_none() {
-            let program = program
-                .as_ref()
-                .map(|(application, _)| application.name.as_str());
-            let alert = choice_alert(&name, program, self.appearance);
+            let Some(alert) = choice.question(self.appearance) else {
+                if let Some(choice) = self.open_choice.take().filter(|it| self.shows(it)) {
+                    self.open_choice_here(choice, context);
+                }
+                return;
+            };
             let Some(future) = present_alert(&mut self.native_alerts, alert, parent) else {
                 self.open_choice = None;
                 self.status = format!("“{name}” was not opened.");
@@ -439,7 +445,14 @@ impl ArchiveWorkspace {
             NativeAlertAnswer::Action(0) => self.open_choice_here(choice, context),
             NativeAlertAnswer::Action(1) => {
                 if let Found::Choice(program) = choice.found {
-                    self.open_choice_in(&choice.entry, choice.copy, program, context);
+                    let copy = choice.copy;
+                    // The file on disk might have changed while the question
+                    // was open, even before a change notification arrives.
+                    // Read a protected member through the original snapshot
+                    // again and apply its download mark to the new copy.
+                    #[cfg(target_os = "macos")]
+                    let copy = copy.filter(|_| !choice.protected);
+                    self.open_choice_in(&choice.entry, copy, program, context);
                 }
             }
             NativeAlertAnswer::Unavailable(reason) => {
@@ -458,22 +471,49 @@ impl ArchiveWorkspace {
             .open_choice
             .as_ref()
             .filter(|choice| choice.alert.is_some())?;
-        let Found::Choice(program) = &choice.found else {
+        choice.question(self.appearance)
+    }
+
+    /// Whether the window still shows the archive that the file is in.
+    fn shows(&self, choice: &OpenChoice) -> bool {
+        #[cfg(target_os = "macos")]
+        if choice.protected && self.source_changed {
+            return false;
+        }
+        choice.generation == self.generation && choice.document == self.document_token
+    }
+}
+
+impl OpenChoice {
+    fn display_name(&self) -> String {
+        #[cfg(target_os = "macos")]
+        if self.protected {
+            return "a decrypted file".into();
+        }
+        entry_name(&self.entry)
+    }
+
+    fn question(&self, appearance: Appearance) -> Option<NativeAlert> {
+        let Found::Choice(program) = &self.found else {
             return None;
         };
         let program = program
             .as_ref()
             .map(|(application, _)| application.name.as_str());
-        Some(choice_alert(
-            &entry_name(&choice.entry),
-            program,
-            self.appearance,
-        ))
-    }
-
-    /// Whether the window still shows the archive that the file is in.
-    fn shows(&self, choice: &OpenChoice) -> bool {
-        choice.generation == self.generation && choice.document == self.document_token
+        let alert = choice_alert(&self.display_name(), program, appearance);
+        #[cfg(target_os = "macos")]
+        if self.protected {
+            return Some(NativeAlert {
+                question: "How do you want to open this protected archive?".into(),
+                detail: format!(
+                    "Open as Archive keeps it inside ArcForge. {}",
+                    super::macos_external_copy::DISCLOSURE
+                ),
+                loses_data: true,
+                ..alert
+            });
+        }
+        Some(alert)
     }
 }
 

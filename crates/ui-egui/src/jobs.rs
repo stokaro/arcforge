@@ -3443,7 +3443,7 @@ pub(super) fn execute(
         }
         Task::HandOver { copy, handoff } => {
             let mut copy = copy.take().ok_or(ArchiveError::Cancelled)?;
-            let application = handoff.run(copy.path(), &request.cancel)?;
+            let application = handoff.open_copy(&copy, &request.cancel)?;
             copy.mark_handed_off();
             return Ok(Completed::OpenedFile(copy, application));
         }

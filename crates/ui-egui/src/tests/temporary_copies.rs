@@ -25,7 +25,11 @@ impl Applications for Opener {
         Ok(Vec::new())
     }
 
-    fn open(&self, path: &Path, _: &str, _: &Application) -> Result<(), String> {
+    fn open(&self, path: &Path, _: &str, _app: &Application) -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        if _app.id == "reject-test-copy" {
+            return Err(format!("Could not open {}", path.display()));
+        }
         self.0.lock().unwrap().push(path.to_path_buf());
         Ok(())
     }
@@ -769,6 +773,110 @@ fn a_new_editor_save_during_confirmation_gets_its_own_update_offer() {
         fs::read(&files.replaced[&0].source).unwrap(),
         b"newer version"
     );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_mac_asks_before_an_external_app_receives_a_decrypted_copy() {
+    for answer in [
+        NativeAlertAnswer::Cancel,
+        NativeAlertAnswer::Unavailable("No window".into()),
+        NativeAlertAnswer::Action(0),
+    ] {
+        let fixture = encrypted_fixture();
+        const MARK: &str = "0081;00000000;ArcForge test;";
+        assert!(download_mark::set(&fixture.path, MARK));
+        let original = fs::read(&fixture.path).unwrap();
+        let context = egui::Context::default();
+        let mut workspace = workspace_for(&fixture, &context);
+        let name = first_name(&workspace);
+        let opener = Arc::new(Opener::default());
+        workspace.set_applications(opener.clone());
+        let approved = matches!(answer, NativeAlertAnswer::Action(0));
+        let asked = script_alerts(&mut workspace, &[answer]);
+        workspace.open_file_in(0, open_file::OpenTarget::Application(editor()), &context);
+        assert!(workspace.native_alert_pending());
+        assert!(workspace.current.is_none());
+        assert!(workspace.temporary.copies().is_empty());
+        assert!(opener.0.lock().unwrap().is_empty());
+        settle(&mut workspace, &context);
+        let alerts = asked.lock().unwrap();
+        assert_eq!(alerts.len(), 1);
+        let prompt = &alerts[0];
+        assert!(prompt.question.contains("Decrypted Copy") && prompt.question.contains("Zed"));
+        assert!(prompt.detail.contains("unencrypted") && prompt.detail.contains("recent"));
+        assert!(!prompt.question.contains(&name) && !prompt.detail.contains(&name));
+        assert!(prompt.loses_data);
+        assert_eq!(action_labels(prompt), ["Open Copy"]);
+        assert_eq!(opener.0.lock().unwrap().len(), usize::from(approved));
+        assert_eq!(workspace.temporary.copies().len(), usize::from(approved));
+        assert!(!workspace.status.contains(&name), "{}", workspace.status);
+        if approved {
+            let copy = &workspace.temporary.copies()[0];
+            assert_eq!(copy.sensitivity(), Sensitivity::Sensitive);
+            assert_eq!(download_mark::get(copy.path()).as_deref(), Some(MARK));
+            assert_eq!(opener.0.lock().unwrap()[0], copy.path());
+            assert!(copy.path().starts_with(fixture.directory.join("sessions")));
+        } else {
+            assert!(workspace.password_prompt.is_none());
+            assert!(!fixture.directory.join("sessions").exists());
+        }
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_mac_editor_error_does_not_disclose_a_protected_copy_path() {
+    let fixture = encrypted_fixture();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let name = first_name(&workspace);
+    workspace.set_applications(Arc::new(Opener::default()));
+    let _asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(0)]);
+    let app = Application {
+        id: "reject-test-copy".into(),
+        ..editor()
+    };
+    workspace.open_file_in(0, open_file::OpenTarget::Application(app), &context);
+    settle(&mut workspace, &context);
+    let error = workspace
+        .error
+        .as_deref()
+        .expect("the editor refused the copy");
+    assert!(!error.contains(&name) && !error.contains("sessions"));
+    assert!(!workspace.status.contains(&name));
+    assert!(workspace.temporary.copies().is_empty());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_mac_copy_confirmation_cannot_follow_the_same_entry_id_into_a_new_generation() {
+    let fixture = encrypted_fixture();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let opener = Arc::new(Opener::default());
+    workspace.set_applications(opener.clone());
+    workspace.set_native_alerts(Box::new(|_, _| {
+        let mut shown = false;
+        Box::pin(std::future::poll_fn(move |cx| {
+            if shown {
+                return std::task::Poll::Ready(NativeAlertAnswer::Action(0));
+            }
+            shown = true;
+            cx.waker().wake_by_ref();
+            std::task::Poll::Pending
+        }))
+    }));
+    workspace.open_file_in(0, open_file::OpenTarget::Application(editor()), &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(workspace.native_alert_pending());
+    workspace.generation += 1;
+    settle(&mut workspace, &context);
+    assert!(!workspace.native_alert_pending());
+    assert!(workspace.password_prompt.is_none());
+    assert!(workspace.temporary.copies().is_empty());
+    assert!(opener.0.lock().unwrap().is_empty());
 }
 
 #[test]

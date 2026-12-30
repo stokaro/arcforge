@@ -527,7 +527,16 @@ fn an_encrypted_file_asks_for_the_password_once() {
         ArchivePassword, CreateOptions, InputLimits, NewArchiveEncryption, StreamLimits,
         create_archive_encrypted, plan_new_archive_inputs,
     };
-    for answer in [ARCHIVE, PROGRAM] {
+    #[cfg(target_os = "macos")]
+    let decisions = [
+        (ARCHIVE, false, false),
+        (PROGRAM, false, false),
+        (PROGRAM, true, false),
+        (PROGRAM, false, true),
+    ];
+    #[cfg(not(target_os = "macos"))]
+    let decisions = [(ARCHIVE, false, false), (PROGRAM, false, false)];
+    for (answer, changed, replaced) in decisions {
         let fixture = Fixture::new(b"unused.txt");
         let input = fixture.directory.join("secret.xapk");
         fs::write(&input, inner()).unwrap();
@@ -565,7 +574,34 @@ fn an_encrypted_file_asks_for_the_password_once() {
                     remember: false,
                 }))
             }));
-        desk.double_click("secret.xapk");
+        let entry = desk.entry("secret.xapk");
+        desk.workspace.open_file(entry, &desk.context);
+        desk.settle_with(|desk| {
+            if desk.workspace.open_choice.is_some() {
+                if changed {
+                    desk.workspace.source_changed = true;
+                }
+                if replaced {
+                    fs::write(
+                        &desk._fixture.path,
+                        stored_zip(b"other.txt", b"replacement"),
+                    )
+                    .unwrap();
+                }
+            }
+        });
+        #[cfg(target_os = "macos")]
+        {
+            let alerts = desk.alerts.lock().unwrap();
+            let [alert] = alerts.as_slice() else {
+                panic!("expected a single decision")
+            };
+            assert!(
+                !alert.question.contains("secret.xapk") && !alert.detail.contains("secret.xapk")
+            );
+            assert!(alert.detail.contains("unencrypted"));
+            assert_eq!(alert.default_action(), None);
+        }
         assert_eq!(
             *passwords.lock().unwrap(),
             1,
@@ -574,6 +610,13 @@ fn an_encrypted_file_asks_for_the_password_once() {
             desk.workspace.error
         );
         assert_eq!(desk.asked(), 1);
+        if changed || replaced {
+            assert!(desk.workspace.source_changed);
+            assert!(desk.opened().is_empty());
+            assert!(desk.workspace.temporary.copies().is_empty());
+            assert!(desk.copies("secret.xapk").is_empty());
+            continue;
+        }
         assert_eq!(
             (desk.depth(), desk.opened().len()),
             if program_chosen { (0, 1) } else { (1, 0) },

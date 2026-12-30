@@ -281,7 +281,7 @@ another entry stops the decoder. Other formats can only be decoded whole;
 above the limit the preview names the picture's size, the memory it needs
 and the limit, and the Hex tab keeps the bytes.
 
-A single click selects a row and loads the built-in preview. Double-click a file in the archive to open it in the app associated with its file type. A plain archive, such as a `.zip` or `.7z` file, opens in the same window instead, and ArcForge asks about a file of another app that is an archive as well (see [Archives inside the archive](#archives-inside-the-archive)), unless a preferred editor is chosen for its extension. An encrypted file asks for the archive's password first. Choose **Preferred Editor** in a file's row menu to use a listed app for that filename extension in ArcForge. **System Default** clears the choice. **Open in Default App** can still open a file once with the system association. Double-click an Outline folder to enter it.
+A single click selects a row and loads the built-in preview. Double-click a file in the archive to open it in the app associated with its file type. A plain archive, such as a `.zip` or `.7z` file, opens in the same window instead, and ArcForge asks about a file of another app that is an archive as well (see [Archives inside the archive](#archives-inside-the-archive)), unless a preferred editor is chosen for its extension. An encrypted file needs the archive's password. On macOS an explicit external open asks for approval before requesting that password. Choose **Preferred Editor** in a file's row menu to use a listed app for that filename extension in ArcForge. **System Default** clears the choice. **Open in Default App** can still open a file once with the system association. Double-click an Outline folder to enter it.
 
 ### Archives inside the archive
 
@@ -302,14 +302,17 @@ disk image belongs to another app, and its contents are an archive that
 ArcForge reads. A double-click on such a file asks "How do you want to open
 “game.xapk”?" in the system's alert:
 
-- **Open as Archive** shows its files in this window. Return chooses it.
+- **Open as Archive** shows its files in this window. Return chooses it
+  except for protected files on macOS, where Return cancels.
 - **Open in** the app, by its name, gives that app a temporary copy. When
   the system does not tell the name, the button is **Open in Default App**.
 - **Cancel**, or Escape, opens nothing and leaves no copy.
 
 ArcForge asks each time and remembers nothing. No app starts before the
-answer. The contents decide, not the name, and a file that is no archive
-opens in its app without a question.
+answer. The contents determine whether the file is an archive. On macOS
+the question omits a protected name and explains how the app could keep
+the decrypted data. A protected file that opens only in its app still
+requires permission to send that app a decrypted copy.
 
 ArcForge looks at the contents where they are when the archive has the file
 in one piece: a file without compression in a ZIP or a plain TAR, and most
@@ -321,7 +324,7 @@ on. When the temporary folder cannot keep the
 [download mark](#downloaded-from-the-internet-mark) of a downloaded archive,
 no app gets the file; an archive in it still opens in the window.
 
-There is no question for
+The choice between opening as an archive and using another app is skipped for
 
 - plain archives: ZIP, 7z, RAR, TAR and its compressed forms, single
   compressed files such as `.gz` and `.xz`, LHA, ARJ, ARC, ACE, StuffIt,
@@ -833,6 +836,14 @@ reads a password only when a command asks for one, as described below. It
 reads the store in one case, the [preset](presets.md#passwords) of a `create`
 or `extract` that names a password kept there. **Forget All Remembered
 Passwords** deletes those too.
+
+On macOS, opening a protected file in another app requires approval each
+time. **Cancel** is the default. **Open Copy** lets the app read an
+unencrypted working copy. That app can keep its own copy or remember the
+file in its recent items. For a file that can also open as an archive,
+the same question offers **Open as Archive** to stay inside ArcForge.
+Changing the source or replacing the document invalidates a pending
+decision. Canceling starts no editor watch.
 
 Open in Default App and Open With hand another app a decrypted copy. That
 copy is removed when the document closes, when another archive opens in the

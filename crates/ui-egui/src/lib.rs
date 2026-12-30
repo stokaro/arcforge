@@ -82,6 +82,8 @@ pub use moving::outbound::{
     DropOutcome, WindowsArchiveDragRequest, WindowsArchiveDrop, WindowsVirtualFile,
 };
 #[cfg(target_os = "macos")]
+mod macos_external_copy;
+#[cfg(target_os = "macos")]
 mod macos_hex;
 #[cfg(target_os = "macos")]
 mod macos_name_evidence;
@@ -1267,6 +1269,8 @@ pub struct ArchiveWorkspace {
     /// How to open a file that is an archive of another program (#1057).
     open_choice: Option<open_choice::OpenChoice>,
     #[cfg(target_os = "macos")]
+    external_copy: Option<macos_external_copy::Review>,
+    #[cfg(target_os = "macos")]
     missing_recent: Option<missing_recent::MissingRecent>,
     #[cfg(target_os = "macos")]
     recent_route: Option<u64>,
@@ -1851,6 +1855,8 @@ impl ArchiveWorkspace {
             native_alerts: None,
             drop_choice: None,
             open_choice: None,
+            #[cfg(target_os = "macos")]
+            external_copy: None,
             #[cfg(target_os = "macos")]
             missing_recent: None,
             #[cfg(target_os = "macos")]
@@ -3768,6 +3774,8 @@ impl ArchiveWorkspace {
         self.service_drop_choice(parent, context);
         self.service_open_choice(parent, context);
         #[cfg(target_os = "macos")]
+        self.service_external_copy(parent, context);
+        #[cfg(target_os = "macos")]
         self.service_missing_recent(parent, context);
         self.service_drop_test_report(parent, context);
         #[cfg(target_os = "macos")]
@@ -5475,11 +5483,27 @@ impl ArchiveWorkspace {
                 self.status = "File open canceled.".into();
                 self.error = None;
             }
+            #[cfg(target_os = "macos")]
+            Ok(Completed::LookedAt {
+                entry,
+                found: open_choice::Found::Program,
+                ..
+            }) => {
+                self.ask_external_copy(entry, open_file::Handoff::DefaultApp);
+            }
             Ok(Completed::LookedAt { entry, copy, found }) => {
                 self.file_looked_at(entry, copy, found);
             }
             Ok(Completed::OpenedFile(copy, application)) => {
                 let label = archive_label(copy.path());
+                #[cfg(target_os = "macos")]
+                let label = if copy.sensitivity()
+                    == arcforge_core::archive::temporary::Sensitivity::Sensitive
+                {
+                    "a decrypted copy".into()
+                } else {
+                    label
+                };
                 self.error = None;
                 self.status = match application {
                     open_file::OpenedIn::Named(name) => {
@@ -7900,6 +7924,24 @@ impl ArchiveWorkspace {
                 return;
             }
         };
+        #[cfg(target_os = "macos")]
+        if macos_external_copy::protected(&document, entry) {
+            if matches!(handoff, open_file::Handoff::Look(_)) {
+                // First decide whether this opens inside ArcForge. The worker
+                // returns here for consent before a default application runs.
+                self.submit_open_file(
+                    document,
+                    entry,
+                    Arc::new(handoff),
+                    "Inspecting the protected file…",
+                    context,
+                );
+            } else {
+                self.ask_external_copy(entry, handoff);
+                context.request_repaint();
+            }
+            return;
+        }
         self.submit_open_file(document, entry, Arc::new(handoff), &status, context);
     }
 
@@ -8028,7 +8070,10 @@ impl ArchiveWorkspace {
             return true;
         }
         #[cfg(target_os = "macos")]
-        if self.finder_drop_alert_open() || self.missing_recent.is_some() {
+        if self.finder_drop_alert_open()
+            || self.missing_recent.is_some()
+            || self.external_copy.is_some()
+        {
             return true;
         }
         #[cfg(feature = "native-capture")]
