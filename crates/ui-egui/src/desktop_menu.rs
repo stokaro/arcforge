@@ -795,7 +795,7 @@ impl ArchiveWorkspace {
                             self.archive_search_field(
                                 ui,
                                 self.workspace_idle(),
-                                (width - 12.0 - if clear { 32.0 } else { 0.0 }).max(20.0),
+                                (width - if clear { 34.0 } else { 0.0 }).max(20.0),
                             );
                             if !clear {
                                 let icon = egui::Rect::from_center_size(

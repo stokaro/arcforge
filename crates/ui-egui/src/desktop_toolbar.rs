@@ -214,6 +214,13 @@ impl ArchiveWorkspace {
             } else {
                 self.show_toolbar_item(ui, state, item, mode);
             }
+            if layout == DesktopToolbar::default()
+                && matches!(item, Item::Files | Item::Test)
+                && space >= 8.0 + gap
+            {
+                command_divider(ui);
+                space -= 8.0 + gap;
+            }
         }
         ui.add_space(space);
         let button = more.show(ui, Labels::Icons);
@@ -721,7 +728,7 @@ fn button_height(ui: &Ui, minimum: f32) -> f32 {
 }
 
 fn split_width(ui: &Ui, label: &str) -> f32 {
-    let font = egui::TextStyle::Button.resolve(ui.style());
+    let font = super::typography::semibold(super::METRICS.body);
     let width = ui
         .painter()
         .layout_no_wrap(label.into(), font, Color32::PLACEHOLDER)
@@ -798,7 +805,7 @@ fn split_extract(
                 pos2(rect.left() + 31.0, center.y),
                 egui::Align2::LEFT_CENTER,
                 name,
-                egui::TextStyle::Button.resolve(ui.style()),
+                super::typography::semibold(super::METRICS.body),
                 fg,
             );
         } else {

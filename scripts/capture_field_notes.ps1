@@ -508,7 +508,8 @@ print(json.dumps(expected, ensure_ascii=True))
             $manifest.saved_sha256 = $savedHash
         }
     }
-    foreach ($theme in @('dark', 'light')) {
+    $cases = if ($ObserveSpeech -or $hiddenSelection) { @('dark', 'light') } else { @('sample', 'dark', 'light') }
+    foreach ($theme in $cases) {
         # The dark run writes real files. Give each run its own empty parent.
         $scene = (New-Item -ItemType Directory -Path (Join-Path $fixture "$theme-input")).FullName
         $archive = Join-Path $scene 'Field notes.zip'
@@ -528,6 +529,21 @@ print(json.dumps(expected, ensure_ascii=True))
                 value = [Convert]::ToHexString([Text.Encoding]::Unicode.GetBytes($projects)).ToLowerInvariant()
             } })
         }
+        $name = 'Field notes.zip'
+        $firstRow = 'Illustrations'
+        if ($theme -eq 'sample') {
+            # Mirror the file name and the exact 31 text bytes in the installer fixture.
+            $name = '-Second open café.zip'
+            $firstRow = 'Заметки notes.txt'
+            $archive = Join-Path $scene $name
+            $sample = Join-Path $scene $firstRow
+            Set-Content -LiteralPath $sample -Value 'Kept by every installer step.' -Encoding utf8
+            python -c "import zipfile,sys,pathlib; p=pathlib.Path(sys.argv[2]); assert p.stat().st_size==31; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED); z.write(p,p.name); z.close()" $archive $sample
+            if ($LASTEXITCODE) { throw 'Could not create the one-member archive.' }
+            $settings.appearance = 'light'
+            $settings.window.width = [Math]::Min(1024, $screen[0])
+            $settings.window.height = [Math]::Min(720, $screen[1]-48)
+        }
         $settings | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $portable 'settings.json')
         $start = [Diagnostics.ProcessStartInfo]::new($Application)
         $start.UseShellExecute = $false
@@ -546,13 +562,13 @@ print(json.dumps(expected, ensure_ascii=True))
         $launch = [Diagnostics.Stopwatch]::StartNew()
         $window = [IntPtr]::Zero
         try {
-            $window = Wait-For 'Field notes.zip in the foreground' {
+            $window = Wait-For "$name in the foreground" {
                 if ($process.HasExited) { throw "ArcForge exited on launch with code $($process.ExitCode)." }
-                $w = [ArcForgeDesktop]::Find($process.Id, 'Field notes.zip', $false)
+                $w = [ArcForgeDesktop]::Find($process.Id, $name, $false)
                 if ($w -ne [IntPtr]::Zero) {
                     if ([ArcForgeDesktop]::GetForegroundWindow() -ne $w) {
                         [void][ArcForgeDesktop]::SetForegroundWindow($w)
-                    } elseif (Find-Row $w 'Illustrations') { $w }
+                    } elseif (Find-Row $w $firstRow) { $w }
                 }
             } 90
             $manifest["$theme-launch-ms"] = $launch.ElapsedMilliseconds
@@ -560,6 +576,12 @@ print(json.dumps(expected, ensure_ascii=True))
             $bounds = [ArcForgeDesktop]::FrameBounds($window)
             if ($bounds[0] -lt 0 -or $bounds[1] -lt 0 -or $bounds[2] -gt $screen[0] -or $bounds[3] -gt $screen[1]) {
                 throw 'The workspace frame does not fit on the test desktop.'
+            }
+            if ($theme -eq 'sample') {
+                Send-Chord $process.Id 'Ctrl+T'
+                $null = Wait-For 'Verified Test result' { Find-NamesContaining $window 'intact' } 30
+                Save-Scene 'sample-test'
+                continue
             }
             Save-Scene "$theme-open"
             if ($theme -eq 'light' -and -not $ObserveSpeech) {

@@ -9267,7 +9267,12 @@ impl ArchiveWorkspace {
                 .font(typography::regular(METRICS.body))
                 .hint_text("Search archive")
                 .margin(if self.caption_search.is_some() {
-                    egui::Margin::symmetric(8, 5)
+                    egui::Margin {
+                        left: 10,
+                        right: 28,
+                        top: 5,
+                        bottom: 5,
+                    }
                 } else {
                     egui::Margin::symmetric(4, 2)
                 })
@@ -10690,6 +10695,7 @@ impl ArchiveWorkspace {
                                         );
                                     }
                                     if self.show_file_archive_counts
+                                        && (!self.windows_workspace || count != Some(0))
                                         && !prioritize_names
                                         && row.status.is_none()
                                         && let Some((count, badge_size)) = count
@@ -11707,7 +11713,7 @@ impl ArchiveWorkspace {
                         egui::vec2(
                             width,
                             if self.windows_workspace {
-                                self.archive_line_height(ui).max(32.)
+                                self.archive_line_height(ui).max(36.)
                             } else {
                                 self.archive_line_height(ui)
                             },
@@ -12190,7 +12196,9 @@ impl ArchiveWorkspace {
                                             .push((row_full_path(&document, row), _text));
                                     }
 
-                                    let metadata_color = if cfg!(target_os = "macos") {
+                                    let metadata_color = if accent_row {
+                                        quiet_color(ui)
+                                    } else if cfg!(target_os = "macos") {
                                         if selected {
                                             color.gamma_multiply(0.78)
                                         } else {
@@ -12201,7 +12209,10 @@ impl ArchiveWorkspace {
                                     };
                                     let mut x = rect.left() + columns[0].1;
                                     for &(column, cell_width) in &columns[1..] {
-                                        let value = columns::cell(&document, row, column);
+                                        let mut value = columns::cell(&document, row, column);
+                                        if self.windows_workspace && column == Column::Modified {
+                                            value = windows_workspace::short_date(&value);
+                                        }
                                         let cell = egui::Rect::from_min_size(
                                             egui::pos2(x, rect.top()),
                                             egui::vec2(cell_width, rect.height()),
@@ -12772,7 +12783,7 @@ impl ArchiveWorkspace {
             egui::Frame::NONE
                 .inner_margin(egui::Margin::symmetric(
                     if compact { 5 } else { 8 },
-                    if windows_tabs { 3 } else { 6 },
+                    if windows_tabs { 1 } else { 6 },
                 ))
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -12791,9 +12802,12 @@ impl ArchiveWorkspace {
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
                                         let button = ui.add(
-                                            egui::Button::new("×")
-                                                .frame(false)
-                                                .min_size(egui::vec2(26., 30.)),
+                                            egui::Button::new(
+                                                egui::RichText::new("×")
+                                                    .font(typography::regular(19.)),
+                                            )
+                                            .frame(false)
+                                            .min_size(egui::vec2(26., 30.)),
                                         );
                                         button.widget_info(|| {
                                             egui::WidgetInfo::labeled(
@@ -13186,7 +13200,12 @@ impl ArchiveWorkspace {
                 .and_then(|folder| document.folders.binary_search(folder).ok())
                 .map(|folder| document.folder_totals[folder]);
             let has_preview = self.uses_inspector_tabs() && !entry.is_directory && totals.is_none();
-            self.inspector_file_heading(ui, entry, has_preview);
+            let windows_picture = self.windows_workspace
+                && has_preview
+                && self.windows_image_header(ui, document, entry);
+            if !windows_picture {
+                self.inspector_file_heading(ui, entry, has_preview);
+            }
             if let Some(input) = document.edits.files().replaced.get(&entry.id) {
                 ui.small(format!(
                     "Staged replacement · {}",
@@ -13248,7 +13267,8 @@ impl ArchiveWorkspace {
             let mut section_room: Option<(f32, f32)> = None;
             // The File tab of an AppleDouble file shows its metadata in
             // place of a preview; the Hex tab keeps its bytes (#554).
-            if let Some(card) = &card
+            if !windows_picture
+                && let Some(card) = &card
                 && self.selected_preview_entry(document).is_some()
                 && !apple_double_view::replaces_preview(document, entry)
             {
@@ -13295,8 +13315,12 @@ impl ArchiveWorkspace {
                     preview(ui);
                 }
             }
-            ui.add_space(22.0);
-            if let Some(card) = card {
+            if !windows_picture {
+                ui.add_space(22.);
+            }
+            if windows_picture {
+                self.windows_image_properties(ui, document, entry, &rows);
+            } else if let Some(card) = card {
                 card.show(ui, &rows, property_height);
             } else {
                 self.inspector_properties(ui, &rows, property_height);
@@ -15723,7 +15747,8 @@ fn table_columns(
     let key = ui.scope_id().with("archive-column-widths");
     let signature = (order, mask, auto_size, view_revision, list_icon_size);
     let auto_basename_table = auto_size && list_icon_size.is_none() && !cfg!(target_os = "macos");
-    let fit_metadata = auto_basename_table && mask & !Column::DEFAULT_MASK == 0;
+    let fit_metadata = auto_basename_table
+        && (mask & !Column::DEFAULT_MASK == 0 || (cfg!(windows) && mask == Column::WINDOWS_MASK));
     let body_font = typography::regular(METRICS.body);
     let measure = |text: String, font: egui::FontId| {
         ui.painter()
@@ -15749,7 +15774,15 @@ fn table_columns(
                 .shown(mask)
                 .map(|column| {
                     let mut content = if column == Column::Modified && use_date_template {
-                        measure("8888-88-88 88:88:88".into(), body_font.clone())
+                        measure(
+                            if cfg!(windows) {
+                                "88 Sep 8888"
+                            } else {
+                                "8888-88-88 88:88:88"
+                            }
+                            .into(),
+                            body_font.clone(),
+                        )
                     } else {
                         0.0
                     };
@@ -15764,8 +15797,18 @@ fn table_columns(
                         content = content.max(measure(column.title().into(), heading) + 15.0);
                         for &row in rows.iter().take(columns::AUTO_SIZE_SAMPLE_ROWS) {
                             content = content.max(
-                                measure(columns::cell(document, row, column), body_font.clone())
-                                    .min(320.0),
+                                measure(
+                                    {
+                                        let cell = columns::cell(document, row, column);
+                                        if cfg!(windows) && column == Column::Modified {
+                                            windows_workspace::short_date(&cell)
+                                        } else {
+                                            cell
+                                        }
+                                    },
+                                    body_font.clone(),
+                                )
+                                .min(320.0),
                             );
                         }
                     }
@@ -16773,7 +16816,13 @@ fn show_preview_texture(ui: &mut egui::Ui, texture: &egui::TextureHandle, inline
         if !inline {
             ui.add_space(((available.y - size.y) * 0.5).max(0.0));
         }
-        ui.image((texture.id(), size));
+        ui.add(
+            egui::Image::new((texture.id(), size)).corner_radius(if cfg!(windows) && inline {
+                4.0
+            } else {
+                0.
+            }),
+        );
     });
 }
 

@@ -104,6 +104,13 @@ pub(super) fn tabs(ui: &mut Ui, current: &mut u8) -> bool {
         n.set_role(Role::TabList);
         n.set_label("Inspector");
     });
+    ui.spacing_mut().item_spacing.x = if ui.available_width() >= 224. {
+        14.
+    } else {
+        7.
+    };
+    ui.spacing_mut().button_padding.x = 4.;
+    ui.add_space(4.);
     let mut changed = false;
     for (index, title) in (0u8..).zip(["Preview", "Info", "Hex"]) {
         let active = *current == index;
@@ -141,19 +148,22 @@ pub(super) fn tabs(ui: &mut Ui, current: &mut u8) -> bool {
 }
 
 pub(super) fn property(ui: &mut Ui, label: &str, value: &str) {
-    let height = (ui.text_style_height(&egui::TextStyle::Body) + 6.).max(25.);
+    let height = (ui.text_style_height(&egui::TextStyle::Body) + 4.).max(23.);
     ui.allocate_ui_with_layout(
         vec2(ui.available_width(), height),
         Layout::left_to_right(Align::Center),
         |ui| {
             let width = (ui.available_width() * 0.43).max(0.);
-            ui.add_sized(
+            ui.allocate_ui_with_layout(
                 vec2(width, height),
-                egui::Label::new(RichText::new(label).color(quiet_color(ui)))
-                    .truncate()
-                    .halign(Align::Min),
-            )
-            .on_hover_text(label);
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.add(
+                        egui::Label::new(RichText::new(label).color(quiet_color(ui))).truncate(),
+                    )
+                    .on_hover_text(label);
+                },
+            );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add(egui::Label::new(value).truncate())
                     .on_hover_text(value);
@@ -171,15 +181,13 @@ impl ArchiveWorkspace {
         let free = (available - 3. * height).max(0.);
         let count = visible.min((free / height) as usize);
         if count == 0 || ui.available_width() < 100. {
-            if ui
-                .add_enabled(
-                    self.can_open_archive(),
-                    Button::new("Recent archives…").frame(false),
-                )
-                .clicked()
-            {
+            let button = ui.add_enabled(
+                self.can_open_archive(),
+                Button::new("Recent archives…").frame(false),
+            );
+            if button.clicked() {
                 let menu = self.recent_menu(&self.toolbar_state());
-                self.open_choice_menu(menu, &ui.response());
+                self.open_choice_menu(menu, &button);
             }
             return;
         }
@@ -392,7 +400,13 @@ pub(super) fn test_status(ui: &mut Ui, status: &str) {
         let text = RichText::new(status)
             .font(typography::semibold(13.))
             .color(positive(ui));
-        let width = (ui.available_width() - 26.).max(1.);
+        let width = ui
+            .painter()
+            .layout_no_wrap(status.to_owned(), typography::semibold(13.), positive(ui))
+            .size()
+            .x
+            .ceil()
+            .min((ui.available_width() - 26.).max(1.));
         let label = ui
             .add_sized(
                 vec2(width, ui.spacing().interact_size.y),
@@ -402,4 +416,140 @@ pub(super) fn test_status(ui: &mut Ui, status: &str) {
         super::status_announcement::hide_duplicate(&label);
         check(ui);
     });
+}
+
+impl ArchiveWorkspace {
+    /// A decoded image gets the first line of the Inspector. Keep the existing
+    /// preview path for incomplete images, metadata sidecars and replacements.
+    pub(super) fn windows_image_header(
+        &mut self,
+        ui: &mut Ui,
+        document: &PreparedDocument,
+        entry: &super::ArchiveEntry,
+    ) -> bool {
+        if self.inspector_tab != 0
+            || ui.available_width() < 175.
+            || document.edits.files().replaced.contains_key(&entry.id)
+            || super::apple_double_view::replaces_preview(document, entry)
+        {
+            return false;
+        }
+        let Some(picture) = self
+            .preview
+            .as_ref()
+            .filter(|preview| {
+                preview.preview.entry_id == entry.id
+                    && preview.image_note.is_none()
+                    && preview.image_error.is_none()
+            })
+            .and_then(|preview| preview.image.as_ref())
+        else {
+            return false;
+        };
+        let [w, h] = picture.resolution();
+        let width = ui.available_width();
+        let height = (width * h as f32 / (w.max(1) as f32)).clamp(64., width * 1.1);
+        ui.allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
+            self.inspector_file_preview(ui, document, super::PreviewDisplay::ImageOrText);
+        });
+        ui.add_space(10.);
+        let name = super::display_basename(entry);
+        ui.horizontal(|ui| {
+            let text_width = (ui.available_width() - 70.).max(40.);
+            ui.add_sized(
+                vec2(text_width, 29.),
+                egui::Label::new(RichText::new(&name).font(typography::semibold(17.)))
+                    .halign(Align::Min)
+                    .truncate(),
+            )
+            .on_hover_text(&name);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if super::icon_button(
+                    ui,
+                    super::LineIcon::Edit,
+                    "Rename (F2)",
+                    self.rename_selection_available(),
+                    false,
+                )
+                .clicked()
+                {
+                    self.begin_inline_rename(ui.ctx());
+                }
+                if super::icon_button(
+                    ui,
+                    super::LineIcon::OpenPreview,
+                    "Open Preview Window (Space)",
+                    self.can_open_preview_window(),
+                    false,
+                )
+                .clicked()
+                {
+                    self.open_preview_window(ui.ctx());
+                }
+            });
+        });
+        ui.label(RichText::new(super::entry_kind(entry)).color(quiet_color(ui)));
+        ui.add_space(9.);
+        horizontal_hairline(ui);
+        ui.add_space(7.);
+        true
+    }
+
+    pub(super) fn windows_image_properties(
+        &mut self,
+        ui: &mut Ui,
+        document: &PreparedDocument,
+        entry: &super::ArchiveEntry,
+        rows: &[(&str, String)],
+    ) {
+        let own = super::jobs::FolderTotals::of(entry);
+        if let Some(size) = own.known_size() {
+            property(ui, "Size", &format_bytes(size));
+        }
+        if let Some(size) = own.known_packed() {
+            property(ui, "Packed", &format_bytes(size));
+        }
+        if let (Some(size), Some(packed)) = (own.known_size(), own.known_packed())
+            && size > 0
+            && packed <= size
+        {
+            property(ui, "Space saved", &super::size_ratio(size, size - packed));
+        }
+        property(
+            ui,
+            "Modified",
+            &short_date(&super::columns::modified(entry)),
+        );
+        if self
+            .preview
+            .as_ref()
+            .is_some_and(|p| p.preview.entry_id == entry.id && p.preview.crc32_verified)
+        {
+            ui.add_space(6.);
+            ui.horizontal(|ui| {
+                check(ui);
+                ui.colored_label(positive(ui), "CRC32 verified");
+            });
+        }
+        self.windows_test_summary(ui, document);
+        ui.add_space(8.);
+        ui.collapsing("All file properties", |ui| {
+            for (name, value) in rows {
+                property(ui, name, value);
+            }
+        });
+    }
+}
+
+/// Short dates in the list leave space for the name. The Inspector keeps
+/// the timestamp and time zone conventions of the source.
+pub(super) fn short_date(value: &str) -> String {
+    let Some(date) = value.get(..10) else {
+        return value.to_owned();
+    };
+    if let Ok(date) = date.parse::<jiff::civil::Date>() {
+        date.strftime("%-d %b %Y").to_string()
+    } else {
+        value.to_owned()
+    }
 }
