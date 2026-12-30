@@ -349,10 +349,11 @@ check_context() (
        "entries":["Decide · Illustrations/Alpine lake.png  (entry 1)",
                   "Decide · Illustrations/Blue hour.png  (entry 2)",
                   "Create · Illustrations/First light.png  (entry 3)"]},
-      {"default_listed":true, "picker_canceled":true, "selection":["Blue hour.png"]}
+      {"default_listed":true, "picker_canceled":true, "selection":["Blue hour.png"]},
+      {"cancel_default":true, "password_after_consent":true, "source_unchanged":true}
     ]
     and (["B03", "B16", "B17-other", "B17", "B17-plan", "B17-path", "B21", "B01", "B01-plan"] - .frames == [])
-    and (["C20-folder", "C20-overlap", "C20-plan", "C20-path", "C17-row", "C17"] - .frames == [])
+    and (["C20-folder", "C20-overlap", "C20-plan", "C20-path", "C17-row", "C17", "C18"] - .frames == [])
   ' "$run/replay.json"
 )
 

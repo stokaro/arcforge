@@ -6716,6 +6716,71 @@ func checkWorkspaceContext() throws {
         try returned([photo])
         return ["default_listed": true, "picker_canceled": true, "selection": selectedArchiveLabels()]
     }
+    try step("C18 require explicit approval before opening a decrypted copy") {
+        let root = output.appendingPathComponent("protected", isDirectory: true)
+        let source = root.appendingPathComponent("Private.zip")
+        let name = "Draft.txt"
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        _ = try python("""
+        import pathlib, subprocess, sys, zipfile
+        folder = pathlib.Path(sys.argv[1])
+        name = sys.argv[2]
+        data = b"Public test fixture for a private working copy.\\n"
+        (folder / name).write_bytes(data)
+        subprocess.run(["/usr/bin/zip", "-q", "-P", "fixture", "Private.zip", name],
+                       cwd=folder, check=True)
+        (folder / name).unlink()
+        with zipfile.ZipFile(folder / "Private.zip") as z:
+            assert z.getinfo(name).flag_bits & 1 and z.read(name, pwd=b"fixture") == data
+        """, [root.path, name])
+        let original = try Data(contentsOf: source)
+        try start(source, showing: [name])
+        try sizeWorkflowDocument()
+        try clickArchiveRow(name)
+        func selected() -> Bool {
+            sheets().isEmpty && archiveHasKeyboard() && selectedArchiveLabels() == [name]
+        }
+        func ask() throws -> AXUIElement {
+            _ = try awaitState("The protected row is not selected") { selected() ? true : nil }
+            guard let win = archiveWindow(), active(win),
+                  let row = archiveRows().first(where: { label($0) == name }), let rect = bounds(row),
+                  let list = contentsList().flatMap(bounds) else { throw Failure("No protected row") }
+            let point = CGPoint(x: rect.minX + 85, y: rect.midY)
+            try require(rect.contains(point) && list.contains(point), "The protected row moved")
+            try clickArchive(point, flags: .maskControl)
+            let item = try awaitState("Missing Open in Default App") {
+                contextMenu(at: point).flatMap { command("Open in Default App", $0) }
+            }
+            keyLog.append("AXPress (Open in Default App)")
+            _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+            return try awaitState("The decrypted copy needs a warning with Cancel as the default") {
+                guard let dialog = sheet(withButton: ["Open Copy"]),
+                      let primary = element(dialog, "AXDefaultButton"), label(primary) == "Cancel" else {
+                    return nil as AXUIElement?
+                }
+                let words = formText(dialog).joined(separator: " ")
+                return words.contains("Decrypted Copy") && words.contains("unencrypted working copy")
+                    && words.contains("recent items") && !words.contains(name) ? dialog : nil
+            }
+        }
+        _ = try ask()
+        guard let win = archiveWindow(), let frame = bounds(win) else { throw Failure("Missing protected document") }
+        capture("C18", frame: frame)
+        try key(Key.returnKey, name: "Return (Cancel)")
+        _ = try awaitState("Return did not cancel before asking for a password") { selected() ? true : nil }
+        let confirmed = try ask()
+        try pressFormButton("Open Copy", on: confirmed)
+        _ = try awaitState("Open Copy did not request the archive password") {
+            guard let prompt = sheet(withButton: ["OK"]), let field = focused(),
+                  text(field, "AXSubrole") == "AXSecureTextField",
+                  buttons(prompt).contains("Cancel") else { return nil as Bool? }
+            return true
+        }
+        try key(Key.escape, name: "Escape (Cancel the password)")
+        _ = try awaitState("The document did not return after canceling the password") { selected() ? true : nil }
+        try require(try Data(contentsOf: source) == original, "The protected archive changed")
+        return ["cancel_default":true, "password_after_consent":true, "source_unchanged":true]
+    }
     try require(try Data(contentsOf: source) == before, "The ZIP changed")
     report["untouched"] = true
 }

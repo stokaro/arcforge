@@ -784,6 +784,22 @@ guest on Apple silicon, Light, 1920 × 1080 at 1×.
   Preview is the default in this guest. Other opens an application picker.
   Escape leaves the same file selected in ArcForge.
 
+## C18 on macOS 27
+
+Run the [context menu replay](../../scripts/check_macos_keyboard_workflow.swift)
+with the [standard setup](../../docs/verification/macos-workspace.md#reproduce-the-first-route).
+It creates Private.zip containing a single encrypted text file.
+The [decrypted copy warning](C18.png) includes the 1092 × 666 point
+window and native chrome from the debug app at
+`71713b9467eedaa35411ae108f587a4435d66b3e` in a disposable macOS 27.3 (26C62)
+guest on Apple silicon, Light, 1920 × 1080 at 1×.
+
+Choose Open in Default App. Return cancels the warning. Repeat and
+choose Open Copy. A secure password field receives focus. Escape
+cancels the password prompt. The archive and selected row survive
+both cancellations. The [isolated editor tests](../../crates/ui-egui/src/tests/temporary_copies.rs)
+cover the subsequent handoff and download mark.
+
 ## C19 on macOS 27
 
 Continue the [checksum replay](../../scripts/check_macos_keyboard_workflow.swift)
