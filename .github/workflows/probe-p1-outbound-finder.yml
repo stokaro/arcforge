@@ -243,6 +243,8 @@ jobs:
             and .preview_focus_after == .preview_focus_before
             and .folder_spoken == true and .file_spoken == true
             and .files_preserved == .preview_selection
+            and .heading_files_focus == true
+            and (.heading_keyboard_steps | type == "number" and . > 0 and . == floor)
             and .heading_spoken == true and .heading_selection == ["README.md"]
           ' "$evidence"
           python3 -B scripts/macos_workspace.py before "$root/fixtures"

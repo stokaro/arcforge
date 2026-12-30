@@ -1007,16 +1007,25 @@ func readWorkspaceRange(_ app: AXUIElement) {
         // C07. A visible heading must reach the reader as text. Archive
         // names, URLs and hidden HTML cannot stand in for the rendered label.
         let entry = "README.md"
-        // The VoiceOver cursor just visited Files. Return the keyboard to
-        // the archive before moving the selection. A row rectangle can
-        // still describe its position before the sidebar disclosed.
+        // The VoiceOver cursor just visited Files. Keyboard focus may
+        // have followed it. Use a known starting pane before cycling.
         guard sameDocument() else {
             problems.append("The archive selection changed while reading Files.")
             return
         }
-        if !focusIsIn(app, "Archive contents") {
-            send(123, [.maskAlternate, .maskCommand]) // Focus Previous Pane from the Inspector.
+        report["heading_started_in_files"] = focusIsIn(app, "Files")
+        send(3, [.maskAlternate, .maskCommand]) // Search in Files
+        let filesFocused = waitFor {
+            let focus = focusDescription(app)
+            return sameDocument() && focus["AXRole"] == "AXTextField"
+                && [focus["AXTitle"], focus["AXDescription"]].contains("Search Files")
         }
+        report["heading_files_focus"] = filesFocused
+        guard filesFocused else {
+            problems.append("Search Files did not take the keyboard with the image still selected.")
+            return
+        }
+        send(124, [.maskAlternate, .maskCommand]) // Focus Next Pane from Files
         guard waitFor({ sameDocument() && focusIsIn(app, "Archive contents") }) else {
             problems.append("The archive list did not take the keyboard for the rendered note.")
             return

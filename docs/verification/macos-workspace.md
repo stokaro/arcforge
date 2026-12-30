@@ -721,10 +721,13 @@ the native windows, motion preference and keyboard in both appearances.
   The [Files tests](../../crates/ui-egui/src/tests/keyboard.rs) also
   compare the painted selection and the target folder for commands.
 - For C07 the VoiceOver run uses a separate copy of Field notes.zip.
-  After the Files check, return keyboard focus from the Inspector to
-  the archive. Check the selection after each arrow key until README.md
-  is the only selected row. Move the reader to the
-  rendered heading with VO-Shift-F5. Require a single heading in the
+  After the Files check, record whether the keyboard is in the Files
+  outline. Press Option-Command-F and verify focus in Search Files.
+  Press Option-Command-Right to enter the archive list. Require the
+  same window and image selection at both stops. Check the selection
+  after each arrow key until README.md is the only selected row.
+  Move the reader to the rendered heading with VO-Shift-F5.
+  Require a single heading in the
   Inspector and the words “Morning ferry” without the Markdown marker,
   URL or hidden script. Confirm the file is still selected and compare
   the ZIP with the copy from before launch. The heading can be the
