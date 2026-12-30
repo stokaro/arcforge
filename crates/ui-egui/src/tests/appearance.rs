@@ -596,3 +596,43 @@ fn windows_workspace_matches_the_archive_overview() {
         assert!(pos("Packed data").y > pos("Folders").y);
     }
 }
+
+#[test]
+fn windows_inspector_only_reports_a_test_for_the_current_saved_archive() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        windows_workspace: true,
+        show_inspector: true,
+        ..Default::default()
+    };
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    let doc = workspace.document.clone().unwrap();
+    assert!(workspace.verified_test_summary(&doc).is_none());
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.verified_test_summary(&doc),
+        Some((workspace.status.clone(), 1))
+    );
+    let output = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    assert!(painted_text_rect(&output, "The entry is intact").is_some());
+    workspace.source_changed = true;
+    assert!(workspace.verified_test_summary(&doc).is_none());
+    let output = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    assert!(painted_text_rect(&output, "The entry is intact").is_none());
+    workspace.source_changed = false;
+    workspace.generation += 1;
+    assert!(workspace.verified_test_summary(&doc).is_none());
+}
+
+#[test]
+fn windows_short_dates_preserve_unknown_values() {
+    use crate::windows_workspace::short_date;
+    assert_eq!(short_date("2026-09-07 02:10:30"), "7 Sep 2026");
+    assert_eq!(short_date("2024-02-29 12:00:00"), "29 Feb 2024");
+    for raw in ["—", "2026-02-29", "not recorded", "Сентябрь"] {
+        assert_eq!(short_date(raw), raw);
+    }
+}

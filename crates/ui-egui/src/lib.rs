@@ -12895,6 +12895,7 @@ impl ArchiveWorkspace {
                                 if self.selection_count() == 0 {
                                     self.windows_archive_overview(ui, document);
                                 } else {
+                                    self.windows_file_info(ui, document);
                                     self.windows_test_summary(ui, document);
                                 }
                                 ui.add_space(12.);

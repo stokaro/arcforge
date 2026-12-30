@@ -428,15 +428,34 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn windows_test_summary(&mut self, ui: &mut Ui, document: &PreparedDocument) {
-        if let Some(summary) = self.verified_test_summary(document) {
+        if let Some((summary, entries)) = self.verified_test_summary(document) {
             ui.add_space(10.);
             horizontal_hairline(ui);
             ui.add_space(12.);
             ui.label(RichText::new("Archive test").font(typography::semibold(16.)));
-            ui.horizontal_wrapped(|ui| {
+            let file_verified = self.selection_count() == 1
+                && self.selected_preview_entry(document).is_some_and(|entry| {
+                    matches!(
+                        self.test_verdict(entry.id),
+                        Some(arcforge_core::archive::EntryVerdict::Verified { .. })
+                    )
+                });
+            let result = if file_verified {
+                "This file is intact".to_owned()
+            } else {
+                match entries {
+                    1 => "The entry is intact".into(),
+                    n => format!("All {n} entries are intact"),
+                }
+            };
+            ui.horizontal(|ui| {
                 check(ui);
-                ui.colored_label(positive(ui), &summary);
+                ui.colored_label(positive(ui), result);
             });
+            if file_verified {
+                ui.label(RichText::new("The size and CRC32 match.").color(quiet_color(ui)));
+            }
+            ui.add_space(5.);
             if let Some(entry) = self.activity.linked(&summary)
                 && ui
                     .add(Button::new("Show in Activity").min_size(vec2(0., 30.)))
@@ -503,8 +522,32 @@ impl ArchiveWorkspace {
         {
             return false;
         }
-        if self.verified_test_summary(&document).as_deref() == Some(&self.status) {
+        if self
+            .verified_test_summary(&document)
+            .is_some_and(|(summary, _)| summary == self.status)
+        {
             test_status(ui, &self.status);
+            return true;
+        }
+        if self.selection_count() == 1
+            && let Some(entry) = self.selected_preview_entry(&document)
+            && let Some(preview) = self
+                .preview
+                .as_ref()
+                .filter(|p| p.preview.entry_id == entry.id)
+            && preview.image.is_some()
+            && preview.image_note.is_none()
+            && preview.preview.crc32_verified
+            && self.status == super::preview_status(&preview.preview)
+            && let Some(size) = entry.recorded_size()
+        {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add(
+                    egui::Label::new(format!("1 file selected · {}", format_bytes(size)))
+                        .truncate(),
+                )
+                .on_hover_text(&self.status);
+            });
             return true;
         }
         let stats = &document.properties.archive;
@@ -536,6 +579,90 @@ impl ArchiveWorkspace {
             .on_hover_text(&self.status);
         });
         true
+    }
+
+    /// Reuse the loaded preview texture on Info. A selected member's fields
+    /// precede the container details. They never describe a staged replacement.
+    pub(super) fn windows_file_info(&mut self, ui: &mut Ui, document: &PreparedDocument) {
+        let Some(entry) = self.selected_preview_entry(document) else {
+            return;
+        };
+        if self.selection_count() != 1
+            || document.edits.files().replaced.contains_key(&entry.id)
+            || super::apple_double_view::replaces_preview(document, entry)
+        {
+            return;
+        }
+        let picture = self
+            .preview
+            .as_ref()
+            .filter(|preview| {
+                preview.preview.entry_id == entry.id
+                    && preview.image_note.is_none()
+                    && preview.image_error.is_none()
+            })
+            .and_then(|preview| preview.image.as_ref());
+        let thumbnail = picture.is_some() && ui.available_width() >= 220.;
+        let name = super::display_basename(entry);
+        let kind = self.member_description(entry);
+        ui.horizontal(|ui| {
+            if thumbnail {
+                ui.allocate_ui_with_layout(vec2(66., 50.), Layout::top_down(Align::Min), |ui| {
+                    self.inspector_file_preview(ui, document, super::PreviewDisplay::ImageOrText);
+                });
+                ui.add_space(4.);
+            }
+            ui.vertical(|ui| {
+                ui.add(
+                    egui::Label::new(RichText::new(&name).font(typography::semibold(17.)))
+                        .truncate(),
+                )
+                .on_hover_text(&name);
+                ui.add(egui::Label::new(RichText::new(&kind).color(quiet_color(ui))).truncate())
+                    .on_hover_text(kind);
+            });
+        });
+        ui.add_space(10.);
+        horizontal_hairline(ui);
+        ui.add_space(8.);
+        let folder = entry
+            .name
+            .display
+            .rsplit_once('/')
+            .map_or("Archive root", |(folder, _)| folder);
+        property(ui, "Folder", &bounded_display(folder));
+        if let Some(size) = entry.recorded_size() {
+            property(ui, "Size", &super::detailed_size(size));
+        }
+        if let Some(packed) = entry.recorded_packed_size() {
+            property(ui, "Packed", &super::detailed_size(packed));
+        }
+        if entry.name.provenance != super::NameProvenance::StagedDiskInput {
+            property(ui, "Method", &super::method_label(entry));
+        }
+        property(ui, "Modified", &super::columns::modified(entry));
+    }
+
+    fn member_description(&self, entry: &super::ArchiveEntry) -> String {
+        let mut kind = super::entry_kind(entry);
+        // The texture may have been downsampled. Only read fixed PNG IHDR
+        // fields after successful decoding of this member, never texture size.
+        if let Some(p) = self
+            .preview
+            .as_ref()
+            .filter(|p| p.preview.entry_id == entry.id && p.image.is_some())
+            && let Some([a, b, c, d, e, f, g, h]) = p
+                .preview
+                .bytes
+                .strip_prefix(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
+                .and_then(|bytes| bytes.first_chunk::<8>())
+                .copied()
+        {
+            let width = u32::from_be_bytes([a, b, c, d]);
+            let height = u32::from_be_bytes([e, f, g, h]);
+            kind.push_str(&format!(" · {width} × {height}"));
+        }
+        kind
     }
 
     /// A decoded image gets the first line of the Inspector. Keep the existing
@@ -612,7 +739,7 @@ impl ArchiveWorkspace {
                 }
             });
         });
-        ui.label(RichText::new(super::entry_kind(entry)).color(quiet_color(ui)));
+        ui.label(RichText::new(self.member_description(entry)).color(quiet_color(ui)));
         ui.add_space(9.);
         horizontal_hairline(ui);
         ui.add_space(7.);

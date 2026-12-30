@@ -702,7 +702,7 @@ impl ArchiveWorkspace {
     pub(super) fn verified_test_summary(
         &self,
         document: &super::PreparedDocument,
-    ) -> Option<String> {
+    ) -> Option<(String, usize)> {
         let (generation, report) = self.testing.result.as_ref()?;
         (*generation == self.generation
             && !self.source_changed
@@ -711,7 +711,12 @@ impl ArchiveWorkspace {
             && report.stopped.is_none()
             && !report.recovered
             && !report.entries.is_empty())
-        .then(|| status_line(report, &super::nested::chain_label(&document.snapshot)))
+        .then(|| {
+            (
+                status_line(report, &super::nested::chain_label(&document.snapshot)),
+                report.entries.len(),
+            )
+        })
     }
 
     /// The last test's result for an entry of the current document.

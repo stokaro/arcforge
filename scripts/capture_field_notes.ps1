@@ -74,6 +74,12 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output, [script
         }
         if ($ObserveSpeech) { & $ObserveSpeech $Scene $process.Id }
     }
+    function Select-InspectorTab([string]$Label) {
+        $element = Wait-For $Label { Find-Named $window $Label } 15
+        $bounds = $element.Current.BoundingRectangle
+        [ArcForgeDesktop]::ClickAt($window, ($bounds.Left + $bounds.Width / 2), ($bounds.Top + $bounds.Height / 2))
+        Start-Sleep -Milliseconds 500
+    }
     function Press-Control([string]$Name) {
         $control = Wait-For $Name {
             $button = Find-Typed $window $Name ([System.Windows.Automation.ControlType]::Button)
@@ -586,8 +592,11 @@ print(json.dumps(expected, ensure_ascii=True))
             }
             Save-Scene "$theme-open"
             if ($theme -eq 'light' -and -not $ObserveSpeech) {
+                Select-InspectorTab 'Info'
+                Save-Scene 'light-overview'
+                Select-InspectorTab 'Preview'
                 Send-Chord $process.Id 'Ctrl+T'
-                Start-Sleep -Seconds 4
+                $null = Wait-For 'Archive test in the Inspector' { Find-NamesContaining $window 'intact' } 30
                 Save-Scene 'light-test'
             }
 
@@ -623,6 +632,15 @@ print(json.dumps(expected, ensure_ascii=True))
                     -not (Find-NamesContaining $window 'Reading and checking preview')
             } 60
             Save-Scene "$theme-preview"
+            if ($theme -eq 'light' -and -not $ObserveSpeech) {
+                Select-InspectorTab 'Info'
+                $null = Wait-For 'Verified member in Info' { Find-NamesContaining $window 'This file is intact' } 20
+                Save-Scene 'light-member-info'
+                Select-InspectorTab 'Hex'
+                Save-Scene 'light-member-hex'
+                Select-InspectorTab 'Preview'
+                $null = Select-ArchiveRow $process.Id 'Alpine lake.png'
+            }
             Send-Chord $process.Id 'Shift+Down'
             $null = Wait-For 'two files selected' { Test-Selected $window 'Blue hour.png' }
             Send-Chord $process.Id 'Shift+Down'
