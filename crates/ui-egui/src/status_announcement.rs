@@ -23,6 +23,7 @@ pub(super) struct StatusAnnouncement {
     job: Option<Ticket>,
     error: bool,
     error_revision: u64,
+    status_revision: u64,
     search: Option<SearchAnnouncement>,
 }
 
@@ -70,15 +71,19 @@ impl StatusAnnouncement {
         true
     }
 
+    pub(super) fn begin_report(&mut self) {
+        self.status_revision = self.status_revision.wrapping_add(1);
+    }
+
     pub(super) fn repeat_error(&mut self) {
         // Native adapters suppress an update with an unchanged label and priority.
         self.error_revision = self.error_revision.wrapping_add(1);
     }
 
     fn node_id(&self, ui: &egui::Ui, is_error: bool) -> egui::Id {
-        let revision = if is_error { self.error_revision } else { 0 };
+        let revision = if is_error { self.error_revision } else { self.status_revision };
         ui.scope_id()
-            .with(("archive-status-announcement", revision))
+            .with(("archive-status-announcement", is_error, revision))
     }
 
     /// A `quiet` status is in the tree, but screen readers do not say it when

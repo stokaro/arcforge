@@ -214,6 +214,9 @@ impl ArchiveWorkspace {
                 if matches!(report.error, Some(ArchiveError::SourceChanged)) {
                     self.source_changed = true;
                 }
+                if self.windows_workspace && self.native_alerts.is_some() {
+                    self.status_announcement.begin_report();
+                }
                 self.status = report_status(&report);
                 self.error = (!report.warnings.is_empty()).then(|| sentences(&report.warnings));
                 self.hold_extraction_actions();
