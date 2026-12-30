@@ -2060,8 +2060,27 @@ fn a_reviewed_finder_replacement_stage_can_hold_the_original_after_interruption(
         rustix::fs::RenameFlags::EXCHANGE,
     )
     .unwrap();
+    // A child started by another test can inherit the open descriptions
+    // until exec (#782). Model that interval even when running alone.
+    let inherit = |stage: &ReplacementStage| {
+        let ReplacementStage::Private { scratch, .. } = stage else {
+            panic!("expected a private stage");
+        };
+        scratch.lock.as_ref().unwrap().try_clone().unwrap()
+    };
+    let inherited = [inherit(&review), inherit(&normal)];
+    let disposable = normal.path();
     drop((file, normal_file, review, normal));
+    assert_eq!(stage::sweep(&folder.dir), 0);
+    assert!(Path::new(&disposable).is_file());
+    assert_eq!(fs::read(&recovery).unwrap(), b"original");
+    // Release both locks explicitly so that no concurrent child can
+    // extend either lifetime past the simulated interruption.
+    for lock in inherited {
+        lock.unlock().unwrap();
+    }
     assert_eq!(stage::sweep(&folder.dir), 1);
+    assert!(!Path::new(&disposable).try_exists().unwrap());
     assert_eq!(fs::read(recovery).unwrap(), b"original");
 }
 
