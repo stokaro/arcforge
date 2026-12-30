@@ -1014,6 +1014,8 @@ pub struct ArchiveWorkspace {
     saved_filters: arcforge_core::settings::saved::SavedList<arcforge_core::archive::FilterRules>,
     /// What Select by Filter chose, until the list shows it.
     selecting: Option<filter_selection::Selecting>,
+    #[cfg(target_os = "macos")]
+    clear_filter_search: bool,
     /// A folder New Folder just added; the next frame selects it and opens
     /// its name editor.
     created_folder: Option<String>,
@@ -1642,6 +1644,8 @@ impl ArchiveWorkspace {
             command_after_rename: None,
             saved_filters: Settings::default().saved(),
             selecting: None,
+            #[cfg(target_os = "macos")]
+            clear_filter_search: false,
             created_folder: None,
             comment_draft: None,
             clipboard: None,

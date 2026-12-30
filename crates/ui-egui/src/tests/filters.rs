@@ -306,7 +306,11 @@ fn select_takes_the_entries_of_the_shared_table_in_every_view() {
         assert_eq!(selected_ids(&workspace), expected, "{name} in {view:?}");
         assert!(workspace.query.is_empty());
         #[cfg(target_os = "macos")]
-        assert!(workspace.take_render_view_request(), "{name} in {view:?}");
+        {
+            assert!(workspace.take_filter_search_reset());
+            assert!(!workspace.take_filter_search_reset());
+            assert!(workspace.take_render_view_request(), "{name} in {view:?}");
+        }
     }
 }
 
@@ -752,6 +756,7 @@ fn macos_filter_extract_reveals_its_hidden_selection_without_changing_preference
     finish_selection(&mut workspace, &context);
     assert_eq!(selected_ids(&workspace), [0]);
     assert!(workspace.query.is_empty());
+    assert!(workspace.take_filter_search_reset());
     assert!(workspace.take_render_view_request());
     assert!(workspace.hidden_files_shown());
     assert!(!workspace.stored.show_hidden_files());

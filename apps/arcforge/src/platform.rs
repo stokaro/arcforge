@@ -1332,6 +1332,9 @@ impl NativeShell {
                         separator: color(colors.separator),
                     }
                 }));
+                if workspace.take_filter_search_reset() {
+                    shell.clear_archive_search();
+                }
                 for command in shell.drain_commands() {
                     match command {
                         arcforge_platform_macos::Command::FocusSearch => shell.focus_search(),

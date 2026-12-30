@@ -6231,6 +6231,14 @@ impl NativeShell {
         self.files_search.currentEditor().is_some()
     }
 
+    /// An applied filter supersedes the active edit. Clear the editor
+    /// before returning focus so end editing cannot send the old query.
+    pub fn clear_archive_search(&self) {
+        if let Some(field) = search_field(&self.toolbar) {
+            field.setStringValue(&NSString::new());
+        }
+    }
+
     pub fn focus_workspace_view(&self) {
         if self.window.isKeyWindow() && self.window.attachedSheet().is_none() {
             self.window.makeFirstResponder(Some(&self.render_view));

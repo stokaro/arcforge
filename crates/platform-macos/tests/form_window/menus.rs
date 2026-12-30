@@ -480,9 +480,19 @@ fn archive_search(mtm: MainThreadMarker) {
     shell.update(&state, [0., 0.]);
     assert!(std::ptr::eq(&*editor, &*field.currentEditor().unwrap()));
     assert_eq!(field.stringValue().to_string(), ".png");
-    assert!(window.makeFirstResponder(None));
+    // Applying a filter must clear even the editor. Otherwise losing
+    // focus can send the previous text back to the archive.
     state.search_query.clear();
     shell.update(&state, [0., 0.]);
+    assert_eq!(field.stringValue().to_string(), ".png");
+    shell.clear_archive_search();
+    assert_eq!(field.stringValue().to_string(), "");
+    assert!(window.makeFirstResponder(None));
+    for command in shell.drain_commands() {
+        if let arcforge_platform_macos::Command::SearchQuery(query) = command {
+            assert!(query.is_empty());
+        }
+    }
     assert_eq!(field.stringValue().to_string(), "");
 }
 

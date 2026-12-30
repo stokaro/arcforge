@@ -30,6 +30,13 @@ pub(super) struct Selecting {
 }
 
 impl ArchiveWorkspace {
+    /// Applying Select or Extract replaces the toolbar query even if
+    /// AppKit still has a field editor for it in the document window.
+    #[cfg(target_os = "macos")]
+    pub fn take_filter_search_reset(&mut self) -> bool {
+        std::mem::take(&mut self.clear_filter_search) && self.query.is_empty()
+    }
+
     /// Whether the open document can take an operation from the window now.
     pub(super) fn can_use_filter(&self) -> bool {
         self.document.is_some()
@@ -75,6 +82,10 @@ impl ArchiveWorkspace {
         #[cfg(target_os = "macos")]
         if preview.includes_hidden {
             self.reveal_hidden_rows();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            self.clear_filter_search = true;
         }
         self.query.clear();
         if self.folder.take().is_some() {
