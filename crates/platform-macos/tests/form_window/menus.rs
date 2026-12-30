@@ -206,8 +206,8 @@ fn text_toolbar(mtm: MainThreadMarker) {
     use super::pictures;
     use arcforge_platform_macos::NativeShell;
     use objc2_app_kit::{
-        NSAppearanceNameAqua, NSApplication, NSToolbarDisplayMode, NSToolbarItemGroup,
-        NSToolbarItemGroupSelectionMode,
+        NSAccessibility, NSAppearanceNameAqua, NSApplication, NSCell, NSToolbarDisplayMode,
+        NSToolbarItemGroup, NSToolbarItemGroupSelectionMode, NSView,
     };
     use raw_window_handle::WindowHandle;
 
@@ -218,6 +218,35 @@ fn text_toolbar(mtm: MainThreadMarker) {
     let shell = NativeShell::attach_document(&handle, Edition::default(), false, || {}).unwrap();
     let toolbar = window.toolbar().unwrap();
     install_default_items(&toolbar);
+    let original_mode = toolbar.displayMode();
+    window.setContentSize(objc2_foundation::NSSize::new(1450., 700.));
+    fn save_available(node: &(impl NSAccessibility + objc2::Message), depth: u8) -> Option<bool> {
+        if node
+            .accessibilityLabel()
+            .is_some_and(|label| label.to_string() == "Save")
+        {
+            return Some(node.isAccessibilityEnabled());
+        }
+        let next = depth.checked_sub(1)?;
+        node.accessibilityChildren()?.into_iter().find_map(|child| {
+            if let Some(view) = child.downcast_ref::<NSView>() {
+                save_available(view, next)
+            } else {
+                save_available(child.downcast_ref::<NSCell>()?, next)
+            }
+        })
+    }
+    let save_state = || {
+        window
+            .accessibilityChildren()?
+            .into_iter()
+            .filter_map(|view| view.downcast::<NSView>().ok())
+            .find(|view| {
+                view.accessibilityRole()
+                    .is_some_and(|role| role.to_string() == "AXToolbar")
+            })
+            .and_then(|view| save_available(&*view, 6))
+    };
     let mode_group = || {
         toolbar
             .items()
@@ -235,6 +264,14 @@ fn text_toolbar(mtm: MainThreadMarker) {
     };
     toolbar.setDisplayMode(NSToolbarDisplayMode::LabelOnly);
     shell.update(&state, [0., 0.]);
+    window.contentView().unwrap().layoutSubtreeIfNeeded();
+    assert_eq!(save_state(), Some(false));
+    state.can_save = true;
+    shell.update(&state, [0., 0.]);
+    assert_eq!(save_state(), Some(true));
+    state.can_save = false;
+    shell.update(&state, [0., 0.]);
+    assert_eq!(save_state(), Some(false));
     let group = mode_group();
     let items = group.subitems();
     assert_eq!(items.count(), 2);
@@ -276,6 +313,36 @@ fn text_toolbar(mtm: MainThreadMarker) {
     assert!(restored.isSelectedAtIndex(0));
     assert!(!restored.isSelectedAtIndex(1));
     assert!(!restored.subitems().objectAtIndex(1).isEnabled());
+    // Reinstall the default set in the palette, then return to the
+    // previous style before the next update in the document.
+    for (temporary, final_mode) in [
+        (
+            NSToolbarDisplayMode::LabelOnly,
+            NSToolbarDisplayMode::IconOnly,
+        ),
+        (
+            NSToolbarDisplayMode::IconOnly,
+            NSToolbarDisplayMode::LabelOnly,
+        ),
+    ] {
+        toolbar.setDisplayMode(temporary);
+        install_default_items(&toolbar);
+        toolbar.setDisplayMode(final_mode);
+        shell.update(&state, [0., 0.]);
+        assert_eq!(
+            mode_group().selectionMode() == NSToolbarItemGroupSelectionMode::SelectAny,
+            final_mode == NSToolbarDisplayMode::IconOnly
+        );
+    }
+    shell.update_offers(&|command| *command != Command::ToggleDirectMode);
+    shell.update(&state, [0., 0.]);
+    assert_eq!(mode_group().label().to_string(), "✓ Collect");
+    state.collecting = false;
+    shell.update(&state, [0., 0.]);
+    assert_eq!(mode_group().label().to_string(), "Collect");
+    // AppKit shares display mode across live windows with this identifier,
+    // even when configuration autosave is off.
+    toolbar.setDisplayMode(original_mode);
 }
 
 fn share(mtm: MainThreadMarker) {
@@ -291,6 +358,8 @@ fn share(mtm: MainThreadMarker) {
     let shell = NativeShell::attach_document(&handle, Edition::default(), false, || {}).unwrap();
     // Recreate a saved v7 layout that uses the combined item.
     let toolbar = window.toolbar().unwrap();
+    toolbar.setAutosavesConfiguration(false);
+    toolbar.setDisplayMode(objc2_app_kit::NSToolbarDisplayMode::IconOnly);
     install_default_items(&toolbar);
     for (index, item) in toolbar.items().to_vec().into_iter().enumerate().rev() {
         let id = item.itemIdentifier().to_string();

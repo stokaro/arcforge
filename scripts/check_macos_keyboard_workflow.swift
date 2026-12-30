@@ -2837,26 +2837,41 @@ func checkWorkspaceToolbar() throws {
     let commands = ["Extract", "Save", "Test", "Move", "Add", "View", "Delete", "New Folder",
                     "Collect", "Direct Mode", "Share", "Inspector"]
     let styles = ["Toolbar Icons Only", "Toolbar Icons and Text", "Toolbar Text Only"]
+    func inspectorTitle(_ title: String?, visible: Bool) -> Bool {
+        title == "Inspector" || title == (visible ? "Hide Inspector" : "Show Inspector")
+            || (visible && title == "✓ Inspector")
+    }
+    func inspectorButton(visible: Bool) -> AXUIElement? {
+        guard let toolbar = children(win).first(where: { text($0, "AXRole") == "AXToolbar" }),
+              let bar = bounds(toolbar) else { return nil }
+        return descendants(toolbar).first { node in
+            guard inspectorTitle(label(node), visible: visible),
+                  let rect = bounds(node), bar.contains(rect) else { return false }
+            return ["1", "true"].contains(text(node, "AXEnabled") ?? "")
+        }
+    }
     func readToolbar() throws -> [String: Bool] {
         guard let toolbar = children(win).first(where: { text($0, "AXRole") == "AXToolbar" }),
               let frame = bounds(toolbar) else { throw Failure("No document toolbar") }
         let nodes = descendants(toolbar)
         var states: [String: Bool] = [:]
+        var roles: [String: String] = [:]
         var previous = frame.minX
         for name in commands {
             guard let item = nodes.first(where: { node in
                 guard let title = label(node), let rect = bounds(node), frame.contains(rect),
                       text(node, "AXEnabled") != nil else { return false }
                 return title == name || (name == "Share" && title == "Share the saved archive")
-                    || (name == "Inspector" && title == "✓ Inspector")
+                    || (name == "Inspector" && inspectorTitle(title, visible: true))
             }), let rect = bounds(item), rect.midX > previous else {
                 throw Failure("Missing or misplaced \(name) in \(nodes.compactMap(label))")
             }
             previous = rect.midX
             states[name] = ["1", "true"].contains(text(item, "AXEnabled") ?? "")
+            roles[name] = text(item, "AXRole")
         }
         try require(states["Save"] == false && states["Test"] == true && states["Share"] == true,
-                    "Unexpected availability in the saved document")
+                    "Unexpected availability in the saved document \(states) for \(roles)")
         return states
     }
     func displayMode(_ name: String) throws {
@@ -2873,16 +2888,30 @@ func checkWorkspaceToolbar() throws {
         try closeMenus()
         try checkDocument()
     }
+    func toggleInspector(visible: Bool) throws {
+        guard let item = inspectorButton(visible: !visible), let title = label(item),
+              selectedPage(appKitControls()) == (visible ? nil : "Overview") else {
+            throw Failure("Expected an enabled Inspector command and the matching pane state")
+        }
+        let result = AXUIElementPerformAction(item, "AXPress" as CFString)
+        keyLog.append("AXPress (\(title)) reply \(result.rawValue)")
+        _ = try awaitState("The text toolbar did not toggle the Inspector") {
+            inspectorButton(visible: visible) != nil && selectedPage(appKitControls()) == (visible ? "Overview" : nil) ? true : nil
+        }
+        try checkDocument()
+    }
     try step("B02 B22 B23 keep the tool order and state in all three display modes") {
         let initial = try readToolbar()
         capture("B02", frame: area)
         for (style, name) in [(styles[1], "B22"), (styles[2], "B23"), (styles[0], "B02-restored")] {
             try displayMode(style)
-            try require(try readToolbar() == initial, "Availability changed in \(style)")
-            if style == styles[2] {
-                try require(tool("✓ Inspector") != nil, "Text Only lost the open Inspector state")
-            }
+            let current = try readToolbar()
+            try require(current == initial, "Availability changed in \(style) from \(initial) to \(current)")
             capture(name, frame: area)
+            if style == styles[2] {
+                try toggleInspector(visible: false)
+                try toggleInspector(visible: true)
+            }
         }
         return ["order": commands, "enabled": initial, "modes": styles]
     }

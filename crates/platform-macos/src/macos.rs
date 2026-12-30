@@ -1080,6 +1080,7 @@ struct TargetIvars {
     preview_window: RefCell<Option<Weak<NSWindow>>>,
     wake: Box<dyn Fn()>,
     toolbar: OnceCell<Retained<NSToolbar>>,
+    text_toolbar: Cell<Option<bool>>,
     /// The semantic split view tracked by AppKit's standard sidebar toolbar
     /// section. It is installed before the toolbar asks for default items.
     split_view: OnceCell<Retained<NSView>>,
@@ -1806,6 +1807,7 @@ impl ShellTarget {
             preview_window: RefCell::new(None),
             wake: Box::new(wake),
             toolbar: OnceCell::new(),
+            text_toolbar: Cell::new(Some(false)),
             split_view: OnceCell::new(),
             search_width: RefCell::new(None),
             filename_review: OnceCell::new(),
@@ -2341,6 +2343,11 @@ impl ShellTarget {
             .toolbar
             .get()
             .is_some_and(|toolbar| toolbar.displayMode() == NSToolbarDisplayMode::LabelOnly);
+        // The palette can reinstall the default set in another style
+        // and switch back before the next document update.
+        if self.ivars().register_items.get() && self.ivars().text_toolbar.get() != Some(text_only) {
+            self.ivars().text_toolbar.set(None);
+        }
         let Some(images) = images.filter(|images| !images.is_empty() && !text_only) else {
             let buttons: Vec<_> = segments
                 .iter()
@@ -3102,12 +3109,66 @@ fn is_overflow_button(toolbar: &NSToolbar, view: &NSView) -> bool {
     })
 }
 
+fn accessibility_toolbar(window: &NSWindow) -> Option<Retained<NSView>> {
+    use objc2_app_kit::NSAccessibility;
+
+    window
+        .accessibilityChildren()?
+        .into_iter()
+        .find_map(|child| {
+            child.downcast::<NSView>().ok().filter(|view| {
+                view.accessibilityRole()
+                    .is_some_and(|role| role.to_string() == "AXToolbar")
+            })
+        })
+}
+
+/// In Text Only, AppKit can expose enabled cells for disabled group
+/// members. These cells have no action tag and may display the overflow
+/// title. Match only our grouped commands inside this window's toolbar.
+fn sync_text_buttons(window: &NSWindow, toolbar: &NSToolbar) {
+    use objc2_app_kit::{NSAccessibility, NSCell};
+
+    let Some(views) = accessibility_toolbar(window).and_then(|view| view.accessibilityChildren())
+    else {
+        return;
+    };
+    let mut titles = Vec::new();
+    for item in toolbar.items() {
+        if let Some(group) = item.downcast_ref::<NSToolbarItemGroup>() {
+            for button in group.subitems() {
+                if Action::from_tag(button.tag()).is_some() {
+                    let enabled = button.isEnabled();
+                    titles.push((button.label(), enabled));
+                    if let Some(menu) = button.menuFormRepresentation() {
+                        titles.push((menu.title(), enabled));
+                    }
+                }
+            }
+        }
+    }
+    for cell in views
+        .into_iter()
+        .filter_map(|view| view.downcast::<NSView>().ok())
+        .filter_map(|view| view.accessibilityChildren())
+        .flatten()
+        .filter_map(|child| child.downcast::<NSCell>().ok())
+    {
+        if let Some(label) = cell.accessibilityLabel()
+            && let Some((_, enabled)) = titles
+                .iter()
+                .find(|(title, _)| title.isEqualToString(&label))
+            && cell.isAccessibilityEnabled() != *enabled
+        {
+            cell.setAccessibilityEnabled(*enabled);
+        }
+    }
+}
+
 /// AppKit can draw a standard toolbar group without exposing an item view.
 /// Limit the search to that window's toolbar, excluding document content
 /// such as an archive member named Share.
 fn share_segment(window: &NSWindow) -> Option<(Retained<NSView>, NSRect)> {
-    use objc2_app_kit::NSAccessibility;
-
     fn find(node: &NSObject, depth: u8) -> Option<NSRect> {
         if node.respondsToSelector(sel!(accessibilityLabel))
             && node.respondsToSelector(sel!(accessibilityFrame))
@@ -3139,15 +3200,7 @@ fn share_segment(window: &NSWindow) -> Option<(Retained<NSView>, NSRect)> {
             .find_map(|child| find(child.downcast_ref::<NSObject>()?, depth - 1))
     }
 
-    let toolbar = window
-        .accessibilityChildren()?
-        .into_iter()
-        .find_map(|child| {
-            child.downcast::<NSView>().ok().filter(|view| {
-                view.accessibilityRole()
-                    .is_some_and(|role| role.to_string() == "AXToolbar")
-            })
-        })?;
+    let toolbar = accessibility_toolbar(window)?;
     // A full-screen toolbar can belong to a separate window. A stale
     // segment during a layout change must use the document fallback.
     let frame = toolbar.window()?.convertRectFromScreen(find(&toolbar, 6)?);
@@ -3951,8 +4004,18 @@ fn update_toolbar_item(item: &NSToolbarItem, state: &State) {
                 }
             }
         }
-        for subitem in group.subitems() {
+        let buttons = group.subitems();
+        for subitem in &buttons {
             update_toolbar_item(&subitem, state);
+        }
+        if group.itemIdentifier().to_string() == MODE_GROUP
+            && group.selectionMode() != NSToolbarItemGroupSelectionMode::SelectAny
+            && buttons.count() == 1
+        {
+            let label = buttons.objectAtIndex(0).label();
+            if group.label() != label {
+                group.setLabel(&label);
+            }
         }
         return;
     }
@@ -4458,7 +4521,6 @@ pub struct NativeShell {
     tab_monitor: Option<Retained<AnyObject>>,
     window: Retained<NSWindow>,
     toolbar: Retained<NSToolbar>,
-    text_toolbar: Cell<bool>,
     split_controller: Retained<WorkspaceSplitController>,
     favorites_split_item: Retained<AnyObject>,
     inspector_split_item: Retained<AnyObject>,
@@ -4945,7 +5007,6 @@ impl NativeShell {
             swipe_monitor,
             tab_monitor,
             window,
-            text_toolbar: Cell::new(false),
             toolbar,
             split_controller,
             favorites_split_item,
@@ -5841,7 +5902,7 @@ impl NativeShell {
         }
         let text_only = self.toolbar.displayMode() == NSToolbarDisplayMode::LabelOnly;
         if !self.toolbar.customizationPaletteIsRunning()
-            && self.text_toolbar.replace(text_only) != text_only
+            && self.target.ivars().text_toolbar.replace(Some(text_only)) != Some(text_only)
         {
             self.target.refresh_toggle_style(&self.toolbar);
         }
@@ -5977,6 +6038,9 @@ impl NativeShell {
                 }
                 _ => {}
             }
+        }
+        if text_only && !self.toolbar.customizationPaletteIsRunning() {
+            sync_text_buttons(&self.window, &self.toolbar);
         }
     }
 

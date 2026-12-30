@@ -337,7 +337,9 @@ the native windows, motion preference and keyboard in both appearances.
   on the same package in a fresh process. Expand Illustrations, extend
   the selection through First light.png and start VoiceOver. If the reader
   has yet to announce the workspace after four seconds, use VO-Shift-F4
-  once with the same window, outline focus and range. Require speech about
+  once with the same window, outline focus and range. If the reader is
+  still silent after eight seconds, ask for the [current window summary](https://support.apple.com/guide/voiceover/orientation-commands-cpvokys03/mac)
+  once with VO-Fn-F2 under the same conditions. Require speech about
   the archive before discarding startup phrases and moving the VoiceOver
   cursor to Blue hour.png. Read the current bounds of the row and
   outline after startup, intersect them and only target the visible
@@ -350,6 +352,9 @@ the native windows, motion preference and keyboard in both appearances.
   verdict from the file panel to avoid retaining recent paths. This
   checks the return from a canceled destination, without placing files.
 - For M09, the same hosted reader starts with Keyboard navigation off.
+  Verify the preference before launch and after dismissing the panel.
+  If a recognized mode changed, reapply the off setting once and verify
+  the readback. The workflow restores the original value on exit.
   After canceling, use Up to select a single image. Move the VoiceOver
   cursor to Open Preview Window with VO-Shift-F5. Require its spoken
   name and role, use VO-Space and verify the selected image in a new
@@ -443,7 +448,11 @@ the native windows, motion preference and keyboard in both appearances.
     state after Command-W. Compare the archive bytes after closing.
     Check temporary copies and a similarly named ordinary folder
     directly with `mdimport -t`. Wait for changes, deletion and
-    importer removal to reach the index. K09 tests the menu itself.
+    importer removal to reach the index. On a new volume the check
+    reports any missing result it asks Spotlight to index again after
+    installation or replacement. Require the exact hit list. Do not
+    retry individual files before installation or after removal.
+    K09 tests the menu itself.
 - I20–I22 use the [packaged Shortcuts check](../development.md#shortcuts-actions-in-a-test-vm)
   on a disposable Mac. Require Create → Test, the damage result with
   Stop If Damaged on and off, and a conflict followed by a byte check
@@ -751,6 +760,9 @@ the native windows, motion preference and keyboard in both appearances.
   Archive > Test with the arrow keys. Require the exact highlighted
   command, the integrity alert for Overflow.zip and unchanged ZIP bytes.
   The manual workflow restores the prior keyboard navigation setting.
+  The Full package at `61e848e16d0304846a36426a46e8322bd7c5aaaf`
+  passed all 14 steps on macOS 27.3 (26C62), Apple silicon, including
+  the return to More after Escape and the integrity check at 900 points.
 - For M07 narrow Files below 100 points and hover a shortened name in
   the archive. Check the full tooltip and accessible name against the
   selected entry in the Inspector. Select two entries with the same
@@ -828,8 +840,11 @@ verifies the original configuration even on failure. The [runner
 tests](../../scripts/test_macos_workspace_keychain.py) exercise this
 cleanup with a simulated store and a stalled process with a child.
 
-On macOS 27.3 (26C62), Apple silicon, the Full package from
-`3ad5e6a8de53c53e188017573deea61470a9ffe9` passed the following checks.
+On macOS 27.3 (26C62), Apple silicon, the Full packages from
+`3ad5e6a8de53c53e188017573deea61470a9ffe9` and
+`756e7a029ec31b8f4dd661768e28b594f7aa2b3d` passed the following checks.
+The second run also verified both ZIP copies and the original and revised
+7z inputs against their fixture bytes after restoring the Keychain configuration.
 
 - **J11** used Test Archive on two copies of the encrypted ZIP. Remember
   started unchecked in both sheets. A new process with the test keychain
@@ -1051,13 +1066,18 @@ Use `--workspace-toolbar` with `ARCFORGE_DISPOSABLE_MAC=1` and
 guest. AppKit saves customizations outside the portable profile.
 Keep Alpine lake.png selected. Compare command order and availability
 across the three display modes. In Text Only require separate Collect
-and Direct Mode titles and a checkmark for the open Inspector.
+and Direct Mode titles. Invoke Hide Inspector and Show Inspector in the
+toolbar and check the pane and the next available action both ways.
 Use Option-Command-T twice.
 In Customize Toolbar, drag Archive past Files, then remove Archive.
 Run Test Archive from its menu and restore the standard set from the
 palette. Require the exact entry count, selection and original ZIP bytes.
 The [AppKit tests](../../crates/platform-macos/tests/form_window/menus.rs)
-also exercise a saved combined group and temporary edition changes.
+also exercise a saved combined group, a one-command edition, reinserting
+the default set while changing styles and the enabled state of Save
+through two transitions. In Text Only, AppKit can expose a disabled
+group member as enabled. The shell updates the accessibility state of
+the matching text button using the native command's availability.
 
 J03 uses the [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
 with `--workspace-columns` in the [Full package replay](../../scripts/check_macos_full_integration.sh).
