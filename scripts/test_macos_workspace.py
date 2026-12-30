@@ -31,7 +31,7 @@ class ReplayStatusTest(unittest.TestCase):
                 self.assertTrue(calls[index + 1].strip().startswith('check_result "$?" "'), call)
                 checked.add(call)
         expected = {"check_flat", "check_empty_folder", "check_extraction_presets",
-                    "check_protection", "check_creation", "check_direct"}
+                    "check_protection", "check_creation", "check_direct", "check_members"}
         self.assertTrue(expected <= checked)
 
 

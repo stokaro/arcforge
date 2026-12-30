@@ -70,10 +70,12 @@ func check(_ url: URL, inspector: Bool, blue: Bool, folder: Bool = false) throws
     }
     let width = image.width, height = image.height
     let passes = url.lastPathComponent == "C06.png"
+    let member = url.lastPathComponent.hasPrefix("G19")
     // The sample PDF has a blue strip on the outbound ticket and
     // an orange one on the return ticket, separated by a missing page.
     let colors: [(Int, Int, Int)]
-    if passes { colors = [(38, 115, 191), (204, 89, 51)] }
+    if member { colors = [(30, 50, 201), (237, 167, 63)] }
+    else if passes { colors = [(38, 115, 191), (204, 89, 51)] }
     else if folder { colors = study + [(30, 50, 201), (237, 167, 63)] }
     else if blue { colors = [(30, 50, 201)] }
     else { colors = study }
@@ -105,6 +107,15 @@ func check(_ url: URL, inspector: Bool, blue: Bool, folder: Bool = false) throws
         }
     }
     let counts = samples.map(\.count)
+    if member {
+        // Blue hour, First light after Delete, then Blue hour again.
+        // Exclude the other picture as well as requiring a full preview.
+        let expected = url.lastPathComponent == "G19.png" ? 1 : 0
+        guard counts[expected] >= 1000, counts[1 - expected] < 12 else {
+            throw Failure("\(url.lastPathComponent) has the wrong Inspector picture, samples \(counts)")
+        }
+        return counts
+    }
     if url.lastPathComponent == "C15.png" {
         // The truncated PNG keeps the top row and part of the second.
         // Neither the complete study nor an empty frame should pass.
@@ -149,12 +160,16 @@ func check(_ url: URL, inspector: Bool, blue: Bool, folder: Bool = false) throws
 
 do {
     let args = CommandLine.arguments
-    guard args.count == 2 || (args.count == 3 && ["--reading", "--checksum"].contains(args[2])) else {
-        throw Failure("Pass a workspace replay directory and optionally --reading or --checksum")
+    guard args.count == 2 || (args.count == 3 && ["--reading", "--checksum", "--members"].contains(args[2])) else {
+        throw Failure("Pass a workspace replay directory and optionally --reading, --checksum or --members")
     }
     let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
     var results = [String: [Int]]()
-    if args.count == 3 && args[2] == "--reading" {
+    if args.count == 3 && args[2] == "--members" {
+        for scene in ["G19-before", "G19", "G19-restored"] {
+            results[scene] = try check(root.appendingPathComponent(scene + ".png"), inspector: true, blue: false)
+        }
+    } else if args.count == 3 && args[2] == "--reading" {
         results["C06"] = try check(root.appendingPathComponent("C06.png"), inspector: true, blue: false)
         results["C15"] = try check(root.appendingPathComponent("C15.png"), inspector: true, blue: false)
     } else if args.count == 3 && args[2] == "--checksum" {

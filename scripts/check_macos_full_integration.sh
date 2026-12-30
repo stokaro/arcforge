@@ -855,6 +855,24 @@ check_mail() (
   python3 -B scripts/macos_workspace.py mail "$REPLAY_FIXTURES"
 )
 
+check_members() (
+  set -e
+  local run="$output/workspace-members"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-members "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Field notes.zip" and (.steps | length == 3 and all(.ok == true))
+    and .steps[0].detail == {"copies":["Alpine lake copy.png","Alpine lake copy 2.png"],"undone":2,"original":true}
+    and .steps[1].detail == {"escape":"untitled folder","collision":"Alpine lake.png","named":"Prints","undone":2}
+    and .steps[2].detail == {"deleted":"Blue hour.png","next":"First light.png","restored":"Blue hour.png","preview":true}
+    and .frames == ["G18","G18-second","G20","G20-collision","G20-named","G19-before","G19","G19-restored"]
+  ' "$run/replay.json"
+  "$work/preview-pixels" "$run" --members
+)
+
 check_direct() (
   set -e
   local run="$output/workspace-direct"
@@ -968,6 +986,8 @@ check_protection
 check_result "$?" "Protect the source and its alias when resolving conflicts"
 bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" save light
 check_result "$?" "Save As after revalidating the staged rename"
+check_members
+check_result "$?" "Copy, name, delete and undo members in the outline"
 check_direct
 check_result "$?" "Confirm Direct Mode, revert a staged rename and verify the saved ZIP after reopening"
 check_recovery

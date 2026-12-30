@@ -1025,6 +1025,28 @@ Two names were taken. Use Free Name chose Alpine prints (2).zip.
 The 1092 × 666 point document captures include the native title bar and
 toolbar. The 743 × 384 point Finder capture shows the content area only.
 
+## Member edits on macOS 27
+
+Run the [member replay](../../docs/verification/macos-workspace.md)
+with `--workspace-members` on a private copy of Field notes.zip. The
+ad hoc signed Full debug app came from `f1c5343c8ddd6cb399933b6140f92725be1d3960`.
+These 1092 × 666 point captures include native chrome on a disposable
+Apple silicon guest running macOS 27.3 (26C62), Light at 1×.
+
+- [G18](G18.png) and the [second paste](G18-second.png) keep the
+  original and add one copy per command. The narrow Name column
+  truncates the labels. The Inspector shows each full name and
+  describes the source instead of showing an independent preview.
+- [G19 before Delete](G19-before.png) shows Blue hour. [Delete](G19.png)
+  selects First light with one pending deletion. [Undo](G19-restored.png)
+  restores the original position, keyboard focus and blue picture.
+  The Inspector color check rejected each of the three captures with
+  the opposite picture substituted.
+- [G20](G20.png) selects the generated name. [A conflict](G20-collision.png)
+  keeps the proposal selected and explains the problem on the field
+  and below the list. [Prints](G20-named.png) is still staged.
+  Two Undo commands restore the generated name and then remove it.
+
 ## Direct Mode on macOS 27
 
 Use the [Direct Mode replay](../../docs/verification/macos-workspace.md)

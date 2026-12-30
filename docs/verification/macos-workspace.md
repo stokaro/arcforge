@@ -397,6 +397,22 @@ the native windows, motion preference and keyboard in both appearances.
   Cancel and reopen a reviewed replacement. Test Archive must verify
   all 89 entries. Python checks the revised ZIP and the other writer's
   original independently.
+- G18–G20 use `--workspace-members` with Field notes.zip. Copy
+  Alpine lake.png into Illustrations twice, check both generated
+  names and remove each copy with its own Undo. Create a folder twice.
+  Escape leaves the first generated name. For the second, enter a name
+  already taken by a file. Require the editor to keep the draft and
+  expose the reason to VoiceOver. Correct the name, undo the rename
+  and then undo the creation.
+  Delete the middle image and restore it with Command-Z. Check focus,
+  the selection, the deletion count and the Inspector. Compare the
+  [three pictures](../../screenshots/macos-workspace/README.md#member-edits-on-macos-27)
+  using `check_macos_workspace_pixels.swift` with `--members`. Verify
+  the original ZIP bytes after each edit and Undo. The [staged edit
+  tests](../../crates/ui-egui/src/tests/staged_changes.rs) exercise
+  reverse physical order, the final row and a folder with a hidden
+  child. The [temporary copy tests](../../crates/ui-egui/src/tests/temporary_copies.rs)
+  restore an editor replacement along with the selection.
 - G08, G16 and G21 use `--workspace-direct` and a private copy of
   Field notes.zip in Projects. Rename Alpine lake.png to Braies.png.
   Cancel enabling Direct Mode, then cancel Revert. Require the new

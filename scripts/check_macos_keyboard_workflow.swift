@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-budgets|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
@@ -187,7 +187,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-direct", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+           "--workspace-direct", "--workspace-members", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
@@ -6808,6 +6808,119 @@ func checkWorkspaceDirect() throws {
     report["untouched"] = try Data(contentsOf: source) == original
 }
 
+// Make each edit in the real outline. Check the original file after every
+// command, including both undos of a renamed new folder.
+func checkWorkspaceMembers() throws {
+    let source = try startFieldNotes(range: false)
+    let original = try Data(contentsOf: source)
+    try sizeWorkflowDocument()
+    report["input"] = "Quartz keyboard and pointer input with AppKit accessibility checks"
+    let folder = "Illustrations", first = "Alpine lake.png", second = "Blue hour.png", third = "First light.png"
+    let names = [first, second, third]
+    func intact() throws {
+        try require(try Data(contentsOf: source) == original, "A staged edit wrote to the ZIP")
+    }
+    func select(_ name: String) throws {
+        if !isSelected(name) { try clickArchiveRow(name) }
+        _ = try awaitState("Could not select \(name)") {
+            focusPlace() == "archive list" && selectedArchiveLabels() == [name] ? true : nil
+        }
+    }
+    func undo(_ expected: @escaping () -> Bool) throws {
+        try key(6, .maskCommand, name: "Command-Z")
+        _ = try awaitState("Undo did not restore the expected rows") { expected() ? true : nil }
+        try intact()
+    }
+    func images() -> [String] {
+        rowOrder().map { $0.components(separatedBy: ", Copy of ").first ?? $0 }.filter { $0.hasSuffix(".png") }
+    }
+    try step("G18 paste the same image twice and undo each copy") {
+        try select(first)
+        try key(8, .maskCommand, name: "Command-C (Alpine lake.png)")
+        try select(folder)
+        let copy = "Alpine lake copy.png", another = "Alpine lake copy 2.png"
+        for name in [copy, another] {
+            try key(Key.v, .maskCommand, name: "Command-V (\(name))")
+            _ = try awaitState("The new copy is not selected: \(name)") {
+                selectedArchiveLabels() == [name + ", Copy of Illustrations/" + first + ", written when you save"]
+                    && shown(first) && shown(copy) ? true : nil
+            }
+            try intact()
+            if name == copy { capture("G18") }
+        }
+        try require(Set(images()) == Set(names + [copy, another]) && images().count == 5, "Incorrect copy names")
+        capture("G18-second")
+        try undo { shown(copy) && !shown(another) && images().count == 4 }
+        try undo { images() == names }
+        return ["copies": [copy, another], "undone": 2, "original": true]
+    }
+    try step("G20 create a folder, edit its name and undo both changes") {
+        let generated = "untitled folder", final = "Prints"
+        for cancel in [true, false] {
+            try select(folder)
+            try key(45, [.maskCommand, .maskShift], name: "Shift-Command-N")
+            _ = try awaitState("No generated name in the inline editor") {
+                focusIsTextField() && textFromFocus() == generated ? true : nil
+            }
+            if cancel {
+                capture("G20")
+                try key(Key.escape, name: "Escape (keep generated name)")
+                _ = try awaitState("Escape removed the new folder") { !focusIsTextField() && isSelected(generated) ? true : nil }
+            } else {
+                try type(first, name: first)
+                try require(textFromFocus() == first, "The generated name was not selected")
+                try key(Key.returnKey, name: "Return (conflicting name)")
+                _ = try awaitState("The conflicting folder name was not retained for correction") {
+                    guard focusIsTextField(), textFromFocus() == first, let field = focused(),
+                          let help = text(field, "AXHelp"), help.contains(first),
+                          help.contains("already exists") else { return nil as Bool? }
+                    return true
+                }
+                capture("G20-collision")
+                try type(final, name: final)
+                try require(textFromFocus() == final, "The conflicting name was not selected")
+                try key(Key.returnKey, name: "Return (name folder)")
+                _ = try awaitState("Missing named folder") { isSelected(final) && !shown(generated) ? true : nil }
+                capture("G20-named")
+                try undo { shown(generated) && !shown(final) }
+            }
+            try intact()
+            try undo { !shown(generated) && !shown(final) && images() == names }
+        }
+        return ["escape": generated, "collision": first, "named": final, "undone": 2]
+    }
+    try step("G19 delete the middle image and restore its selection and preview") {
+        try select(second)
+        guard let window = archiveWindow() else { throw Failure("No document") }
+        func preview(_ name: String) -> Bool {
+            guard isSelected(name), focused().flatMap(label) == name, let win = archiveWindow(), let area = bounds(win) else { return false }
+            let panel = descendants(win).filter {
+                guard let frame = bounds($0) else { return false }
+                return frame.midX > area.minX + area.width * 0.67 && area.intersects(frame)
+            }
+            return panel.contains { label($0) == name && text($0, "AXRole") == "AXStaticText" }
+                && panel.contains { text($0, "AXRole") == "AXImage" && (bounds($0)?.width ?? 0) > 80 && (bounds($0)?.height ?? 0) > 60 }
+        }
+        _ = try awaitState("No original preview") { preview(second) ? true : nil }
+        capture("G19-before")
+        try key(51, name: "Delete (Blue hour.png)")
+        _ = try awaitState("The middle image was not removed") { images() == [first, third] ? true : nil }
+        try intact()
+        _ = try awaitState("Delete did not move the selection and preview to First light.png") {
+            selectedArchiveLabels() == [third] && formText(window).contains("1 pending deletion") && preview(third) ? true : nil
+        }
+        capture("G19")
+        try undo { images() == names }
+        _ = try awaitState("Undo did not restore Blue hour.png and its preview") {
+            selectedArchiveLabels() == [second] && !formText(window).contains("1 pending deletion") && preview(second) ? true : nil
+        }
+        capture("G19-restored")
+        return ["deleted": second, "next": third, "restored": second, "preview": true]
+    }
+    try intact()
+    report["untouched"] = true
+}
+
 func checkWorkspaceSave() throws {
     let source = try startFieldNotes(range: false)
     let original = try Data(contentsOf: source)
@@ -10209,7 +10322,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -10225,7 +10338,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-direct", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
@@ -10262,6 +10375,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceSplit()
         } else if auditTool == "--workspace-direct" {
             try checkWorkspaceDirect()
+        } else if auditTool == "--workspace-members" {
+            try checkWorkspaceMembers()
         } else if auditTool == "--workspace-flat" {
             try checkWorkspaceFlat()
         } else if auditTool == "--workspace-creation" || auditTool == "--workspace-create-free" {
