@@ -1,0 +1,73 @@
+{
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "entries": 100000,
+  "source_sha256": "903955676B6F4F8A91EA27856934B4AE8C67D2B889861CD0573E04F756B81B91",
+  "runs": {
+    "baseline": {
+      "revision": "1106d2c4791f419b27187d34ae30fa0b817fdcfe",
+      "binary_sha256": "D01AFA5705C06A27326C2521B70EFE7F0BF557D5406934521E94436EA712DD06",
+      "first_row_ms": 3302,
+      "open_working_set_bytes": 250650624,
+      "dpi": 96,
+      "first_pixels": [
+        942,
+        661
+      ],
+      "wheel_down_ms": 153,
+      "wheel_down_pixels": [
+        942,
+        661
+      ],
+      "wheel_up_ms": 385,
+      "wheel_up_pixels": [
+        942,
+        661
+      ],
+      "peak_working_set_bytes": 251121664
+    },
+    "candidate": {
+      "revision": "32a5f55a98e3720aa1841b94f8fd29c709675283",
+      "binary_sha256": "3189EF591E855E3055B125663C3E4B7E36418809B82A1C4CC2932A504CB30A3B",
+      "first_row_ms": 2588,
+      "open_working_set_bytes": 250597376,
+      "dpi": 96,
+      "first_pixels": [
+        942,
+        661
+      ],
+      "wheel_down_ms": 174,
+      "wheel_down_pixels": [
+        942,
+        661
+      ],
+      "wheel_up_ms": 340,
+      "wheel_up_pixels": [
+        942,
+        661
+      ],
+      "End_ms": 273,
+      "End_pixels": [
+        942,
+        661
+      ],
+      "Home_ms": 269,
+      "Home_pixels": [
+        942,
+        661
+      ],
+      "peak_working_set_bytes": 259338240
+    }
+  },
+  "status": "passed"
+}
