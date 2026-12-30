@@ -562,6 +562,12 @@ print(json.dumps(expected, ensure_ascii=True))
                 throw 'The workspace frame does not fit on the test desktop.'
             }
             Save-Scene "$theme-open"
+            if ($theme -eq 'light' -and -not $ObserveSpeech) {
+                Send-Chord $process.Id 'Ctrl+T'
+                Start-Sleep -Seconds 4
+                Save-Scene 'light-test'
+            }
+
             # The dark keyboard run uses Tab, arrows, shortcuts and typed text.
             # The separate hidden selection check also clicks disclosure buttons.
             if ($theme -eq 'dark') {

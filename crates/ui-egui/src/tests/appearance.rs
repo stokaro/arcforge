@@ -553,3 +553,46 @@ fn a_focused_button_keeps_its_fill_and_has_a_border_in_the_accent_color() {
         assert!(frames.contains(&(fill, accent)), "{theme:?}: {frames:?}");
     }
 }
+
+#[test]
+#[cfg(not(target_os = "macos"))]
+fn windows_workspace_matches_the_archive_overview() {
+    fn locate(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
+        match shape {
+            egui::Shape::Text(t) if t.galley.job.text == label => Some(t.pos),
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(|s| locate(s, label)),
+            _ => None,
+        }
+    }
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        windows_workspace: true,
+        show_inspector: true,
+        show_sidebar: true,
+        ..Default::default()
+    };
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.recent_archives = vec![fixture.path.clone()];
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        drop(frame(&context, &mut workspace, Some(theme)));
+        let output = frame(&context, &mut workspace, Some(theme));
+        let pos = |label: &str| {
+            output
+                .shapes
+                .iter()
+                .find_map(|s| locate(&s.shape, label))
+                .unwrap_or_else(|| panic!("missing {label}"))
+        };
+        let header = pos("Name");
+        let preview = pos("Preview");
+        assert!(
+            (header.y - preview.y).abs() <= 5.,
+            "headers {header:?} and {preview:?} must align"
+        );
+        assert!(pos("Recent archives").y > pos("Pinned folders").y);
+        assert!(pos("Files").x > header.x);
+        assert!(pos("Packed data").y > pos("Folders").y);
+    }
+}

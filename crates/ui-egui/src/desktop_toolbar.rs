@@ -31,8 +31,12 @@ impl ArchiveWorkspace {
         }
         let commands_enabled = !self.inline_filename_review() && !self.drawn_menu_open();
         let control_height = button_height(ui, 34.0);
-        let height = if controls { control_height + 10.0 } else { 0.0 }
-            + side_pane::hairline_width(ui.ctx().pixels_per_point());
+        let margin = if self.windows_workspace { 6 } else { 5 };
+        let height = if controls {
+            control_height + 2.0 * f32::from(margin)
+        } else {
+            0.0
+        } + side_pane::hairline_width(ui.ctx().pixels_per_point());
         egui::Panel::top("desktop_command_strip")
             .exact_size(
                 height
@@ -50,9 +54,10 @@ impl ArchiveWorkspace {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 if controls {
                     Frame::NONE
-                        .inner_margin(Margin::symmetric(10, 5))
+                        .inner_margin(Margin::symmetric(10, margin))
                         .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.x = 3.0;
+                            ui.spacing_mut().item_spacing.x =
+                                if self.windows_workspace { 6.0 } else { 3.0 };
                             ui.horizontal(|ui| {
                                 if !commands_enabled {
                                     ui.disable();
@@ -596,7 +601,15 @@ impl Tool {
                         Color32::from_black_alpha(24)
                     };
                     widgets.active.bg_stroke = egui::Stroke::NONE;
-                    ui.visuals_mut().selection.bg_fill = selection_color().gamma_multiply(0.18);
+                    ui.visuals_mut().selection.bg_fill = if cfg!(windows) {
+                        if dark {
+                            Color32::from_white_alpha(20)
+                        } else {
+                            Color32::from_black_alpha(12)
+                        }
+                    } else {
+                        selection_color().gamma_multiply(0.18)
+                    };
                     ui.visuals_mut().selection.stroke = egui::Stroke::NONE;
                 }
                 let button = Button::new("")
@@ -714,7 +727,11 @@ fn split_width(ui: &Ui, label: &str) -> f32 {
         .layout_no_wrap(label.into(), font, Color32::PLACEHOLDER)
         .size()
         .x;
-    width.ceil() + 74.0
+    (width.ceil() + 74.0).max(if ui.max_rect().width() >= 760.0 {
+        160.0
+    } else {
+        0.0
+    })
 }
 
 fn split_extract(
@@ -724,7 +741,7 @@ fn split_extract(
 ) -> (Response, Response) {
     let width = split_width(ui, &scope.label);
     let system = appearance::system_contrast(ui.ctx());
-    let fill = system.map_or(Color32::from_rgb(0, 100, 177), |c| c.selection);
+    let fill = system.map_or(Color32::from_rgb(0, 103, 192), |c| c.selection);
     let text = system.map_or(Color32::WHITE, |c| c.selected_text);
     let make = |ui: &mut Ui, w, enabled, name: &str, left| {
         let corner = egui::CornerRadius {

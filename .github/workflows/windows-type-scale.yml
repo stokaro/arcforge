@@ -63,7 +63,7 @@ jobs:
             runner: windows-11-arm
           - target: x86_64-pc-windows-msvc
             runner: windows-2025
-    name: Publish the result before presenting the native report (${{ matrix.target }})
+    name: Inspect the document window against B01, B02 and H01 (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
@@ -83,15 +83,12 @@ jobs:
           key: ${{ env.TARGET }}-field-notes
       - run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
       - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Review extraction and Save As with the contrast theme
-        env:
-          ARCFORGE_NARRATOR_CONTRAST: "1"
-          ARCFORGE_NARRATOR_FIELD_NOTES: "1"
-        run: ./scripts/run_windows_native_desktop.ps1 -Check NarratorReading -Output "$env:RUNNER_TEMP/evidence/speech"
+      - name: Inspect the real window with Field notes in light and dark
+        run: ./scripts/run_windows_native_desktop.ps1 -Check FieldNotes -Output "$env:RUNNER_TEMP/evidence/field-notes"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: windows-contrast-${{ matrix.target }}
+          name: windows-layout-${{ matrix.target }}
           path: ${{ runner.temp }}/evidence
           retention-days: 14
 

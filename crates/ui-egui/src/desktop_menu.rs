@@ -564,10 +564,10 @@ impl ArchiveWorkspace {
         let entries = self.desktop_menus_for_input(ui.ctx());
         self.caption_search = None;
         let title = self.portable_window_title();
-        let scale = height / 32.0;
+        let scale = height / 48.0;
         // The native caption buttons set a fixed physical height. Keep the
         // title and menu inside it and move a taller search to the client.
-        let mut font = super::typography::regular(12.0 * scale);
+        let mut font = super::typography::regular(14.0 * scale);
         let line = ui.fonts_mut(|fonts| fonts.row_height(&font));
         let room = height - 8.0 * scale;
         if line > room {
@@ -753,13 +753,13 @@ impl ArchiveWorkspace {
                     ui.ctx().data_mut(|data| data.remove::<MenuReturnFocus>(id));
                 }
 
-                let mut left = menu_right + 12.0 * scale;
+                let mut left = menu_right + 16.0 * scale;
                 let mut right = band.right() - caption_buttons - 8.0 * scale;
                 if !menu_visible
                     && right - left > 64.0 * scale
                     && let Some(icon) = super::arcforge_page::icon(ui.ctx())
                 {
-                    let side = 18.0 * scale;
+                    let side = 22.0 * scale;
                     ui.painter().image(
                         icon,
                         egui::Rect::from_center_size(
@@ -776,7 +776,7 @@ impl ArchiveWorkspace {
                     && search_fits
                     && right - left >= 350.0 * scale
                 {
-                    let width = (band.width() * 0.34)
+                    let width = (band.width() * 0.33)
                         .clamp(170.0 * scale, 420.0 * scale)
                         .min(right - left - 140.0 * scale);
                     let x = (band.center().x - width / 2.0)
@@ -797,6 +797,18 @@ impl ArchiveWorkspace {
                                 self.workspace_idle(),
                                 (width - 12.0 - if clear { 32.0 } else { 0.0 }).max(20.0),
                             );
+                            if !clear {
+                                let icon = egui::Rect::from_center_size(
+                                    pos2(bounds.right() - 16.0 * scale, bounds.center().y),
+                                    vec2(16.0, 16.0) * scale,
+                                );
+                                super::paint_icon(
+                                    ui.painter(),
+                                    icon,
+                                    super::LineIcon::Search,
+                                    super::quiet_color(ui),
+                                );
+                            }
                             if clear {
                                 let response = ui.add_enabled(
                                     self.toolbar_state().can_search,

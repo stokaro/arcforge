@@ -157,6 +157,7 @@ mod side_pane;
 mod status_announcement;
 mod system_clipboard;
 mod system_open;
+mod windows_workspace;
 pub use system_open::ArchiveFileAction;
 mod tab_strip;
 mod temporary_copies;
@@ -9265,6 +9266,11 @@ impl ArchiveWorkspace {
                 .id(id)
                 .font(typography::regular(METRICS.body))
                 .hint_text("Search archive")
+                .margin(if self.caption_search.is_some() {
+                    egui::Margin::symmetric(8, 5)
+                } else {
+                    egui::Margin::symmetric(4, 2)
+                })
                 .desired_width(width)
                 // Return may confirm an input method candidate; see below.
                 .return_key(None),
@@ -9819,7 +9825,7 @@ impl ArchiveWorkspace {
                         )
                         .size()
                         .x;
-                    if ui.available_width() >= 2.0 * version_width {
+                    if !self.windows_workspace && ui.available_width() >= 2.0 * version_width {
                         ui.label(egui::RichText::new(version).small().weak());
                     }
                     if self.extraction_active() && ui.small_button("Progress…").clicked() {
@@ -9842,7 +9848,25 @@ impl ArchiveWorkspace {
                     }
                     ui.with_layout(
                         egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
-                        |ui| self.status_message_row(ui),
+                        |ui| {
+                            if self.windows_workspace && ui.available_width() >= 420. && !self.extraction_active()
+                                && let Some(document) = self.document.clone()
+                            {
+                                let width=(ui.available_width()*0.49).min(600.);
+                                let (_,bounds)=ui.allocate_space(egui::vec2(width,ui.spacing().interact_size.y));
+                                let mut crumbs=ui.new_child(egui::UiBuilder::new().max_rect(bounds).layout(egui::Layout::top_down(egui::Align::Min)));
+                                crumbs.set_clip_rect(bounds.intersect(ui.clip_rect()));
+                                self.portable_archive_path(&mut crumbs,&document);
+                                if self.verified_test_summary(&document).as_deref()==Some(&self.status)
+                                    && !self.direct_mode && self.current.is_none() && self.operations.is_idle()
+                                    && self.collect_indicator().is_none() && !self.post_actions.progress_shown() && !self.archive_drag_writing()
+                                {
+                                    windows_workspace::test_status(ui,&self.status);
+                                    return;
+                                }
+                            }
+                            self.status_message_row(ui)
+                        },
                     );
                 });
             });
@@ -10370,22 +10394,30 @@ impl ArchiveWorkspace {
                 let native_titlebar = native_footer && self.native_titlebar_inset > 0.0;
                 let heading_start = native_titlebar.then(|| side_pane::next_paint_shape(ui));
                 ui.add_space(6.0);
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new("Files")
-                            .font(typography::regular(METRICS.small))
-                            .color(quiet_color(ui)),
-                    )
-                    .truncate(),
-                );
-                if self.windows_workspace && !self.recent_archives.is_empty() {
-                    let button = ui.add_enabled(
-                        self.can_open_archive(),
-                        egui::Button::new("Recent archives…").frame(false),
-                    );
-                    if button.clicked() {
-                        self.open_choice_menu(self.recent_menu(&self.toolbar_state()), &button);
+                if self.windows_workspace {
+                    ui.horizontal(|ui| {
+                        ui.add_space(4.);
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new("Pinned folders")
+                                    .font(typography::semibold(13.))
+                                    .color(quiet_color(ui)),
+                            )
+                            .truncate(),
+                        );
+                    });
+                    if !self.recent_archives.is_empty() {
+                        self.windows_recents(ui, self.favorites_rows.len());
                     }
+                } else {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new("Files")
+                                .font(typography::regular(METRICS.small))
+                                .color(quiet_color(ui)),
+                        )
+                        .truncate(),
+                    );
                 }
                 ui.add_space(8.0);
                 if let Some(error) = self.filesystem_error.as_deref().or_else(|| {
@@ -11518,6 +11550,7 @@ impl ArchiveWorkspace {
         }
         let document = self.document.clone();
         if !cfg!(target_os = "macos")
+            && (!self.windows_workspace || ui.ctx().content_rect().width() < 560.)
             && (!self.extraction.open || self.inline_extraction())
             && let Some(document) = &document
         {
@@ -11562,8 +11595,16 @@ impl ArchiveWorkspace {
                     (METRICS.list_row, METRICS.list_icon)
                 };
                 let row_scope = ui.make_persistent_id("archive-table-rows");
-                self.navigation_bar(ui, &document);
-                horizontal_hairline(ui);
+                if !self.windows_workspace
+                    || self.folder.is_some()
+                    || self.can_step(true)
+                    || self.can_step(false)
+                    || self.applied_show_changes
+                    || !self.outer_path_items(1).is_empty()
+                {
+                    self.navigation_bar(ui, &document);
+                    horizontal_hairline(ui);
+                }
                 self.toolbar_overflow_stop(ui);
                 // The list is one Tab stop, after the location bar (#703).
                 self.register_workspace_pane(ui, pane_focus::Pane::Archive);
@@ -11663,10 +11704,27 @@ impl ArchiveWorkspace {
                     ui.set_min_width(width);
                     ui.spacing_mut().item_spacing.y = 0.0;
                     let (header, _) = ui.allocate_exact_size(
-                        egui::vec2(width, self.archive_line_height(ui)),
+                        egui::vec2(
+                            width,
+                            if self.windows_workspace {
+                                self.archive_line_height(ui).max(32.)
+                            } else {
+                                self.archive_line_height(ui)
+                            },
+                        ),
                         egui::Sense::hover(),
                     );
-                    ui.painter().rect_filled(header, 0, chrome_color(ui));
+                    if self.windows_workspace {
+                        ui.painter().rect_filled(header, 0, content_color(ui));
+                        side_pane::paint_horizontal_hairline(
+                            ui,
+                            header.bottom(),
+                            header.x_range(),
+                            false,
+                        );
+                    } else {
+                        ui.painter().rect_filled(header, 0, chrome_color(ui));
+                    }
                     let mut x = header.left();
                     const RESIZE_HANDLE: f32 = 4.0;
                     let context_menu_active = self.drawn_menu_open() || self.context_menu.is_some();
@@ -12515,7 +12573,7 @@ impl ArchiveWorkspace {
             limits,
             self.inspector_width,
             fraction,
-            egui::Frame::NONE.fill(inspector_color(ui)),
+            egui::Frame::NONE.fill(if self.windows_workspace { windows_workspace::surface(ui) } else { inspector_color(ui) }),
             |ui| {
                 self.register_workspace_pane(ui, pane_focus::Pane::Inspector);
                 if self.inline_extraction() {
@@ -12708,8 +12766,14 @@ impl ArchiveWorkspace {
             self.native_stop(ui, NativeControl::InspectorTabs, bounds);
         } else {
             let compact = ui.available_width() < 136.0;
+            let windows_tabs = self.windows_workspace
+                && appearance::system_contrast(ui.ctx()).is_none()
+                && ui.available_width() >= 204.;
             egui::Frame::NONE
-                .inner_margin(egui::Margin::symmetric(if compact { 5 } else { 8 }, 6))
+                .inner_margin(egui::Margin::symmetric(
+                    if compact { 5 } else { 8 },
+                    if windows_tabs { 3 } else { 6 },
+                ))
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         if compact {
@@ -12717,7 +12781,37 @@ impl ArchiveWorkspace {
                             ui.spacing_mut().button_padding.x = 3.0;
                             ui.spacing_mut().interact_size.x = 0.0;
                         }
-                        if tab_strip::tab_strip(
+                        if windows_tabs {
+                            let changed = windows_workspace::tabs(ui, &mut self.inspector_tab);
+                            if changed && self.can_expand_inspector(ui.ctx()) {
+                                self.open_inspector(ui.ctx());
+                            }
+                            if ui.available_width() >= 28. && self.inspector_return.is_none() {
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let button = ui.add(
+                                            egui::Button::new("×")
+                                                .frame(false)
+                                                .min_size(egui::vec2(26., 30.)),
+                                        );
+                                        button.widget_info(|| {
+                                            egui::WidgetInfo::labeled(
+                                                egui::Role::Button,
+                                                true,
+                                                "Close Inspector",
+                                            )
+                                        });
+                                        if button.on_hover_text("Close Inspector").clicked() {
+                                            self.dispatch_command(
+                                                WorkspaceCommand::ToggleInspector,
+                                                ui.ctx(),
+                                            );
+                                        }
+                                    },
+                                );
+                            }
+                        } else if tab_strip::tab_strip(
                             ui,
                             "Inspector",
                             &mut self.inspector_tab,
@@ -12773,12 +12867,22 @@ impl ArchiveWorkspace {
                 if let Some(style) = &content_style {
                     ui.set_style(style.clone());
                 }
-                let margin = (ui.available_width() * 0.08).clamp(0.0, 12.0).round() as i8;
+                let margin = (ui.available_width() * 0.08)
+                    .clamp(0.0, if self.windows_workspace { 16.0 } else { 12.0 })
+                    .round() as i8;
                 egui::Frame::NONE
                     .inner_margin(egui::Margin::symmetric(margin, 16))
                     .show(ui, |ui| match self.inspector_tab {
                         0 => self.inspector_overview(ui, document),
                         _ => {
+                            if self.windows_workspace {
+                                if self.selection_count() == 0 {
+                                    self.windows_archive_overview(ui, document);
+                                } else {
+                                    self.windows_test_summary(ui, document);
+                                }
+                                ui.add_space(12.);
+                            }
                             inspector_section_heading(ui, "Archive metadata");
                             ui.add_space(18.0);
                             let mut rows: Vec<(&str, String)> =
@@ -13011,6 +13115,10 @@ impl ArchiveWorkspace {
             return;
         }
 
+        if self.windows_workspace {
+            self.windows_archive_overview(ui, document);
+            return;
+        }
         inspector_section_heading(ui, "Archive info");
         ui.add_space(18.0);
         let rows = [
@@ -14727,7 +14835,22 @@ impl Palette {
 
 fn palette(ui: &egui::Ui) -> Palette {
     appearance::system_contrast(ui.ctx()).map_or_else(
-        || *Palette::of(ui.visuals().dark_mode),
+        || {
+            let mut colors = *Palette::of(ui.visuals().dark_mode);
+            if cfg!(windows) {
+                if ui.visuals().dark_mode {
+                    colors.chrome = egui::Color32::from_rgb(35, 35, 37);
+                    colors.sidebar = egui::Color32::from_rgb(32, 32, 34);
+                    colors.content = egui::Color32::from_rgb(26, 26, 26);
+                } else {
+                    colors.chrome = egui::Color32::from_rgb(246, 247, 249);
+                    colors.sidebar = egui::Color32::from_rgb(243, 246, 250);
+                    colors.sidebar_selection = egui::Color32::from_rgb(233, 236, 240);
+                    colors.quiet = egui::Color32::from_rgb(84, 90, 100);
+                }
+            }
+            colors
+        },
         Palette::for_contrast,
     )
 }
@@ -16067,7 +16190,7 @@ fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, column: Column, sort: Opti
     if let Some(sort) = sort {
         rect = paint_sort_mark(ui, rect, sort.descending);
     }
-    let font = if column == Column::Name || sort.is_some() {
+    let font = if !cfg!(windows) && (column == Column::Name || sort.is_some()) {
         typography::semibold(METRICS.header)
     } else {
         typography::regular(METRICS.header)
@@ -16087,7 +16210,11 @@ fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, column: Column, sort: Opti
             },
             column.title(),
             font,
-            appearance::strong_color(ui),
+            if cfg!(windows) {
+                quiet_color(ui)
+            } else {
+                appearance::strong_color(ui)
+            },
         );
 }
 

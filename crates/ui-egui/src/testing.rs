@@ -698,6 +698,22 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// A clean result belongs to this saved generation only.
+    pub(super) fn verified_test_summary(
+        &self,
+        document: &super::PreparedDocument,
+    ) -> Option<String> {
+        let (generation, report) = self.testing.result.as_ref()?;
+        (*generation == self.generation
+            && !self.source_changed
+            && !document.edits.is_dirty()
+            && report.outcome == TestOutcome::Verified
+            && report.stopped.is_none()
+            && !report.recovered
+            && !report.entries.is_empty())
+        .then(|| status_line(report, &super::nested::chain_label(&document.snapshot)))
+    }
+
     /// The last test's result for an entry of the current document.
     pub(super) fn test_verdict(&self, entry: EntryId) -> Option<&EntryVerdict> {
         let (generation, report) = self.testing.result.as_ref()?;
