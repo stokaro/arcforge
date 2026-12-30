@@ -443,6 +443,10 @@ fn a_rule_that_cannot_be_used_says_why_and_takes_nothing() {
             "ten",
             "Enter a whole number with a unit",
         ),
+        #[cfg(target_os = "macos")]
+        ("Size is larger than", "-1", "Enter a nonnegative size"),
+        #[cfg(target_os = "macos")]
+        ("Size is larger than", " −1 MiB", "Enter a nonnegative size"),
         ("Modified before", "yesterday", "Enter a date"),
     ] {
         choose(&mut workspace, "Rule", condition, &context);
