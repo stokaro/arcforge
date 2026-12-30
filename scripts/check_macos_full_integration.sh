@@ -855,6 +855,85 @@ check_mail() (
   python3 -B scripts/macos_workspace.py mail "$REPLAY_FIXTURES"
 )
 
+check_updates() (
+  set -e
+  local run="$output/workspace-updates"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-updates "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Proofs.zip" and (.steps | length == 4 and all(.ok == true))
+    and .steps[0].detail == {"command":"Update Files…","new":"add","prefix":"","replaced":1,"canceled":true}
+    and .steps[1].detail == {"command":"Update Folder…","new":"add","prefix":"Prints/","replaced":1,"canceled":true}
+    and .steps[2].detail == {"command":"Freshen Files…","new":"skip","prefix":"","replaced":1,"canceled":true}
+    and .steps[3].detail == {"command":"Freshen Folder…","new":"skip","prefix":"Prints/","replaced":1,"canceled":true}
+    and .frames == ["H20","H20-update","H20-update-folder","H20-freshen","H20-freshen-folder"]
+  ' "$run/replay.json"
+)
+
+check_forks() (
+  set -e
+  local run="$output/workspace-forks"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  cp tests/fixtures/mac-files/macbinary3.bin "$REPLAY_FIXTURES/"
+  cp tests/fixtures/mac-files/manifest.txt "$REPLAY_FIXTURES/mac-manifest.txt"
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-forks "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "macbinary3.bin" and (.steps | length == 3 and all(.ok == true))
+    and .steps[0].detail == {"member":"Resume 1.txt","companion":"._Resume 1.txt","resource_bytes":347,"same_document":true}
+    and .steps[1].detail == {"choice":"Apply to Files","data_verified":true,"metadata_verified":true}
+    and .steps[2].detail == {"choice":"Keep as ._ Files","data_verified":true,"metadata_verified":true}
+    and .frames == ["H23-item","H23","H23-apply","H23-keep"]
+  ' "$run/replay.json"
+)
+
+check_trash() (
+  set -e
+  local run="$output/workspace-trash"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-trash "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Field notes.zip" and (.steps | length == 3 and all(.ok == true))
+    and .steps[0].detail == {"archive":"Field notes.zip","removed_from_recent":true,
+                            "removed_from_files":true,"closed":true,"same_bytes":true}
+    and .steps[1].detail == {"command":"Put Back","same_path":true,"same_bytes":true}
+    and .steps[2].detail == {"recent":"Field notes.zip","member":"README.txt"}
+    and .frames == ["H18-menu","H18-closed","H18","H18-restored"]
+  ' "$run/replay.json"
+)
+
+check_relocation() (
+  set -e
+  local run="$output/workspace-relocation"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  local mount="${REPLAY_FIXTURES%/*}/Travel SSD"
+  local image="$work/relocation.sparseimage"
+  hdiutil create -quiet -size 96m -type SPARSE -volname ArcForge-Test -fs APFS -nospotlight "$image"
+  hdiutil attach -quiet -nobrowse -owners on -mountpoint "$mount" "$image"
+  trap 'diskutil eject "$mount"' EXIT
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-relocation "$run"
+  diskutil eject "$mount"
+  trap - EXIT
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Field notes.zip" and (.steps | length == 3 and all(.ok == true))
+    and .steps[0].detail == {"canceled":true,"renamed":"Travel notes.zip","recent":true,"bytes":true}
+    and .steps[1].detail == {"volumes":2,"destination":"Projects","review_untouched":true}
+    and .steps[2].detail == {"same_bytes":true,"original":["Travel notes.zip"],"verified":true,"recent":"Projects"}
+    and .frames == ["H17","H17-renamed","H16","H26","H26-finder"]
+  ' "$run/replay.json"
+)
+
 check_policies() (
   set -e
   local run="$output/workspace-policies"
@@ -1094,6 +1173,14 @@ check_protection
 check_result "$?" "Protect the source and its alias when resolving conflicts"
 bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" save light
 check_result "$?" "Save As after revalidating the staged rename"
+check_updates
+check_result "$?" "Compare Update and Freshen for files and folders"
+check_forks
+check_result "$?" "Inspect a MacBinary resource fork and compare both extraction policies with the fixture"
+check_trash
+check_result "$?" "Restore a trashed archive through Finder and reopen the same ZIP"
+check_relocation
+check_result "$?" "Rename and move an archive to a second volume and reveal the retained source"
 check_policies
 check_result "$?" "Inspect ZIP limits and metadata, confirm password changes and cancel direct writes"
 check_collection

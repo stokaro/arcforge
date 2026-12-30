@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-budgets|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-movement|--workspace-collection|--workspace-policies|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-movement|--workspace-collection|--workspace-policies|--workspace-relocation|--workspace-forks|--workspace-updates|--workspace-trash|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
@@ -187,7 +187,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
@@ -7731,6 +7731,405 @@ func checkWorkspacePolicies() throws {
     report["untouched"] = true
 }
 
+// H16, H17 and H26. The harness mounts a private second volume for this
+// run. Only the copy in the fresh Originals folder is ever renamed.
+func checkWorkspaceRelocation() throws {
+    let files = FileManager.default
+    let root = fixtures.deletingLastPathComponent()
+    let originals = root.appendingPathComponent("Originals", isDirectory: true)
+    let projects = root.appendingPathComponent("Travel SSD/Projects", isDirectory: true)
+    try files.createDirectory(at: originals, withIntermediateDirectories: false)
+    try files.createDirectory(at: projects, withIntermediateDirectories: false)
+    _ = try python("""
+    import os, sys
+    assert os.stat(sys.argv[1]).st_dev != os.stat(sys.argv[2]).st_dev
+    """, [originals.path, projects.path])
+    let source = try startFieldNotes(range: false, project: originals)
+    let original = try Data(contentsOf: source)
+    let name = "Travel notes.zip"
+    let renamed = originals.appendingPathComponent(name)
+    let target = projects.appendingPathComponent(name)
+    try sizeWorkflowDocument()
+    func choose(_ command: String) throws {
+        try operation("File")
+        let item = try awaitState("Missing File command \(command)") {
+            menuItems(of: menuBarItem("File")).first {
+                text($0, "AXTitle") == command && ["true","1"].contains(text($0,"AXEnabled") ?? "")
+            }
+        }
+        keyLog.append("AXPress (\(command))")
+        _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+    }
+    func checkRecent(_ url: URL) throws {
+        let expected = [url.path, url.resolvingSymlinksInPath().path].map {
+            $0.utf8.map { String(format: "%02x", $0) }.joined()
+        }
+        _ = try awaitState("The new archive did not replace its previous recent path") {
+            guard let data = try? Data(contentsOf: preferences.appendingPathComponent("settings.json")),
+                  let settings = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any],
+                  let recent = settings["recent_archives"] as? [[String:String]], recent.count == 1,
+                  recent[0]["encoding"] == "unix-bytes-hex", let path = recent[0]["value"],
+                  expected.contains(path.lowercased()) else { return nil as Bool? }
+            return true
+        }
+    }
+    try step("H17 cancel renaming the archive, then apply a new name") {
+        try checkRecent(source)
+        for cancel in [true, false] {
+            try choose("Rename…")
+            _ = try awaitState("No Rename panel with the current name") {
+                sheet(withButton:["Save"]) != nil && focusIsTextField() && textFromFocus()?.hasPrefix("Field notes") == true ? true : nil
+            }
+            if cancel {
+                capture("H17")
+                try key(Key.escape, name:"Escape (Rename)")
+                _ = try awaitState("Cancel changed the selection") { sheets().isEmpty && isSelected("Alpine lake.png") ? true : nil }
+                try checkRecent(source)
+                try require(try Data(contentsOf: source) == original && !files.fileExists(atPath: renamed.path), "Rename wrote on cancel")
+            } else {
+                try key(0,.maskCommand,name:"Command-A (archive name)")
+                try paste(name, name:"Travel notes.zip")
+                _ = try awaitState("The new file name was not accepted") { textFromFocus() == name ? true : nil }
+                try key(Key.returnKey, name:"Return (Save)")
+                _ = try awaitState("Rename did not open the renamed ZIP") {
+                    sheets().isEmpty && shown("README.txt") && !files.fileExists(atPath: source.path)
+                        && files.fileExists(atPath: renamed.path) ? true : nil
+                }
+                try checkRecent(renamed)
+                try require(try Data(contentsOf: renamed) == original, "Rename changed the archive")
+                capture("H17-renamed")
+            }
+        }
+        return ["canceled":true, "renamed":name, "recent":true, "bytes":true]
+    }
+    defer { try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: originals.path) }
+    try step("H16 choose a second volume in Move To") {
+        try choose("Move To…")
+        _ = try awaitState("Missing Move To panel") { sheet(withButton:["Choose","Open"]) }
+        pause(0.4)
+        _ = try goTo(projects.path, name:"Projects", then:"open Projects")
+        let picker = try awaitState("Move To did not reach Projects") {
+            guard let panel = sheet(withButton:["Choose","Open"]), descendants(panel).contains(where: {
+                text($0,"AXRole") == "AXPopUpButton" && [label($0), text($0,"AXValue")].contains("Projects")
+            }) else { return nil as AXUIElement? }
+            return panel
+        }
+        // Leave the user-specific sidebar out of the evidence.
+        guard let frame = bounds(picker), frame.width > 440 else { throw Failure("No folder panel bounds") }
+        capture("H16", frame: CGRect(x:frame.minX + 170, y:frame.minY,
+                                     width:frame.width - 170, height:frame.height))
+        try require(!files.fileExists(atPath:target.path), "Move To published while choosing")
+        _ = try python("""
+        import os,sys
+        os.chmod(sys.argv[1],0o555)
+        assert not os.access(sys.argv[1],os.W_OK)
+        """, [originals.path])
+        try pressFormButton(buttons(picker).contains("Choose") ? "Choose" : "Open", on:picker) {
+            sheet(withButton:["Choose","Open"]) == nil
+        }
+        return ["volumes":2,"destination":"Projects","review_untouched":true]
+    }
+    try step("H26 a verified copy opens while Finder reveals the retained original") {
+        let panel = try awaitState("No retained original warning") { sheet(withButton:["Show in Finder"]) }
+        // The panel can return /private/tmp while the document uses /tmp.
+        // Match each path to its own heading, even when both names are equal.
+        let detail = formText(panel).first { $0.contains("verified") && $0.contains("Original location") } ?? ""
+        let lines = detail.components(separatedBy:"\n")
+        func identifies(_ heading:String, _ url:URL) -> Bool {
+            guard let i = lines.firstIndex(of:heading), i+1 < lines.count,
+                  lines[i+1].hasPrefix("/") else { return false }
+            return URL(fileURLWithPath:lines[i+1]).resolvingSymlinksInPath().path == url.resolvingSymlinksInPath().path
+        }
+        try require(identifies("Original location",renamed) && identifies("New location",target)
+                    && Set(buttons(panel)) == Set(["OK","Show in Finder"]), "The result must identify both locations")
+        try checkRecent(target)
+        try require(try Data(contentsOf: target) == original && Data(contentsOf: renamed) == original, "The files differ")
+        capture("H26")
+        try pressFormButton("Show in Finder", on: panel) { sheets().isEmpty }
+        let selected = try awaitState("Finder did not reveal the original") {
+            finderBatchSelection(originals, outputs: [renamed])
+        }
+        capture("H26-finder",frame:selected.0)
+        try require(try Data(contentsOf: target) == original && Data(contentsOf: renamed) == original, "Show in Finder removed a copy")
+        return ["same_bytes":true,"original":selected.1,"verified":true,"recent":"Projects"]
+    }
+    try require(try Data(contentsOf: fixtures.appendingPathComponent("Field notes.zip")) == original, "The template changed")
+    report["untouched"] = true
+}
+
+// H23. Read the metadata of a MacBinary data fork without changing
+// documents. Use the independent Mac fixtures for both fork digests.
+func checkWorkspaceForks() throws {
+    let source = fixtures.appendingPathComponent("macbinary3.bin")
+    let original = try Data(contentsOf: source)
+    let name = "Resume 1.txt", companion = "._" + name
+    let files = FileManager.default
+    let root = fixtures.deletingLastPathComponent()
+    try files.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light","apple_double":"ask"}"#.utf8)
+        .write(to: preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz keyboard and AppKit accessibility actions"
+    report["appearance"] = "light"
+    report["fixture"] = source.lastPathComponent
+    try start(source, showing: [name])
+    try sizeWorkflowDocument()
+    guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("No MacBinary window") }
+    try step("H23 select the data fork and reveal its metadata") {
+        try clickArchiveRow(name)
+        _ = try awaitState("Missing Overview") { selectedPage(appKitControls()) == "Overview" ? true : nil }
+        _ = try awaitState("No metadata for the selected data fork") {
+            let words = formText(win)
+            return isSelected(name) && words.contains("macOS Metadata") &&
+                words.contains("Stored in the archive in " + companion) ? true : nil
+        }
+        let point = CGPoint(x:area.maxX - 115, y:area.midY)
+        guard active(win), area.contains(point), sheets().isEmpty,
+              let move = CGEvent(mouseEventSource: eventSource, mouseType:.mouseMoved,
+                                 mouseCursorPosition:point, mouseButton:.left) else { throw Failure("Missing Inspector") }
+        move.post(tap:.cghidEventTap)
+        pause(0.25)
+        capture("H23-item")
+        for _ in 0..<7 {
+            guard active(win), sheets().isEmpty,
+                  let wheel = CGEvent(scrollWheelEvent2Source:eventSource, units:.pixel, wheelCount:1,
+                                      wheel1:-190,wheel2:0,wheel3:0) else { throw Failure("Cannot scroll") }
+            wheel.location = point
+            wheel.post(tap:.cghidEventTap)
+            pause(0.4)
+        }
+        let words = formText(win)
+        let expected = ["Resource Fork","“TEXT”","“ttxt”"]
+        report["fork_text"] = words.filter { $0.contains("347") || $0.contains("TEXT") || $0.contains("ttxt") || $0.lowercased().contains("fork") }
+        try require(expected.allSatisfy(words.contains) && words.contains { $0.contains("347") }
+                    && isSelected(name) && archiveWindow().map { CFEqual($0,win) } == true, "Missing Mac metadata")
+        capture("H23")
+        return ["member":name, "companion":companion, "resource_bytes":347,"same_document":true]
+    }
+    for keep in [false,true] {
+        let choice = keep ? "Keep as ._ Files" : "Apply to Files"
+        let parent = root.appendingPathComponent(keep ? "Keep/Projects" : "Apply/Projects",isDirectory:true)
+        try files.createDirectory(at:parent, withIntermediateDirectories:true)
+        try step("H23 extract with " + choice) {
+            try key(Key.r,.maskCommand,name:"Command-R")
+            let form = try openProjectsPlan(in:parent)
+            try pressFormButton("Extract", on:form)
+            let prompt = try awaitState("The metadata question is missing") { sheet(withButton:[choice]) }
+            try require(try files.contentsOfDirectory(atPath:parent.path).isEmpty,"Question wrote output")
+            try pressFormButton(choice,on:prompt)
+            let done = try awaitState("No extraction result") { sheet(withButton:["Done"]) }
+            _ = try python("""
+            import hashlib, subprocess, sys
+            from pathlib import Path
+            out, manifest = map(Path, sys.argv[1:3])
+            expected = {row[1]:row[3] for line in manifest.read_text().splitlines() if (row:=line.split()) and row[0]=="fork"}
+            sidecar = next(row[3] for line in manifest.read_text().splitlines() if (row:=line.split()) and
+                           row[0]=="entry" and row[1]=="macbinary3.bin" and row[4]=="._Resume")
+            paths = [p for p in out.rglob("*") if p.is_file()]
+            assert all(not p.is_symlink() for p in paths)
+            payload = next(p for p in paths if p.name == "Resume 1.txt")
+            digest = lambda b: hashlib.sha256(b).hexdigest()
+            assert digest(payload.read_bytes())==expected["data"]
+            if sys.argv[3]=="keep":
+                assert len(paths)==2 and digest((payload.parent / "._Resume 1.txt").read_bytes())==sidecar
+                assert b"com.apple.ResourceFork" not in subprocess.check_output(["/usr/bin/xattr", str(payload)]).splitlines()
+            else:
+                def attribute(key):
+                    return bytes.fromhex(subprocess.check_output(["/usr/bin/xattr","-px",key,str(payload)]).decode())
+                assert len(paths)==1 and digest(attribute("com.apple.ResourceFork"))==expected["resource"]
+                assert attribute("com.apple.FinderInfo")[:8]==b"TEXTttxt"
+            """, [parent.path,fixtures.appendingPathComponent("mac-manifest.txt").path,keep ? "keep":"apply"])
+            capture(keep ? "H23-keep" : "H23-apply")
+            try pressFormButton("Done",on:done) { sheets().isEmpty && archiveHasKeyboard() }
+            return ["choice":choice,"data_verified":true,"metadata_verified":true]
+        }
+    }
+    try require(try Data(contentsOf:source) == original,"The MacBinary input changed")
+    report["untouched"] = true
+}
+
+// H20. Both sets have the same basenames. Only folder commands may
+// include the directory prefix in the archive paths.
+func checkWorkspaceUpdates() throws {
+    let source = fixtures.appendingPathComponent("Proofs.zip")
+    let disk = fixtures.appendingPathComponent("Prints", isDirectory:true)
+    let fresh = "Latest.txt", extra = "Extra.txt"
+    let files = FileManager.default
+    try files.createDirectory(at:preferences, withIntermediateDirectories:false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to:preferences.appendingPathComponent("settings.json"))
+    _ = try python("""
+    import os, sys, pathlib, zipfile
+    with zipfile.ZipFile(sys.argv[1],"x") as archive:
+        for path in ["Latest.txt","Prints/Latest.txt"]:
+            archive.writestr(zipfile.ZipInfo(path, (2001,3,7,9,0,0)), b"older")
+    parent = pathlib.Path(sys.argv[2])
+    parent.mkdir()
+    for name in ["Latest.txt","Extra.txt"]:
+        path = parent / name
+        path.write_bytes(name.encode())
+        os.utime(path, (1700000000,1700000000))
+    """, [source.path,disk.path])
+    report["input"] = "Quartz keyboard and AppKit accessibility actions"
+    report["appearance"] = "light"
+    report["fixture"] = source.lastPathComponent
+    let original = try Data(contentsOf:source)
+    try start(source, showing:[fresh,"Prints"])
+    try sizeWorkflowDocument()
+    try clickArchiveRow(fresh)
+    let rows = rowOrder()
+    func intact() throws {
+        try require(try Data(contentsOf:source) == original,"Review changed Proofs.zip")
+        for name in [fresh,extra] {
+            try require(try Data(contentsOf:disk.appendingPathComponent(name)) == Data(name.utf8),"An input changed")
+        }
+    }
+    let commands = ["Update Files…","Update Folder…","Freshen Files…","Freshen Folder…","Synchronize Folder…"]
+    func panel(_ titles: Set<String>) -> AXUIElement? {
+        let dialogs = children(appElement,"AXWindows").filter { text($0,"AXSubrole") == "AXDialog" }
+        return (sheets()+dialogs).first { !Set(buttons($0)).isDisjoint(with:titles) }
+    }
+    for (index,command) in commands.prefix(4).enumerated() {
+        let folder = index % 2 == 1, freshen = index >= 2
+        try step("H20 " + command) {
+            try operation("Archive")
+            func items() -> [AXUIElement] { menuItems(of:menuBarItem("Archive")) }
+            let title = "Update from Disk"
+            _ = try moveHighlight(to:title,key:Key.down,name:"Down",items)
+            try key(Key.right,name:"Right (Update from Disk)")
+            func modes() -> [AXUIElement] { menuItems(of:items().first { text($0,"AXTitle") == title }) }
+            _ = try awaitState("The Update submenu did not open") { highlighted(modes()) }
+            let enabled = modes().filter { ["true","1"].contains(text($0,"AXEnabled") ?? "") }
+                .compactMap { text($0,"AXTitle") }.filter { !$0.isEmpty }
+            try require(enabled == commands,"Wrong commands in the Update submenu")
+            _ = try moveHighlight(to:command,key:Key.down,name:"Down",modes)
+            if index == 0 {
+                let boxes = (items()+modes()).compactMap(bounds).filter { !$0.isEmpty }
+                let rect = boxes.reduce(CGRect.null) { $0.union($1) }
+                try require(!rect.isNull && display.contains(rect),"No bounds for both menus")
+                capture("H20",frame:rect.insetBy(dx:-4,dy:-6))
+            }
+            try key(Key.returnKey,name:"Return (\(command))")
+            _ = try awaitState("Missing an input panel") { panel(["Open","Choose","Add"]) }
+            pause(0.5)
+            let input = folder ? disk : disk.appendingPathComponent(fresh)
+            _ = try goTo(input.path, name:input.lastPathComponent,then:"select input")
+            let picker = try awaitState("No picker after Go to Folder") { panel(["Open","Choose","Add"]) }
+            if !folder { try key(0,.maskCommand,name:"Command-A (two files)") }
+            guard let action = buttons(picker).first(where: { ["Open","Choose","Add"].contains($0) })
+            else { throw Failure("No confirmation in the input panel") }
+            try pressFormButton(action,on:picker) { panel(["Stage Changes"]) != nil }
+            let review = try awaitState("Missing the review") { panel(["Stage Changes"]) }
+            let detail = formText(review).joined(separator:"\n")
+            let prefix = folder ? "Prints/" : ""
+            let summary = freshen ? "0 added, 1 replaced" : "1 added, 1 replaced"
+            let skipped = freshen ? "1 skipped" : "0 skipped"
+            let planned = freshen ? "Skip" : "Add"
+            try require(detail.contains(summary) && detail.contains(skipped)
+                        && detail.contains("Replace · " + prefix + fresh)
+                        && detail.contains(planned + " · " + prefix + extra)
+                        && (folder || !detail.contains("Prints/")), "Wrong stage plan")
+            try intact()
+            capture(["H20-update","H20-update-folder","H20-freshen","H20-freshen-folder"][index])
+            try pressFormButton("Cancel",on:review)
+            _ = try awaitState("Cancel changed the rows or selection") {
+                sheets().isEmpty && archiveHasKeyboard() && rowOrder()==rows && isSelected(fresh) ? true : nil
+            }
+            try intact()
+            return ["command":command,"prefix":prefix,"new":freshen ? "skip":"add","replaced":1,"canceled":true]
+        }
+    }
+    report["untouched"] = true
+}
+
+// H18. Only restore the test copy from the disposable guest's Projects
+// directory. Never empty the Trash or act on a different selection.
+func checkWorkspaceTrash(_ source: URL, _ before: Data, _ win: AXUIElement, _ area: CGRect,
+                         row: (String) -> AXUIElement?, choose: (String, String, String?) throws -> Void) throws {
+    let name = source.lastPathComponent
+    let files = FileManager.default
+    let trash = files.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory:true)
+    let item = trash.appendingPathComponent(name)
+    func recent(_ present: Bool) -> Bool {
+        guard let data = try? Data(contentsOf:preferences.appendingPathComponent("settings.json")),
+              let settings = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any],
+              settings["appearance"] as? String == "light" else { return false }
+        if !present { return settings["recent_archives"] == nil && settings["recent_archive_bookmarks"] == nil }
+        guard let list = settings["recent_archives"] as? [[String:String]] else { return false }
+        let paths = [source.path,source.resolvingSymlinksInPath().path].map {
+            $0.utf8.map { String(format:"%02x",$0) }.joined()
+        }
+        return list.count == 1 && list[0]["encoding"] == "unix-bytes-hex"
+            && paths.contains(list[0]["value"]?.lowercased() ?? "")
+    }
+    try step("H18 move the open archive to the system Trash") {
+        try choose("Expand Folder", "Projects", nil)
+        _ = try awaitState("No open ZIP in Projects and Open Recent") { row(name) != nil && recent(true) ? true : nil }
+        let prior = try files.contentsOfDirectory(atPath:trash.path)
+        try require(!prior.contains(name),"The test name was already in the Trash")
+        try choose("Move to Trash", name, "H18-menu")
+        _ = try awaitState("The document did not close") {
+            !shown("README.txt") && buttons(win).contains("Open Archive…") ? true : nil
+        }
+        _ = try awaitState("The archive remained in Recent") { recent(false) ? true : nil }
+        _ = try awaitState("The trashed archive remained under Projects") {
+            row("Projects") != nil && row(name) == nil ? true : nil
+        }
+        try require(!files.fileExists(atPath:source.path),"The archive was not moved")
+        try require(try Data(contentsOf:item) == before,"Wrong bytes in the Trash")
+        capture("H18-closed",frame:area)
+        return ["archive":name,"removed_from_recent":true,"removed_from_files":true,"closed":true,"same_bytes":true]
+    }
+    try step("H18 use Finder's Put Back on just this ZIP") {
+        NSWorkspace.shared.activateFileViewerSelecting([item])
+        let finder = try awaitState("Finder did not open") { () -> AXUIElement? in
+            guard let front = NSWorkspace.shared.frontmostApplication,
+                  front.bundleIdentifier == "com.apple.finder" else { return nil }
+            return AXUIElementCreateApplication(front.processIdentifier)
+        }
+        let target = try awaitState("Wrong Trash selection") { () -> CGRect? in
+            guard let window = children(finder,"AXWindows").first(where:{ ["Trash",".Trash"].contains(label($0) ?? "") }),
+                  let frame = bounds(window) else { return nil }
+            for list in descendants(window,limit:1500) {
+                let rows = children(list,"AXSelectedRows")
+                let selection = rows.isEmpty ? children(list,"AXSelectedChildren") : rows
+                guard selection.count == 1, let selected = selection.first else { continue }
+                let nodes = descendants(selected,limit:80)
+                let urls = Set(nodes.compactMap { attribute($0,"AXURL") as? URL })
+                let labels = Set(nodes.flatMap { node in
+                    ["AXTitle","AXDescription","AXValue"].compactMap { attribute(node,$0) as? String }
+                })
+                let result = observedBatchFiles([FinderItem(urls:urls,labels:labels)],in:trash,contents:(try? files.contentsOfDirectory(atPath:trash.path)) ?? [])
+                guard result == [name], let rect = bounds(selected), frame.contains(rect) else { continue }
+                return rect
+            }
+            return nil
+        }
+        let point = CGPoint(x:target.minX + min(65,target.width/2),y:target.midY)
+        try clickArchive(point,flags:.maskControl)
+        let menu = try awaitState("No Finder menu with Put Back") { contextMenu(at:point, in:finder) }
+        guard let back = children(menu).first(where: {
+            text($0,"AXTitle") == "Put Back" && ["1","true"].contains(text($0,"AXEnabled") ?? "")
+        }), let menuFrame = bounds(menu) else { throw Failure("Put Back unavailable") }
+        capture("H18",frame:menuFrame)
+        try require(try Data(contentsOf:item) == before && !files.fileExists(atPath:source.path),"Archive changed")
+        _ = AXUIElementPerformAction(back,"AXPress" as CFString)
+        _ = try awaitState("Put Back did not restore the ZIP at the original location") {
+            (try? Data(contentsOf:source)) == before && !files.fileExists(atPath:item.path) ? true : nil
+        }
+        try require(recent(false),"Put Back independently reopened the archive")
+        return ["command":"Put Back","same_path":true,"same_bytes":true]
+    }
+    try step("H18 reopen the restored archive") {
+        try start(source, showing:["README.txt"])
+        try sizeWorkflowDocument()
+        _ = try awaitState("The restored file did not return to Recent") { recent(true) ? true : nil }
+        capture("H18-restored")
+        return ["recent":name,"member":"README.txt"]
+    }
+    try require(try Data(contentsOf:source) == before && Data(contentsOf:fixtures.appendingPathComponent(name)) == before,
+                "The archive or template changed")
+    report["untouched"] = true
+}
+
 func checkWorkspaceSave() throws {
     let source = try startFieldNotes(range: false)
     let original = try Data(contentsOf: source)
@@ -9271,9 +9670,9 @@ func reviewSelectedOutputs(_ expected: [String], scene: String, selectedRows: In
     try pressFormButton("Cancel", on: restored)
 }
 
-func contextMenu(at point: CGPoint) -> AXUIElement? {
+func contextMenu(at point: CGPoint, in owner: AXUIElement? = nil) -> AXUIElement? {
     var hit: AXUIElement?
-    guard AXUIElementCopyElementAtPosition(appElement, Float(point.x + 18), Float(point.y + 15), &hit) == .success,
+    guard AXUIElementCopyElementAtPosition(owner ?? appElement, Float(point.x + 18), Float(point.y + 15), &hit) == .success,
           var current = hit else { return nil }
     for _ in 0..<4 {
         if text(current, "AXRole") == "AXMenu" && !children(current).isEmpty { return current }
@@ -9346,6 +9745,10 @@ func checkWorkspaceFiles() throws {
             active(win) && selectedArchiveLabels() == [image] ? true : nil
         }
         return selected
+    }
+    if auditTool == "--workspace-trash" {
+        try checkWorkspaceTrash(source, before, win, area, row:row, choose:choose)
+        return
     }
     try step("B13 refresh the pinned folder and preserve the archive selection") {
         try choose("Expand Folder", on: "Projects")
@@ -9423,7 +9826,7 @@ func checkWorkspaceContext() throws {
     let images = ["Alpine lake.png", "Blue hour.png", "First light.png"]
     var anchor: CGPoint?
     func popup() -> AXUIElement? {
-        anchor.flatMap(contextMenu(at:))
+        anchor.flatMap { contextMenu(at:$0) }
     }
     func open(_ name: String?, scene: String) throws -> AXUIElement {
         guard active(win), sheets().isEmpty, popup() == nil,
@@ -11147,7 +11550,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -11163,7 +11566,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
@@ -11214,6 +11617,14 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceCollection()
         } else if auditTool == "--workspace-policies" {
             try checkWorkspacePolicies()
+        } else if auditTool == "--workspace-relocation" {
+            try checkWorkspaceRelocation()
+        } else if auditTool == "--workspace-forks" {
+            try checkWorkspaceForks()
+        } else if auditTool == "--workspace-updates" {
+            try checkWorkspaceUpdates()
+        } else if auditTool == "--workspace-trash" {
+            try checkWorkspaceFiles()
         } else if auditTool == "--workspace-flat" {
             try checkWorkspaceFlat()
         } else if auditTool == "--workspace-creation" || auditTool == "--workspace-create-free" {

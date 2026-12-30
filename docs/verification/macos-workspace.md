@@ -1314,6 +1314,44 @@ the native windows, motion preference and keyboard in both appearances.
   also exercise the current password prompt, removal on Save, retry
   warnings and reopening with the new password. The GUI replay does
   not authorize a direct write.
+- H16–H18 and H26 use copies of Field notes.zip on a disposable Mac.
+  [Review the archive and Finder together](../../screenshots/macos-workspace/README.md#move-rename-and-trash-on-macos-27).
+  In `--workspace-relocation`, cancel a rename and check the selection,
+  apply a new name, then pick Projects on the harness's second APFS
+  volume. Revoke write access to the private source folder before
+  confirming. Require the exact new and original paths under the right
+  headings, matching bytes at both locations, only the new path in
+  Open Recent and Show in Finder selecting the original. Eject the
+  temporary image on exit. The [core tests](../../crates/core/src/archive/relocation.rs)
+  cover stopping before publication and removing the stage. The
+  [workspace tests](../../crates/ui-egui/src/tests/relocation.rs) cover
+  an external rename, an unsuccessful reopen, retained pending edits
+  and a refused Trash operation.
+  In `--workspace-trash`, use the pinned file's menu. Check the
+  document closes and the last recent path and bookmark disappear.
+  In Finder select just the test archive and choose Put Back. Check
+  both bytes and path before reopening. Only reopening may restore
+  the recent entry. Never empty the Trash.
+- H20 uses `--workspace-updates` to [compare the four Update from Disk reviews](../../screenshots/macos-workspace/README.md#update-and-freshen-on-macos-27).
+  Check both the counts and the paths in each review. Every variant
+  replaces the older Latest.txt. Only Update adds Extra.txt. Both folder
+  variants keep the Prints prefix. Cancel each time and check the same
+  selection, original ZIP and input files. Check writes and timestamp
+  ties in the [provider tests](../../crates/core/src/archive/provider_tests/add_files.rs).
+  The fifth command has a [separate synchronization replay](../../screenshots/macos-workspace/README.md#g02-on-macos-15)
+  with an explicit deletion review.
+- H23 uses `--workspace-forks` with [macbinary3.bin](../../tests/fixtures/mac-files/macbinary3.bin)
+  and a copy of the [reference manifest](../../tests/fixtures/mac-files/manifest.txt)
+  named mac-manifest.txt in the fixture folder. Select Resume 1.txt.
+  Scroll Overview to the [resource fork](../../screenshots/macos-workspace/README.md#macbinary-forks-on-macos-27).
+  Check Finder type, creator and resource length without leaving the
+  selected file. With Ask selected, extract twice into separate empty
+  folders. Apply to Files must reproduce the original data and resource
+  digests and TEXT/ttxt Finder fields. Keep as ._ Files must reproduce
+  both files in the manifest without attaching a fork to the data file.
+  The [envelope tests](../../crates/core/src/archive/source/tests/mac_files.rs)
+  also require the standalone AppleDouble input to expose just its
+  companion. No empty counterpart is synthesized.
 - H14 uses `--workspace-listing` to rename a collapsed folder and open the
   three menu levels by keyboard. Follow the approved native macOS behavior
   for H14. Escape closes all menus and returns to the document with the

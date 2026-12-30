@@ -1025,6 +1025,62 @@ Two names were taken. Use Free Name chose Alpine prints (2).zip.
 The 1092 × 666 point document captures include the native title bar and
 toolbar. The 743 × 384 point Finder capture shows the content area only.
 
+## Move, Rename and Trash on macOS 27
+
+The [file operation replays](../../docs/verification/macos-workspace.md)
+used separate copies of Field notes.zip and the ad hoc Full debug app
+at `8639027716f92ff76c501bd3bb4ed34612df902d`. The disposable Apple silicon
+guests ran macOS 27.3 (26C62), Light at 1×. Document frames include
+the 1092 × 666 point window and native chrome. Panel, menu and Finder
+crops omit the sidebar and desktop.
+
+- In `--workspace-relocation` cancel [H17 Rename](H17.png) and retain
+  Alpine lake.png. Apply [Travel notes.zip](H17-renamed.png) and check
+  the ZIP bytes and Open Recent.
+- [H16 Move To](H16.png) shows the destination panel at 710 × 448 points.
+  Choose Projects on a second volume. With removal denied,
+  [H26](H26.png) names both locations and opens the verified copy.
+  [Show in Finder](H26-finder.png) selects the original in the file
+  area (743 × 384 points). Both match the input byte for byte.
+- In `--workspace-trash` use [Move to Trash](H18-menu.png) on the
+  archive. Check the [closed document](H18-closed.png) and empty
+  recent list. Use Finder's [H18 Put Back](H18.png) in the native
+  menu and [reopen the restored file](H18-restored.png). The
+  original path and all archive bytes survived the round trip.
+
+## Update and Freshen on macOS 27
+
+The [disk update replay](../../docs/verification/macos-workspace.md) used
+`--workspace-updates` with the Full debug app signed ad hoc at
+`9599a9148a1c3285b09e5de2448ba42702902f92` in a disposable Apple silicon guest on
+macOS 27.3 (26C62), Light at 1×. [H20](H20.png) shows the native
+Archive menu and its submenu cropped to 474 × 571 points. Each review
+includes the 1092 × 666 point document window and native chrome.
+
+- [Update Files](H20-update.png) adds Extra.txt and replaces Latest.txt.
+  [Freshen Files](H20-freshen.png) explains why Extra.txt is skipped.
+- [Update Folder](H20-update-folder.png) and [Freshen Folder](H20-freshen-folder.png)
+  keep Prints as a folder and apply the same rules inside it. Cancel
+  returns to Latest.txt each time. Proofs.zip and the disk inputs
+  remained unchanged.
+
+## MacBinary forks on macOS 27
+
+The [fork replay](../../docs/verification/macos-workspace.md) used
+`--workspace-forks` with the Full debug app signed ad hoc at
+`9599a9148a1c3285b09e5de2448ba42702902f92` in a disposable Apple silicon guest on
+macOS 27.3 (26C62). All four Light frames include window chrome at
+1092 × 666 points and 1×. The [Mac fixture manifest](../../tests/fixtures/mac-files/manifest.txt)
+supplied the expected data, resource and AppleDouble file digests.
+
+- [H23](H23-item.png) shows the data file selected. Scrolling
+  [Overview](H23.png) shows the companion name, TEXT type, ttxt creator
+  and 347-byte resource fork in the same document.
+- [Apply to Files](H23-apply.png) produced one 406-byte data file with
+  the verified resource fork and Finder fields. [Keep as ._ Files](H23-keep.png)
+  produced 873 bytes in two files, including the 467-byte metadata file.
+  The original MacBinary file remained unchanged.
+
 ## ZIP settings and passwords on macOS 27
 
 The [Archive menu replay](../../docs/verification/macos-workspace.md)
