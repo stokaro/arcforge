@@ -122,8 +122,19 @@ class ArcForge:
 
     def stays_in_the_dock(self, name):
         time.sleep(1)
-        if not (self.window(name) or (0, False))[1]:
-            raise Failed(f"{name} left the Dock: {self.windows()}")
+        # System Events can return an incomplete list while Settings opens.
+        # Retry a missing document only. A visible document fails on the
+        # first observation, with that same snapshot in the report.
+        for attempt in range(5):
+            if attempt:
+                time.sleep(0.25)
+            windows = self.windows()
+            matches = [minimized for title, minimized, _ in windows if name in title]
+            if matches:
+                if not all(matches):
+                    raise Failed(f"{name} left the Dock: {windows}")
+                return
+        raise Failed(f"Could not observe {name} in the Dock: {windows}")
 
     def ends(self, unseen=False):
         """Wait for the end, which must not show a window when `unseen`."""

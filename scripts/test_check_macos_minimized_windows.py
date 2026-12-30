@@ -18,6 +18,28 @@ class QuitTests(unittest.TestCase):
         self.one.write_bytes(b"fixture")
         self.app = Mock()
 
+    @patch.object(replay.time, "sleep", return_value=None)
+    def test_dock_check_retries_an_incomplete_window_list(self, _sleep):
+        app = replay.ArcForge.__new__(replay.ArcForge)
+        app.windows = Mock(side_effect=[[], [("General", False, 0)], [("Two.zip", True, 0)]])
+        app.stays_in_the_dock("Two.zip")
+        self.assertEqual(app.windows.call_count, 3)
+
+    @patch.object(replay.time, "sleep", return_value=None)
+    def test_dock_check_rejects_the_first_visible_observation(self, _sleep):
+        app = replay.ArcForge.__new__(replay.ArcForge)
+        app.windows = Mock(side_effect=[[("Two.zip", False, 0)], [("Two.zip", True, 0)]])
+        with self.assertRaisesRegex(replay.Failed, "left the Dock.*False"):
+            app.stays_in_the_dock("Two.zip")
+        app.windows.assert_called_once_with()
+
+    @patch.object(replay.time, "sleep", return_value=None)
+    def test_dock_check_cannot_pass_without_its_document(self, _sleep):
+        app = replay.ArcForge.__new__(replay.ArcForge)
+        app.windows = Mock(return_value=[("Other.zip", True, 0)])
+        with self.assertRaisesRegex(replay.Failed, "Two.zip"):
+            app.stays_in_the_dock("Two.zip")
+
     @patch.object(replay.subprocess, "run")
     def test_minimized_windows_share_only_their_own_recovery_directory(self, run):
         app = replay.ArcForge(Path("ArcForge.app"), self.one.parent)
