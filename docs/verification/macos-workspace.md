@@ -886,6 +886,15 @@ the native windows, motion preference and keyboard in both appearances.
   also go back, change the destination, restore the folder hierarchy and
   cancel. Neither destination may contain new files. See the [Full
   capture](../../screenshots/macos-workspace/README.md#d10-on-macos-27).
+- D12, D25 and D26 use `--workspace-presets` with Field notes.zip and
+  three selected illustrations. Open the Extract arrow and dismiss it.
+  Bypass Review Copies once, cancel the chooser, then pick the default.
+  Compare the [whole archive and selection](../../screenshots/macos-workspace/README.md#d12-d25-and-d26-on-macos-27)
+  plans with the ZIP directory, including entry numbers, inferred parents
+  and empty folders. Repeat with a typed folder name. Check Keep both,
+  Show results in Finder and the Presets page. Move Projects away after
+  opening the sheet. Cancel the replacement chooser and require the
+  original draft, selection and ZIP to survive without any writes.
 - D13 uses `--workspace-empty` with Packages.zip. Select only Exports,
   leave out empty folders and check the explanation and disabled
   buttons in [both sheets](../../screenshots/macos-workspace/README.md#d13-on-macos-27).

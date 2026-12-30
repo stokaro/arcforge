@@ -302,6 +302,26 @@ check_protection() (
   ' "$run/replay.json"
 )
 
+check_extraction_presets() (
+  set -e
+  local run="$output/workspace-presets"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-presets "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Field notes.zip" and (.steps | length == 6 and all(.ok == true))
+    and .steps[0].detail == {"default":"Review Copies (Default)","bypassed":true}
+    and .steps[1].detail == {"whole":true,"members":89}
+    and .steps[2].detail == {"selected":3,"policy":"Keep both","reveal":true}
+    and .steps[3].detail == {"selected":3,"folder":"Pictures"}
+    and .steps[4].detail == {"settings":true}
+    and .steps[5].detail == {"offline":true,"redirected":false}
+    and .frames == ["D25","D26","D26-review","D12","D12-review","D12-named","D12-offline"]
+  ' "$run/replay.json"
+)
+
 check_empty_folder() (
   set -e
   local run="$output/workspace-empty"
@@ -888,6 +908,7 @@ check_metadata
 check_result "$?" "Review the download mark, permission changes and three choices for Mac metadata"
 check_flat
 check_empty_folder
+check_extraction_presets
 check_protection
 check_result "$?" "Review flattened paths and compare all three outputs with the original ZIP"
 bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" save light

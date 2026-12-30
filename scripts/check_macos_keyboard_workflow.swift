@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-budgets|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-flat|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-flat|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
@@ -187,7 +187,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-flat", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+           "--workspace-flat", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
@@ -1402,7 +1402,7 @@ func projectSettings(_ project: URL, appearance: String) -> String {
     return #"{"appearance":"\#(appearance)","favorite_places":[{"label":"Projects","path":{"encoding":"unix-bytes-hex","value":"\#(path)"}}]}"#
 }
 
-func startFieldNotes(range: Bool, project: URL? = nil) throws -> URL {
+func startFieldNotes(range: Bool, project: URL? = nil, settingsOverride: String? = nil) throws -> URL {
     let original = fixtures.appendingPathComponent("Field notes.zip")
     let source = project?.appendingPathComponent(original.lastPathComponent) ?? original
     let appearance = assisted ? "dark" : "light"
@@ -1413,7 +1413,7 @@ func startFieldNotes(range: Bool, project: URL? = nil) throws -> URL {
             try FileManager.default.copyItem(at: original, to: source)
             settings = projectSettings(project, appearance: appearance)
         }
-        try Data(settings.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+        try Data((settingsOverride ?? settings).utf8).write(to: preferences.appendingPathComponent("settings.json"))
     }
     report["input"] = "Quartz keyboard and AppKit accessibility actions"
     report["appearance"] = appearance
@@ -2176,6 +2176,228 @@ func checkWorkspaceProtection() throws {
         return ["policy":"Ask"]
     }
     try require(try Data(contentsOf: source) == original, "The original archive changed")
+    report["untouched"] = true
+}
+
+// D25, D26 and D12. Compare both proposed layouts with the physical
+// ZIP index. Nothing in this replay may start writing an extraction.
+func checkWorkspacePresets() throws {
+    let files = FileManager.default
+    let projects = fixtures.deletingLastPathComponent().appendingPathComponent("Projects", isDirectory: true)
+    try files.createDirectory(at: projects, withIntermediateDirectories: false)
+    let id = "0123456789abcdef0123456789abcdef"
+    let value: [String: Any] = [
+        "version": 1, "kind": "extract", "destination": ["place": "folder", "folder": projects.path],
+        "existing_files": "keep_both", "after": ["version": 1, "reveal": true] as [String: Any]
+    ]
+    let options: [String: Any] = [
+        "appearance": "light", "presets": [["id": id, "name": "Review Copies", "value": value] as [String: Any]],
+        "default_presets": ["extract": id]
+    ]
+    let settings = String(decoding: try JSONSerialization.data(withJSONObject: options), as: UTF8.self)
+    let source = try startFieldNotes(range: true, settingsOverride: settings)
+    try sizeWorkflowDocument()
+    let original = try Data(contentsOf: source)
+    guard let win = archiveWindow(), let area = bounds(win),
+          let toolbar = children(win).first(where: { text($0, "AXRole") == "AXToolbar" }) else { throw Failure("No toolbar") }
+    func checkPaths(_ review: AXUIElement, all: Bool, folder: String = "") throws -> Int {
+        guard let rows = formText(review).first(where: { $0.hasPrefix("Destination\n") }) else {
+            throw Failure("No destination in the preset plan")
+        }
+        let count = try python("""
+        import sys, zipfile, unicodedata
+        from pathlib import PurePosixPath
+        source, parent, scope, folder, rows = sys.argv[1:]
+        whole = scope == "all"
+        chosen = {"Illustrations/" + name for name in ["Alpine lake.png", "Blue hour.png", "First light.png"]}
+        with zipfile.ZipFile(source) as archive:
+            members = [(n, info) for n, info in enumerate(archive.infolist(), 1) if whole or info.filename in chosen]
+        assert len(members) > 3 if whole else len(members) == 3
+        target = parent + "/Field notes-extracted" if whole else str(PurePosixPath(parent) / folder)
+        lines = unicodedata.normalize("NFC", rows).splitlines()
+        assert lines[:3] == ["Destination", target, ""]
+        explicit, parents, expected = set(), set(), []
+        for n, info in members:
+            path = PurePosixPath(unicodedata.normalize("NFC", info.filename))
+            action = "Create folder" if info.is_dir() else "Create"
+            expected.append(f"{action} · {path}  (entry {n})")
+            explicit.add(path)
+            parents.update(path.parents)
+        expected += [f"Create folder · {p}" for p in parents - explicit if str(p) != "."]
+        assert sorted(lines[3:]) == sorted(expected)
+        print(len(members))
+        """, [source.path, projects.path, all ? "all" : "selected", folder, rows])
+        guard let count = Int(count) else { throw Failure("No verified member count") }
+        try require(try files.contentsOfDirectory(atPath: projects.path).isEmpty, "Review wrote to Projects")
+        return count
+    }
+    func reviewPaths() -> AXUIElement? {
+        guard let form = sheet(withButton: ["Extract"]), buttons(form).contains("Back"),
+              formText(form).contains("Review Extraction Paths") else { return nil }
+        return form
+    }
+    report["input"] = "Quartz keyboard and pointer events and AppKit accessibility actions"
+    let selected = ["Alpine lake.png", "Blue hour.png", "First light.png"]
+    let preset = "Review Copies (Default)"
+    func unchanged() throws {
+        _ = try awaitState("The menu did not return to the original range") {
+            active(win) && sheets().isEmpty && selectedArchiveLabels() == selected ? true : nil
+        }
+        try require(try files.contentsOfDirectory(atPath: projects.path).isEmpty, "A draft wrote to Projects")
+        try require(try Data(contentsOf: source) == original, "The original archive changed")
+    }
+    func openMenu() throws -> AXUIElement {
+        try unchanged()
+        guard let tool = descendants(toolbar).first(where: { label($0) == "Extract" }),
+              let rect = bounds(tool), area.contains(rect) else { throw Failure("No Extract arrow") }
+        try clickArchive(CGPoint(x: rect.maxX - 6, y: rect.midY))
+        let menu = try awaitState("No toolbar menu") { contextMenu(at: CGPoint(x: rect.midX, y: rect.maxY)) }
+        let enabled = children(menu).filter { ["1","true"].contains(text($0,"AXEnabled") ?? "") }.compactMap(label)
+        try require([preset, "No Preset", "Edit Presets…", "Extract Selected…", "Other Folder…"].allSatisfy(enabled.contains),
+                    "Missing extraction choices \(enabled)")
+        return menu
+    }
+    func select(_ title: String) throws {
+        let options = children(try openMenu())
+        guard let item = options.first(where: { label($0) == title }) else { throw Failure("No \(title)") }
+        _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+    }
+    func dismissPlan(_ review: AXUIElement) throws {
+        // Cancel on the plan returns to the editable sheet.
+        try pressFormButton("Cancel", on: review)
+        let draft = try awaitState("Cancel did not return to the selected scope") {
+            guard let form = sheet(withButton: ["More Options"]), formText(form).contains("Selected (3)") else {
+                return nil as AXUIElement?
+            }
+            return form
+        }
+        try pressFormButton("Cancel", on: draft)
+        try unchanged()
+    }
+    func narrow(_ short: AXUIElement) throws {
+        guard let scope = descendants(short).first(where: { text($0,"AXRole") == "AXPopUpButton" && label($0) == "Scope" })
+        else { throw Failure("No scope in the compact sheet") }
+        AXUIElementSetMessagingTimeout(scope, 1)
+        _ = AXUIElementPerformAction(scope, "AXPress" as CFString)
+        let item = try awaitState("Cannot choose only the selection") {
+            descendants(scope).first { text($0, "AXRole") == "AXMenuItem" && label($0) == "Selected (3)" }
+        }
+        _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+        _ = try awaitState("The short form did not follow the selected scope") {
+            formText(short).contains("Extract 3 Selected Items") ? true : nil
+        }
+    }
+    try step("D25 open the toolbar menu, dismiss it and bypass the default once") {
+        let menu = try openMenu()
+        capture("D25", frame: area)
+        try key(Key.escape, name: "Escape (Extract)")
+        _ = try awaitState("The extraction menu stayed open") {
+            guard let edge = bounds(menu), edge.width > 0 else { return true }
+            return contextMenu(at: edge.origin) == nil ? true : nil
+        }
+        try select("No Preset")
+        let chooser = try awaitState("Missing the system folder chooser") { sheet(withButton: ["Choose","Open"]) }
+        try pressFormButton("Cancel", on: chooser)
+        try unchanged()
+        return ["default":preset, "bypassed":true]
+    }
+    try step("D26 use Review Copies for the entire archive and inspect the proposed paths") {
+        try select(preset)
+        let short = try awaitState("Missing the compact preset form") { sheet(withButton: ["More Options"]) }
+        let values = formText(short)
+        try require(values.contains("Extract Archive") && values.contains(projects.path) && values.contains("In a New Folder")
+                    && values.contains("Field notes-extracted") && values.contains(where: {
+                        $0.contains("Review Copies") && $0.contains("Show results in Finder")
+                    }), "Wrong preset destination or policy")
+        capture("D26")
+        try pressFormButton("Show All…", on: short, transition: { reviewPaths() != nil })
+        let paths = try awaitState("Missing the archive plan") { reviewPaths() }
+        let total = try checkPaths(paths, all: true)
+        capture("D26-review")
+        try pressFormButton("Back", on: paths)
+        return ["whole":true, "members":total]
+    }
+    try step("D12 select only the three images in the short form") {
+        let short = try awaitState("Missing the restored preset form") { sheet(withButton: ["More Options"]) }
+        try narrow(short)
+        capture("D12")
+        let values = formText(short)
+        try require(values.contains("Selected (3)") && values.contains(projects.path) && values.contains("Directly in “Projects”")
+                    && values.contains(where: {
+                        $0.contains("Review Copies") && $0.contains("Keep both") && $0.contains("Show results in Finder")
+                            && !$0.contains("Ask reviews")
+                    }), "Changing scope lost the destination or contradicted a preset policy")
+        try pressFormButton("Show All…", on: short, transition: { reviewPaths() != nil })
+        let review = try awaitState("Missing the selection plan") { reviewPaths() }
+        let count = try checkPaths(review, all: false)
+        capture("D12-review")
+        try dismissPlan(review)
+        return ["selected":count, "policy":"Keep both", "reveal":true]
+    }
+    try step("D12 preserve a manually named folder while narrowing the scope") {
+        try select(preset)
+        let form = try awaitState("Missing the short form for the named folder") { sheet(withButton: ["More Options"]) }
+        guard let field = descendants(form).first(where: {
+            text($0, "AXRole") == "AXTextField" && label($0) == "Folder name"
+        }), let rect = bounds(field) else { throw Failure("No folder name") }
+        try clickArchive(CGPoint(x: rect.midX, y: rect.midY))
+        _ = try awaitState("The folder field did not take focus") {
+            focusIsTextField() && focused().flatMap(label) == "Folder name" ? true : nil
+        }
+        try replaceField("Pictures")
+        _ = try awaitState("No edited folder name") { text(field, "AXValue") == "Pictures" ? true : nil }
+        try narrow(form)
+        try require(text(field, "AXValue") == "Pictures" && formText(form).contains("In a New Folder")
+                    && ["1","true"].contains(text(field,"AXEnabled") ?? ""),
+                    "Narrowing scope discarded the typed folder and changed placement")
+        try pressFormButton("Show All…", on: form, transition: { reviewPaths() != nil })
+        let review = try awaitState("No plan for Pictures") { reviewPaths() }
+        let count = try checkPaths(review, all: false, folder: "Pictures")
+        capture("D12-named")
+        try dismissPlan(review)
+        return ["selected":count,"folder":"Pictures"]
+    }
+    try step("D25 edit presets from the toolbar") {
+        try select("Edit Presets…")
+        _ = try awaitState("Edit Presets did not select Presets in Settings") {
+            guard let window = settingsWindow(), active(window),
+                  let pages = descendants(window).first(where: { text($0, "AXIdentifier") == "pages" }) else { return nil as Bool? }
+            let state = settingsPages(pages)
+            guard let row = state.selected, state.titles.indices.contains(row), state.titles[row] == "Presets",
+                  text(window, "AXTitle") == "Presets" else { return nil }
+            return true
+        }
+        try closeSettings(showing: "Alpine lake.png")
+        try unchanged()
+        return ["settings":true]
+    }
+    try step("D12 require a new destination when the saved folder goes offline") {
+        try select(preset)
+        let short = try awaitState("Missing the restored preset form") { sheet(withButton: ["More Options"]) }
+        try require(formText(short).contains("Extract Archive") && formText(short).contains("In a New Folder"),
+                    "The last scope change replaced the default preset")
+        let away = projects.deletingLastPathComponent().appendingPathComponent("Away")
+        try files.moveItem(at: projects, to: away)
+        try pressFormButton("Extract", on: short)
+        let choose = "Choose Another Folder…"
+        let alert = try awaitState("The missing folder did not require a new decision") {
+            guard let form = sheet(withButton: [choose]), buttons(form).contains("Cancel"),
+                  formText(form).contains("Cannot use this destination"),
+                  formText(form).contains(where: { $0.contains(projects.path) }) else { return nil as AXUIElement? }
+            return form
+        }
+        capture("D12-offline")
+        try pressFormButton(choose, on: alert) { sheet(withButton: ["Choose", "Open"]) != nil }
+        try key(Key.escape, name: "Escape (folder chooser)")
+        let draft = try awaitState("Cancel did not return to the preset") { sheet(withButton: ["More Options"]) }
+        try require(formText(draft).contains("Extract Archive") && formText(draft).contains(projects.path),
+                    "Cancel redirected the preset")
+        try pressFormButton("Cancel", on: draft)
+        try require(!files.fileExists(atPath: projects.path), "Recreated a missing folder")
+        try files.moveItem(at: away, to: projects)
+        try unchanged()
+        return ["offline":true, "redirected":false]
+    }
     report["untouched"] = true
 }
 
@@ -9214,7 +9436,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -9230,7 +9452,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-flat", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+            "--workspace-files", "--workspace-flat", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
@@ -9267,6 +9489,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceSplit()
         } else if auditTool == "--workspace-flat" {
             try checkWorkspaceFlat()
+        } else if auditTool == "--workspace-presets" {
+            try checkWorkspacePresets()
         } else if auditTool == "--workspace-empty" {
             try checkWorkspaceEmptyFolder()
         } else if auditTool == "--workspace-protection" {

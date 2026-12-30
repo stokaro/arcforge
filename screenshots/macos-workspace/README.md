@@ -1048,6 +1048,22 @@ one ordinary file whose name starts with `._`.
   other two choices. Keep as ._ Files wrote five files. Leave Out wrote
   three. Both retained the unpaired file.
 
+## D12, D25 and D26 on macOS 27
+
+Run `--workspace-presets` on a fresh [fixture root](../../docs/verification/macos-workspace.md#reproduce-the-first-route).
+The debug app at `0fbe1c563e5559a18416deee11f3413e253c82ec` ran in Light on
+a disposable Apple silicon Mac with macOS 27.3 (26C62), 1920 × 1080 at
+1×. The 1092 × 666 point captures include native window chrome.
+
+Select three PNG files in Field notes.zip. Open the [Extract menu](D25.png)
+and choose Review Copies. The [compact sheet](D26.png) starts with the
+whole archive. [Show All](D26-review.png) lists 89 entries and four
+inferred folders. Change [Scope](D12.png) to Selected (3) and check the
+[four paths in Projects](D12-review.png). Repeat after typing Pictures
+to [keep that folder](D12-named.png). Move Projects away under the
+open draft. The [destination alert](D12-offline.png) offers a new
+chooser. Canceling left the folder missing and the ZIP unchanged.
+
 ## D13 on macOS 27
 
 Use `--workspace-empty` with a fresh [fixture root](../../docs/verification/macos-workspace.md#reproduce-the-first-route).
