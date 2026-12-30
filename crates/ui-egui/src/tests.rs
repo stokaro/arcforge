@@ -15276,6 +15276,22 @@ fn file_tab_layout(
     workspace.capture_file_tab.expect("the File tab's layout")
 }
 
+// The Windows gallery uses the extended title row and a 22 point
+// compact property row. Other hosts use their own title and 28 point rows.
+#[cfg(all(windows, feature = "native-capture"))]
+#[test]
+fn windows_rar_metadata_header_fits_under_the_csv_at_gallery_size() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = rar_file_tab(&context, &fixture);
+    workspace.set_windows_title_bar(Some([48., 144., 30.]));
+    let layout = file_tab_layout(&context, &mut workspace, egui::vec2(960., 640.));
+    assert!(
+        layout.preview_height >= layout.preview_floor && layout.disclosure_in_view,
+        "{layout:?}"
+    );
+}
+
 #[cfg(feature = "native-capture")]
 #[test]
 fn the_file_tab_keeps_the_metadata_header_in_view_whenever_the_preview_is_above_its_floor() {

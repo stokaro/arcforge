@@ -37,6 +37,10 @@ function Measure-App([string]$id,[string[]]$allowed,[scriptblock]$open){
         $stop=[DateTime]::UtcNow.AddSeconds(22)
         do {
             Start-Sleep -Milliseconds 400
+            if ($id -in 'Settings','Colors') {
+                $window=Get-Process -Name SystemSettings,ApplicationFrameHost -ErrorAction SilentlyContinue|Where-Object {$_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -eq 'Settings'}|Select-Object -First 1
+                if($window){[void][ArcForgeDesktop]::SetForegroundWindow($window.MainWindowHandle)}
+            }
             $hwnd=[ArcForgeDesktop]::GetForegroundWindow()
             $owner=[ArcForgeDesktop]::ProcessOf($hwnd)
             $proc=Get-Process -Id $owner -ErrorAction SilentlyContinue
@@ -65,6 +69,8 @@ function Measure-App([string]$id,[string[]]$allowed,[scriptblock]$open){
 }
 try {
     & powershell.exe -NoProfile -File "$PSScriptRoot/probe_windows_motion_scale.ps1" -Report (Join-Path $Output 'scale.json') -Percent 150 |Out-Host
+    Measure-App 'Settings' @('SystemSettings','ApplicationFrameHost') {Start-Process 'ms-settings:display'}
+    Measure-App 'Colors' @('SystemSettings','ApplicationFrameHost') {Start-Process 'ms-settings:colors'}
     Get-Process -Name SystemSettings -ErrorAction SilentlyContinue|ForEach-Object {[void]$_.CloseMainWindow()}
     Start-Sleep -Seconds 1
     Measure-App 'Explorer' @('explorer') {Start-Process explorer.exe -ArgumentList $sample}
@@ -76,7 +82,6 @@ try {
             Start-Process explorer.exe -ArgumentList "shell:AppsFolder\$appId"
         }
     }
-    Measure-App 'Settings' @('SystemSettings','ApplicationFrameHost') {Start-Process 'ms-settings:colors';Start-Sleep -Seconds 2;Get-Process SystemSettings -ErrorAction SilentlyContinue | ForEach-Object {[void][ArcForgeDesktop]::SetForegroundWindow($_.MainWindowHandle)}}
     Measure-App 'Gallery' @('WinUIGallery','WinUI-Gallery','WinUIGallery.Desktop') {
         $appId=(& powershell.exe -NoProfile -Command "(Get-StartApps -Name 'WinUI *Gallery*' | Select-Object -First 1).AppID")
         if (!$appId) {throw 'Gallery not installed.'}
