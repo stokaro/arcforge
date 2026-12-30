@@ -58,6 +58,23 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class FrameMetrics {
+    [StructLayout(LayoutKind.Sequential)] public struct Title {
+        public int size;
+        public Box title;
+        [MarshalAs(UnmanagedType.ByValArray,SizeConst=6)] public int[] state;
+        [MarshalAs(UnmanagedType.ByValArray,SizeConst=6)] public Box[] buttons;
+    }
+    [DllImport("user32.dll", EntryPoint="SendMessageW")] static extern IntPtr Query(IntPtr w,int msg,IntPtr wp,ref Title info);
+    public static string Describe(IntPtr w) {
+        Title info=new Title { size = Marshal.SizeOf(typeof(Title)), state=new int[6],buttons=new Box[6] };
+        Query(w,0x33f,IntPtr.Zero,ref info);
+        string text="";
+        foreach (int i in new int[]{2,3,5}){
+            Box b=info.buttons[i];
+            text+=String.Format(" ({0},{1},{2},{3} s={4})",b.x1,b.y1,b.x2,b.y2,info.state[i]);
+        }
+        return text;
+    }
     [StructLayout(LayoutKind.Sequential)] public struct Box { public int x1,y1,x2,y2; }
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out Box b, int length);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Box r);
@@ -78,6 +95,7 @@ function Snap-Window([string]$key,[int]$wait=400) {
         dpi=[ArcForgeDesktop]::GetDpiForWindow($window)
         buttons=[FrameMetrics]::Buttons($window,$bounds[0],$bounds[1])
         zoomed=[FrameMetrics]::IsZoomed($window)
+        uia=[FrameMetrics]::Describe($window)
     }
     $state.pixels=[ArcForgeDesktop]::Capture($window,$app.Id,(Join-Path $Output "$key.png"))
     $state.tests=@()
@@ -86,7 +104,7 @@ function Snap-Window([string]$key,[int]$wait=400) {
         $state.tests+=@{x=$bounds[2]-$bounds[0]-$x;hit=$targets}
     }
     $report.frames[$key]=$state
-    Write-Host "Measured $key at $($state.bounds), buttons $($state.buttons)"
+    Write-Host "Measured $key at $($state.bounds), buttons $($state.buttons) $($state.uia)"
 }
 function Original-Button([int]$expected) {
     $bounds=[ArcForgeDesktop]::FrameBounds($window)
