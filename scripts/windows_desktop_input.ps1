@@ -1494,13 +1494,26 @@ function Enter-DialogPath([int]$AppId, [string]$Path, [switch]$PastePath) {
         Start-Sleep -Milliseconds 120
     }
     if (-not $field) { throw "The dialog name box never took focus. Trail: $($trail | ConvertTo-Json -Compress)" }
-    Send-Chord $AppId 'Ctrl+A'
     if ($PastePath) {
-        # The disposable Narrator run needs the exact fixture path. Pasting
-        # it as one keyboard action avoids dozens of spoken keystrokes.
+        # The Save As edit can gain focus before the shell finishes opening
+        # the folder. It can still clear the input during that interval.
+        $dialog = [ArcForgeDesktop]::GetForegroundWindow()
+        Start-Sleep -Seconds 2
         Set-Clipboard -Value $Path
-        Send-Chord $AppId 'Ctrl+V'
+        $null = Wait-For 'the fixture path on the clipboard' { (Get-Clipboard -Raw) -ceq $Path }
+        for ($attempt = 1; $attempt -le 2; $attempt++) {
+            $box = Get-FileNameBox
+            if (-not $box -or $box.name -cne $field.name -or
+                [ArcForgeDesktop]::GetForegroundWindow() -ne $dialog -or
+                [ArcForgeDesktop]::ProcessOf($dialog) -ne $AppId) { throw 'Save As lost focus.' }
+            Send-Chord $AppId 'Ctrl+A'
+            Send-Chord $AppId 'Ctrl+V'
+            Start-Sleep -Milliseconds 1200
+            $box = Get-FileNameBox
+            if ($box -and $box.Contains('value') -and $box.value -ceq $Path) { break }
+        }
     } else {
+        Send-Chord $AppId 'Ctrl+A'
         [ArcForgeDesktop]::TypeText($AppId, $Path)
     }
     $typed = Wait-For 'the typed path in the dialog' {
