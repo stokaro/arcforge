@@ -618,15 +618,14 @@ fn capture_scene(
     scene: crate::native_capture::Scene,
     saved_copy: &std::path::Path,
 ) -> crate::native_capture::ReadyMetadataView {
+    let size = if workspace.windows_workspace {
+        egui::vec2(960., 640.)
+    } else {
+        egui::vec2(1280., 800.)
+    };
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     loop {
-        native_workspace_frame(
-            context,
-            workspace,
-            egui::vec2(1280.0, 800.0),
-            next(0),
-            vec![],
-        );
+        native_workspace_frame(context, workspace, size, next(0), vec![]);
         finish_job(workspace);
         match workspace.prepare_metadata_capture(scene, context, saved_copy) {
             Ok(Some(crate::native_capture::ReadyScene::MetadataView(view))) => return view,
@@ -640,6 +639,28 @@ fn capture_scene(
             workspace.status
         );
         std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+#[cfg(feature = "native-capture")]
+#[test]
+fn windows_text_preview_leaves_the_finder_summary_in_view_at_gallery_size() {
+    use crate::native_capture::Scene;
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"unused.txt");
+    let folder = fixture.directory.join("Storage scene fixtures");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("Notes from Finder.zip"), unhex(SEQUESTERED)).unwrap();
+    let saved = fixture.directory.join("saved.zip");
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.windows_title_bar = Some([48., 144., 30.]);
+    for (scene, summary) in [
+        (Scene::MetadataItem, "Finder info · 2 attributes"),
+        (Scene::MetadataNarrowDark, "3 attributes"),
+    ] {
+        let view = capture_scene(&mut workspace, &context, scene, &saved);
+        assert_eq!(view.layout.summary, Some((summary.to_owned(), true)));
     }
 }
 

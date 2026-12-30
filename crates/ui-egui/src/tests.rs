@@ -7974,6 +7974,42 @@ fn one_line_inspector_sizes_keep_the_nominal_property_row_height() {
 }
 
 #[test]
+fn windows_flat_properties_use_the_existing_inspector_margin_before_stacking() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let rows = [
+        ("Path", "Field Notes/Data".to_owned()),
+        ("Extended attributes", "user.origin (7 bytes)".to_owned()),
+        ("Size", "31 bytes".to_owned()),
+    ];
+    let mut output = context.run_ui(Default::default(), |ui| {
+        let label = ui.painter().layout_no_wrap(
+            rows[1].0.to_owned(),
+            typography::regular(typography::INSPECTOR_BODY),
+            egui::Color32::WHITE,
+        );
+        let width = label.size().x + ui.spacing().item_spacing.x + 7. * typography::INSPECTOR_BODY;
+        ui.set_width(width + 4.);
+        let card = InspectorCardLayout::measure_with_inset(ui, &rows, 0.);
+        assert!(
+            card.stacked_rows.is_none(),
+            "the pane already supplies side margins"
+        );
+        assert_eq!(card.show(ui, &rows, 22.).height(), 66.);
+        let narrow = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(160., 400.),
+        )));
+        assert!(
+            InspectorCardLayout::measure_with_inset(&narrow, &rows, 0.)
+                .stacked_rows
+                .is_some()
+        );
+    });
+    output.textures_delta.clear();
+}
+
+#[test]
 fn inspector_volume_card_shows_each_exact_size_at_compact_width() {
     assert!(assert_volume_card_fits(180.0));
     for width in [245.0, 256.0, 264.0, 270.0, 296.0] {

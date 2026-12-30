@@ -74,15 +74,31 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output, [script
         }
         if ($ObserveSpeech) { & $ObserveSpeech $Scene $process.Id }
     }
+    # Long paths can push controls past either edge of a short review.
+    # Let the keyboard reveal them before measuring the pointer target.
+    function Reveal-ReviewControl([string]$Name, $Type) {
+        $target = Find-Typed $window $Name $Type
+        if (-not (Test-Shown $target)) {
+            $null = Move-FocusTo $process.Id @($Name.TrimEnd('…')) -Maximum 90
+            Start-Sleep -Milliseconds 400
+        }
+    }
     function Press-Control([string]$Name) {
+        # In a short review the control can start below the fold. Tab
+        # reveals it. Verify the visible, enabled button before pressing it.
+        $keyboard = $theme -eq 'dark' -and -not $hiddenSelection
+        if ($keyboard) {
+            $trail = Move-FocusTo $process.Id @($Name.TrimEnd('…')) -Maximum 90
+            $manifest.dark_keys.Add(@{ button = $Name; focus = @($trail) })
+        }
+        if (-not $keyboard -and $Name -in @('More options', 'Fewer options', 'Filters…')) {
+            Reveal-ReviewControl $Name ([System.Windows.Automation.ControlType]::Button)
+        }
         $control = Wait-For $Name {
             $button = Find-Typed $window $Name ([System.Windows.Automation.ControlType]::Button)
             if ($button -and (Test-Shown $button) -and $button.Current.IsEnabled) { $button }
         }
-        # Reuse the disclosure click from the light run when testing hidden selections.
-        if ($theme -eq 'dark' -and -not $hiddenSelection) {
-            $trail = Move-FocusTo $process.Id @($Name.TrimEnd('…')) -Maximum 90
-            $manifest.dark_keys.Add(@{ button = $Name; focus = @($trail) })
+        if ($keyboard) {
             Send-Chord $process.Id 'Space'
             return
         }
@@ -105,6 +121,7 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output, [script
             if ((Get-FileHash -LiteralPath $archive).Hash -cne $hash) { throw 'Input ZIP changed.' }
         }
         function Toggle-Option([string]$Label) {
+            Reveal-ReviewControl $Label ([System.Windows.Automation.ControlType]::CheckBox)
             $bounds = Wait-For $Label {
                 $item = Find-Typed $window $Label ([System.Windows.Automation.ControlType]::CheckBox)
                 if ((Test-Shown $item) -and $item.Current.IsEnabled) { $item.Current.BoundingRectangle }
@@ -654,8 +671,17 @@ print(json.dumps(expected, ensure_ascii=True))
                 Test-NestedSave
             } else {
                 Press-Control 'Extract 3 files'
+                # The grouped preview shows two names and a count. Ask
+                # for the complete plan before checking the last path.
+                $null = Wait-For 'grouped output preview' { Find-Named $window 'Show all' } 30
+                $trail = Move-FocusTo $process.Id @('Show all') -Maximum 90
+                $manifest.dark_keys.Add(@{ button = 'Show all'; focus = @($trail) })
+                Send-Chord $process.Id 'Enter'
                 $null = Wait-For 'all three paths prepared' {
-                    Find-NamesContaining $window 'Illustrations\First light.png'
+                    (Find-Named $window 'Show fewer') -and
+                        (Find-NamesContaining $window 'Illustrations\Alpine lake.png') -and
+                        (Find-NamesContaining $window 'Illustrations\Blue hour.png') -and
+                        (Find-NamesContaining $window 'Illustrations\First light.png')
                 } 30
                 Press-Control 'Extract'
                 $null = Wait-For 'completed extraction' {

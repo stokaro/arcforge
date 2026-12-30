@@ -9874,7 +9874,8 @@ impl ArchiveWorkspace {
                         if ui.small_button("Details…").clicked() {
                             self.extraction.open = true;
                         }
-                    } else if let Some(entry) = self.activity.linked(&self.status)
+                    } else if !(self.windows_workspace && self.inline_extraction())
+                        && let Some(entry) = self.activity.linked(&self.status)
                         && ui
                             .small_button("Details…")
                             .on_hover_text("Show this operation in the activity log.")
@@ -10232,6 +10233,7 @@ impl ArchiveWorkspace {
                                 * (self.favorites_rows.len() + self.recent_archives.len().min(5))
                                     as f32;
                 let show_tools = !collapse_tools
+                    || self.selected_favorite_index().is_some()
                     || self.favorite_label_edit.is_some()
                     || self.files_search_focus_pending
                     || !self.favorites_query.is_empty()
@@ -10717,7 +10719,12 @@ impl ArchiveWorkspace {
                             }
                             let left = rect.left() + favorites_indent(row.depth, prioritize_names);
                             let icon_size = METRICS.sidebar_icon;
+                            // A flat list saves the tree gutter. As soon as the
+                            // tree has focus or is expanded, leave the chevrons
+                            // clear of the row outline and the folder icons.
                             let root_location = self.windows_workspace
+                                && !files_focused
+                                && self.expanded_places.is_empty()
                                 && row.depth == 0
                                 && !prioritize_names
                                 && appearance::system_contrast(ui.ctx()).is_none();
@@ -10780,7 +10787,7 @@ impl ArchiveWorkspace {
                                             egui::Rect::from_center_size(
                                                 egui::pos2(
                                                     if root_location {
-                                                        left + 2.
+                                                        left + 4.
                                                     } else {
                                                         left + DISCLOSURE_WIDTH / 2.0
                                                     },
@@ -13442,7 +13449,16 @@ impl ArchiveWorkspace {
                 rows.push(("Test", testing::verdict_text(verdict)));
             }
             let tabbed_overview = self.uses_inspector_tabs();
-            let card = tabbed_overview.then(|| InspectorCardLayout::measure(ui, &rows));
+            let card = tabbed_overview.then(|| {
+                // The Windows pane already insets its flat list. Reserving
+                // another pair of card margins can stack every property
+                // for a single long label such as Extended attributes.
+                if self.windows_workspace {
+                    InspectorCardLayout::measure_with_inset(ui, &rows, 0.)
+                } else {
+                    InspectorCardLayout::measure(ui, &rows)
+                }
+            });
             let mut property_height = MACOS_PROPERTY_ROW_HEIGHT;
             // The space, preview height and floor of a prepared File tab
             // preview.
@@ -16721,6 +16737,10 @@ struct InspectorInlineRow {
 
 impl InspectorCardLayout {
     fn measure<S: AsRef<str>>(ui: &egui::Ui, rows: &[(S, String)]) -> Self {
+        Self::measure_with_inset(ui, rows, PROPERTY_CARD_INSET)
+    }
+
+    fn measure_with_inset<S: AsRef<str>>(ui: &egui::Ui, rows: &[(S, String)], inset: f32) -> Self {
         let width = ui.available_width();
         let body = typography::regular(typography::INSPECTOR_BODY);
         let text_width = |text: &str, font: &egui::FontId| {
@@ -16735,11 +16755,11 @@ impl InspectorCardLayout {
         let value_budget = 7.0 * typography::INSPECTOR_BODY;
         let stacked = rows.iter().any(|(name, value)| {
             text_width(name.as_ref(), &body) + gap + text_width(value, &body).min(value_budget)
-                > width - 2.0 * PROPERTY_CARD_INSET
+                > width - 2.0 * inset
         });
         if !stacked {
             let line_height = ui.fonts_mut(|fonts| fonts.row_height(&body));
-            let content_width = width - 2.0 * PROPERTY_CARD_INSET;
+            let content_width = width - 2.0 * inset;
             let wrap = |text: &str, width: f32| {
                 ui.painter().layout(
                     text.into(),
@@ -16790,7 +16810,7 @@ impl InspectorCardLayout {
                 .collect();
             return Self {
                 width,
-                inset: PROPERTY_CARD_INSET,
+                inset,
                 stacked_rows: None,
                 inline_rows,
             };

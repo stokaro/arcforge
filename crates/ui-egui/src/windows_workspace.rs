@@ -902,11 +902,26 @@ impl ArchiveWorkspace {
                     && preview.image_error.is_none()
             })
             .and_then(|preview| preview.image.as_ref());
+        // A Finder archive can attach a second metadata record to a
+        // regular file. Keep its source and summary in view even before
+        // the asynchronous read has supplied the rest of the section.
+        let metadata_room = if document
+            .snapshot
+            .apple_double_describing(entry.id)
+            .is_empty()
+        {
+            0.
+        } else {
+            ui.available_height() * super::SECTION_SHARE
+        };
         let preview;
         if let Some(picture) = picture {
             let [w, h] = picture.resolution();
             let width = ui.available_width();
-            let height = (width * h as f32 / (w.max(1) as f32)).clamp(64., width * 1.1);
+            let mut height = (width * h as f32 / (w.max(1) as f32)).clamp(64., width * 1.1);
+            if metadata_room > 0. {
+                height = height.min((ui.available_height() - 164. - metadata_room).max(64.));
+            }
             preview = ui
                 .allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
                     self.inspector_file_preview(ui, document, super::PreviewDisplay::ImageOrText);
@@ -933,7 +948,7 @@ impl ArchiveWorkspace {
                     .color(quiet_color(ui)),
             );
             ui.add_space(6.);
-            let height = (ui.available_height() - 164.)
+            let height = (ui.available_height() - 164. - metadata_room)
                 .clamp(TEXT_PREVIEW_FLOOR, ui.available_width() * 1.25);
             preview = Frame::NONE
                 .inner_margin(12)
