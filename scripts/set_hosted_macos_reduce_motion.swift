@@ -15,7 +15,9 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
 }
 
 func descendants(in root: AXUIElement) -> [AXUIElement] {
-    var pending = (attribute(root, "AXWindows") as? [AXUIElement] ?? []) + [root]
+    // Visit the windows before the application's menus consume the search budget.
+    var pending = [root]
+    pending.append(contentsOf: (attribute(root, "AXWindows") as? [AXUIElement] ?? []).reversed())
     var visited = Set<AXUIElement>()
     var result: [AXUIElement] = []
     while let element = pending.popLast(), visited.count < 600 {
@@ -138,7 +140,10 @@ if currentValue() == requested {
 let settingsBundle = "com.apple.systempreferences"
 // Display contains this setting on older releases. Newer releases also expose
 // a distinct Motion pane under Accessibility.
-for anchor in (contrast || transparency ? ["Display"] : ["Display", "Motion"]) {
+let anchors = contrast || transparency ? ["Display"] : ["Display", "Motion"]
+// A cold System Settings launch can show its home screen before the
+// requested pane loads. Reopen the original pane once after launch.
+for anchor in anchors + ["Display"] {
     let url = URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension?\(anchor)")!
     guard workspace.open(url) else { continue }
     let result: (AXUIElement, NSRunningApplication)? = poll(for: 9) {
@@ -170,12 +175,10 @@ for anchor in (contrast || transparency ? ["Display"] : ["Display", "Motion"]) {
     if let app = NSRunningApplication.runningApplications(withBundleIdentifier: settingsBundle).first {
         let target = AXUIElementCreateApplication(app.processIdentifier)
         let nodes = descendants(in: target)
-        let controls = nodes.compactMap { element -> String? in
-            let names = labels(element)
-            guard !names.isEmpty || isToggle(element) else { return nil }
-            return "\(attribute(element, "AXRole") as? String ?? "") \(names.joined(separator: " / "))"
-        }
-        print("Settings after \(anchor) request: \(controls.prefix(120).joined(separator: "\n"))")
+        let switches = nodes.filter(isToggle).count
+        let summary = "Settings after \(anchor) request: \(nodes.count) elements, \(switches) toggles, active=\(app.isActive)\n"
+        FileHandle.standardError.write(Data(summary.utf8))
     }
 }
-throw MotionError(description: "\(setting) did not appear in the Accessibility Display or Motion pane.")
+FileHandle.standardError.write(Data("\(setting) did not appear in the requested Accessibility panes.\n".utf8))
+exit(EXIT_FAILURE)

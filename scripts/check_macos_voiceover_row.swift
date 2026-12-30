@@ -922,10 +922,20 @@ func readWorkspaceRange(_ app: AXUIElement) {
         }
     }
     func visit(_ title: String, listeningFor name: String) -> Bool {
-        guard sameDocument(), let list = outline(app, "Files").flatMap(frame),
-              let row = filesRow(title).flatMap(frame) else { return false }
-        let visible = row.intersection(list)
-        guard !visible.isEmpty else { return false }
+        // The Preview window can disappear before Files has returned to the
+        // accessibility tree. Wait for a row that actually has a hit target.
+        var target: CGRect?
+        guard waitFor(timeout: 8, {
+            guard sameDocument(), let list = outline(app, "Files").flatMap(frame),
+                  let row = filesRow(title).flatMap(frame) else { return false }
+            let visible = row.intersection(list)
+            guard visible.width > 1, visible.height > 1 else { return false }
+            target = visible
+            return true
+        }), let visible = target else {
+            note(title, ["document": sameDocument(), "visible": false])
+            return false
+        }
         let before = filesState()
         let center = CGPoint(x: visible.midX, y: visible.midY)
         CGWarpMouseCursorPosition(center)
@@ -933,7 +943,10 @@ func readWorkspaceRange(_ app: AXUIElement) {
             .post(tap: .cghidEventTap)
         pause(1)
         _ = spoken.take()
-        guard sameDocument(), before == filesState() else { return false }
+        guard sameDocument(), before == filesState() else {
+            note(title, ["document": sameDocument(), "stable_after_pointer": false])
+            return false
+        }
         send(96, [.maskControl, .maskAlternate, .maskShift], extra: .maskSecondaryFn)
         pause(5)
         let heard = spoken.take().map { $0.phrase }.joined(separator: " ").lowercased()
@@ -943,7 +956,15 @@ func readWorkspaceRange(_ app: AXUIElement) {
         note(title, ["spoken": identified, "unchanged": stable])
         return identified && stable
     }
-    guard filesRow("Travel plans").flatMap({ string($0, "AXDisclosing") }) == "false",
+    var disclosure: String?
+    let restored = waitFor(timeout: 8) {
+        guard sameDocument(), let folder = filesRow("Travel plans") else { return false }
+        disclosure = string(folder, "AXDisclosing")
+        return disclosure != nil
+    }
+    note("Files after Preview", ["document": sameDocument(), "folder": restored,
+                                "collapsed": disclosure == "false", "child": filesRow("Postcards.zip") != nil])
+    guard restored, disclosure == "false",
           filesRow("Postcards.zip") == nil, visit("Travel plans", listeningFor: "travel plans"),
           filesRow("Postcards.zip") == nil else {
         problems.append("VoiceOver did not read the pinned folder without opening it.")
