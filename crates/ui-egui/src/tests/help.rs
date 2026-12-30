@@ -38,6 +38,11 @@ impl Desktop for FakeDesktop {
     }
 
     #[cfg(target_os = "macos")]
+    fn pasteboard_revision(&self) -> Option<isize> {
+        isize::try_from(self.copies.lock().unwrap().len()).ok()
+    }
+
+    #[cfg(target_os = "macos")]
     fn renderer_name(&self) -> &'static str {
         "eframe wgpu (Metal)"
     }
@@ -165,6 +170,145 @@ fn desktop_setup_checks_the_platform_off_the_event_loop() {
         matches!(command, egui::OutputCommand::CopyText(report)
             if report == "ZIP Open With is unavailable. Reinstall the desktop package.")
     }));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_hex_never_replaces_a_newer_pasteboard_write() {
+    let fixture = Fixture::new(b"Notes.txt");
+    let context = egui::Context::default();
+    context.set_embed_viewports(true);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    let desktop = Arc::new(FakeDesktop::default());
+    workspace.set_desktop(desktop.clone());
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(2), &context);
+    workspace.dispatch_command(WorkspaceCommand::CopyInspectorHex, &context);
+    assert!(workspace.inspector_hex.copy.is_some());
+    assert!(desktop.copy_support_report("From another app"));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while workspace.inspector_hex.copy.is_some() {
+        assert!(Instant::now() < deadline);
+        workspace.poll_background(&context);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        desktop.copies.lock().unwrap().as_slice(),
+        ["From another app"]
+    );
+    assert_eq!(workspace.copy_notice(), None);
+    workspace.dispatch_command(WorkspaceCommand::OpenPreviewWindow, &context);
+    let size = egui::vec2(1280.0, 700.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let mut frame = 2;
+    for intervening_write in [true, false] {
+        workspace.dispatch_command(WorkspaceCommand::SelectAllPreview, &context);
+        if intervening_write {
+            // Hold the window's next poll until the other document has copied.
+            workspace.preview_hex_copy = PendingHexCopy::start(
+                Arc::clone(&workspace.preview.as_ref().unwrap().preview.bytes),
+                &context,
+                Some(desktop.as_ref()),
+            );
+            assert!(workspace.preview_hex_copy.is_some());
+            assert!(desktop.copy_support_report("Another document"));
+        } else {
+            workspace.dispatch_command(WorkspaceCommand::CopyPreview, &context);
+        }
+        loop {
+            frame += 1;
+            let output = native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+            assert!(
+                !output
+                    .platform_output
+                    .commands
+                    .iter()
+                    .any(|cmd| matches!(cmd, egui::OutputCommand::CopyText(_)))
+            );
+            if workspace.preview_hex_copy.is_none() {
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let copies = desktop.copies.lock().unwrap();
+        assert_eq!(&copies[..2], ["From another app", "Another document"]);
+        if intervening_write {
+            assert_eq!(copies.len(), 2);
+        } else {
+            assert_eq!(copies[2], workspace.preview.as_ref().unwrap().hex_row(0));
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_copies_all_hex_on_a_worker_and_drops_stale_replies() {
+    let fixture = Fixture::new(b"Notes.txt");
+    let data = b"Early morning.\n".repeat(5000);
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"Notes.txt", &data), (b"Other.txt", b"Other")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    let desktop = Arc::new(FakeDesktop::default());
+    workspace.set_desktop(desktop.clone());
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(2), &context);
+    let size = egui::vec2(1092.0, 666.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let button = workspace.native_hex_copy_control().expect("Copy All Hex");
+    assert!(egui::Rect::from_min_size(egui::Pos2::ZERO, size).contains_rect(button));
+    assert!(button.width() >= 108.0);
+    assert!(!button.intersects(workspace.native_preview_control().unwrap()));
+    assert!(painted_text_rect(&output, "00000008  72 6e 69 6e 67 2e 0a 45").is_some());
+    let expected = jobs::format_preview_hex(&data, &CancellationToken::new()).unwrap();
+    for rejected in [true, false] {
+        desktop
+            .reject
+            .store(rejected, std::sync::atomic::Ordering::Relaxed);
+        workspace.dispatch_command(WorkspaceCommand::CopyInspectorHex, &context);
+        assert!(workspace.inspector_hex.copy.is_some());
+        assert!(desktop.copies.lock().unwrap().is_empty());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while workspace.inspector_hex.copy.is_some() {
+            assert!(Instant::now() < deadline);
+            workspace.poll_background(&context);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            workspace.copy_notice(),
+            Some(if rejected {
+                "Copy failed"
+            } else {
+                "Hex copied"
+            })
+        );
+    }
+    assert_eq!(*desktop.copies.lock().unwrap(), [expected]);
+    workspace.dispatch_command(WorkspaceCommand::CopyInspectorHex, &context);
+    assert!(workspace.inspector_hex.copy.is_some());
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.poll_background(&context);
+    assert!(workspace.inspector_hex.copy.is_none());
+    workspace.dispatch_command(WorkspaceCommand::CopyInspectorHex, &context);
+    assert!(workspace.inspector_hex.copy.is_some());
+    workspace.source_changed = true;
+    workspace.poll_background(&context);
+    assert!(workspace.inspector_hex.copy.is_none());
+    native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    assert!(workspace.native_hex_copy_control().is_none());
+    assert_eq!(desktop.copies.lock().unwrap().len(), 1);
 }
 
 #[cfg(target_os = "macos")]

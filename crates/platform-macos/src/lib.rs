@@ -27,8 +27,6 @@ const DIRECT_DOWNLOAD: bool = cfg!(not(any(
 #[cfg(all(target_os = "macos", feature = "native-capture"))]
 pub use macos::PaneCaptureInput;
 #[cfg(target_os = "macos")]
-pub use macos::copy_support_report;
-#[cfg(target_os = "macos")]
 pub use macos::{
     ArchiveDrag, ArchivePathItem, EmbeddedQuickLook, FilePromise, FormWindow, NativeShell,
     PathIcon, PromiseDelivery, ShareFile, discard_marked_text, disclosure_icons, file_path_icon,
@@ -40,6 +38,8 @@ pub use macos::{
 pub use macos::{ScopedAccess, ask_access, create_bookmark, start_bookmark};
 #[cfg(target_os = "macos")]
 pub use macos::{ask_password, decode_preview_thumbnail};
+#[cfg(target_os = "macos")]
+pub use macos::{copy_hex_if_current, copy_support_report, pasteboard_revision};
 #[cfg(target_os = "macos")]
 pub use macos::{copy_panel, save_panel};
 
@@ -1024,6 +1024,7 @@ pub enum WorkspaceControl {
     ArchivePath,
     InspectorTabs,
     InspectorPreview,
+    InspectorHexCopy,
     OpenArchive,
     NewArchive,
     /// The button AppKit adds to a toolbar with hidden buttons. It is in the
@@ -1147,6 +1148,7 @@ pub enum Command {
     ViewIcons,
     ViewFlatList,
     OpenPreviewWindow,
+    CopyInspectorHex,
     BrowseImagesFullScreen,
     OpenPdfInQuickLook,
     SelectAllPreview,

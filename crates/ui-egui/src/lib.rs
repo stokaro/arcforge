@@ -81,6 +81,8 @@ pub use moving::outbound::{DropFeedback, LinuxArchiveDragRequest};
 pub use moving::outbound::{
     DropOutcome, WindowsArchiveDragRequest, WindowsArchiveDrop, WindowsVirtualFile,
 };
+#[cfg(target_os = "macos")]
+mod macos_hex;
 mod native_path;
 mod native_stops;
 mod nested;
@@ -398,6 +400,8 @@ pub enum WorkspaceCommand {
     RebuildVolumes,
     PreviewSelected,
     OpenPreviewWindow,
+    #[cfg(target_os = "macos")]
+    CopyInspectorHex,
     BrowseImagesFullScreen,
     SelectAllPreview,
     CopyPreview,
@@ -1207,6 +1211,8 @@ pub struct ArchiveWorkspace {
     native_files_controls: Option<egui::Rect>,
     native_preview_control: Option<egui::Rect>,
     #[cfg(target_os = "macos")]
+    inspector_hex: macos_hex::InspectorHex,
+    #[cfg(target_os = "macos")]
     quick_look_phase: quick_look::Phase,
     #[cfg(target_os = "macos")]
     embedded_quick_look: Option<EmbeddedQuickLook>,
@@ -1792,6 +1798,8 @@ impl ArchiveWorkspace {
             native_files_controls: None,
             native_preview_control: None,
             #[cfg(target_os = "macos")]
+            inspector_hex: Default::default(),
+            #[cfg(target_os = "macos")]
             quick_look_phase: quick_look::Phase::default(),
             #[cfg(target_os = "macos")]
             embedded_quick_look: None,
@@ -2063,6 +2071,8 @@ impl ArchiveWorkspace {
         self.refresh_archive_visibility(context);
         #[cfg(target_os = "macos")]
         self.poll_extraction_filter(context);
+        #[cfg(target_os = "macos")]
+        self.poll_inspector_hex_copy(context);
         // A minimized window gets only this pass, and the user who hid it
         // waits for the notification of the actions (#785).
         for actions in std::mem::take(&mut self.actions_ready) {
@@ -3453,10 +3463,13 @@ impl ArchiveWorkspace {
                 self.preview_requested(context);
             }
             WorkspaceCommand::OpenPreviewWindow => self.open_preview_window(context),
+            #[cfg(target_os = "macos")]
+            WorkspaceCommand::CopyInspectorHex => self.copy_inspector_hex(context),
             WorkspaceCommand::BrowseImagesFullScreen if self.toolbar_state().can_browse_images => {
                 self.open_preview_window(context);
                 #[cfg(target_os = "macos")]
                 {
+                    self.restore_before_hex();
                     self.preview_system_requested = false;
                     self.quick_look_phase = quick_look::Phase::ArcForge;
                 }
@@ -4216,6 +4229,10 @@ impl ArchiveWorkspace {
         self.native_archive_path_bounds = None;
         self.native_files_controls = None;
         self.native_preview_control = None;
+        #[cfg(target_os = "macos")]
+        {
+            self.inspector_hex.control = None;
+        }
         #[cfg(target_os = "macos")]
         {
             self.quick_look_anchor = None;
@@ -5379,7 +5396,7 @@ impl ArchiveWorkspace {
                     self.preview = Some(preview);
                     #[cfg(target_os = "macos")]
                     if raw_refresh.is_none() {
-                        self.select_formatted_document_preview();
+                        self.select_initial_preview_mode();
                     }
                 }
             }
@@ -6555,6 +6572,7 @@ impl ArchiveWorkspace {
     fn clear_preview(&mut self) {
         #[cfg(target_os = "macos")]
         {
+            self.inspector_hex.clear_payload();
             if let Some(change) = &mut self.pending_layout {
                 change.preview = None;
             }
@@ -6879,7 +6897,8 @@ impl ArchiveWorkspace {
             } else {
                 quick_look::Phase::ArcForge
             };
-            self.select_formatted_document_preview();
+            self.begin_inspector_preview();
+            self.select_initial_preview_mode();
         }
         self.preview_all_text_selected = false;
         self.preview_select_all_requested = false;
@@ -6912,6 +6931,7 @@ impl ArchiveWorkspace {
         #[cfg(target_os = "macos")]
         {
             self.release_embedded_quick_look();
+            self.restore_before_hex();
             self.preview_system_requested = false;
             self.quick_look_phase = quick_look::Phase::default();
         }
@@ -7433,7 +7453,10 @@ impl ArchiveWorkspace {
     }
 
     #[cfg(target_os = "macos")]
-    fn select_formatted_document_preview(&mut self) {
+    fn select_initial_preview_mode(&mut self) {
+        if self.apply_inspector_hex() {
+            return;
+        }
         if self.preview_system_requested
             && self.embedded_quick_look.is_some()
             && let Some((_, entry)) = self.preview_window
@@ -13301,6 +13324,11 @@ impl ArchiveWorkspace {
             egui::Frame::NONE
                 .inner_margin(egui::Margin::symmetric(12, 12))
                 .show(ui, |ui| {
+                    #[cfg(target_os = "macos")]
+                    if self.uses_native_inspector_tabs() {
+                        self.show_inspector_hex(ui, document);
+                        return;
+                    }
                     ui.label(
                         egui::RichText::new("Hex")
                             .font(typography::semibold(typography::INSPECTOR_SECTION)),
@@ -14524,15 +14552,23 @@ impl ArchiveWorkspace {
                             self.preview_all_text_selected = false;
                             self.status =
                                 "Select a smaller range to copy large Hex previews.".into();
-                        } else if bytes.len() <= 256 * 1024 {
+                        } else if !cfg!(target_os = "macos") && bytes.len() <= 256 * 1024 {
                             if let Ok(text) =
                                 jobs::format_preview_hex(bytes, &CancellationToken::new())
                             {
                                 ui.ctx().copy_text(text);
                             }
                         } else {
-                            self.preview_hex_copy =
-                                PendingHexCopy::start(Arc::clone(bytes), ui.ctx());
+                            #[cfg(target_os = "macos")]
+                            {
+                                self.inspector_hex.copy = None;
+                            }
+                            self.preview_hex_copy = PendingHexCopy::start(
+                                Arc::clone(bytes),
+                                ui.ctx(),
+                                #[cfg(target_os = "macos")]
+                                self.help.desktop.as_deref(),
+                            );
                         }
                     } else if rendered && let Some(document) = &preview.formatted {
                         ui.ctx().copy_text(document.plain_text());
@@ -14547,6 +14583,15 @@ impl ArchiveWorkspace {
             if let Some(pending) = &self.preview_hex_copy {
                 match pending.text.try_recv() {
                     Ok(text) => {
+                        #[cfg(target_os = "macos")]
+                        if let Some(desktop) = self.help.desktop.as_deref() {
+                            if pending.publish(desktop, &text) == Some(false) {
+                                self.status = "Could not copy Hex.".into();
+                            }
+                        } else {
+                            ui.ctx().copy_text(text);
+                        }
+                        #[cfg(not(target_os = "macos"))]
                         ui.ctx().copy_text(text);
                         self.preview_hex_copy = None;
                     }
@@ -18002,10 +18047,26 @@ fn bounded_display(value: &str) -> String {
 struct PendingHexCopy {
     text: mpsc::Receiver<String>,
     cancel: CancellationToken,
+    #[cfg(target_os = "macos")]
+    revision: Option<isize>,
 }
 
 impl PendingHexCopy {
-    fn start(bytes: Arc<Vec<u8>>, context: &egui::Context) -> Option<Self> {
+    #[cfg(target_os = "macos")]
+    fn publish(&self, desktop: &dyn Desktop, text: &str) -> Option<bool> {
+        desktop.copy_hex_if_current(text, self.revision?)
+    }
+
+    fn start(
+        bytes: Arc<Vec<u8>>,
+        context: &egui::Context,
+        #[cfg(target_os = "macos")] desktop: Option<&dyn Desktop>,
+    ) -> Option<Self> {
+        #[cfg(target_os = "macos")]
+        let revision = match desktop {
+            Some(desktop) => Some(desktop.pasteboard_revision()?),
+            None => None,
+        };
         let (send, text) = mpsc::channel();
         let cancel = CancellationToken::new();
         let worker_cancel = cancel.clone();
@@ -18022,7 +18083,12 @@ impl PendingHexCopy {
                 }
             })
             .ok()?;
-        Some(Self { text, cancel })
+        Some(Self {
+            text,
+            cancel,
+            #[cfg(target_os = "macos")]
+            revision,
+        })
     }
 }
 

@@ -23,6 +23,8 @@ pub enum NativeControl {
     /// workspace, and its place is before the archive list only while the
     /// keyboard came from it.
     ToolbarOverflow,
+    #[cfg(target_os = "macos")]
+    InspectorHexCopy,
 }
 
 impl NativeControl {
@@ -34,6 +36,10 @@ impl NativeControl {
     /// System Settings. A text field is always a stop. The two startup buttons
     /// are too: without an archive, Tab has nowhere else to go.
     fn needs_keyboard_navigation(self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self == Self::InspectorHexCopy {
+            return true;
+        }
         matches!(
             self,
             Self::FilesRefresh

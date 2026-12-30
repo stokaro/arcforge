@@ -197,7 +197,7 @@ fn an_encrypted_pdf_in_a_plain_zip_keeps_its_verified_bytes_in_hex() {
     let preview = workspace.preview.as_ref().unwrap();
     assert!(preview.pdf);
     assert_eq!(preview.preview.bytes.as_slice(), pdf);
-    let first = preview.hex_row(0);
+    let first = &preview.hex_row(0)[..33]; // Offset and the first eight PDF bytes.
     let size = egui::vec2(1092.0, 666.0);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
     let mut index = 0;
@@ -227,7 +227,7 @@ fn an_encrypted_pdf_in_a_plain_zip_keeps_its_verified_bytes_in_hex() {
         index + 1,
     );
     assert_eq!(workspace.toolbar_state().inspector_tab, 2);
-    assert!(painted_text_rect(&hex, &first).is_some());
+    assert!(painted_text_rect(&hex, first).is_some());
     assert!(workspace.current.is_none());
     assert!(workspace.toolbar_state().can_extract_selected);
     assert!(workspace.open_failure_alert().is_none());

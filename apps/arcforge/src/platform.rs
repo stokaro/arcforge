@@ -1883,6 +1883,9 @@ impl NativeShell {
                 shell.update_inspector_preview(
                     workspace.native_preview_control().map(overlay_bounds),
                 );
+                shell.update_inspector_hex_copy(
+                    workspace.native_hex_copy_control().map(overlay_bounds),
+                );
                 let startup_controls = workspace
                     .native_startup_controls()
                     .map(|place| place.map(overlay_bounds));
@@ -2950,6 +2953,7 @@ fn workspace_control(
         Shell::ArchivePath => Workspace::ArchivePath,
         Shell::InspectorTabs => Workspace::InspectorTabs,
         Shell::InspectorPreview => Workspace::InspectorPreview,
+        Shell::InspectorHexCopy => Workspace::InspectorHexCopy,
         Shell::OpenArchive => Workspace::OpenArchive,
         Shell::NewArchive => Workspace::NewArchive,
         Shell::ToolbarOverflow => Workspace::ToolbarOverflow,
@@ -2969,6 +2973,7 @@ fn shell_control(
         Workspace::ArchivePath => Shell::ArchivePath,
         Workspace::InspectorTabs => Shell::InspectorTabs,
         Workspace::InspectorPreview => Shell::InspectorPreview,
+        Workspace::InspectorHexCopy => Shell::InspectorHexCopy,
         Workspace::OpenArchive => Shell::OpenArchive,
         Workspace::NewArchive => Shell::NewArchive,
         Workspace::ToolbarOverflow => Shell::ToolbarOverflow,
@@ -3072,6 +3077,7 @@ fn workspace_command(
         Native::ViewIcons => Workspace::ViewIcons,
         Native::ViewFlatList => Workspace::ViewFlatList,
         Native::OpenPreviewWindow => Workspace::OpenPreviewWindow,
+        Native::CopyInspectorHex => Workspace::CopyInspectorHex,
         Native::BrowseImagesFullScreen => Workspace::BrowseImagesFullScreen,
         Native::SelectAllPreview => Workspace::SelectAllPreview,
         Native::CopyPreview => Workspace::CopyPreview,

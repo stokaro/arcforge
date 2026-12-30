@@ -79,6 +79,78 @@ fn information_uses_the_original_image_dimensions_when_the_preview_was_reduced()
 }
 
 #[test]
+fn opening_from_the_hex_inspector_keeps_the_same_verified_bytes_and_mode() {
+    let context = egui::Context::default();
+    let (_fixture, mut workspace, bytes) = open_picture(&context);
+    let original = workspace.preview.as_ref().unwrap().preview.bytes.clone();
+    assert_eq!(*original, bytes);
+    assert!(workspace.preview_show_image);
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(2), &context);
+    workspace.dispatch_command(WorkspaceCommand::OpenPreviewWindow, &context);
+    assert!(workspace.preview_hex && !workspace.preview_show_image);
+    assert!(workspace.quick_look_raster(0).is_none());
+    assert!(workspace.current.is_none());
+    assert!(Arc::ptr_eq(
+        &original,
+        &workspace.preview.as_ref().unwrap().preview.bytes
+    ));
+    workspace.close_preview_window();
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(0), &context);
+    workspace.dispatch_command(WorkspaceCommand::OpenPreviewWindow, &context);
+    assert!(workspace.preview_show_image);
+    assert!(Arc::ptr_eq(
+        &original,
+        &workspace.preview.as_ref().unwrap().preview.bytes
+    ));
+}
+
+#[test]
+fn opening_a_text_member_from_hex_keeps_offsets_until_the_next_preview() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"Notes.txt");
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let row = workspace.preview.as_ref().unwrap().hex_row(0);
+    assert!(!workspace.preview_hex);
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(2), &context);
+    workspace.dispatch_command(WorkspaceCommand::OpenPreviewWindow, &context);
+    let mut output = context.run_ui(Default::default(), |ui| {
+        workspace.preview_view(ui, PreviewDisplay::Window);
+    });
+    output.textures_delta.clear();
+    assert!(painted_text_rect(&output, &row).is_some());
+    assert!(painted_text_rect(&output, "Fixture preview").is_none());
+    workspace.close_preview_window();
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(0), &context);
+    workspace.dispatch_command(WorkspaceCommand::OpenPreviewWindow, &context);
+    assert!(!workspace.preview_hex);
+    assert_eq!(workspace.selected, Some(0));
+}
+
+#[test]
+fn opening_from_hex_during_a_read_does_not_change_the_next_overview() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"Notes.txt");
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(2), &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    let read = workspace.preview_request.unwrap().ticket;
+    workspace.dispatch_command(WorkspaceCommand::OpenPreviewWindow, &context);
+    assert_eq!(workspace.preview_request.unwrap().ticket, read);
+    finish_job(&mut workspace);
+    assert!(workspace.preview_hex);
+    workspace.close_preview_window();
+    workspace.show_inspector = false;
+    workspace.dispatch_command(WorkspaceCommand::OpenPreviewWindow, &context);
+    assert!(!workspace.preview_hex);
+}
+
+#[test]
 fn a_renderer_failure_preserves_the_original_bytes_and_selection() {
     let context = egui::Context::default();
     let (fixture, mut workspace, bytes) = open_picture(&context);

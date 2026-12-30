@@ -127,6 +127,16 @@ pub trait Desktop: Send + Sync {
     fn copy_support_report(&self, _text: &str) -> bool {
         false
     }
+    /// The change count at the start of a deferred copy, without reading any item.
+    #[cfg(target_os = "macos")]
+    fn pasteboard_revision(&self) -> Option<isize> {
+        None
+    }
+    /// None means the pasteboard changed and the new contents take precedence.
+    #[cfg(target_os = "macos")]
+    fn copy_hex_if_current(&self, text: &str, revision: isize) -> Option<bool> {
+        (self.pasteboard_revision()? == revision).then(|| self.copy_support_report(text))
+    }
     /// The renderer selected by the desktop at startup.
     #[cfg(target_os = "macos")]
     fn renderer_name(&self) -> &'static str {
@@ -389,6 +399,17 @@ impl ArchiveWorkspace {
             .desktop
             .as_ref()
             .is_some_and(|desktop| desktop.copy_support_report(text));
+        self.show_copy_notice(context, copied, success, failure);
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn show_copy_notice(
+        &mut self,
+        context: &egui::Context,
+        copied: bool,
+        success: (&'static str, &'static str),
+        failure: (&'static str, &'static str),
+    ) {
         let (detail, short) = if copied { success } else { failure };
         let duration = std::time::Duration::from_secs(6);
         self.status = detail.into();

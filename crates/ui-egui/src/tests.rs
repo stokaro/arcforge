@@ -8524,7 +8524,7 @@ fn macos_inspector_places_preview_between_filename_and_properties() {
     workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
     finish_job(&mut workspace);
     let document = workspace.document.clone().expect("opened test document");
-    let hex_row = workspace.preview.as_ref().unwrap().hex_row(0);
+    let hex_row = "00000000  46 69 78 74 75 72 65 20";
     let size = egui::vec2(1280.0, 800.0);
     let overview = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
     let (filename, _) = painted_text_rect(&overview, "guide.txt").expect("file heading");
@@ -8533,11 +8533,13 @@ fn macos_inspector_places_preview_between_filename_and_properties() {
     let (properties, _) = painted_text_rect(&overview, "Path").expect("file properties");
     assert!(filename.max.y <= preview.min.y && preview.max.y <= properties.min.y);
     assert!(clip.intersects(preview));
-    assert!(painted_text_rect(&overview, &hex_row).is_none());
+    assert!(painted_text_rect(&overview, hex_row).is_none());
 
     workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(2), &context);
     let hex = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
-    assert!(painted_text_rect(&hex, &hex_row).is_some());
+    let (row, clip) = painted_text_rect(&hex, hex_row).expect("first eight bytes");
+    assert!(clip.contains_rect(row));
+    assert!(painted_text_rect(&hex, "00000008  70 72 65 76 69 65 77 0a").is_some());
     assert!(painted_text_rect(&hex, "Fixture preview").is_none());
     assert!(workspace.current.is_none());
     assert_eq!(
@@ -8584,13 +8586,13 @@ fn macos_binary_preview_opens_hex_from_the_overview() {
     workspace.set_native_inspector_in_titlebar(false);
     workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
     finish_job(&mut workspace);
-    let hex_row = workspace.preview.as_ref().unwrap().hex_row(0);
+    let hex_row = "00000000  ff 00 80";
     let size = egui::vec2(1280.0, 800.0);
     let overview = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
     let (button, clip) = painted_text_rect(&overview, "View in Hex")
         .expect("Hex action for the binary entry on the first tab");
     assert!(clip.contains_rect(button));
-    assert!(painted_text_rect(&overview, &hex_row).is_none());
+    assert!(painted_text_rect(&overview, hex_row).is_none());
     let hex = click_workspace(
         &context,
         &mut workspace,
@@ -8600,7 +8602,7 @@ fn macos_binary_preview_opens_hex_from_the_overview() {
         2,
     );
     assert_eq!(workspace.toolbar_state().inspector_tab, 2);
-    assert!(painted_text_rect(&hex, &hex_row).is_some());
+    assert!(painted_text_rect(&hex, hex_row).is_some());
     assert_eq!(workspace.selected, Some(0));
     assert!(workspace.current.is_none(), "Hex reuses the checked bytes");
 }
@@ -15601,6 +15603,20 @@ fn preview_select_all_and_copy_use_the_payload_without_changing_archive_selectio
         workspace.dispatch_command(WorkspaceCommand::SelectAll, &context);
         workspace.dispatch_command(WorkspaceCommand::Copy, &context);
         let output = native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+        #[cfg(target_os = "macos")]
+        let output = {
+            let mut output = output;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while workspace.preview_hex_copy.is_some() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "Hex formatting timed out"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                output = native_workspace_frame(&context, &mut workspace, size, frame + 1, vec![]);
+            }
+            output
+        };
         let expected = if hex {
             jobs::format_preview_hex(
                 &workspace.preview.as_ref().unwrap().preview.bytes,

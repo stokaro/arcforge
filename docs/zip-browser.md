@@ -2556,6 +2556,17 @@ HTML (`.html`, `.htm`, `.xhtml`) and Markdown (`.md`, `.markdown` and similar) p
 
 On macOS, Windows, and Linux, press **Space** with one file selected or use the **Open Preview Window** button in its inspector. The resizable window shares the verified preview with the inspector and offers Rendered, Text, Image, PDF, and Hex when available. Use **Command/Ctrl+A** to select all preview text or Hex and **Command/Ctrl+C** to copy it. In the PDF tab, **Page Up** and **Page Down** move to the previous or next page in the continuous view. Press **Escape** or **Space**, or use the window's close control. It closes when the selection or archive changes. An entry above the automatic limit shows its size and offers **Load Full Preview** if it fits the whole-entry budget.
 
+On macOS, opening the window from the Inspector’s **Hex** tab keeps the
+byte view even when a selection read is still finishing. Close the window
+and return to Overview to open the original representation. The Inspector
+shows eight bytes per row with offsets from the start of the member.
+**Copy All Hex** and the separate window use sixteen bytes per row with
+an ASCII column. A worker formats the entire nonempty preview up to
+25 MiB. Changing the selected file, leaving Hex or detecting a changed
+archive discards a pending Inspector copy. Both views check for a newer
+pasteboard item before publishing a deferred result. A successful write
+from the Inspector shows **Hex copied**.
+
 For a larger plain Stored ZIP entry, the Inspector offers **Open Paged Preview**. The window shows Text and Hex in 4 KiB pages and marks the checksum unchecked. Each UTF-8 character appears on the page on which its first byte falls. The Hex view shows the original byte offsets and bytes. Select All and Copy Page apply to the current page and representation. When the bytes identify JPEG, PNG, or TIFF, the Image tab starts an explicit thumbnail decode. Stop keeps the byte page available.
 
 On macOS, **Settings > General > Use system viewer for previews** is on by
