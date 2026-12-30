@@ -30,8 +30,8 @@ Each ID opens the design and its transitions at the original design commit. All 
 
 | Design | Task | Running application |
 | --- | --- | --- |
-| [B01](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b01-archive-without-a-selection) | Archive without a selection | [Field notes.zip](win11-arm64/light-open.png) |
-| [B02](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b02-outline-and-keyboard-focus) | Outline and keyboard focus | [Focused Outline row](narrator/01-row-focus.png) |
+| [B01](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b01-archive-without-a-selection) | Archive without a selection | [Archive Info](design-arm64/light-overview.png) · [x64](design-x64/light-overview.png) |
+| [B02](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b02-outline-and-keyboard-focus) | Outline and keyboard focus | [Image preview](design-arm64/light-preview.png) · [x64](design-x64/light-preview.png) |
 | [B03](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b03-view-and-layout) | View and layout | [View menu](views/views-menu.png) |
 | [B04](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b04-full-paths) | Full paths | [List view with focus](narrator/03-list-row-focus.png) |
 | [B05](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b05-columns) | Columns | [Selected image in the second column](inside/views-inside.png) |
@@ -86,7 +86,7 @@ Each ID opens the design and its transitions at the original design commit. All 
 | --- | --- | --- |
 | [D01](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/D.md#d01-choose-what-to-extract) | Choose what to extract | [Three selected images](win11-arm64/light-three.png) |
 | [D02](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/D.md#d02-drag-to-a-pinned-folder) | Drag to a pinned folder | [Drop into Projects](projects/projects-sample.png) |
-| [D03](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/D.md#d03-review-the-destination-in-the-inspector) | Review the destination in the Inspector | [Selected output paths](win11-arm64/dark-output.png) |
+| [D03](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/D.md#d03-review-the-destination-in-the-inspector) | Review the destination in the Inspector | [Three output paths](design-arm64/light-output.png) · [x64](design-x64/light-output.png) |
 | [D04](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/D.md#d04-expand-the-extraction-options) | Expand the extraction options | [Expanded options](filter/projects-more.png) |
 | [D05](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/D.md#d05-validate-the-wrapper-separately) | Validate the wrapper separately | [Invalid wrapper blocks extraction](plan-after/wrapper-invalid.png) |
 | [D06](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/D.md#d06-inspect-every-output-path) | Inspect every output path | [All proposed paths](projects/projects-drop.png) |
@@ -175,7 +175,7 @@ Each ID opens the design and its transitions at the original design commit. All 
 
 | Design | Task | Running application |
 | --- | --- | --- |
-| [H01](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/H.md#h01-test-finished-without-errors) | Test finished without errors | [Completed test](operations/129-memory-test-completed-native-window.png) |
+| [H01](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/H.md#h01-test-finished-without-errors) | Test finished without errors | [Verified member in Info](design-arm64/light-member-info.png) · [x64](design-x64/light-member-info.png) |
 | [H02](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/H.md#h02-damaged-entry-in-the-test-report) | Damaged entry in the test report | [Damaged archive alert](checks/46-test-damaged-alert-native-window.png) |
 | [H03](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/H.md#h03-repair-a-rar-copy) | Repair a RAR copy | [Repair result](reports/92-repair-result-native-window.png) |
 | [H04](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/H.md#h04-rebuild-missing-rar-volumes) | Rebuild missing RAR volumes | [Volume check](reports/91-rebuild-volumes-check-native-window.png) |

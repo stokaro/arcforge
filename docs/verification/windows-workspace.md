@@ -2,6 +2,16 @@
 
 [Task #1200](https://github.com/stokaro/arcforge/issues/1200) · [Design states and related evidence](../../screenshots/windows-workspace/SCENES.md) · [Menu inventory](windows-workspace.csv) · [Real Windows captures](../../screenshots/windows-workspace/README.md) · [Earlier desktop results](../../.research/skills/arcforge-native-ui-ux/references/parity-matrix.md)
 
+## Root, selection and Test layout
+
+[Original frames and reproduction](../../screenshots/windows-workspace/README.md#windows-visual-comparison) · [Run 52811594385](https://github.com/stokaro/arcforge/actions/runs/52811594385) · [Reference B01](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B01.png)
+
+At 96 DPI, the DWM caption reserves 48 logical pixels for the application mark, document and search. Windows owns the caption buttons. The command strip keeps the split action distinct and separates Files and Test from their neighbors. At a fresh root the list and Inspector headers start together. Navigation returns for nested levels and history. The name column receives the space left by shorter dates. Info keeps the original timestamp. The footer hosts the path from 560 logical pixels when idle. At smaller sizes a dedicated row keeps it accessible.
+
+The Files pane uses the actual system locations, custom pins and eligible recent archives. Folder counts, the file artwork returned by the Shell, the generated PNG, saved paths and compression totals differ from the illustrative references. B01 uses Info at the root, B02 shows the decoded image above its filename and H01 shows a compact member summary with the latest applicable Test result. A new generation, a changed source or an unsaved edit invalidates the whole-archive success summary. Only a member with a recorded CRC32 gets the CRC32 label.
+
+D03 groups two or three sibling paths under their common immediate parent. Each UI Automation text value contains the complete output and its conflict decision. Show all expands the paths for selection and copying. The output planner and the conditions for confirming the write are unchanged. The pane retains the separate Browse, Pinned and Copy path commands. Native desktop checks include the short window and the dark keyboard route. This comparison does not certify every transition, a Windows 10 desktop or an x64 Windows 11 client.
+
 ## Reading the inventory
 
 The comparison uses the same standard desktop source for AppKit and Windows (25b42686b1fe8688496b5cb67b6feec7f1d0592d, based on 1106d2c4791f419b27187d34ae30fa0b817fdcfe). Start with an editable classic ZIP and an ordinary writable destination. Use the full product feature set for the comparison. The [edition filter](../../crates/ui-egui/src/edition.rs) additionally restricts Store, free and Unpacker commands. A read-only provider, nested source, pending operation, unavailable Shell service, missing credential store, or absent decoder can independently disable a route.

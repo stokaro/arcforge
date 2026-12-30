@@ -2,6 +2,22 @@
 
 [191 design states and linked evidence](SCENES.md) · [Regression scenarios](../../docs/verification/windows-workspace.md#regression-scenarios) · [Narrator and keyboard workflow](#narrator-through-conflicts-and-save-as)
 
+## Windows visual comparison
+
+[Windows 11 Enterprise ARM64](design-arm64/README.md) · [Windows Server 2025 x64](design-x64/README.md) · [Native desktop run](https://github.com/stokaro/arcforge/actions/runs/52811594385)
+
+| Document state | x64 | ARM64 |
+| --- | --- | --- |
+| One entry, Ctrl+T, compare with the [earlier Explorer capture](https://github.com/stokaro/arcforge/blob/76511a260907d0793370d1a0fd361390875b247b/screenshots/windows-workspace/contrast-installer-x64/05c-explorer-test.png) | [Test](design-x64/sample-test.png) | [Test](design-arm64/sample-test.png) |
+| B01 · Root, Info | [Archive](design-x64/light-overview.png) | [Archive](design-arm64/light-overview.png) |
+| B02 · Selected image | [Preview](design-x64/light-preview.png) | [Preview](design-arm64/light-preview.png) |
+| H01 · Test, select the image and switch to Info | [Member](design-x64/light-member-info.png) | [Member](design-arm64/light-member-info.png) |
+| Same selection in Hex | [Hex](design-x64/light-member-hex.png) | [Hex](design-arm64/light-member-hex.png) |
+| D03 · Review before writing | [Output](design-x64/light-output.png) | [Output](design-arm64/light-output.png) |
+| Dark appearance, keyboard | [Output](design-x64/dark-output.png) | [Output](design-arm64/dark-output.png) |
+
+These are complete native windows. The linked drivers record DPI, build and source commit. The installer reproduces the one-entry case by invoking a registered Explorer action. The visual comparison prepares the same member bytes and runs Test from the keyboard. Earlier captures below record the respective historical revisions.
+
 ## First interactive pass
 
 [Windows type scale run 52390516401](https://github.com/stokaro/arcforge/actions/runs/52390516401) built and drove b7841ac42303ea1746468b109ebe1af3c03f17a8. These are original window captures including the caption. Windows Server 2025 Datacenter x64 24H2 (26100.34034), 1920 × 1080 desktop, standard debug desktop executable with native capture support, isolated portable settings. No design images are used here.
