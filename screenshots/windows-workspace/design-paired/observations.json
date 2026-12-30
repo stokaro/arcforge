@@ -1,0 +1,138 @@
+{
+  "product": "b96fae20cfb3e16e4d37351e6cd6a4c7681173cf",
+  "hosts": {
+    "arm64": {
+      "product": {
+        "application_sha256": "ba2120fc09a3d75cae0da65bd67f5e8184b2a0be1cd5733a60a83a13fab351ab",
+        "driver_commit": "b96fae20cfb3e16e4d37351e6cd6a4c7681173cf",
+        "product_commit": "b96fae20cfb3e16e4d37351e6cd6a4c7681173cf",
+        "target": "aarch64-pc-windows-msvc"
+      },
+      "desktop": {
+        "product": "Windows 10 Enterprise",
+        "display_version": "25H2",
+        "build": "26200.10251",
+        "architecture": "Arm64",
+        "runner_image": "win11-vs2026-arm64",
+        "runner_image_version": "20261213.244.1",
+        "screen": [
+          1024,
+          768
+        ]
+      },
+      "frame_count": 57,
+      "report_sha256": "1491c26a2db68257aed0527f80558e6d937460a3433e67830f2cb6c09e329368",
+      "nested": "Lake.txt renamed to Shore.txt, saved child verified, both parent files unchanged after cancel and undo"
+    },
+    "x64": {
+      "product": {
+        "application_sha256": "2eee9465ee33c25655e1ed55ce838db81c214d2c1549e7feaa2f315b24ff4413",
+        "driver_commit": "b96fae20cfb3e16e4d37351e6cd6a4c7681173cf",
+        "product_commit": "b96fae20cfb3e16e4d37351e6cd6a4c7681173cf",
+        "target": "x86_64-pc-windows-msvc"
+      },
+      "desktop": {
+        "product": "Windows Server 2025 Datacenter",
+        "display_version": "24H2",
+        "build": "26100.34034",
+        "architecture": "X64",
+        "runner_image": "win25-vs2026",
+        "runner_image_version": "20261213.340.1",
+        "screen": [
+          1920,
+          1080
+        ]
+      },
+      "frame_count": 58,
+      "report_sha256": "ff107fd0ad4d65eac3c0ac5983b2b5601cf4454dab68ee5f7a29f3e85277b0d3",
+      "nested": "Lake.txt renamed to Shore.txt, saved child verified, both parent files unchanged after cancel and undo"
+    }
+  },
+  "matching_results": {
+    "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+    "written": {
+      "Alpine lake.png": "25C3E67F6302D037785A5E09632DFC60CFD51F07813FBCA366C1292E9BFBB6ED",
+      "Blue hour.png": "86B4832AEAAD326A3117EEC29F253F4413F84BE819717AC112977143D1441CFE",
+      "First light.png": "8C9A95467F168FAC41072A005867E124CE42435AF6F5BB7614D9A540C3FE99E4"
+    },
+    "saved_members": {
+      "Documents/Itinerary.txt": "61cec470287596d11e045088e8be399bbc1b1457997219f477bb77db15c0a0b5",
+      "Illustrations/Blue hour.png": "86b4832aeaad326a3117eec29f253f4413f84be819717ac112977143d1441cfe",
+      "Illustrations/First light.png": "8c9a95467f168fac41072a005867e124ce42435af6f5bb7614d9a540c3fe99e4",
+      "Illustrations/Pine valley.png": "8b441533816c515eb8a07e271055dd6c0bcae7a25c7dbc9dd3eddb563fa7a1a1",
+      "Maps/Trail.csv": "7b157b2ab4052664cbcf9bbb2479159571ac3a80ac755b8d27825973a67ef988",
+      "Photos/Captions.txt": "7ef573f538415e6e6be2ff351c193aa5ef7007628c8e9cc39d4317046728d688",
+      "Research/雲.txt": "cd96f5b943cc6a11ca3fa002853846d046a373f6732e6008cc32b6fafe43cfd8",
+      "Locations.csv": "b50c89d5bf5a6c52f91a6e80c48563d062edc1beb221e0860b7c3a61cbb8362d",
+      "Notes.txt": "28f6e040825defd24bed54064fb094e6ffb0fc4adbcdd968b67577b2cd17b8be",
+      "Overview.pdf": "664991bb56f4fbe35879681cf70361616377cd5a18112aeecf9d10d8f2976f0d",
+      "README.md": "6dee00912e04967cbd753e929428d5844cd40a9a7122df24484a0fd5cb4f4972",
+      "Illustrations/Braies.png": "25c3e67f6302d037785a5e09632dfc60cfd51f07813fbca366c1292e9bfbb6ed"
+    },
+    "saved_sha256": "757C54B644EBB31D40FA5AFBF9A4FF0C516C6FE8EB24A585594B4C210DFB7107"
+  },
+  "x64_dpi": [
+    96,
+    144,
+    96,
+    120,
+    96
+  ],
+  "keyboard_steps": 25,
+  "timings": {
+    "baseline": {
+      "revision": "1106d2c4791f419b27187d34ae30fa0b817fdcfe",
+      "binary_sha256": "E9BC0F2FB427F5ED56DC5FBF62DD9A9790236808758B23F94EFB8040056504D8",
+      "first_row_ms": 3985,
+      "open_working_set_bytes": 251105280,
+      "dpi": 96,
+      "first_pixels": [
+        942,
+        661
+      ],
+      "wheel_down_ms": 175,
+      "wheel_down_pixels": [
+        942,
+        661
+      ],
+      "wheel_up_ms": 249,
+      "wheel_up_pixels": [
+        942,
+        661
+      ],
+      "peak_working_set_bytes": 251641856
+    },
+    "candidate": {
+      "revision": "b96fae20cfb3e16e4d37351e6cd6a4c7681173cf",
+      "binary_sha256": "860D43D969858ED7312F6AC59313D21D983A3858646E0B80E80506721A01CADB",
+      "first_row_ms": 3372,
+      "open_working_set_bytes": 251027456,
+      "dpi": 96,
+      "first_pixels": [
+        942,
+        661
+      ],
+      "wheel_down_ms": 179,
+      "wheel_down_pixels": [
+        942,
+        661
+      ],
+      "wheel_up_ms": 395,
+      "wheel_up_pixels": [
+        942,
+        661
+      ],
+      "End_ms": 295,
+      "End_pixels": [
+        942,
+        661
+      ],
+      "Home_ms": 259,
+      "Home_pixels": [
+        942,
+        661
+      ],
+      "peak_working_set_bytes": 259379200
+    }
+  }
+}
