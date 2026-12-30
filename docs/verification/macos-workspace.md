@@ -1030,6 +1030,21 @@ the native windows, motion preference and keyboard in both appearances.
   before a reversal with normal motion fails the check. Accessibility
   may skip frames.
   Measure display cadence separately on physical hardware for #693.
+- For M01–M03 and M05 run `--workspace-dividers` on a disposable Mac
+  with Field notes.zip. [Compare the saved frames](../../screenshots/macos-workspace/README.md#mac-divider-drags-and-compact-columns).
+  Hide both panes to measure the native path and count insets. At
+  1,092 points widen Files to 313 while the Inspector stays at 360.
+  Collapse, reverse and collapse again before letting go. Restore Files
+  with Command-B. At 900 points scroll horizontally from Name to Ratio
+  and back. Ignore the [one-point VoiceOver targets](../../crates/ui-egui/src/accessible_bounds.rs)
+  when checking visible headings. Widen the window and check both widths.
+  Move Files back to 197, drag the Inspector to 287 and select Information.
+  Repeat the held reversal on the right, release while hidden and restore
+  the same page with Command-I. Check the selected image, row position and
+  original ZIP bytes. Repeat the Files drag in the Survey folder with
+  72.txt selected near the end. Require 79.txt in view and 00.txt out of
+  view. Compare the row order and the lead's offset before and after the
+  drag. Up must select 71.txt.
 - For M06 the [overflow replay](../../scripts/check_macos_toolbar_overflow.swift)
   compares the enabled states of Archive, Files and Modes at 1260 points
   in Full with their commands in More at 1050 and 900 points. No group

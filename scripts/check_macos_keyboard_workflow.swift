@@ -16,7 +16,7 @@
 //
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-records OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-dividers|--workspace-records OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-flat|--workspace-plan|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
@@ -185,7 +185,7 @@ let environment = ProcessInfo.processInfo.environment
 func disposableWorkspaceReplay() -> Bool {
     guard environment["ARCFORGE_DISPOSABLE_MAC"] == "1", CommandLine.arguments.count == 4,
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
-           "--workspace-columns", "--workspace-toolbar", "--workspace-search", "--workspace-context",
+           "--workspace-columns", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
            "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
@@ -3303,6 +3303,177 @@ func checkWorkspaceToolbar() throws {
         guard let test = tool("Test"), let files = tool("New Folder"), test.maxX < files.minX else { throw Failure("Missing restored groups") }
         return ["test_x": test.midX, "new_folder_x": files.midX, "restored": try readToolbar()]
     }
+}
+
+// M01–M05. Use the same native anchors as the keyboard reversal check.
+// Their insets stay constant when the document gets narrower.
+func checkWorkspaceDividers() throws {
+    let source = try startFieldNotes(range: false)
+    let before = try Data(contentsOf: source)
+    _ = try sizeWorkspace(compact: false)
+    guard let win = archiveWindow(), let area = bounds(win),
+          let path = children(win).first(where: { text($0, "AXRole") == "AXList" }),
+          let count = children(win).first(where: {
+              text($0, "AXRole") == "AXStaticText" && (text($0, "AXValue") ?? label($0))?.hasPrefix("1 selected · ") == true
+          }) else { throw Failure("No native path and count controls") }
+    report["input"] = "Quartz drags and keyboard input"
+    let photo = "Alpine lake.png"
+    func offset(_ name: String) -> CGFloat? {
+        guard let list = contentsList().flatMap(bounds),
+              let row = archiveRows().first(where: { label($0) == name }).flatMap(bounds),
+              list.intersects(row), row.height > 1 else { return nil }
+        return row.minY - list.minY
+    }
+    guard let initial = offset(photo) else { throw Failure("No visible image in Outline") }
+    try key(11, .maskCommand, name: "Command-B")
+    try key(34, .maskCommand, name: "Command-I")
+    pause(0.45)
+    guard let bar = bounds(path), let summary = bounds(count),
+          appKitControls()["search_files"] == nil && selectedPage(appKitControls()) == nil else {
+        throw Failure("Expected both panes to be hidden")
+    }
+    let leftInset = bar.minX - area.minX, rightInset = area.maxX - summary.maxX
+    try key(11, .maskCommand, name: "Command-B")
+    try key(34, .maskCommand, name: "Command-I")
+    pause(0.45)
+    func measure(_ name: String, _ left: CGFloat?, _ right: CGFloat?, page: String? = "Overview") throws -> [Int] {
+        guard let rect = bounds(win), let start = bounds(path), let end = bounds(count) else {
+            throw Failure("Lost the pane frames")
+        }
+        let files = start.minX - rect.minX - leftInset, info = rect.maxX - end.maxX - rightInset
+        let archive = rect.width - files - info
+        let widths = [files, archive, info].map { Int($0.rounded()) }
+        keyLog.append("\(name) widths \(widths)")
+        let controls = appKitControls()
+        try require(active(win) && archive >= 279 && files >= 0 && info >= 0 &&
+                    abs(files - (left ?? files)) <= 1 && abs(info - (right ?? info)) <= 1 &&
+                    (controls["search_files"] != nil) == (files > 0) && selectedPage(controls) == page &&
+                    offset(photo) == initial && selectedArchiveLabels() == [photo], "\(name) changed the panes or selection")
+        capture(name, frame: rect)
+        return widths
+    }
+    func drag(left: Bool, from: CGFloat, distances: [CGFloat], held: ((Int) throws -> Void)? = nil) throws {
+        guard active(win), sheets().isEmpty, bounds(win) == area else { throw Failure("Lost the document") }
+        var distance = from
+        func event(_ type: CGEventType) throws {
+            let at = CGPoint(x: left ? area.minX + distance : area.maxX - distance, y: area.minY + 76)
+            guard area.contains(at), let mouse = CGEvent(mouseEventSource: eventSource, mouseType: type,
+                 mouseCursorPosition: at, mouseButton: .left) else { throw Failure("Could not drag the divider") }
+            mouse.setIntegerValueField(.mouseEventClickState, value: 1)
+            mouse.post(tap: .cghidEventTap)
+            pause(0.18)
+        }
+        try event(.mouseMoved)
+        try event(.leftMouseDown)
+        defer { try? event(.leftMouseUp) }
+        for (index, point) in distances.enumerated() {
+            distance = point
+            try event(.leftMouseDragged)
+            try held?(index)
+        }
+    }
+    try step("M01 and M02 resize, collapse, reverse and restore Files") {
+        let start = try measure("M01-start", 197, 360)
+        try drag(left: true, from: CGFloat(start[0]), distances: [236, 313])
+        let wide = try measure("M01", 313, 360)
+        try drag(left: true, from: CGFloat(wide[0]), distances: [125, 64, 190, 64]) { index in
+            if index == 1 { _ = try measure("M02", 0, 360) }
+            if index == 2 { _ = try measure("M02-reversed", 190, 360) }
+        }
+        _ = try measure("M02-released", 0, 360)
+        try key(11, .maskCommand, name: "Command-B")
+        pause(0.45)
+        let restored = try measure("M02-restored", 313, 360)
+        try require(restored == wide, "Command-B lost the starting width")
+        return ["start": start, "wide": wide, "restored": restored]
+    }
+    try step("M05 narrow the window without replacing the pane preferences") {
+        _ = try sizeWorkspace(compact: true)
+        let small = try measure("M05", nil, nil)
+        try require(small[0] > 0 && small[2] > 0 && small[0] + small[2] < 673, "Neither pane was clamped")
+        func scrollToHeader(_ heading: String) throws -> Bool {
+            guard let list = contentsList().flatMap(bounds), active(win) else { throw Failure("No Outline") }
+            let point = CGPoint(x: list.midX, y: list.midY)
+            guard let frame = bounds(win), frame.contains(point), sheets().isEmpty,
+                  let move = CGEvent(mouseEventSource: eventSource, mouseType: .mouseMoved,
+                                     mouseCursorPosition: point, mouseButton: .left) else {
+                throw Failure("No pointer for the horizontal scroll")
+            }
+            move.post(tap: .cghidEventTap)
+            pause(0.2)
+            for _ in 0..<8 {
+                guard let wheel = CGEvent(scrollWheelEvent2Source: eventSource, units: .pixel,
+                                          wheelCount: 2, wheel1: 0, wheel2: heading == "Ratio" ? -120 : 120, wheel3: 0) else {
+                    throw Failure("No horizontal scroll event")
+                }
+                wheel.location = point
+                wheel.post(tap: .cghidEventTap)
+                pause(0.12)
+            }
+            pause(0.45)
+            // AccessKit retains a one-point line for offscreen VoiceOver targets (#717).
+            let cells = descendants(win).compactMap { node -> String? in
+                guard text(node, "AXRole") == "AXCell", let box = bounds(node), box.width > 1,
+                      box.minX >= list.minX - 1, box.maxX <= list.maxX + 1 else { return nil }
+                if label(node) == heading && box.width < 40 { return nil }
+                return label(node)
+            }
+            keyLog.append("Visible headers " + cells.joined(separator: ", "))
+            capture("M05-" + heading, frame: frame)
+            return cells.contains(heading) && !cells.contains(heading == "Ratio" ? "Name" : "Ratio")
+        }
+        try require(scrollToHeader("Ratio") && scrollToHeader("Name"), "Horizontal scrolling did not reach both ends")
+        _ = try sizeWorkspace(compact: false)
+        let restored = try measure("M05-restored", 313, 360)
+        return ["compact": small, "restored": restored]
+    }
+    try step("M03 restore the Inspector size and page independently") {
+        try drag(left: true, from: 313, distances: [250, 197])
+        try drag(left: false, from: 360, distances: [314, 287])
+        let first = try measure("M03", 197, 287)
+        _ = try chooseInspectorPage("Information")
+        _ = try awaitState("Information was not selected") { selectedPage(appKitControls()) == "Information" ? true : nil }
+        try drag(left: false, from: CGFloat(first[2]), distances: [110, 285, 110]) { index in
+            if index == 0 { _ = try measure("M03-held", 197, 0, page: nil) }
+            if index == 1 { _ = try measure("M03-reversed", 197, 285, page: "Information") }
+        }
+        _ = try measure("M03-released", 197, 0, page: nil)
+        try key(34, .maskCommand, name: "Command-I")
+        pause(0.45)
+        let restored = try measure("M03-restored", 197, 287, page: "Information")
+        try require(restored == first && Data(contentsOf: source) == before, "The original layout or ZIP changed")
+        return ["start": first, "restored": restored]
+    }
+    try step("M01 keep a scrolled Outline and its keyboard lead while widening Files") {
+        try clickArchiveRow("Survey")
+        try key(Key.down, .maskCommand, name: "Command-Down")
+        _ = try awaitState("Could not enter Survey") {
+            shown("00.txt") && !shown("README.txt") && selectedArchiveLabels().isEmpty ? true : nil
+        }
+        try key(Key.up, name: "Up from an empty selection")
+        _ = try awaitState("Could not reach the end of Survey") { isSelected("79.txt") ? true : nil }
+        for _ in 0..<7 { try key(Key.up, name: "Up") }
+        let name = "72.txt"
+        func scrolled() -> CGFloat? {
+            guard focused().flatMap(label) == name, selectedArchiveLabels() == [name],
+                  offset("00.txt") == nil, offset("79.txt") != nil else { return nil }
+            return offset(name)
+        }
+        let y = try awaitState("Expected a visible lead near the end") { scrolled() }
+        let visible = rowOrder()
+        capture("M01-scrolled", frame: area)
+        try drag(left: true, from: 197, distances: [250, 313])
+        guard let after = scrolled(), abs(after - y) <= 1, rowOrder() == visible,
+              let start = bounds(path), abs(start.minX - area.minX - leftInset - 313) <= 1 else {
+            throw Failure("Widening Files changed the scrolled rows or their keyboard lead")
+        }
+        capture("M01-widened", frame: area)
+        try key(Key.up, name: "Up from the same lead")
+        _ = try awaitState("Up did not continue from the same lead") { isSelected("71.txt") ? true : nil }
+        try require(Data(contentsOf: source) == before, "The source ZIP changed")
+        return ["lead": name, "before_y": y, "after_y": after, "next": "71.txt"]
+    }
+    report["untouched"] = true
 }
 
 // J03. Resize by the header divider, reorder by drag and with native
@@ -7604,7 +7775,7 @@ if auditTool == "--workspace-keychain" {
 }
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
-    "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-search",
+    "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-dividers", "--workspace-search",
     "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
@@ -7620,7 +7791,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         }
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
-        if ["--workspace-context", "--workspace-navigation", "--workspace-filter",
+        if ["--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
             "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
@@ -7639,6 +7810,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         } else if auditTool == "--workspace-toolbar" {
             try require(disposableWorkspaceReplay(), "Customize Toolbar requires a dedicated disposable guest")
             try checkWorkspaceToolbar()
+        } else if auditTool == "--workspace-dividers" {
+            try checkWorkspaceDividers()
         } else if auditTool == "--workspace-columns" {
             try checkWorkspaceColumns()
         } else if auditTool == "--workspace-search" {

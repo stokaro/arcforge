@@ -1007,3 +1007,34 @@ window or menu. The installer checks use a private home folder.
 This run passed the Settings and installer groups. K01–K04 passed before
 the K05 search result check failed. The frames do not establish live
 Spotlight indexing or an administrator installation.
+
+## Mac divider drags and compact columns
+
+The [divider replay](../../scripts/check_macos_keyboard_workflow.swift)
+used the direct Full package built at `13d07f83d3bb68c0ef3809938462e06b34697b4f`
+on a disposable Apple silicon Mac running macOS 27.3 (26C62). Each
+capture includes the native title bar in Light at 1× on a 1,920 × 1,080
+display. Run `--workspace-dividers` with the [Field notes fixture](../../docs/verification/macos-workspace.md#reproduce-the-first-route).
+The first three steps keep Alpine lake.png selected. The replay
+measured the same vertical offset in Outline and verified the ZIP bytes.
+
+| State | Window in points | Files, archive and Inspector in points |
+| --- | --- | --- |
+| [M01](M01.png) after dragging Files | 1,092 × 666 | 313, 419, 360 |
+| [M02](M02.png) while holding Files closed | 1,092 × 666 | 0, 732, 360 |
+| [M05](M05.png) and [the last column](M05-Ratio.png) | 900 × 580 | 260, 280, 360 |
+| [M03](M03.png) and [Information after Command-I](M03-restored.png) | 1,092 × 666 | 197, 608, 287 |
+
+Both drags reopened their pane before mouse-up. After collapsing again
+and releasing, Command-B restored 313 points and Command-I restored 287
+with Information selected. At compact width the date is clipped. Scrolling
+reaches Ratio and returns to Name. Widening the window restored the
+original 313 and 360 points. The Inspector check used the same image
+and appearance throughout. This run measures layout and selection,
+leaving display cadence to the physical monitor check.
+
+The repeat included a scrolled folder of 80 entries. Compare Survey
+[before](M01-scrolled.png) and [after widening Files](M01-widened.png)
+from 197 to 313 points. The selected 72.txt started 377 points below
+the list origin in both frames. The visible rows were unchanged, with
+79.txt at the bottom. Up then selected 71.txt.
