@@ -33,15 +33,21 @@ pub(super) fn surface(ui: &Ui) -> Color32 {
 
 /// Only the light title region has the blue-to-lilac material. Native
 /// caption buttons, system menus and non-client hit tests stay with DWM.
-pub(super) fn caption_surface(ui: &Ui, band: Rect) {
+pub(super) fn caption_surface(ui: &Ui, mut band: Rect, buttons: f32) {
     if ui.visuals().dark_mode || appearance::system_contrast(ui.ctx()).is_some() {
+        return;
+    }
+    // The DWM caption controls live *under* the transparent client
+    // surface. Leave every pixel of their hover and hit region clear.
+    band.max.x -= buttons.max(0.);
+    if !band.is_positive() {
         return;
     }
     let mut mesh = egui::epaint::Mesh::default();
     for (x, color) in [
         (band.left(), Color32::from_rgb(233, 239, 249)),
         (band.center().x, Color32::from_rgb(232, 235, 246)),
-        (band.right(), Color32::from_rgb(239, 237, 247)),
+        (band.right(), Color32::from_rgb(237, 235, 247)),
     ] {
         mesh.colored_vertex(pos2(x, band.top()), color);
         mesh.colored_vertex(pos2(x, band.bottom()), color);

@@ -604,7 +604,7 @@ impl ArchiveWorkspace {
                 );
                 let menu_width = (band.width() - caption_buttons).max(0.0);
                 if self.windows_workspace {
-                    super::windows_workspace::caption_surface(ui, band);
+                    super::windows_workspace::caption_surface(ui, band, caption_buttons);
                 }
                 let compact = menu_width < 206.0 * scale;
                 // Give Alt/F10 and the native popup tracker the complete heading

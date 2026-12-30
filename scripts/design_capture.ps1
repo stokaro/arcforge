@@ -56,6 +56,25 @@ function Shot([string]$id) {
     $state.rows=@(Get-Rows $window|ForEach-Object {$r=$_.Current.BoundingRectangle;@{name=$_.Current.Name;x=$r.Left;y=$r.Top;w=$r.Width;h=$r.Height}})
     $state.bounds=[ArcForgeDesktop]::FrameBounds($window)
     $report.frames[$id]=$state
+    $state.caption=@()
+    $bitmap = [System.Drawing.Bitmap]::new((Join-Path $Output "$id.png"))
+    try {
+        foreach ($target in @(@(1359,8),@(1428,9),@(1499,20))) {
+            $count=0
+            $cx=$target[0]
+            $sumY=0
+            for($y=8;$y -lt 65;$y++) {
+                for($x=$cx-22;$x -le $cx+22;$x++) {
+                    $rgb=$bitmap.GetPixel($x,$y)
+                    if ($rgb.R -lt 130 -and $rgb.G -lt 130 -and $rgb.B -lt 130){ $count++; $sumY+=$y }
+                }
+            }
+            $cy=[int][Math]::Round($sumY/[Math]::Max(1,$count))
+            $hit=[ArcForgeDesktop]::HitTest($window,($state.bounds[0]+$cx),($state.bounds[1]+$cy))
+            $state.caption+=@{x=$cx;y=$cy;ink=$count;hit=$hit}
+            if($count -lt 8 -or $hit -ne $target[1]){throw "Caption at $cx has $count dark pixels and hit-test $hit, expected $($target[1])."}
+        }
+    } finally { $bitmap.Dispose() }
     Write-Host "Captured $id at $dpi DPI, $dims pixels."
     if ($dpi -ne 144 -or $dims[0] -ne 1536 -or $dims[1] -ne $(if ($id -eq 'D03') {936} else {921})){throw "Incorrect frame at $id."}
 }

@@ -6,9 +6,10 @@ use std::ptr::null_mut;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
-    DWMSBT_AUTO, DWMSBT_MAINWINDOW, DWMWA_CAPTION_BUTTON_BOUNDS, DWMWA_EXTENDED_FRAME_BOUNDS,
-    DWMWA_SYSTEMBACKDROP_TYPE, DwmDefWindowProc, DwmExtendFrameIntoClientArea,
-    DwmGetWindowAttribute, DwmIsCompositionEnabled, DwmSetWindowAttribute,
+    DWMSBT_AUTO, DWMSBT_MAINWINDOW, DWMWA_CAPTION_BUTTON_BOUNDS, DWMWA_CAPTION_COLOR,
+    DWMWA_COLOR_DEFAULT, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_SYSTEMBACKDROP_TYPE, DwmDefWindowProc,
+    DwmExtendFrameIntoClientArea, DwmGetWindowAttribute, DwmIsCompositionEnabled,
+    DwmSetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient,
@@ -154,6 +155,7 @@ pub struct TitleBar {
     window: HWND,
     state: Box<State>,
     startup_restore_pending: Cell<bool>,
+    tinted: Cell<bool>,
 }
 
 impl TitleBar {
@@ -209,6 +211,7 @@ impl TitleBar {
             window,
             state,
             startup_restore_pending: Cell::new(maximized),
+            tinted: Cell::new(false),
         };
         if !band.refresh_frame() {
             return None;
@@ -236,6 +239,30 @@ impl TitleBar {
         }
         self.startup_restore_pending.set(false);
         correct_maximized_restore_bounds(self.window)
+    }
+
+    /// Match the edge of the light document band without painting over
+    /// any part of the window controls. DWM owns the entire button group.
+    pub fn set_light_caption(&self, light: bool) {
+        if !self.state.live.get() || self.tinted.replace(light) == light {
+            return;
+        }
+        // DWM expects a COLORREF in 0x00bbggrr order.
+        let color = if light {
+            0x00f7_ebed
+        } else {
+            DWMWA_COLOR_DEFAULT
+        };
+        // SAFETY: The owner thread holds the live window. The color is a
+        // four-byte input value that DWM copies during this call.
+        unsafe {
+            DwmSetWindowAttribute(
+                self.window,
+                DWMWA_CAPTION_COLOR as u32,
+                (&raw const color).cast(),
+                size_of::<u32>() as u32,
+            );
+        }
     }
 
     pub fn metrics(&self) -> TitleBarMetrics {
@@ -329,6 +356,7 @@ fn set_backdrop(window: HWND, backdrop: i32) {
 impl Drop for TitleBar {
     fn drop(&mut self) {
         if self.state.live.get() {
+            self.set_light_caption(false);
             set_backdrop(self.window, DWMSBT_AUTO);
             // SAFETY: Remove the callback before releasing its borrowed state.
             unsafe { RemoveWindowSubclass(self.window, Some(window_message), 0) };

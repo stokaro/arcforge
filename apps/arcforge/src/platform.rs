@@ -1217,6 +1217,9 @@ impl NativeShell {
             self.extraction_window.poll_progress(workspace, context);
             self.finish_windows_open_path(workspace, context);
             let contrast = arcforge_platform_windows::system_contrast_colors();
+            if let Some(band) = &self.title_bar {
+                band.set_light_caption(contrast.is_none() && context.theme() == Theme::Light);
+            }
             workspace.set_system_contrast(contrast.map(|colors| {
                 let rgb = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
                 arcforge_ui_egui::SystemContrast {
