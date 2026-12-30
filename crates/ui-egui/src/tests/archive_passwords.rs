@@ -147,6 +147,11 @@ fn a_plain_zip_takes_a_new_password_with_undo_and_a_verified_save() {
         assert!(asked[0].aids.is_some());
         assert!(asked[0].remember.is_none());
         assert!(asked[0].heading.contains("fixture.zip"), "{asked:?}");
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(asked[0].accept, "Stage Change");
+            assert_eq!(asked[1].accept, "Stage Change");
+        }
         assert_eq!(asked[1].detail, Retry::Mismatch.text());
         assert!(!format!("{asked:?}").contains(SENTINEL));
     }
@@ -212,6 +217,81 @@ fn a_canceled_or_empty_new_password_stages_nothing() {
     assert_eq!(workspace.status, "The password was not changed.");
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_direct_mode_warns_before_the_first_zip_password_and_on_retry() {
+    let fixture = plain_zip();
+    let original = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let asked = prompt(&mut workspace, &[Some((SENTINEL, "different")), None]);
+    workspace.open(fixture.path.clone(), &context);
+    settle(&mut workspace, &context);
+    workspace.direct_mode = true;
+    workspace.dispatch_command(WorkspaceCommand::ArchivePassword, &context);
+    settle(&mut workspace, &context);
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 2);
+    for request in asked.iter() {
+        assert_eq!(request.accept, "Save Change");
+        assert!(
+            request
+                .detail
+                .contains("Direct Mode saves this change immediately")
+        );
+        assert!(request.detail.contains("cannot undo"));
+    }
+    assert!(asked[1].detail.contains(Retry::Mismatch.text()));
+    assert!(!workspace.has_staged_edits());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_removal_requires_confirmation_even_in_direct_mode() {
+    let fixture = Fixture::new(b"unused.txt");
+    let original = corpus::corpus("7zip-aes256.zip");
+    fs::write(&fixture.path, &original).unwrap();
+    for direct in [false, true] {
+        let context = egui::Context::default();
+        let mut workspace = ArchiveWorkspace::default();
+        let shown = super::temporary_copies::script_alerts(
+            &mut workspace,
+            &[NativeAlertAnswer::Action(1), NativeAlertAnswer::Cancel],
+        );
+        let asked = prompt(&mut workspace, &[]);
+        workspace.open(fixture.path.clone(), &context);
+        settle(&mut workspace, &context);
+        workspace.direct_mode = direct;
+        workspace.dispatch_command(WorkspaceCommand::ArchivePassword, &context);
+        settle(&mut workspace, &context);
+        let alerts = shown.lock().unwrap();
+        assert_eq!(alerts.len(), 2, "{alerts:?}");
+        assert_eq!(alerts[0].actions[1].label, "Remove Password…");
+        assert_eq!(alerts[0].detail.contains("Direct Mode"), direct);
+        let review = &alerts[1];
+        assert_eq!(review.question, "Remove the password from “fixture.zip”?");
+        assert!(review.detail.contains("anyone with this archive"));
+        assert_eq!(review.detail.contains("Direct Mode"), direct);
+        assert_eq!(review.detail.contains("cannot undo"), direct);
+        assert_eq!(review.default_action(), None);
+        assert_eq!(review.macos_destructive(), Some(0));
+        assert_eq!(review.actions.len(), 1);
+        assert_eq!(
+            review.actions[0].label,
+            if direct {
+                "Remove Password"
+            } else {
+                "Stage Removal"
+            }
+        );
+        assert_eq!(staged_password(&workspace), None);
+        assert!(!workspace.has_staged_edits());
+        assert!(asked.lock().unwrap().is_empty());
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    }
+}
+
 /// 7-Zip's AES-256 archive: the alert offers to change or remove its
 /// password. Remove asks for the current one when the save starts, then
 /// writes every file decrypted.
@@ -223,7 +303,14 @@ fn an_encrypted_zip_loses_its_password_after_the_current_one_is_given() {
         &mut workspace,
         &[Some((SENTINEL, "")), Some((CORPUS_PASSWORD, ""))],
     );
-    let shown = alerts(&mut workspace, &[NativeAlertAnswer::Action(1)]);
+    let shown = alerts(
+        &mut workspace,
+        &[
+            NativeAlertAnswer::Action(1),
+            #[cfg(target_os = "macos")]
+            NativeAlertAnswer::Action(0),
+        ],
+    );
     let fixture = Fixture::new(b"unused.txt");
     fs::write(&fixture.path, corpus::corpus("7zip-aes256.zip")).unwrap();
     let original = fs::read(&fixture.path).unwrap();
@@ -235,11 +322,26 @@ fn an_encrypted_zip_loses_its_password_after_the_current_one_is_given() {
     settle(&mut workspace, &context);
     {
         let shown = shown.lock().unwrap();
-        assert_eq!(shown.len(), 1, "{shown:?}");
+        assert_eq!(
+            shown.len(),
+            if cfg!(target_os = "macos") { 2 } else { 1 },
+            "{shown:?}"
+        );
         assert!(shown[0].starts_with("Change the password of “fixture.zip”"));
     }
     assert_eq!(staged_password(&workspace), Some(PasswordChange::Remove));
     assert!(asked.lock().unwrap().is_empty(), "no new password");
+    #[cfg(target_os = "macos")]
+    {
+        workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+        settle(&mut workspace, &context);
+        assert_eq!(staged_password(&workspace), None);
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+        workspace.dispatch_command(WorkspaceCommand::Redo, &context);
+        settle(&mut workspace, &context);
+        assert_eq!(staged_password(&workspace), Some(PasswordChange::Remove));
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    }
 
     let output = fixture.directory.join("open.zip");
     workspace.start_save(SaveDestination::NewFile(output.clone()), &context);

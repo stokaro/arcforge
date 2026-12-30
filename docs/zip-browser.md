@@ -983,6 +983,12 @@ Save and Save As keep the encryption of the archive:
   back and forth like any other. The save decrypts each file with the old
   password, encrypts it with the new one, or writes it plain, and verifies
   the result with the new password before it replaces anything.
+  On macOS, **Stage Change** applies to the draft. Choosing **Remove
+  Password…** opens a second confirmation naming the ZIP and explaining who
+  can read it after the save. Return or Escape cancels that confirmation.
+  **Stage Removal** leaves the original protected until Save. In Direct
+  Mode, **Save Change** and **Remove Password** warn that saving starts
+  immediately and cannot be undone. Cancel leaves the archive unchanged.
 - An archive whose files have different passwords is not saved: one
   password must open every encrypted file the saved archive keeps.
 
