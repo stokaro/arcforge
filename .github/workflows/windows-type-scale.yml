@@ -83,6 +83,7 @@ jobs:
           key: ${{ env.TARGET }}-field-notes
       - run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
       - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - run: cargo build --locked --target $env:TARGET -p arcforge-platform-windows --example observe_extraction
       - name: Review extraction and Save As with the contrast theme
         env:
           ARCFORGE_NARRATOR_CONTRAST: "1"

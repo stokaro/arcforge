@@ -48,3 +48,6 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(arcforge_explorer_dll)"] }
 [lints.clippy]
 dbg_macro = "deny"
 todo = "deny"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-api = { package = "windows", version = "=0.62.2", features = ["Win32_UI_Accessibility"] }
