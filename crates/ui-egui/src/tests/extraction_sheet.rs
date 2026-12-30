@@ -2418,10 +2418,8 @@ fn windows_extraction_publishes_the_live_result_before_the_native_report() {
             output.textures_delta.clear();
             output.platform_output.accesskit_update.and_then(|tree| {
                 tree.nodes.into_iter().find_map(|(id, node)| {
-                    (node.role() == Role::Status
-                        && node.live() == Some(Live::Polite)
-                        && node.label() == Some(workspace.status.as_str()))
-                    .then_some(id)
+                    (node.role() == Role::Status && node.label() == Some(workspace.status.as_str()))
+                        .then_some((id, node.live()))
                 })
             })
         };
@@ -2435,11 +2433,13 @@ fn windows_extraction_publishes_the_live_result_before_the_native_report() {
         workspace.apply_extraction_result(ticket, Ok(Completed::Extraction(Box::new(report))));
         let result = render(&mut workspace, 1.0);
         if windows && accessible {
+            let (id, priority) = result.unwrap();
             assert_ne!(
-                progress.unwrap(),
-                result.unwrap(),
-                "queued progress must not repeat the result"
+                progress.unwrap().0,
+                id,
+                "progress must not repeat the result"
             );
+            assert_eq!(priority, None, "allow the Inspector focus change to finish");
             assert_eq!(
                 presented.get(),
                 0,
@@ -2447,7 +2447,13 @@ fn windows_extraction_publishes_the_live_result_before_the_native_report() {
             );
             assert_eq!(render(&mut workspace, 1.05), result);
             assert_eq!(presented.get(), 0);
-            assert_eq!(render(&mut workspace, 1.5), result);
+            // The first repaint after focus returned can be late. Start
+            // the dialog delay when the status actually becomes live.
+            let live = Some((id, Some(Live::Polite)));
+            assert_eq!(render(&mut workspace, 1.4), live);
+            assert_eq!(render(&mut workspace, 1.6), live);
+            assert_eq!(presented.get(), 0);
+            assert_eq!(render(&mut workspace, 1.8), live);
         }
         assert_eq!(presented.get(), 1);
         render(&mut workspace, 2.0);

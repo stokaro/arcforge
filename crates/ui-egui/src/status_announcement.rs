@@ -15,12 +15,36 @@ struct SearchAnnouncement {
     result: Option<String>,
 }
 
+// Leaving the inline extraction pane returns focus to the Inspector. Narrator
+// can discard a live update during that change or when the native report
+// takes focus. Keep the text readable while the focus event settles.
+const REPORT_FOCUS_SECONDS: f64 = 0.15;
+const REPORT_SPEECH_SECONDS: f64 = 0.35;
+
+struct ReportAnnouncement {
+    status: String,
+    focus_until: Option<f64>,
+    present_after: Option<f64>,
+}
+
+impl ReportAnnouncement {
+    fn publish(&mut self, now: f64) -> bool {
+        if now < *self.focus_until.get_or_insert(now + REPORT_FOCUS_SECONDS) {
+            return false;
+        }
+        // A busy window may repaint late. Measure from the frame which
+        // actually publishes the live status, not from job completion.
+        self.present_after
+            .get_or_insert(now + REPORT_SPEECH_SECONDS);
+        true
+    }
+}
+
 #[derive(Default)]
 pub(super) struct StatusAnnouncement {
     message: String,
     last_sample: f64,
-    live_status_since: Option<f64>,
-    awaiting_report: bool,
+    report: Option<ReportAnnouncement>,
     job: Option<Ticket>,
     error: bool,
     error_revision: u64,
@@ -62,17 +86,21 @@ impl StatusAnnouncement {
         }
     }
 
-    /// When the current text first appeared as a live status in AccessKit.
-    pub(super) fn live_status_since(&self, status: &str) -> Option<f64> {
-        self.live_status_since.filter(|_| self.message == status)
-    }
-
     // Narrator can resolve queued progress events after the job ends.
     // Give the result its own node so those events cannot read its text.
-    pub(super) fn begin_report(&mut self) {
+    pub(super) fn begin_report(&mut self, status: &str) {
         self.status_revision = self.status_revision.wrapping_add(1);
-        self.awaiting_report = true;
-        self.live_status_since = None;
+        self.report = Some(ReportAnnouncement {
+            status: status.to_owned(),
+            focus_until: None,
+            present_after: None,
+        });
+    }
+
+    pub(super) fn report_delay(&self, status: &str, now: f64) -> Option<Duration> {
+        let report = self.report.as_ref().filter(|r| r.status == status)?;
+        let deadline = report.present_after.or(report.focus_until)?;
+        (now < deadline).then(|| Duration::from_secs_f64(deadline - now))
     }
 
     pub(super) fn repeat_error(&mut self) {
@@ -114,6 +142,13 @@ impl StatusAnnouncement {
             id,
             egui::Sense::hover(),
         );
+        if error.is_some()
+            || quiet
+            || job.is_some()
+            || self.report.as_ref().is_some_and(|r| r.status != status)
+        {
+            self.report = None;
+        }
         let next_sample = ui.ctx().accesskit_node_builder(id, |node| {
             let remaining = PROGRESS_INTERVAL_SECONDS - (now - self.last_sample);
             let mut next_sample = None;
@@ -121,12 +156,8 @@ impl StatusAnnouncement {
             // immediately. Only sample updates within the same running job.
             if error.is_some() || self.error || job.is_none() || job != self.job || remaining <= 0.0
             {
-                let message = error.unwrap_or(status);
-                if self.message != message || self.error != error.is_some() {
-                    self.live_status_since = None;
-                }
                 self.message.clear();
-                self.message.push_str(message);
+                self.message.push_str(error.unwrap_or(status));
                 self.last_sample = now;
                 self.job = job;
                 self.error = error.is_some();
@@ -143,19 +174,22 @@ impl StatusAnnouncement {
                     node.set_live(Live::Assertive);
                 } else {
                     node.set_role(Role::Status);
-                    if !quiet && delay.is_none() {
-                        let since = *self.live_status_since.get_or_insert(now);
-                        if self.awaiting_report && now < since + 0.15 {
-                            next_sample = Some(Duration::from_secs_f64(since + 0.15 - now));
-                        } else {
-                            self.awaiting_report = false;
-                            node.set_live(Live::Polite);
-                        }
+                    if !quiet
+                        && delay.is_none()
+                        && self
+                            .report
+                            .as_mut()
+                            .is_none_or(|report| report.publish(now))
+                    {
+                        node.set_live(Live::Polite);
                     }
                 }
             }
             next_sample
         });
+        if next_sample.is_none() {
+            self.report = None;
+        }
         if let Some(Some(delay)) = next_sample {
             ui.ctx().request_repaint_after(delay);
         }

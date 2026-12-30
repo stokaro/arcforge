@@ -541,7 +541,6 @@ print(json.dumps(expected, ensure_ascii=True))
             $manifest.capture_driver = 'Mesa x64, SSE2 and 128-bit vectors requested under emulation'
         }
         $start.ArgumentList.Add($archive)
-        $observer = $null
         $process = [Diagnostics.Process]::Start($start)
         $log = $process.StandardError.ReadToEndAsync()
         $launch = [Diagnostics.Stopwatch]::StartNew()
@@ -557,21 +556,6 @@ print(json.dumps(expected, ensure_ascii=True))
                 }
             } 90
             $manifest["$theme-launch-ms"] = $launch.ElapsedMilliseconds
-            $observerExe = Join-Path $PSScriptRoot "../target/$env:TARGET/debug/examples/observe_extraction.exe"
-            if ($ObserveSpeech -and (Test-Path -LiteralPath $observerExe)) {
-                $liveLog = Join-Path $Output 'region.tsv'
-                $watch = [Diagnostics.ProcessStartInfo]::new((Resolve-Path $observerExe).Path)
-                $watch.UseShellExecute = $false
-                $watch.CreateNoWindow = $true
-                $watch.ArgumentList.Add($window.ToInt64().ToString())
-                $watch.ArgumentList.Add($process.Id.ToString())
-                $watch.ArgumentList.Add($liveLog)
-                $observer = [Diagnostics.Process]::Start($watch)
-                $null = Wait-For 'LiveRegionChanged observer on Field notes' {
-                    if ($observer.HasExited) { throw "Live observer exited with code $($observer.ExitCode)" }
-                    (Test-Path $liveLog) -and (Get-Item $liveLog).Length -gt 0
-                }
-            }
             [ArcForgeDesktop]::MoveIntoView($window)
             $bounds = [ArcForgeDesktop]::FrameBounds($window)
             if ($bounds[0] -lt 0 -or $bounds[1] -lt 0 -or $bounds[2] -gt $screen[0] -or $bounds[3] -gt $screen[1]) {
@@ -845,11 +829,6 @@ print(json.dumps(expected, ensure_ascii=True))
             }
             throw
         } finally {
-            if ($null -ne $observer) {
-                New-Item -ItemType File -Path (Join-Path $Output 'region.stop') -Force | Out-Null
-                $null = $observer.WaitForExit(5000)
-                $observer.Dispose()
-            }
             if (-not $process.HasExited) { $process.Kill(); $null = $process.WaitForExit(5000) }
             if ($log.Wait(5000)) { $log.Result | Set-Content -LiteralPath (Join-Path $Output "$theme-application.log") }
             $process.Dispose()
