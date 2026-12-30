@@ -303,6 +303,16 @@ On Windows, attaching the integrated caption compensates for the newly extended 
 
 ## Document generations and background results
 
+On macOS, a member move conflict belongs to one edit request. A later
+request invalidates the question. A verified copy of the archive file
+whose original could not be removed is already on disk. Its warning
+owns both paths across the reopen. Queue it after submitting the open
+so the modal state cannot block that request. Installing the new document
+may clear the old error but must keep the warning. Show in Finder uses
+the original path even after the represented URL changes. Bind the
+status to the reopen request. A failed or canceled open must never pass
+its status to an unrelated archive.
+
 The Mac extraction sheet gives each open Limits disclosure its own
 response channel. The worker opens the chosen parent and reads the
 volume's available space and reserve using the same calculation as

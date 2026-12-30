@@ -561,6 +561,12 @@ The toolbar's **Move** button on macOS, and **File > Move Archive To** on Window
 
 When the archive has staged edits, ArcForge first asks Save, Don't Save or Cancel, as it does before closing. Save writes the archive in place and moves the saved file. Don't Save keeps the edits until the file has moved, so a failed move loses nothing.
 
+On macOS, when both copies remain after a move, a warning shows the
+verified destination and the original location. **Show in Finder**
+selects the original. **OK** dismisses the warning. Neither choice
+removes a file. The status bar asks you to check the original location.
+Another app may already have renamed or moved the original.
+
 A move on one volume is a rename. Across volumes the file is copied to a hidden name beside the destination, compared with the original by SHA-256, given its modification time, and then put in place; only then is the original removed. If the original changed during the copy, or anything fails or is cancelled (**Stop**) before that point, the copy is removed and the original stays where it was. If the copy is in place but the original cannot be removed, the status bar says so and the archive opens from the new place. A file of the same name in a chosen folder opens the save panel there, which asks before replacing it; a folder is never replaced.
 
 After a move the window opens the archive from its new path, and Open Recent points there. After Move to Trash the window closes the archive and Open Recent forgets it. The Trash is the system's: macOS `NSFileManager.trashItemAtURL`, so Finder's Put Back works; on Windows the shell's Recycle Bin with Undo, which asks before deleting for good on a volume without one; on Linux `gio trash`, which follows the freedesktop Trash specification and fails rather than delete on a volume without a Trash. The move runs on its own thread, and the rest of the window waits for it.

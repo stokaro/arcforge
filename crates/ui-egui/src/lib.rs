@@ -1533,7 +1533,10 @@ pub struct ArchiveWorkspace {
     /// The folder the Rename and Move save panel opens in.
     move_panel_folder: Option<PathBuf>,
     /// What the status bar says once the moved archive is open again.
+    #[cfg(not(target_os = "macos"))]
     relocated_status: Option<String>,
+    #[cfg(target_os = "macos")]
+    relocated_status: Option<(Ticket, String)>,
     /// The archive file to move to the Trash once the window is at hand.
     trash_request: Option<PathBuf>,
     edit_pending: bool,
@@ -1558,7 +1561,7 @@ pub struct ArchiveWorkspace {
     #[cfg(target_os = "macos")]
     moving_to: Option<(Ticket, String)>,
     #[cfg(target_os = "macos")]
-    move_conflict: Option<macos_move::Conflict>,
+    move_notice: Option<macos_move::Notice>,
     /// The last preview started with a selection and not because the user
     /// asked for it.
     preview_automatic: bool,
@@ -2047,7 +2050,7 @@ impl ArchiveWorkspace {
             #[cfg(target_os = "macos")]
             moving_to: None,
             #[cfg(target_os = "macos")]
-            move_conflict: None,
+            move_notice: None,
             range_preview: None,
             preview_automatic: false,
             save_request: None,
@@ -3804,7 +3807,7 @@ impl ArchiveWorkspace {
         #[cfg(target_os = "macos")]
         self.service_external_copy(parent, context);
         #[cfg(target_os = "macos")]
-        self.service_move_conflict(parent, context);
+        self.service_move_notice(parent, context);
         #[cfg(target_os = "macos")]
         self.service_missing_recent(parent, context);
         self.service_drop_test_report(parent, context);
@@ -5074,6 +5077,12 @@ impl ArchiveWorkspace {
             .moving_to
             .take()
             .filter(|(ticket, _)| *ticket == reply.ticket);
+        #[cfg(target_os = "macos")]
+        let move_status = self
+            .relocated_status
+            .take()
+            .filter(|(ticket, _)| *ticket == reply.ticket)
+            .map(|(_, status)| status);
         let conversion = self.conversion.running.take();
         let saving = self.saving.take().is_some();
         if saving {
@@ -5256,7 +5265,9 @@ impl ArchiveWorkspace {
                         self.render_view_requested = true;
                     }
                     self.install_document(document, rows, query, mode);
-                    if let Some(status) = self.relocated_status.take() {
+                    #[cfg(not(target_os = "macos"))]
+                    let move_status = self.relocated_status.take();
+                    if let Some(status) = move_status {
                         self.status = status;
                     }
                     if let Some(document) = self.document.clone() {
@@ -5762,10 +5773,9 @@ impl ArchiveWorkspace {
                     self.policy = document.snapshot.policy.clone();
                 }
                 self.restore_filter();
-                self.status = self
-                    .relocated_status
-                    .take()
-                    .unwrap_or_else(|| "Operation did not complete.".into());
+                #[cfg(not(target_os = "macos"))]
+                let move_status = self.relocated_status.take();
+                self.status = move_status.unwrap_or_else(|| "Operation did not complete.".into());
                 self.error = Some(native_path::archive_error(&error));
                 self.select_after_rename = None;
                 self.command_after_rename = None;
@@ -5773,10 +5783,10 @@ impl ArchiveWorkspace {
                 if let Some((ticket, destination)) = moving_to
                     && let ArchiveError::PathCollision { path, .. } = &error
                 {
-                    let conflict = macos_move::Conflict::new(ticket, &destination, path);
+                    let conflict = macos_move::Notice::conflict(ticket, &destination, path);
                     self.status = "Nothing was moved.".into();
                     self.error = Some(conflict.detail.clone());
-                    self.move_conflict = Some(conflict);
+                    self.move_notice = Some(conflict);
                 }
                 if let Some(rename) = renamed {
                     self.reopen_rename(rename);
@@ -6307,6 +6317,7 @@ impl ArchiveWorkspace {
             self.recent_after_job = None;
             self.after_delete = None;
             self.moving_to = None;
+            self.relocated_status = None;
             self.pending_drop = None;
         }
         self.opening_rows = None;
@@ -8173,7 +8184,7 @@ impl ArchiveWorkspace {
         if self.finder_drop_alert_open()
             || self.missing_recent.is_some()
             || self.external_copy.is_some()
-            || self.move_conflict.is_some()
+            || self.move_notice.is_some()
         {
             return true;
         }
