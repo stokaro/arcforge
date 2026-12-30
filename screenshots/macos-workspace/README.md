@@ -657,6 +657,27 @@ The last pair includes the document title bar and toolbar. The screenshots
 use synthetic archives. The run compared all source archives before and
 after the 121 recorded steps.
 
+## B09, B10, B11 and B25 on macOS 27
+
+The Full direct package from `7382aefef6f5d264f70db9101e5936b6deb4c044`
+ran in a disposable macOS 27.3 (26C62) guest on Apple silicon, Light,
+1920 × 1080 at 1×. Each original document capture includes the native
+title bar and measures 1280 × 800 points. Use the
+[keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
+from `875d35079` with `--workspace-search` and
+[Field notes.zip](../../docs/verification/macos-workspace.md#reproduce-the-first-route).
+
+| State | Result |
+| --- | --- |
+| [B09 · Collapsed branch](B09-search.png) | Clicking the disclosure triangle cleared the hidden selection. The Inspector returned to Archive Info. Keyboard focus stayed on Illustrations even after expanding it again. |
+| [B10 · Image results](B10-search.png) | Command-F and four individual keystrokes produced `.png`. The three images appeared under their parent with no selection. |
+| [B11 · No matches](B11-search.png) | Replacing the query with `summit` left Extract All available and disabled Extract Selected. Escape returned focus to the unfiltered list. |
+| [B25 · Selected result](B25-search.png) | Clicking Alpine lake.png kept all four rows. The Inspector showed the nine color patches. Show All listed only entry 1 at Illustrations/Alpine lake.png for a decision. |
+
+Back and Cancel returned to the same selection and query. The run
+compared the source ZIP and both existing files in Projects with the
+fixture and rejected unexpected output.
+
 ## B02, B22, B23 and J02 on macOS 27
 
 These are original window captures of the Full direct package from
