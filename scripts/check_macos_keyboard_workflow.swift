@@ -1350,7 +1350,9 @@ func sizeWorkflowDocument() throws {
 }
 
 func sizeWorkspace(compact: Bool) throws -> CGSize {
-    guard let document = archiveWindow() else { throw Failure("No document window to resize") }
+    // VoiceOver can briefly leave AXWindows empty after activation. Resolve
+    // the archive again before changing its frame. Do not resize a sheet.
+    let document = try awaitState("No document window to resize") { archiveWindow() }
     var size = CGSize(width: compact ? 900 : 1092, height: compact ? 580 : 666)
     var origin = CGPoint(x: floor(display.midX - size.width / 2), y: floor(display.midY - size.height / 2))
     guard display.width >= size.width, display.height >= size.height,

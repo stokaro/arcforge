@@ -434,7 +434,9 @@ the native windows, motion preference and keyboard in both appearances.
   has yet to announce the workspace after four seconds, use VO-Shift-F4
   once with the same window, outline focus and range. If the reader is
   still silent after eight seconds, ask for the [current window summary](https://support.apple.com/guide/voiceover/orientation-commands-cpvokys03/mac)
-  once with VO-Fn-F2 under the same conditions. Require speech about
+  with VO-Fn-F2 under the same conditions. Allow a second request after
+  six more seconds of silence about the workspace. Fail if the reader
+  has not announced it within 22 seconds. Require speech about
   the archive before discarding startup phrases and moving the VoiceOver
   cursor to Blue hour.png. Read the current bounds of the row and
   outline after startup, intersect them and only target the visible

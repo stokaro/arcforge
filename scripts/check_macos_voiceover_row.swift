@@ -609,8 +609,8 @@ func readWorkspaceRange(_ app: AXUIElement) {
     func active() -> Bool {
         application.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
     }
-    func waitFor(_ predicate: () -> Bool) -> Bool {
-        let until = Date().addingTimeInterval(15)
+    func waitFor(timeout: TimeInterval = 15, _ predicate: () -> Bool) -> Bool {
+        let until = Date().addingTimeInterval(timeout)
         while Date() < until && application.isRunning {
             if predicate() { return true }
             pause(0.2)
@@ -660,17 +660,20 @@ func readWorkspaceRange(_ app: AXUIElement) {
     var status: Int32 = -1
     var announced = false
     let routeAfter = Date().addingTimeInterval(4)
-    let summarizeAfter = Date().addingTimeInterval(8)
+    var summarizeAfter = Date().addingTimeInterval(8)
     var routed = false
-    var requestedSummary = false
-    let ready = waitFor {
+    var summaries = 0
+    var startupPhrases = 0
+    let ready = waitFor(timeout: 22) {
         if !active() { NSRunningApplication(processIdentifier: application.processIdentifier)?.activate() }
         if status != 0 {
             let first = lastPhrase()
             status = first.0
             announced = announced || (status == 0 && announcesWorkspace(first.1))
         }
-        announced = announced || spoken.take().contains { announcesWorkspace($0.phrase) }
+        let fresh = spoken.take()
+        startupPhrases += fresh.count
+        announced = announced || fresh.contains { announcesWorkspace($0.phrase) }
         guard status == 0, active(), let current = mainWindow(app), CFEqual(current, window),
               focusIsIn(app, "Archive contents"), selection(app) == names else { return false }
         // The welcome message can leave the reader outside the archive.
@@ -678,16 +681,18 @@ func readWorkspaceRange(_ app: AXUIElement) {
         if !announced && !routed && Date() >= routeAfter {
             routed = true
             send(118, [.maskControl, .maskAlternate, .maskShift], extra: .maskSecondaryFn)
-        } else if !announced && routed && !requestedSummary && Date() >= summarizeAfter {
+        } else if !announced && routed && summaries < 2 && Date() >= summarizeAfter {
             // Routing to a cursor that is already on the focused row can
             // be silent. Ask for the current window without moving focus.
-            requestedSummary = true
+            summaries += 1
+            summarizeAfter = Date().addingTimeInterval(6)
             send(120, [.maskControl, .maskAlternate], extra: .maskSecondaryFn)
         }
         return announced
     }
     note("VoiceOver readiness", ["status": status, "announced_workspace": announced,
-          "routed_to_focus": routed, "requested_window_summary": requestedSummary,
+          "routed_to_focus": routed, "requested_window_summary": summaries != 0,
+          "summary_requests": summaries, "startup_phrase_count": startupPhrases,
           "active": active(), "archive_focus": focusIsIn(app, "Archive contents"),
           "range_intact": selection(app) == names])
     guard ready else {
