@@ -371,6 +371,12 @@ the native windows, motion preference and keyboard in both appearances.
   with that image still selected and the same keyboard target as before
   VO-Space. Record the outcome without retaining speech from other
   windows.
+  After Preview, move the reader to the Travel plans pin and require
+  its spoken name with the folder still closed. Use VO-Backslash to
+  open it. Read Postcards.zip without activating it. Check the window
+  set, archive selection and accessible Files rows across each move.
+  The [Files tests](../../crates/ui-egui/src/tests/keyboard.rs) also
+  compare the painted selection and the target folder for commands.
 - The manual workflow also repeats the late collision, cancellation and
   Save As runs with VoiceOver active in a dark 900 × 580 point window.
   Look for `workspace-voiceover-cancel`, `workspace-voiceover-extract`
@@ -525,6 +531,21 @@ the native windows, motion preference and keyboard in both appearances.
   on the last row in a short window. At simulated 1× and 2× scales the
   icon rectangle changes from 16 to 32 points and back, the font height
   stays fixed and the full row must remain above the footer.
+- B13 and B14 run `--workspace-files` in the
+  [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
+  on two copies in a disposable Projects folder. Expand the pin, add
+  Letters.zip and invoke Refresh Folder. Check that the menu accepts
+  the action and both archives appear. The folder watcher can also
+  pick up this change. A separate [dispatch test](../../crates/ui-egui/src/tests/keyboard.rs)
+  checks the requested path and the pending read without a watcher.
+  Reveal the folder and the open ZIP in Finder. Check the sole selected
+  item in each case and return to the same selected archive member.
+  Show Archive Info must clear it. Stage one deletion. Invoke Rename
+  Archive and Move to Trash separately, cancel each save question,
+  undo the deletion and unpin Projects. Compare both ZIPs byte for byte.
+  B15 uses the K05 system Help search and cancellation check below.
+  Read the enabled Extract Selected command's key and modifier mask
+  from Archive before searching. AppKit can omit the shortcut in Help.
 - B18, J14 and J24 use `--workspace-filter` in the
   [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift).
   Select README.txt. Preview a Name contains `.png` rule and press

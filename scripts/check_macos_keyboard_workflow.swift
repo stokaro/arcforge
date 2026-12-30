@@ -184,7 +184,8 @@ func disposableWorkspaceReplay() -> Bool {
     guard environment["ARCFORGE_DISPOSABLE_MAC"] == "1", CommandLine.arguments.count == 4,
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-toolbar", "--workspace-search", "--workspace-context",
-           "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-keychain"].contains(CommandLine.arguments[2])
+           "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
+           "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
     var virtual: Int32 = 0
     var size = MemoryLayout<Int32>.size
@@ -2728,7 +2729,7 @@ func checkWorkspaceHelp() throws {
         }
         return ["bundle_version_matches": true, "edition": edition, "selected": selected]
     }
-    try step("K05 find Extract Selected with system Help search") {
+    try step("B15 and K05 find Extract Selected with system Help search") {
         func queries() -> [String] {
             descendants(owner).filter {
                 text($0, "AXSubrole") == "AXSearchField" ||
@@ -2736,6 +2737,20 @@ func checkWorkspaceHelp() throws {
             }.map { (label($0) ?? "") + "=" + (text($0, "AXValue") ?? "") }.sorted()
         }
         let previous = queries()
+        // The native Help results can omit shortcuts. Read the enabled
+        // command and its shortcut directly from the Archive menu.
+        try operation("Archive")
+        guard let archive = menuBarItem("Archive"), let menu = children(archive).first,
+              let area = bounds(menu), let item = menuItems(of: archive).first(where: {
+                  text($0, "AXTitle") == "Extract Selected…"
+              }), ["true", "1"].contains(text(item, "AXEnabled") ?? ""),
+              let shortcutKey = text(item, "AXMenuItemCmdChar")?.uppercased(), shortcutKey == "R",
+              text(item, "AXMenuItemCmdModifiers") == "1" else {
+            throw Failure("Expected Shift-Command-R for Extract Selected")
+        }
+        capture("B15-archive", frame: area)
+        try closeMenus()
+        try require(unchanged() && queries() == previous, "Archive changed the selection or a search")
         func findExtract(_ query: String, frame: String) throws {
             try operation("Help")
             pause(0.5)
@@ -2777,7 +2792,8 @@ func checkWorkspaceHelp() throws {
         try pressFormButton("Cancel", on: destination) {
             sheets().isEmpty && unchanged() && queries() == previous
         }
-        return ["found": "Extract Selected", "destination_canceled": true, "queries_unchanged": true, "selected": selected]
+        return ["found": "Extract Selected", "shortcut": "Shift-Command-" + shortcutKey,
+                "destination_canceled": true, "queries_unchanged": true, "selected": selected]
     }
     let after = try Data(contentsOf: source)
     try require(before == after && unchanged(), "Help changed the archive or selection")
@@ -5175,7 +5191,10 @@ func checkWorkspaceFiles() throws {
             throw Failure("Wrong Files menu for \(target) or missing \(title): \(titles)")
         }
         if let scene { capture(scene, frame: area) }
-        _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+        let result = AXUIElementPerformAction(item, "AXPress" as CFString)
+        if title == "Refresh Folder" {
+            try require(result == .success, "Refresh Folder did not accept AXPress")
+        }
         _ = try awaitState("Menu remained open after \(title)") { contextMenu(at: point) == nil ? true : nil }
     }
     func unchanged() throws {

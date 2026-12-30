@@ -891,7 +891,68 @@ func readWorkspaceRange(_ app: AXUIElement) {
     report["preview_restored"] = selection(app)
     if !closed || selection(app) != [selected] {
         problems.append("Escape did not restore the archive, keyboard focus and image after Preview.")
+        return
     }
+
+    // M16. Moving the reader should leave the last keyboard selection
+    // intact. Only VO-Backslash may disclose the private directory.
+    guard currentDocument(),
+          let originalWindows = attribute(app, "AXWindows") as? [AXUIElement] else {
+        problems.append("No stable workspace for the Files check.")
+        return
+    }
+    func sameDocument() -> Bool {
+        guard currentDocument(), selection(app) == [selected],
+              let windows = attribute(app, "AXWindows") as? [AXUIElement],
+              windows.count == originalWindows.count else { return false }
+        return originalWindows.allSatisfy { original in windows.contains { CFEqual(original, $0) } }
+    }
+    func filesRow(_ title: String) -> AXUIElement? {
+        guard let list = outline(app, "Files") else { return nil }
+        return tree(list).first { string($0, "AXRole") == "AXRow" && rowName($0) == title }
+    }
+    func filesState() -> [String] {
+        rowStates(app, in: "Files").map { row in
+            [row["name"], row["AXDisclosing"], row["AXSelected"]].compactMap { $0 }.joined(separator: "|")
+        }
+    }
+    func visit(_ title: String, listeningFor name: String) -> Bool {
+        guard sameDocument(), let list = outline(app, "Files").flatMap(frame),
+              let row = filesRow(title).flatMap(frame) else { return false }
+        let visible = row.intersection(list)
+        guard !visible.isEmpty else { return false }
+        let before = filesState()
+        let center = CGPoint(x: visible.midX, y: visible.midY)
+        CGWarpMouseCursorPosition(center)
+        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: center, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        pause(1)
+        _ = spoken.take()
+        guard sameDocument(), before == filesState() else { return false }
+        send(96, [.maskControl, .maskAlternate, .maskShift], extra: .maskSecondaryFn)
+        pause(5)
+        let heard = spoken.take().map { $0.phrase }.joined(separator: " ").lowercased()
+        let identified = heard.contains(name)
+        let stable = sameDocument() && before == filesState()
+        // Do not retain the contents of the sidebar or unrelated speech.
+        note(title, ["spoken": identified, "unchanged": stable])
+        return identified && stable
+    }
+    guard filesRow("Travel plans").flatMap({ string($0, "AXDisclosing") }) == "false",
+          filesRow("Postcards.zip") == nil, visit("Travel plans", listeningFor: "travel plans"),
+          filesRow("Postcards.zip") == nil else {
+        problems.append("VoiceOver did not read the pinned folder without opening it.")
+        return
+    }
+    report["folder_spoken"] = true
+    send(42, [.maskControl, .maskAlternate]) // VO-Backslash
+    guard waitFor({ sameDocument() && filesRow("Postcards.zip") != nil }),
+          visit("Postcards.zip", listeningFor: "postcards") else {
+        problems.append("VoiceOver did not read the file without changing the workspace.")
+        return
+    }
+    report["file_spoken"] = true
+    report["files_preserved"] = selection(app)
 }
 
 
@@ -899,6 +960,16 @@ main: do {
     if environment["ARCFORGE_VOICEOVER_SCENE"] == "workspace", !workspaceKeyboardOff(beforePreview: false) {
         problems.append("Keyboard navigation must be off before launching ArcForge.")
         break main
+    }
+    if environment["ARCFORGE_VOICEOVER_SCENE"] == "workspace" {
+        let directory = settings.appendingPathComponent("Travel plans", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let source = URL(fileURLWithPath: CommandLine.arguments[2]).deletingLastPathComponent()
+            .appendingPathComponent("Delivery.zip")
+        try FileManager.default.copyItem(at: source, to: directory.appendingPathComponent("Postcards.zip"))
+        let path = directory.path.utf8.map { String(format: "%02x", $0) }.joined()
+        let json = #"{"favorite_places":[{"label":"Travel plans","path":{"encoding":"unix-bytes-hex","value":"\#(path)"}}]}"#
+        try Data(json.utf8).write(to: settings.appendingPathComponent("settings.json"), options: .withoutOverwriting)
     }
     try application.run()
     let app = AXUIElementCreateApplication(application.processIdentifier)

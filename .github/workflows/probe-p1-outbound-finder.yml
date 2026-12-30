@@ -228,6 +228,8 @@ jobs:
             and .preview_restored == .preview_selection
             and (.preview_focus_before == "archive list" or .preview_focus_before == "preview button")
             and .preview_focus_after == .preview_focus_before
+            and .folder_spoken == true and .file_spoken == true
+            and .files_preserved == .preview_selection
           ' "$evidence"
           python3 -B scripts/macos_workspace.py before "$root/fixtures"
       - name: Invoke Test from the compact toolbar with the keyboard

@@ -511,14 +511,16 @@ check_help() (
   REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-help "$run"
   jq -e --arg sha "$PACKAGE_COMMIT" '
     .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and all(.steps[]; .ok == true)
     and [.steps[].detail] == [
       {"commands":["ArcForge Help", "Release Notes", "License and Notices", "Report an Issue…", "Copy Diagnostics", "Desktop Setup…", "Show Settings File in Finder"]},
       {"build":$sha, "renderer":"Metal", "copied":true, "selected":"Alpine lake.png"},
       {"copied":true, "checks":["ZIP Open With", "Finder Services", "Quick Look", "Completion notifications"], "selected":"Alpine lake.png"},
       {"bundle_version_matches":true, "edition":"Direct download · Ultimate", "selected":"Alpine lake.png"},
-      {"found":"Extract Selected", "destination_canceled":true, "queries_unchanged":true, "selected":"Alpine lake.png"}
+      {"found":"Extract Selected", "shortcut":"Shift-Command-R", "destination_canceled":true,
+       "queries_unchanged":true, "selected":"Alpine lake.png"}
     ]
-    and (["K01", "K02", "K03", "K04", "K05", "K05-selected"] - .frames == [])
+    and (["K01", "K02", "K03", "K04", "B15-archive", "K05", "K05-selected"] - .frames == [])
   ' "$run/replay.json"
   python3 -B scripts/macos_workspace.py before "$REPLAY_FIXTURES"
 )
