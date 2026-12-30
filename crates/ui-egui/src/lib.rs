@@ -2298,7 +2298,9 @@ impl ArchiveWorkspace {
                 if self.files_cursor.is_none() {
                     self.selected_place = Some(place.path.clone());
                 }
-                if place.list {
+                // Windows keeps the selected root available to Tab without
+                // opening an unsolicited tree over the recent archives.
+                if place.list && !self.windows_workspace {
                     self.expanded_places.insert(place.path.clone());
                     if let Err(error) = browser.request(place.path) {
                         self.filesystem_error = Some(error);
@@ -9776,7 +9778,7 @@ impl ArchiveWorkspace {
             .frame(
                 egui::Frame::NONE
                     .fill(chrome_color(ui))
-                    .inner_margin(egui::Margin::symmetric(10, 5)),
+                    .inner_margin(egui::Margin::symmetric(if self.windows_workspace {15} else {10}, 5)),
             )
             .show(ui, |ui| {
                 if self.newer_settings_notice_visible() {
@@ -11728,7 +11730,7 @@ impl ArchiveWorkspace {
                         egui::vec2(
                             width,
                             if self.windows_workspace {
-                                self.archive_line_height(ui).max(40.)
+                                self.archive_line_height(ui).max(38.)
                             } else {
                                 self.archive_line_height(ui)
                             },
@@ -11745,6 +11747,9 @@ impl ArchiveWorkspace {
                         );
                     } else {
                         ui.painter().rect_filled(header, 0, chrome_color(ui));
+                    }
+                    if self.windows_workspace {
+                        ui.add_space(4.);
                     }
                     let mut x = header.left();
                     const RESIZE_HANDLE: f32 = 4.0;
@@ -11984,7 +11989,7 @@ impl ArchiveWorkspace {
                                         } else if ui.visuals().dark_mode {
                                             egui::Color32::from_rgb(28, 66, 92)
                                         } else {
-                                            egui::Color32::from_rgb(226, 240, 252)
+                                            egui::Color32::from_rgb(228, 241, 252)
                                         }
                                     } else if selected {
                                         native_colors.map_or_else(
@@ -12006,6 +12011,23 @@ impl ArchiveWorkspace {
                                     };
                                     if selected && accent_row {
                                         ui.painter().rect_filled(fill_rect.shrink(0.5), 4, fill);
+                                        if active_row
+                                            .as_ref()
+                                            .is_some_and(|(_, active)| *active == key)
+                                            && ui.memory(|m| {
+                                                m.has_focus(pane_focus::Pane::Archive.id())
+                                            })
+                                        {
+                                            ui.painter().rect_stroke(
+                                                fill_rect.shrink(0.5),
+                                                4,
+                                                egui::Stroke::new(
+                                                    1.0,
+                                                    appearance::strong_color(ui),
+                                                ),
+                                                egui::StrokeKind::Inside,
+                                            );
+                                        }
                                         let bounds = egui::Rect::from_center_size(
                                             egui::pos2(fill_rect.left() + 2.0, rect.center().y),
                                             egui::vec2(3.0, (rect.height() - 12.0).max(4.0)),
@@ -12130,9 +12152,14 @@ impl ArchiveWorkspace {
                                                     }));
                                         }
                                     }
+                                    let extra = if self.windows_workspace && columns[0].1 >= 156. {
+                                        4.
+                                    } else {
+                                        0.
+                                    };
                                     let icon_rect = egui::Rect::from_min_size(
                                         egui::pos2(
-                                            disclosure_rect.right() + 2.0,
+                                            disclosure_rect.right() + 2.0 + extra,
                                             rect.center().y - icon_size / 2.0,
                                         ),
                                         egui::vec2(icon_size, icon_size),
@@ -12193,7 +12220,10 @@ impl ArchiveWorkspace {
                                         );
                                     }
                                     let name_rect = egui::Rect::from_min_max(
-                                        egui::pos2(icon_rect.right() + LABEL_GAP - 6.0, rect.top()),
+                                        egui::pos2(
+                                            icon_rect.right() + LABEL_GAP + extra * 0.5 - 6.0,
+                                            rect.top(),
+                                        ),
                                         egui::pos2(rect.left() + columns[0].1, rect.bottom()),
                                     );
                                     let editing_name = self.rename_cell(ui, &key, name_rect);
@@ -12903,7 +12933,7 @@ impl ArchiveWorkspace {
                     .clamp(0.0, if self.windows_workspace { 16.0 } else { 12.0 })
                     .round() as i8;
                 egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(margin, 16))
+                    .inner_margin(egui::Margin::symmetric(margin, if self.windows_workspace {11} else {16}))
                     .show(ui, |ui| match self.inspector_tab {
                         0 => self.inspector_overview(ui, document),
                         _ => {
@@ -13236,10 +13266,12 @@ impl ArchiveWorkspace {
                 .and_then(|folder| document.folders.binary_search(folder).ok())
                 .map(|folder| document.folder_totals[folder]);
             let has_preview = self.uses_inspector_tabs() && !entry.is_directory && totals.is_none();
-            let windows_preview = self.windows_workspace
-                && has_preview
-                && self.windows_preview_header(ui, document, entry);
-            if !windows_preview {
+            let windows_preview = if self.windows_workspace && has_preview {
+                self.windows_preview_header(ui, document, entry)
+            } else {
+                None
+            };
+            if windows_preview.is_none() {
                 self.inspector_file_heading(ui, entry, has_preview);
             }
             if let Some(input) = document.edits.files().replaced.get(&entry.id) {
@@ -13298,12 +13330,14 @@ impl ArchiveWorkspace {
             // preview.
             #[cfg(feature = "native-capture")]
             let mut capture_file_tab = None;
+            #[cfg(feature = "native-capture")]
+            let mut windows_details = None;
             // The room the split kept for the metadata section, and the
             // tab's height it was a share of.
             let mut section_room: Option<(f32, f32)> = None;
             // The File tab of an AppleDouble file shows its metadata in
             // place of a preview; the Hex tab keeps its bytes (#554).
-            if !windows_preview
+            if windows_preview.is_none()
                 && let Some(card) = &card
                 && self.selected_preview_entry(document).is_some()
                 && !apple_double_view::replaces_preview(document, entry)
@@ -13351,12 +13385,16 @@ impl ArchiveWorkspace {
                     preview(ui);
                 }
             }
-            if !windows_preview {
+            if windows_preview.is_none() {
                 ui.add_space(22.);
             }
-            if windows_preview {
-                self.windows_preview_properties(ui, document, entry, &rows);
-            } else if let Some(card) = card.filter(|_| !self.windows_workspace) {
+            if let Some(_preview) = windows_preview {
+                let _details = self.windows_preview_properties(ui, document, entry, &rows);
+                #[cfg(feature = "native-capture")]
+                {
+                    windows_details = Some((_preview, _details));
+                }
+            } else if let Some(card) = card {
                 card.show(ui, &rows, property_height);
             } else {
                 self.inspector_properties(ui, &rows, property_height);
@@ -13463,6 +13501,26 @@ impl ArchiveWorkspace {
             {
                 self.capture_filename_disclosure =
                     Some((_metadata.header_response.rect, ui.clip_rect()));
+            }
+            #[cfg(feature = "native-capture")]
+            if let Some((preview, details)) = windows_details {
+                // In the reading layout one expandable row replaces the old
+                // card. Measure the actual viewport and both disclosures.
+                let visible = ui.clip_rect();
+                let text = self.preview.as_ref().is_some_and(|p| p.image.is_none());
+                self.capture_file_tab = Some(native_capture::InspectorLayout::new(
+                    visible.bottom() - preview.top(),
+                    preview.height(),
+                    if text {
+                        windows_workspace::TEXT_PREVIEW_FLOOR
+                    } else {
+                        64.
+                    },
+                    details.height(),
+                    1,
+                    details.union(_metadata.header_response.rect),
+                    visible,
+                ));
             }
             #[cfg(feature = "native-capture")]
             if let Some((available, preview, floor)) = capture_file_tab {
@@ -14766,6 +14824,10 @@ fn configure_style(context: &egui::Context) {
         style.visuals.widgets.active.corner_radius = egui::CornerRadius::same(5);
         style.visuals.window_corner_radius = egui::CornerRadius::same(9);
         let palette = Palette::of(style.visuals.dark_mode);
+        if cfg!(windows) && !style.visuals.dark_mode {
+            style.visuals.widgets.noninteractive.bg_stroke.color =
+                egui::Color32::from_rgb(224, 226, 231);
+        }
         style.visuals.widgets.noninteractive.fg_stroke.color = palette.text;
         style.visuals.widgets.inactive.fg_stroke.color = palette.control_text;
         style.visuals.panel_fill = palette.panel;
@@ -14907,7 +14969,7 @@ fn palette(ui: &egui::Ui) -> Palette {
                     colors.chrome = egui::Color32::from_rgb(35, 35, 37);
                     colors.sidebar = egui::Color32::from_rgb(32, 32, 34);
                 } else {
-                    colors.chrome = egui::Color32::from_rgb(246, 247, 249);
+                    colors.chrome = egui::Color32::from_rgb(245, 247, 249);
                     colors.sidebar = egui::Color32::from_rgb(243, 246, 250);
                     colors.sidebar_selection = egui::Color32::from_rgb(233, 236, 240);
                     colors.quiet = egui::Color32::from_rgb(84, 90, 100);
@@ -16319,7 +16381,12 @@ fn paint_sort_mark(ui: &egui::Ui, mut rect: egui::Rect, descending: bool) -> egu
 }
 
 fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, column: Column, sort: Option<columns::Sort>) {
-    let mut rect = rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0));
+    let inset = if cfg!(windows) && column == Column::Name {
+        10.
+    } else {
+        CELL_HORIZONTAL_INSET
+    };
+    let mut rect = rect.shrink2(egui::vec2(inset, 0.0));
     let right = column.right_aligned();
     if let Some(sort) = sort {
         rect = paint_sort_mark(ui, rect, sort.descending);
@@ -16643,7 +16710,11 @@ impl InspectorCardLayout {
         } else {
             egui::Color32::from_rgba_unmultiplied(218, 216, 214, 118)
         };
-        ui.painter().rect_filled(rect, 12.0, fill);
+        // Preserve the measured compact row heights and the disclosure's
+        // space in short windows. Windows uses a flat property list.
+        if !cfg!(windows) {
+            ui.painter().rect_filled(rect, 12.0, fill);
+        }
 
         let divider = if ui.visuals().dark_mode {
             egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22)

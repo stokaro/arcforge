@@ -754,6 +754,17 @@ fn windows_text_preview_has_a_left_heading_reading_area_and_current_verdict() {
         };
         let subtitle = pos("Text (UTF-8) · 2 B");
         let body = pos("hi");
+        #[cfg(feature = "native-capture")]
+        {
+            let layout = workspace
+                .capture_file_tab
+                .expect("a measured text viewport");
+            assert!(layout.preview_height >= layout.preview_floor && layout.preview_floor >= 100);
+            assert!(
+                layout.property_row_height > 0 && layout.disclosure_in_view,
+                "{layout:?}"
+            );
+        }
         assert!(
             painted_text_rects(&output, "guide.txt")
                 .iter()

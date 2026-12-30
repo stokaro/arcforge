@@ -30,8 +30,8 @@ impl ArchiveWorkspace {
             return;
         }
         let commands_enabled = !self.inline_filename_review() && !self.drawn_menu_open();
-        let control_height = button_height(ui, 34.0);
-        let margin = if self.windows_workspace { 6 } else { 5 };
+        let control_height = button_height(ui, if self.windows_workspace { 32.0 } else { 34.0 });
+        let margin = if self.windows_workspace { 8 } else { 5 };
         let height = if controls {
             control_height + 2.0 * f32::from(margin)
         } else {
@@ -57,7 +57,7 @@ impl ArchiveWorkspace {
                         .inner_margin(Margin::symmetric(10, margin))
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.x =
-                                if self.windows_workspace { 6.0 } else { 3.0 };
+                                if self.windows_workspace { 4.0 } else { 3.0 };
                             ui.horizontal(|ui| {
                                 if !commands_enabled {
                                     ui.disable();
@@ -622,7 +622,7 @@ impl Tool {
                 let button = Button::new("")
                     .min_size(vec2(
                         (content_width + 16.0).ceil().max(34.0),
-                        button_height(ui, 34.0),
+                        button_height(ui, if cfg!(windows) { 32.0 } else { 34.0 }),
                     ))
                     .corner_radius(5)
                     .frame_when_inactive(selected);

@@ -179,7 +179,7 @@ pub const METRICS: Metrics = Metrics {
     list_icon: 16.0,
     sidebar_row: 33.0,
     sidebar_icon: 16.0,
-    indent: 16.0,
+    indent: 20.0,
 };
 
 /// GNOME: the interface font is 11 pt, 14.67 px at 96 DPI; captions are 9 pt

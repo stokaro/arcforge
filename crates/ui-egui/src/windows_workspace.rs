@@ -10,6 +10,8 @@ use super::{
     horizontal_hairline, level_label, native_path, quiet_color, typography,
 };
 
+pub(super) const TEXT_PREVIEW_FLOOR: f32 = 108.;
+
 pub(super) fn accent(ui: &Ui) -> Color32 {
     if ui.visuals().dark_mode {
         Color32::from_rgb(96, 205, 255)
@@ -25,7 +27,7 @@ pub(super) fn surface(ui: &Ui) -> Color32 {
     if ui.visuals().dark_mode {
         Color32::from_rgb(32, 32, 32)
     } else {
-        Color32::from_rgb(250, 251, 253)
+        Color32::from_rgb(251, 251, 253)
     }
 }
 
@@ -164,7 +166,7 @@ pub(super) fn tabs(ui: &mut Ui, current: &mut u8) -> bool {
         7.
     };
     ui.spacing_mut().button_padding.x = 4.;
-    ui.add_space(4.);
+    ui.add_space(11.);
     let mut changed = false;
     for (index, title) in (0u8..).zip(["Preview", "Info", "Hex"]) {
         let active = *current == index;
@@ -192,8 +194,8 @@ pub(super) fn tabs(ui: &mut Ui, current: &mut u8) -> bool {
         if selected {
             let r = response.rect;
             let mark = Rect::from_min_max(
-                pos2(r.left() + 4., r.bottom() - 2.5),
-                pos2(r.right() - 4., r.bottom()),
+                pos2(r.left() + 1., r.bottom() + 1.5),
+                pos2(r.right() - 1., r.bottom() + 4.),
             );
             ui.painter().rect_filled(mark, 2., accent(ui));
         }
@@ -238,7 +240,7 @@ pub(super) fn property(ui: &mut Ui, label: &str, value: &str) {
 
 impl ArchiveWorkspace {
     pub(super) fn windows_recents(&mut self, ui: &mut Ui, rows: usize) {
-        let height = (ui.text_style_height(&egui::TextStyle::Body) + 10.).max(32.);
+        let height = (ui.text_style_height(&egui::TextStyle::Body) + 10.).max(33.);
         let available = ui.available_height();
         let visible = self.recent_archives.len().min(5);
         // Keep the tree scrollable when pins are expanded or text is large.
@@ -539,7 +541,22 @@ impl ArchiveWorkspace {
         } else {
             standard
         };
-        let (_, bounds) = ui.allocate_space(vec2(width, height));
+        let (_, mut bounds) = ui.allocate_space(vec2(width, height));
+        if self.selection_count() > 0
+            && width > 320.
+            && document
+                .snapshot
+                .capabilities()
+                .format
+                .id
+                .starts_with("zip")
+        {
+            zip_icon(
+                ui,
+                Rect::from_center_size(bounds.left_center() + vec2(8., 0.), vec2(16., 16.)),
+            );
+            bounds.min.x += 23.;
+        }
         let mut crumbs = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(bounds)
@@ -717,7 +734,7 @@ impl ArchiveWorkspace {
             || p.image_error.is_some()
             || p.formatted.is_some()
             || p.preview.bytes.len() > 16 * 1024
-            || p.text_rows.as_ref()?.len() > 256
+            || p.text_rows.as_ref()?.len() > 512
             || !entry
                 .name
                 .display
@@ -737,13 +754,13 @@ impl ArchiveWorkspace {
         ui: &mut Ui,
         document: &PreparedDocument,
         entry: &super::ArchiveEntry,
-    ) -> bool {
+    ) -> Option<Rect> {
         if self.inspector_tab != 0
             || ui.available_width() < 175.
             || document.edits.files().replaced.contains_key(&entry.id)
             || super::apple_double_view::replaces_preview(document, entry)
         {
-            return false;
+            return None;
         }
         let picture = self
             .preview
@@ -754,24 +771,30 @@ impl ArchiveWorkspace {
                     && preview.image_error.is_none()
             })
             .and_then(|preview| preview.image.as_ref());
+        let preview;
         if let Some(picture) = picture {
             let [w, h] = picture.resolution();
             let width = ui.available_width();
             let height = (width * h as f32 / (w.max(1) as f32)).clamp(64., width * 1.1);
-            ui.allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
-                self.inspector_file_preview(ui, document, super::PreviewDisplay::ImageOrText);
-            });
+            preview = ui
+                .allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
+                    self.inspector_file_preview(ui, document, super::PreviewDisplay::ImageOrText);
+                })
+                .response
+                .rect;
             ui.add_space(10.);
-        } else if self.windows_plain_text(entry).is_none() {
-            return false;
-        }
-        self.windows_member_title(ui, entry);
-        if let Some(text) = self.windows_plain_text(entry) {
+            self.windows_member_title(ui, entry);
+            ui.label(RichText::new(self.member_description(entry)).color(quiet_color(ui)));
+        } else {
+            self.windows_plain_text(entry)?;
+            self.windows_member_title(ui, entry);
+            let text = self.windows_plain_text(entry)?;
             let subtitle = format!("Text (UTF-8) · {}", format_bytes(text.len() as u64));
             ui.label(RichText::new(subtitle).color(quiet_color(ui)));
             ui.add_space(8.);
-            let height = (ui.available_height() - 127.).clamp(108., ui.available_width() * 1.25);
-            Frame::NONE
+            let height = (ui.available_height() - 151.)
+                .clamp(TEXT_PREVIEW_FLOOR, ui.available_width() * 1.25);
+            preview = Frame::NONE
                 .inner_margin(12)
                 .corner_radius(4)
                 .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
@@ -783,15 +806,15 @@ impl ArchiveWorkspace {
                         .auto_shrink([false, false])
                         .show_contrasted(ui, |ui| {
                             ui.add(egui::Label::new(text).wrap().selectable(true));
-                        });
-                });
-        } else {
-            ui.label(RichText::new(self.member_description(entry)).color(quiet_color(ui)));
+                        })
+                        .inner_rect
+                })
+                .inner;
         }
         ui.add_space(9.);
         horizontal_hairline(ui);
         ui.add_space(7.);
-        true
+        Some(preview)
     }
 
     fn windows_member_title(&mut self, ui: &mut Ui, entry: &super::ArchiveEntry) {
@@ -843,7 +866,7 @@ impl ArchiveWorkspace {
         document: &PreparedDocument,
         entry: &super::ArchiveEntry,
         rows: &[(&str, String)],
-    ) {
+    ) -> Rect {
         if self.preview.as_ref().is_some_and(|p| p.image.is_some()) {
             let own = super::jobs::FolderTotals::of(entry);
             if let Some(size) = own.known_size() {
@@ -889,7 +912,9 @@ impl ArchiveWorkspace {
             for (name, value) in rows {
                 property(ui, name, value);
             }
-        });
+        })
+        .header_response
+        .rect
     }
 }
 
