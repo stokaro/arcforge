@@ -531,6 +531,17 @@ the native windows, motion preference and keyboard in both appearances.
   on the last row in a short window. At simulated 1× and 2× scales the
   icon rectangle changes from 16 to 32 points and back, the font height
   stays fixed and the full row must remain above the footer.
+- B01 and B03 share `--workspace-context` with B16, B17 and B21.
+  Highlight Icons in View and verify that Outline alone has a checkmark
+  among the layouts. Escape must keep the original rows and selection.
+  After the blank-space menu, require Archive info, list focus and no
+  selected entries. Use Command-R, choose Projects and verify that the
+  sheet targets the whole archive. Cancel without starting extraction.
+- B08 extends J03 in `--workspace-columns`. With Size restored after
+  relaunch, open View > Columns. Name must be checked and disabled.
+  Turn Auto Size Columns back on. Check the original Modified width
+  within one point, all five headings in order and the same selected
+  image. Verify the menu state again before dismissing it.
 - B13 and B14 run `--workspace-files` in the
   [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
   on two copies in a disposable Projects folder. Expand the pin, add

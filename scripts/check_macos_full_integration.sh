@@ -299,14 +299,16 @@ check_context() (
   jq -e --arg sha "$PACKAGE_COMMIT" '
     .source_commit == $sha and .status == "passed" and .failures == [] and .untouched and all(.steps[]; .ok == true)
     and [.steps[].detail] == [
+      {"checked":["as Outline"], "selection":["Alpine lake.png"]},
       {"commands":["Open as Archive","Preview","Extract Selected…"], "selection":["Alpine lake.png"]},
       {"entries":["Decide · Illustrations/Alpine lake.png  (entry 1)",
                   "Decide · Illustrations/Blue hour.png  (entry 2)",
                   "Create · Illustrations/First light.png  (entry 3)"],
        "selection":["Alpine lake.png","Blue hour.png","First light.png"]},
-      {"focus":"archive list", "selection":[]}
+      {"focus":"archive list", "selection":[]},
+      {"scope":"Extract Archive", "focus":"archive list", "selection":[]}
     ]
-    and (["B16", "B17-other", "B17", "B17-plan", "B17-path", "B21"] - .frames == [])
+    and (["B03", "B16", "B17-other", "B17", "B17-plan", "B17-path", "B21", "B01", "B01-plan"] - .frames == [])
   ' "$run/replay.json"
 )
 
@@ -548,7 +550,7 @@ check_columns() (
   jq -e --arg sha "$PACKAGE_COMMIT" '
     [.steps[].detail] as $changes |
     .source_commit == $sha and .status == "passed" and .failures == []
-    and ($changes | length == 3)
+    and ($changes | length == 4)
     and all(.steps[]; .ok and .detail.selected == "Alpine lake.png")
     and ([$changes[0].before, $changes[0].after] | all(type == "number" and . > 0))
     and ($changes[0].before - $changes[0].after | . >= 21 and . <= 23)
@@ -557,7 +559,10 @@ check_columns() (
     and $changes[2].columns == ["Name","Modified","Size","Kind","Ratio"]
     and $changes[1].manual_width == $changes[0].after
     and $changes[2].manual_width == $changes[0].after and $changes[2].unchanged
-    and (["J03-drag","J03-settings","J03-restored"] - .frames == [])
+    and $changes[3].name_fixed == true and $changes[3].columns == $changes[2].columns
+    and ($changes[3].auto_width | type == "number")
+    and ($changes[3].auto_width - $changes[0].before | . >= -1 and . <= 1)
+    and (["J03-drag","J03-settings","J03-restored","B08"] - .frames == [])
   ' "$run/replay.json"
   python3 -B scripts/macos_workspace.py before "$REPLAY_FIXTURES"
 )

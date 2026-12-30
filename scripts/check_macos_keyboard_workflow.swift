@@ -3052,8 +3052,10 @@ func checkWorkspaceColumns() throws {
         pause(0.15)
     }
     var manual: CGFloat = 0
+    var automatic: CGFloat = 0
     try step("J03 resize Modified and drag Size before it") {
         let first = try headers(original)
+        automatic = first[1].width
         let divider = (first[1].maxX + first[2].minX) / 2
         try drag(CGPoint(x: divider, y: first[1].midY), to: divider - 22)
         let resized = try headers(original, width: first[1].width - 22)
@@ -3135,6 +3137,38 @@ func checkWorkspaceColumns() throws {
         capture("J03-restored", frame: archiveWindow().flatMap(bounds))
         try require(try Data(contentsOf: source) == before, "Changing columns modified the archive")
         return ["columns": original, "selected": image, "manual_width": restored[1].width, "unchanged": true]
+    }
+    try step("B08 restore automatic sizing from View while keeping Name first") {
+        let rows = rowOrder()
+        let title = "Auto Size Columns"
+        func checkColumns(automatic: Bool) throws -> [AXUIElement] {
+            try operation("View")
+            _ = try moveHighlight(to: "Columns", key: Key.down, name: "Down") { menuItems(of: menuBarItem("View")) }
+            try key(Key.right, name: "Right (Columns)")
+            _ = try awaitState("Missing Columns submenu") { highlighted(viewSubmenuItems("Columns")) }
+            let entries = viewSubmenuItems("Columns")
+            let visible = marks(entries).filter { $0.value == "\u{2713}" }.keys
+            let expected = original + (automatic ? [title] : [])
+            guard Set(visible) == Set(expected),
+                  let name = entries.first(where: { text($0, "AXTitle") == "Name" }),
+                  ["false", "0"].contains(text(name, "AXEnabled") ?? ""),
+                  highlighted(entries) == title else {
+                throw Failure("Expected a fixed Name and checked columns \(expected), found \(visible)")
+            }
+            return entries
+        }
+        let entries = try checkColumns(automatic: false)
+        guard let view = menuBarItem("View"), let menu = children(view).first,
+              let parent = bounds(menu), let submenu = entries.first.flatMap({ element($0, "AXParent") }).flatMap(bounds)
+        else { throw Failure("Could not locate both menus") }
+        capture("B08", frame: parent.union(submenu))
+        try key(Key.returnKey, name: "Return (Auto Size Columns)")
+        let fitted = try headers(original, width: automatic)
+        _ = try checkColumns(automatic: true)
+        try closeMenus()
+        try require(rowOrder() == rows && selectedArchiveLabels() == [image], "Auto sizing changed the rows")
+        try require(try Data(contentsOf: source) == before, "Auto sizing changed the ZIP")
+        return ["columns":original, "selected":image, "auto_width":fitted[1].width, "name_fixed":true]
     }
 }
 
@@ -5106,9 +5140,7 @@ func clickArchive(_ point: CGPoint, flags: CGEventFlags = []) throws {
     pause(0.35)
 }
 
-// Compare the plan by physical entry, including decisions for both
-// existing files in Projects. Leave the outputs untouched.
-func reviewSelectedOutputs(_ expected: [String], scene: String) throws {
+func openProjectsPlan() throws -> AXUIElement {
     _ = try awaitState("Missing the folder panel") { sheet(withButton: ["Choose", "Open"]) }
     pause(0.4)
     let projects = fixtures.appendingPathComponent("Projects", isDirectory: true)
@@ -5120,7 +5152,13 @@ func reviewSelectedOutputs(_ expected: [String], scene: String) throws {
         return panel
     }
     try pressFormButton(buttons(picker).contains("Choose") ? "Choose" : "Open", on: picker)
-    let short = try awaitState("No extraction plan") { sheet(withButton: ["More Options"]) }
+    return try awaitState("No extraction plan") { sheet(withButton: ["More Options"]) }
+}
+
+// Compare the plan by physical entry, including decisions for both
+// existing files in Projects. Leave the outputs untouched.
+func reviewSelectedOutputs(_ expected: [String], scene: String) throws {
+    let short = try openProjectsPlan()
     let title = expected.count == 1 ? "Extract 1 Selected Item" : "Extract \(expected.count) Selected Items"
     let values = formText(short)
     try require(values.contains(title) && values.contains("Directly in “Projects”"),
@@ -5320,6 +5358,29 @@ func checkWorkspaceContext() throws {
             return selected.isEmpty || focused().flatMap(label) == selected.last ? true : nil
         }
     }
+    try step("B03 dismiss View with a different layout highlighted") {
+        let layouts = ["as List", "as Outline", "as Columns", "as Icons", "as Flat List"]
+        func checked() -> [String] {
+            let menu = marks(menuItems(of: menuBarItem("View")))
+            return layouts.filter { menu[$0] == "\u{2713}" }
+        }
+        let original = rowOrder()
+        try operation("View")
+        _ = try moveHighlight(to: "as Icons", key: Key.down, name: "Down in View") {
+            menuItems(of: menuBarItem("View"))
+        }
+        let chosen = checked()
+        try require(chosen == ["as Outline"], "The active layout was not the sole checked layout")
+        guard let menu = menuBarItem("View").flatMap({ children($0).first }), let box = bounds(menu) else {
+            throw Failure("No View menu bounds")
+        }
+        capture("B03", frame: box)
+        try key(Key.escape, name: "Escape (View)")
+        try returned([images[0]])
+        try require(highlighted(menuBarItems()) == nil && rowOrder() == original && checked() == chosen,
+                    "Escape changed the view or left the menu open")
+        return ["checked": chosen, "selection": selectedArchiveLabels()]
+    }
     try step("B16 dismiss a file menu without opening or extracting") {
         let menu = try open(images[0], scene: "B16")
         let titles = ["Open as Archive", "Preview", "Extract Selected…"]
@@ -5356,6 +5417,21 @@ func checkWorkspaceContext() throws {
         try key(Key.escape, name: "Escape (folder menu)")
         try returned([])
         return ["focus": focusPlace(), "selection": selectedArchiveLabels()]
+    }
+    try step("B01 show the archive overview and request the entire archive") {
+        _ = try awaitState("Missing archive information after the blank click") {
+            formText(win).contains("Archive info") && archiveHasKeyboard() && selectedArchiveLabels().isEmpty ? true : nil
+        }
+        capture("B01", frame: area)
+        try key(Key.r, .maskCommand, name: "Command-R")
+        let plan = try openProjectsPlan()
+        let values = formText(plan)
+        try require(values.contains("Extract Archive") && !values.contains(where: { $0.contains("Selected Item") }),
+                    "Command-R did not target the whole archive")
+        capture("B01-plan", frame: area)
+        try pressFormButton("Cancel", on: plan) { sheets().isEmpty && archiveHasKeyboard() }
+        try returned([])
+        return ["scope": "Extract Archive", "focus": focusPlace(), "selection": selectedArchiveLabels()]
     }
     try require(try Data(contentsOf: source) == before, "The ZIP changed")
     report["untouched"] = true
