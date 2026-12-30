@@ -26,6 +26,9 @@ use crate::password_prompt::{
 use crate::preferences::{Change, PresetChange};
 use crate::{ArchiveWorkspace, NativePickerPurpose, PickerRepaint, native_path};
 
+#[cfg(target_os = "macos")]
+mod import;
+
 pub(super) const LIST: u16 = 100;
 pub(super) const IMPORT: u16 = 101;
 
@@ -117,9 +120,25 @@ struct Asking {
 pub(crate) struct PresetWork {
     jobs: Vec<mpsc::Receiver<Done>>,
     asking: Option<Asking>,
+    #[cfg(target_os = "macos")]
+    reading_import: bool,
+    #[cfg(target_os = "macos")]
+    review: Option<import::Review>,
+    #[cfg(target_os = "macos")]
+    saving_import: Option<import::Review>,
 }
 
 impl PresetWork {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn reviewing_import(&self) -> bool {
+        self.review.is_some()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn import_busy(&self) -> bool {
+        self.reading_import || self.reviewing_import() || self.saving_import.is_some()
+    }
+
     /// The password prompt is wanted or on screen.
     pub(crate) fn asking(&self) -> bool {
         self.asking.is_some()
@@ -231,6 +250,8 @@ impl ArchiveWorkspace {
             },
             Row {
                 keywords: &["json", "file", "share"],
+                #[cfg(target_os = "macos")]
+                enabled: !self.preset_work.import_busy() && !self.settings_read_only(),
                 ..row(
                     IMPORT,
                     "Presets from a file",
@@ -414,6 +435,10 @@ impl ArchiveWorkspace {
     /// Ask for a path in the system's panel. It belongs to the window that
     /// asked where that one stays open, and to the archive window otherwise.
     pub(super) fn choose_preset_path(&mut self, purpose: PresetPath) {
+        #[cfg(target_os = "macos")]
+        if purpose == PresetPath::Import && self.preset_work.import_busy() {
+            return;
+        }
         if self.native_picker_pending() || self.preset_work.asking() {
             return;
         }
@@ -474,10 +499,22 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) {
         match purpose {
-            PresetPath::Import => self.preset_job(context, move || {
-                let read = PresetFile::read(&path).map_err(|error| error.to_string());
-                Done::Read(path, read)
-            }),
+            PresetPath::Import => {
+                #[cfg(target_os = "macos")]
+                if self.preset_work.import_busy() {
+                    return;
+                }
+                #[cfg(target_os = "macos")]
+                let pending = self.preset_work.jobs.len();
+                self.preset_job(context, move || {
+                    let read = PresetFile::read(&path).map_err(|error| error.to_string());
+                    Done::Read(path, read)
+                });
+                #[cfg(target_os = "macos")]
+                {
+                    self.preset_work.reading_import = self.preset_work.jobs.len() > pending;
+                }
+            }
             PresetPath::Export => {
                 let Some(item) = self.presets.get(id) else {
                     return;
@@ -531,6 +568,12 @@ impl ArchiveWorkspace {
             Err(mpsc::TryRecvError::Empty) => true,
             Err(mpsc::TryRecvError::Disconnected) => false,
         });
+        #[cfg(target_os = "macos")]
+        if self.preset_work.jobs.is_empty()
+            || finished.iter().any(|job| matches!(job, Done::Read(..)))
+        {
+            self.preset_work.reading_import = false;
+        }
         for done in finished {
             match done {
                 Done::Read(path, Ok(file)) => self.import_presets(&path, file, context),
@@ -579,6 +622,10 @@ impl ArchiveWorkspace {
             }
         };
         let list = settings.presets();
+        #[cfg(target_os = "macos")]
+        if self.appkit_forms() {
+            return self.review_import(path, imported, &list, context);
+        }
         let mut waits = false;
         for item in imported
             .iter()
@@ -596,6 +643,16 @@ impl ArchiveWorkspace {
             );
         }
         let first = imported.first().and_then(|imported| list.get(&imported.id));
+        self.imported_presets(path, &imported, first, waits);
+    }
+
+    fn imported_presets(
+        &mut self,
+        path: &Path,
+        imported: &[arcforge_core::settings::ImportedPreset],
+        first: Option<&Saved<Preset>>,
+        waits: bool,
+    ) {
         let settings = self.forms.settings.as_mut();
         if let Some(state) = settings.or(self.forms.return_to.as_mut())
             && let Some(first) = first

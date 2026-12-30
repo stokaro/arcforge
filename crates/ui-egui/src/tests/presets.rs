@@ -1348,6 +1348,11 @@ fn imported_program_on_mac() -> Desk {
     let import = desk.row(SETTINGS, "Presets from a file");
     desk.send(SETTINGS, FormEvent::Press { row: import.key });
     desk.pick(Some(file));
+    desk.workspace.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    desk.workspace
+        .service_preset_import(&NoNativeParent, &desk.context);
     assert!(
         !desk
             .written()
@@ -1527,5 +1532,135 @@ fn mac_allow_only_the_reviewed_program_and_revoke_after_an_edit() {
                 .preset_programs_approved(&desk.saved("Print handoff")),
             "{change}"
         );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_reviews_names_and_imports_the_confirmed_batch_or_nothing() {
+    let mut existing = Settings::default();
+    let mut list = existing.presets();
+    let create = || Preset::Create(CreatePreset::default());
+    let original = list.add("Weekly", create()).unwrap();
+    existing.set_presets(&list);
+    existing.set_default_preset(&original).unwrap();
+    let mut desk = Desk::with(FormHost::Modeless, &existing);
+    let transfer = desk.folder.path().join("Studio presets.json");
+    let file = br#"{"version":1,"presets":[{"name":"Weekly","preset":{"version":1,"kind":"create","format":"zip"}},{"name":"Print handoff","preset":{"version":1,"kind":"extract"}}]}"#;
+    let review = |desk: &mut Desk| {
+        fs::write(&transfer, file).unwrap();
+        let import = desk.row(SETTINGS, "Presets from a file");
+        desk.send(SETTINGS, FormEvent::Press { row: import.key });
+        desk.pick(Some(transfer.clone()));
+        assert_eq!(desk.workspace.question_window(), Some(SETTINGS));
+        assert_eq!(desk.workspace.presets.items().len(), 1);
+        assert_eq!(desk.written().presets().items().len(), 1);
+    };
+    let answer = |desk: &mut Desk, response: NativeAlertAnswer| {
+        desk.workspace.set_native_alerts(Box::new(move |alert, _| {
+            assert!(alert.question.contains("Studio presets.json"));
+            assert!(alert.detail.contains("“Weekly” → “Weekly 2”"));
+            assert!(alert.detail.contains("Print handoff"));
+            assert_eq!(alert.actions[0].label, "Import");
+            Box::pin(std::future::ready(response.clone()))
+        }));
+        desk.workspace
+            .service_native_picker(&NoNativeParent, &desk.context);
+        assert_eq!(desk.workspace.question_window(), None);
+    };
+    review(&mut desk);
+    answer(&mut desk, NativeAlertAnswer::Cancel);
+    assert_eq!(desk.written().presets().items().len(), 1);
+    review(&mut desk);
+    // Another writer leaves space for only the first item after review.
+    let mut changed = existing.clone();
+    for index in 1..settings::saved::MAX_SAVED_ITEMS - 1 {
+        list.add(&format!("Other {index}"), create()).unwrap();
+    }
+    changed.set_presets(&list);
+    changed.save(&desk.file()).unwrap();
+    use std::os::unix::fs::MetadataExt as _;
+    let before = fs::metadata(desk.file()).unwrap().ino();
+    answer(&mut desk, NativeAlertAnswer::Action(0));
+    let after = desk.written();
+    assert_eq!(fs::metadata(desk.file()).unwrap().ino(), before);
+    assert_eq!(after.presets().items(), changed.presets().items());
+    assert_eq!(
+        after.default_preset_id(PresetKind::Create),
+        Some(original.as_str())
+    );
+    assert!(
+        desk.row(SETTINGS, "Presets")
+            .detail
+            .contains("Nothing was imported")
+    );
+
+    let mut desk = Desk::with(FormHost::Modeless, &existing);
+    review(&mut desk);
+    // Confirm only what was validated, even if the transfer file is replaced.
+    fs::write(&transfer, b"changed").unwrap();
+    answer(&mut desk, NativeAlertAnswer::Action(0));
+    desk.workspace.poll_before_preset_refresh(&desk.context);
+    let after = desk.written();
+    assert_eq!(after.presets().items().len(), 3);
+    assert_eq!(
+        after.default_preset_id(PresetKind::Create),
+        Some(original.as_str())
+    );
+    assert_eq!(
+        after.presets().named("Weekly"),
+        existing.presets().named("Weekly")
+    );
+    assert!(after.presets().named("Weekly 2").is_some());
+    assert!(after.presets().named("Print handoff").is_some());
+    let row = desk.row(SETTINGS, "Presets");
+    assert_eq!(table(&row).selection().unwrap().cells[0], "Weekly 2");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_import_waits_for_the_read_and_releases_the_picker_on_failure() {
+    let mut desk = Desk::new(FormHost::Modeless);
+    let import = desk.row(SETTINGS, "Presets from a file").key;
+    desk.send(SETTINGS, FormEvent::Press { row: import });
+    desk.workspace.native_picker_request.take().unwrap();
+    desk.workspace.preset_path_picked(
+        PresetPath::Import,
+        "",
+        desk.folder.path().join("Missing.json"),
+        &desk.context,
+    );
+    assert!(!desk.row(SETTINGS, "Presets from a file").enabled);
+    desk.send(SETTINGS, FormEvent::Press { row: import });
+    assert!(desk.workspace.native_picker_request.is_none());
+    desk.workspace.finish_preset_jobs(&desk.context);
+    assert!(desk.row(SETTINGS, "Presets from a file").enabled);
+    assert!(
+        desk.row(SETTINGS, "Presets")
+            .detail
+            .contains("Missing.json")
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_import_numbers_collisions_even_when_the_suffix_needs_space() {
+    let mut settings = Settings::default();
+    for name in ["x".repeat(193), "é".repeat(100)] {
+        let mut list = settings.presets();
+        let id = list
+            .add(&name, Preset::Create(CreatePreset::default()))
+            .unwrap();
+        settings.set_presets(&list);
+        let file = PresetFile::export(&[list.get(&id).unwrap()]).unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Transfer.json");
+        PresetFile::write(&path, &file).unwrap();
+        let file = PresetFile::read(&path).unwrap();
+        for n in 2..=3 {
+            let imported = settings.import_presets(&file, Default::default()).unwrap();
+            assert!(imported[0].name.ends_with(&format!(" {n}")), "{imported:?}");
+            assert!(imported[0].name.len() <= settings::saved::MAX_SAVED_NAME_BYTES);
+        }
     }
 }

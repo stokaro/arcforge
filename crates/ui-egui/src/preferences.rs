@@ -17,6 +17,10 @@ use arcforge_core::archive::credentials::{CredentialId, CredentialKey, Remembere
 use arcforge_core::archive::preset::{CreatePreset, PasswordPolicy, Preset, PresetKind};
 use arcforge_core::archive::{AppleDoubleChoice, ArchiveError, FilterRules, escape_display};
 use arcforge_core::jobs::JobConcurrency;
+#[cfg(not(target_os = "macos"))]
+use arcforge_core::settings::update_and_notify as update_settings;
+#[cfg(target_os = "macos")]
+use arcforge_core::settings::update_if_and_notify as update_settings;
 use arcforge_core::settings::{
     self, ARCHIVE_COLUMN_SLOTS, Appearance, AppleDoublePolicy, DesktopToolbar, FavoritePlace,
     PaneSizes, Settings, SizeUnits, WindowSize, ZipWriteProfile,
@@ -183,6 +187,8 @@ impl FilterChange {
 pub(super) enum PresetChange {
     #[cfg(target_os = "macos")]
     Edit(Box<PresetEdit>),
+    #[cfg(target_os = "macos")]
+    Import(Arc<[Saved<Preset>]>),
     /// Save a new or a changed preset.
     Put {
         preset: Box<Saved<Preset>>,
@@ -252,12 +258,36 @@ impl PresetEdit {
     }
 }
 
+/// A competing writer can take one of the reviewed names or fill the
+/// remaining slots. Install only the exact list the user confirmed.
+#[cfg(target_os = "macos")]
+fn insert_import(settings: &mut Settings, items: &[Saved<Preset>]) -> bool {
+    let mut list = settings.presets();
+    for item in items {
+        if list.get(&item.id).is_some()
+            || list.put(item.clone(), None).is_err()
+            || list.get(&item.id) != Some(item)
+        {
+            return false;
+        }
+    }
+    settings.set_presets(&list);
+    for item in items {
+        settings.revoke_preset_programs(&item.id);
+    }
+    true
+}
+
 impl PresetChange {
     fn apply(&self, settings: &mut Settings) {
         match self {
             #[cfg(target_os = "macos")]
             Self::Edit(edit) => {
                 edit.apply(settings);
+            }
+            #[cfg(target_os = "macos")]
+            Self::Import(items) => {
+                insert_import(settings, items);
             }
             Self::Put {
                 preset,
@@ -464,6 +494,8 @@ pub(super) struct SettingsSaver {
 
 struct SaveReport {
     #[cfg(target_os = "macos")]
+    imported: Option<bool>,
+    #[cfg(target_os = "macos")]
     preset_conflict: bool,
     result: Result<Settings, SaveFailure>,
     #[cfg(target_os = "macos")]
@@ -519,6 +551,8 @@ impl SettingsSaver {
                     #[cfg(target_os = "macos")]
                     let mut preset_conflict = false;
                     #[cfg(target_os = "macos")]
+                    let mut imported = batch.iter().any(|change| matches!(change,Change::Preset(PresetChange::Import(_)))).then_some(false);
+                    #[cfg(target_os = "macos")]
                     let reset = batch.iter().find_map(|change| match change {
                         Change::ResetOwned { viewer_revision, .. } => Some(*viewer_revision),
                         _ => None,
@@ -532,7 +566,7 @@ impl SettingsSaver {
                             })
                         })
                     } else {
-                        settings::update_and_notify(&path, |settings| {
+                        update_settings(&path, |settings| {
                             if credentials.is_some()
                                 && batch.iter().any(|change| {
                                     matches!(change, Change::Preset(_))
@@ -541,11 +575,26 @@ impl SettingsSaver {
                             {
                                 old_presets = Some(settings.presets());
                             }
+                            #[cfg(target_os = "macos")]
+                            let mut write = false;
                             for change in &batch {
                                 #[cfg(target_os = "macos")]
                                 if let Change::Preset(PresetChange::Edit(edit)) = change {
-                                    preset_conflict |= !edit.apply(settings);
+                                    let applied = edit.apply(settings);
+                                    write |= applied;
+                                    preset_conflict |= !applied;
                                     continue;
+                                }
+                                #[cfg(target_os = "macos")]
+                                if let Change::Preset(PresetChange::Import(items)) = change {
+                                    let inserted = insert_import(settings, items);
+                                    write |= inserted;
+                                    imported = Some(inserted);
+                                    continue;
+                                }
+                                #[cfg(target_os = "macos")]
+                                if !matches!(change, Change::Refresh) {
+                                    write = true;
                                 }
                                 change.apply(settings);
                             }
@@ -558,6 +607,8 @@ impl SettingsSaver {
                                     settings.set_use_system_viewer_for_previews(use_system);
                                 }
                             }
+                            #[cfg(target_os = "macos")]
+                            { write }
                         }, |_saved| {
                             #[cfg(target_os = "macos")]
                             if let Some(revision) = reset {
@@ -618,6 +669,8 @@ impl SettingsSaver {
                         None
                     };
                     let report = SaveReport {
+                        #[cfg(target_os = "macos")]
+                        imported,
                         #[cfg(target_os = "macos")]
                         preset_conflict,
                         result,
@@ -723,6 +776,7 @@ fn macos_settings_reset_reports_publication_warnings_after_saving() {
         send.send((
             1,
             SaveReport {
+                imported: None,
                 preset_conflict: false,
                 result: Ok(Settings::default()),
                 reset: true,
@@ -1638,6 +1692,19 @@ impl ArchiveWorkspace {
     }
 
     #[cfg(target_os = "macos")]
+    pub(super) fn queue_preset_import(
+        &mut self,
+        items: Arc<[Saved<Preset>]>,
+        context: &egui::Context,
+    ) -> bool {
+        let Some(path) = self.settings_path.clone() else {
+            return false;
+        };
+        !self.settings_read_only()
+            && self.queue_setting(path, Change::Preset(PresetChange::Import(items)), context)
+    }
+
+    #[cfg(target_os = "macos")]
     pub(super) fn queue_preset_edit(
         &mut self,
         edit: Box<PresetEdit>,
@@ -1681,6 +1748,26 @@ impl ArchiveWorkspace {
             self.poll_settings();
             std::thread::sleep(Duration::from_millis(1));
         }
+    }
+
+    /// Simulate a queued refresh whose reply arrives in the next frame.
+    #[cfg(all(test, target_os = "macos"))]
+    pub(crate) fn poll_before_preset_refresh(&mut self, context: &egui::Context) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let saver = self.settings_saver.as_mut().unwrap();
+        assert_eq!(saver.waiting, 1);
+        saver.waiting += 1;
+        while self.settings_saver.as_ref().unwrap().waiting > 1 {
+            assert!(Instant::now() < deadline);
+            self.poll_settings();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        self.settings_saver.as_mut().unwrap().waiting -= 1;
+        assert!(self.queue_setting(
+            self.settings_path.clone().unwrap(),
+            Change::Refresh,
+            context
+        ));
     }
 
     fn queue_setting(&mut self, path: PathBuf, change: Change, context: &egui::Context) -> bool {
@@ -1811,6 +1898,8 @@ impl ArchiveWorkspace {
         let mut warnings = Vec::new();
         #[cfg(target_os = "macos")]
         let mut reset = None;
+        #[cfg(target_os = "macos")]
+        let mut imported = None;
         loop {
             let (changes, report) = match saver.results.try_recv() {
                 Ok(reply) => reply,
@@ -1821,10 +1910,16 @@ impl ArchiveWorkspace {
                         reset = Some(false);
                     }
                     self.settings_saver = None;
+                    #[cfg(target_os = "macos")]
+                    imported.get_or_insert(false);
                     break;
                 }
             };
             saver.waiting = saver.waiting.saturating_sub(changes);
+            #[cfg(target_os = "macos")]
+            if let Some(inserted) = report.imported {
+                imported = Some(inserted && report.result.is_ok());
+            }
             let current = saver.waiting == 0;
             #[cfg(target_os = "macos")]
             if report.preset_conflict {
@@ -1865,6 +1960,10 @@ impl ArchiveWorkspace {
             forgotten.extend(report.forgotten_passwords);
         }
         self.clear_forgotten_preset_passwords(&forgotten);
+        #[cfg(target_os = "macos")]
+        if let Some(success) = imported {
+            self.preset_import_result(success);
+        }
         if newer_version {
             self.note_newer_settings();
         }

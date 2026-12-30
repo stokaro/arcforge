@@ -3828,6 +3828,8 @@ impl ArchiveWorkspace {
         #[cfg(target_os = "macos")]
         self.service_folder_eject(parent, context);
         self.service_preset_password(parent, context);
+        #[cfg(target_os = "macos")]
+        self.service_preset_import(parent, context);
         self.service_test_alert(parent, context);
         self.service_desktop_setup(parent, context);
         self.service_post_action_alert(parent, context);
@@ -8176,6 +8178,10 @@ impl ArchiveWorkspace {
     /// file opened from outside withdraws, it keeps the document and the
     /// window as they are.
     fn native_alert_pending(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.preset_work.reviewing_import() {
+            return true;
+        }
         #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         if self.archive_folders.asking() {
             return true;

@@ -120,6 +120,14 @@ A program of a preset runs only when the user approved it on this computer:
 
 ## Import and export
 
+On Mac, choose **Import…** in Settings → Presets. ArcForge reads the whole
+file before asking you to confirm the names. The sheet shows up to four,
+with renamed presets first. Cancel leaves the settings file untouched.
+Import adds the reviewed presets together. It never replaces a preset or
+changes a default. If another window takes a name or fills the list before
+you confirm, check the list and import again. The first imported preset
+is selected after the save.
+
 An exported file is JSON with one or more presets:
 
 ```json

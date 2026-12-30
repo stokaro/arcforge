@@ -1364,12 +1364,31 @@ pub fn update_and_notify(
     change: impl FnOnce(&mut Settings),
     committed: impl FnOnce(&Settings),
 ) -> Result<Settings, SettingsError> {
+    update_if_and_notify(
+        path,
+        |settings| {
+            change(settings);
+            true
+        },
+        committed,
+    )
+}
+
+/// Check a proposed change under the same lock as its write. A rejected
+/// change must leave the settings untouched and return false. In that case
+/// return the current snapshot without replacing the file or notifying.
+pub fn update_if_and_notify(
+    path: &Path,
+    change: impl FnOnce(&mut Settings) -> bool,
+    committed: impl FnOnce(&Settings),
+) -> Result<Settings, SettingsError> {
     let (path, _lock) = locked_settings_path(path);
     let mut settings = Settings::load(&path)?;
     settings.check_writable()?;
-    change(&mut settings);
-    settings.write(&path)?;
-    committed(&settings);
+    if change(&mut settings) {
+        settings.write(&path)?;
+        committed(&settings);
+    }
     Ok(settings)
 }
 

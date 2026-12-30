@@ -268,6 +268,8 @@ impl ArchiveWorkspace {
             || self.forget_all_dialog.is_some()
             || self.preset_work.asking()
             || self.native_picker_pending();
+        #[cfg(target_os = "macos")]
+        let asks = asks || self.preset_work.reviewing_import();
         self.forms
             .asked_from
             .filter(|window| asks && self.forms.is_open(*window))
