@@ -144,10 +144,11 @@ try {
                 # item after the TaskDialog heading using Narrator navigation.
                 # Preserve the original live region assertion in this run.
                 if ($env:ARCFORGE_NARRATOR_READ_REPORT -eq '1') {
-                    Send-Chord $AppId 'Insert+Right'
-                    Start-Sleep -Seconds 20
-                    Send-Chord $AppId 'Insert+Right'
-                    Start-Sleep -Seconds 12
+                    # Traverse the title bar and Close, then the native text nodes.
+                    foreach ($delay in @(4, 4, 8, 24, 24, 12, 4)) {
+                        Send-Chord $AppId 'Insert+Right'
+                        Start-Sleep -Seconds $delay
+                    }
                 }
             } else {
                 Start-Sleep -Milliseconds 1800
