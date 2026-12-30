@@ -787,6 +787,38 @@ the native windows, motion preference and keyboard in both appearances.
   claiming an existing folder as a new file. The packaged E08 replay
   compares the copied report with Finder's actual selection of three
   images, then returns to Activity and verifies the report again.
+- E01–E03 and E06–E07 use the optional `--workspace-progress` and
+  `--workspace-progress-stop` modes. In a disposable Mac with more
+  than 4 GiB free, run each in a fresh directory with the usual
+  [fixtures](#reproduce-the-first-route). Place Survey.zip beside
+  Archive fixtures. Generate it once and copy it to each run.
+
+  ```sh
+  python3 -B - <<'PY'
+  import random
+  import zipfile
+
+  with zipfile.ZipFile("Archive fixtures/Field notes.zip") as notes:
+      photo = notes.read("Illustrations/Blue hour.png")
+  with zipfile.ZipFile("Survey.zip", "x", compression=zipfile.ZIP_BZIP2, compresslevel=1) as survey:
+      for i in range(1, 4):
+          chunk = random.Random(i).randbytes(2048) * 512
+          with survey.open(f"0{i}.raw", "w") as member:
+              for _ in range(1024):
+                  member.write(chunk)
+      survey.writestr("Blue hour.png", photo)
+  PY
+  ```
+
+  Select the three RAW files. Review each proposed path before Extract.
+  In the first run wait for a measured speed, continue in the background,
+  move to Blue hour.png and select the running row in Activity. Close
+  Activity and verify all 3 GiB with Python's ZIP reader. In the second
+  run send Command-Period after the third file starts. Compare both
+  complete files and the entire retained prefix of the third file.
+  Verify the original archive, the file list and a single terminal
+  Activity entry in each run. See the
+  [Full captures](../../screenshots/macos-workspace/README.md#e01e03-and-e06e07-on-macos-27).
 - E01–E05 use the [job meter](../../crates/ui-egui/src/extraction_progress.rs)
   and [Activity tests](../../crates/ui-egui/src/tests/activity.rs). Sample
   a steady transfer every half second with known, unknown and solid totals.

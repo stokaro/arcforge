@@ -721,6 +721,29 @@ The 1092 × 666 point captures include the native document frame.
   document. Projects stayed empty, the original 7z bytes matched and
   no late review took the keyboard.
 
+## E01–E03 and E06–E07 on macOS 27
+
+Run `--workspace-progress` and `--workspace-progress-stop` with the
+[Mac keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
+and the [Survey.zip fixture](../../docs/verification/macos-workspace.md#regression-cases)
+in separate disposable guests. Both ran macOS 27.3 (26C62) on Apple
+silicon, Light, 1920 × 1080 at 1×. The ad hoc Full direct package came
+from `aa2bab1e5e3086133cab9cc11eabbc451bb198b0`. The document
+captures include native chrome at 1092 × 666 points. The separate
+Activity window is 720 × 512 points.
+
+- [Review](E01-review.png) lists the three selected files before any
+  extraction. [Foreground](E01.png) shows the first member and a measured
+  rate. The [background operation](E02.png) continues while the Inspector
+  follows Blue hour.png. In [Activity](E03.png) the full detail below the
+  selected row shows 02.raw and the rate. Closing Activity left the image
+  selected. All three GiB matched the ZIP after completion.
+- [Before Stop](E06.png) the first two files have finished and the third
+  is growing. The [report](E07.png) after Command-Period shows two complete
+  files and 115,078,136 bytes of 03.raw. Both files and every byte retained
+  in 03.raw matched the original. The archive and the original selection
+  stayed intact. Each run recorded one extraction in Activity.
+
 ## F12 on macOS 27
 
 Run `--workspace-split-stop` with the [Mac keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)

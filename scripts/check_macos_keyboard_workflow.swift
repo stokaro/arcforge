@@ -18,7 +18,7 @@
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-records OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-flat|--workspace-plan|--workspace-split OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-split-stop OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-moved|--workspace-denied OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
@@ -186,7 +186,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-flat", "--workspace-plan", "--workspace-split-stop", "--workspace-split", "--workspace-save",
+           "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-split-stop", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
     var virtual: Int32 = 0
@@ -1762,6 +1762,164 @@ func loseDestination(_ folder: URL, reviewed: AXUIElement, denied: Bool) throws 
         sheets().isEmpty && selectedArchiveLabels() == ["Alpine lake.png", "Blue hour.png", "First light.png"] ? true : nil
     }
 }
+
+// E01–E03 and E06–E07. Keep a real non-solid extraction running while the document
+// and Activity take turns in front. Keep the payload outside the captures.
+func checkWorkspaceProgress() throws {
+    let root = fixtures.deletingLastPathComponent()
+    let source = root.appendingPathComponent("Survey.zip")
+    let projects = root.appendingPathComponent("Projects", isDirectory: true)
+    let manager = FileManager.default
+    let selected = ["01.raw", "02.raw", "03.raw"]
+    let photo = "Blue hour.png"
+    try manager.createDirectory(at: projects, withIntermediateDirectories: false)
+    try manager.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    let digest = try python("""
+    import hashlib, sys
+    with open(sys.argv[1], "rb") as file:
+        digest = hashlib.sha256()
+        for block in iter(lambda: file.read(1048576), b""):
+            digest.update(block)
+        print(digest.hexdigest())
+    """, [source.path])
+    report["input"] = "Quartz keyboard and pointer input with AppKit accessibility actions"
+    report["appearance"] = "light"
+    report["fixture"] = source.lastPathComponent
+    try start(source, showing: selected + [photo])
+    try sizeWorkflowDocument()
+    guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("No document") }
+    let history = preferences.appendingPathComponent("activity.jsonl")
+    let stopping = auditTool == "--workspace-progress-stop"
+    try step(stopping ? "E06–E07 stop during the last member and verify the retained output" :
+             "E01–E03 continue in the background, change the selection and close Activity") {
+        try clickArchiveRow(selected[0])
+        try key(Key.down, .maskShift, name: "Shift-Down")
+        try key(Key.down, .maskShift, name: "Shift-Down")
+        try require(selectedArchiveLabels() == selected, "Unexpected extraction selection")
+        try key(Key.r, [.maskCommand, .maskShift], name: "Shift-Command-R")
+        let short = try openProjectsPlan(in: projects)
+        try pressFormButton("Show All…", on: short)
+        let plan = try awaitState("Missing the reviewed extraction") { sheet(withButton: ["Extract"]) }
+        guard let paths = formText(plan).first(where: { $0.hasPrefix("Destination\n") }),
+              paths.contains("/Projects/Survey-extracted\n"),
+              selected.allSatisfy({ paths.contains("Create · " + $0) }),
+              !paths.contains(photo) else { throw Failure("Unexpected paths after review") }
+        if !stopping { capture("E01-review") }
+        try pressFormButton("Extract", on: plan)
+        let progress = try awaitState("Missing the measured speed", interval: 0.02) {
+            guard let form = sheets().first else { return nil as AXUIElement? }
+            let values = formText(form)
+            guard values.contains("Continue in Background") else { return nil }
+            guard let rate = values.first(where: { $0.contains("/s") }),
+                  values.contains(where: { $0.contains("of 3 entries") }),
+                  values.contains(where: { selected.contains($0) }) else { return nil }
+            keyLog.append(rate)
+            return form
+        }
+        if stopping {
+            let folder = projects.appendingPathComponent("Survey-extracted")
+            let partial = folder.appendingPathComponent("03.raw")
+            func size() -> UInt64? {
+                let info = try? manager.attributesOfItem(atPath: partial.path)
+                return (info?[.size] as? NSNumber)?.uint64Value
+            }
+            _ = try awaitState("The last member never started", timeout: 50, interval: 0.02) {
+                guard let count = size(), count > 0 && count < 1_073_741_824 else { return nil as Bool? }
+                return true
+            }
+            capture("E06", frame: area)
+            try key(47, .maskCommand, name: "Command-Period")
+            let report = try awaitState("Missing the canceled extraction") {
+                guard let sheet = sheets().first else { return nil as AXUIElement? }
+                let labels = formText(sheet)
+                if labels.contains(where: { $0.contains("Extraction canceled") }) { return sheet }
+                return nil
+            }
+            let message = formText(report).joined(separator: " ")
+            capture("E07", frame: area)
+            guard let count = size(), count > 0 && count < 1_073_741_824,
+                  message.contains("2 of 3 planned entries completed"), message.contains("03.raw"),
+                  message.contains("\(count) bytes written to this file") else {
+                throw Failure("The report did not match the retained file")
+            }
+            keyLog.append("Verified retained bytes \(count)")
+            try pressFormButton("Done", on: report)
+            _ = try awaitState("Closing the report did not restore the selection") {
+                archiveHasKeyboard() && selectedArchiveLabels() == selected ? true : nil
+            }
+        } else {
+            capture("E01", frame: area)
+            guard let detach = descendants(progress).first(where: {
+                text($0, "AXRole") == "AXButton" && label($0) == "Continue in Background"
+            }) else { throw Failure("Could not find Continue in Background") }
+            keyLog.append("AXPress (Continue in Background)")
+            try require(AXUIElementPerformAction(detach, "AXPress" as CFString) == .success, "Could not detach")
+            _ = try awaitState("The document did not resume") { sheets().isEmpty && archiveHasKeyboard() ? true : nil }
+            try key(Key.down, name: "Down to Blue hour.png")
+            capture("E02", frame: area)
+            try require(focused().flatMap(label) == photo, "The selection did not move to Blue hour.png")
+            try key(Key.zero, [.maskAlternate, .maskCommand], name: "Option-Command-0")
+            let log = try awaitState("Activity omitted the running extraction") {
+                children(appElement, "AXWindows").first { text($0, "AXIdentifier") == "ArcForgeActivity" }
+            }
+            try key(Key.down, name: "Down to the running extraction")
+            capture("E03", frame: bounds(log))
+            let status = try awaitState("Activity omitted the running job", timeout: 4, interval: 0.02) {
+                guard let table = focused(), text(table, "AXRole") == "AXTable",
+                      let row = children(table, "AXSelectedRows").first else { return nil as String? }
+                let values = formText(row)
+                guard values.contains(source.lastPathComponent) else { return nil }
+                return values.first { line in line.contains("Extracting") && line.contains("/s") &&
+                    selected.contains { line.contains($0) } }
+            }
+            keyLog.append(status)
+            if manager.fileExists(atPath: history.path) {
+                try require(try Data(contentsOf: history).isEmpty, "The extraction already finished before closing Activity")
+            }
+            try key(Key.w, .maskCommand, name: "Command-W in Activity")
+            _ = try awaitState("Closing Activity did not restore the selection") {
+                archiveHasKeyboard() && selectedArchiveLabels() == [photo] ? true : nil
+            }
+        }
+        _ = try awaitState("The extraction was never logged", timeout: 100) {
+            guard let bytes = try? Data(contentsOf: history), !bytes.isEmpty else { return nil as Bool? }
+            return true
+        }
+        let after = try python("""
+        import hashlib, json, pathlib, sys, zipfile
+        jobs = [json.loads(line) for line in pathlib.Path(sys.argv[3]).read_text().splitlines()]
+        assert len(jobs) == 1 and jobs[0]["kind"] == "extract" and jobs[0]["outcome"] == sys.argv[4], len(jobs)
+        assert bytes.fromhex(jobs[0]["source"]["value"]).decode() == sys.argv[1]
+        root = pathlib.Path(sys.argv[2])
+        folder = root / "Survey-extracted"
+        assert not folder.is_symlink() and [p for p in root.iterdir() if p.name != ".DS_Store"] == [folder]
+        assert all(not p.is_symlink() for p in folder.iterdir())
+        names = ["01.raw", "02.raw", "03.raw"]
+        assert sorted(p.name for p in folder.iterdir() if p.name != ".DS_Store") == names
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            for name in names:
+                with archive.open(name) as a, (folder/name).open("rb") as b:
+                    count = 0
+                    while chunk := b.read(1048576):
+                        assert a.read(len(chunk)) == chunk
+                        count += len(chunk)
+                    if sys.argv[4] == "canceled" and name == "03.raw":
+                        assert 0 < count < 1073741824
+                    else:
+                        assert count == 1073741824 and not a.read(1)
+        with open(sys.argv[1], "rb") as file:
+            digest = hashlib.sha256()
+            for block in iter(lambda: file.read(1048576), b""):
+                digest.update(block)
+            print(digest.hexdigest())
+        """, [source.path, projects.path, history.path, stopping ? "canceled" : "completed"])
+        try require(digest == after && selectedArchiveLabels() == (stopping ? selected : [photo]), "The source or selection changed")
+        return ["selected": selectedArchiveLabels(), "verified": selected, "stopped": stopping]
+    }
+    report["untouched"] = true
+}
+
 
 // D14. The optional Surveys.7z fixture contains nine years with
 // 40,000 files each. The same archive must remain usable after Stop.
@@ -7288,7 +7446,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-split-stop", "--workspace-split",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-split-stop", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
     "--workspace-names", "--workspace-tools", "--workspace-recovery", "--workspace-repair", "--workspace-folders"].contains(auditTool) {
@@ -7303,7 +7461,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-context", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-split-stop", "--workspace-split"].contains(auditTool) {
+            "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-split-stop", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
         }
@@ -7330,6 +7488,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceSplit()
         } else if auditTool == "--workspace-flat" {
             try checkWorkspaceFlat()
+        } else if ["--workspace-progress", "--workspace-progress-stop"].contains(auditTool) {
+            try checkWorkspaceProgress()
         } else if auditTool == "--workspace-plan" {
             try checkWorkspacePlan()
         } else if auditTool == "--workspace-filter" {
