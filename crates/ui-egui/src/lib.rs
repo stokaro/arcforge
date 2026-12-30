@@ -10388,7 +10388,7 @@ impl ArchiveWorkspace {
                 ui.add_space(6.0);
                 if self.windows_workspace {
                     ui.horizontal(|ui| {
-                        ui.add_space(4.);
+                        ui.add_space(8.);
                         ui.add(
                             egui::Label::new(
                                 egui::RichText::new("Pinned folders")
@@ -11715,7 +11715,7 @@ impl ArchiveWorkspace {
                         egui::vec2(
                             width,
                             if self.windows_workspace {
-                                self.archive_line_height(ui).max(36.)
+                                self.archive_line_height(ui).max(40.)
                             } else {
                                 self.archive_line_height(ui)
                             },
@@ -11728,7 +11728,7 @@ impl ArchiveWorkspace {
                             ui,
                             header.bottom(),
                             header.x_range(),
-                            false,
+                            true,
                         );
                     } else {
                         ui.painter().rect_filled(header, 0, chrome_color(ui));
@@ -11814,12 +11814,15 @@ impl ArchiveWorkspace {
                                 resize.interact_pointer_pos().map(|anchor| (column, anchor));
                         }
                         self.resize_archive_column(column, cell_width, &columns, &resize);
-                        side_pane::paint_vertical_hairline(
-                            ui,
-                            x,
-                            ((header.top() + 5.0)..=(header.bottom() - 5.0)).into(),
-                            true,
-                        );
+                        if !self.windows_workspace || index + 1 < columns.len() {
+                            let inset = if self.windows_workspace { 13. } else { 5. };
+                            side_pane::paint_vertical_hairline(
+                                ui,
+                                x,
+                                ((header.top() + inset)..=(header.bottom() - inset)).into(),
+                                true,
+                            );
+                        }
                     }
                     self.drag_archive_column(ui, header, &headings);
                     if self.rows.is_empty() {
@@ -15859,7 +15862,11 @@ fn table_columns(
                     }
                     // If none of the rows has a date, give Name all the
                     // room left after the measured headers and values.
-                    let preferred = if can_fit && undated {
+                    let preferred = if cfg!(windows) && can_fit && column == Column::Modified {
+                        // A date has no time component in the Windows list.
+                        // Leave that space for Name, even when some rows lack dates.
+                        (108. * scale).round().max(content)
+                    } else if can_fit && undated {
                         content
                     } else {
                         (column.width() * scale).round().max(content)

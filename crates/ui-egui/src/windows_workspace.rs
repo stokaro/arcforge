@@ -255,7 +255,7 @@ impl ArchiveWorkspace {
                 horizontal_hairline(ui);
                 ui.add_space(6.);
                 ui.horizontal(|ui| {
-                    ui.add_space(4.);
+                    ui.add_space(8.);
                     let button = ui.add_enabled(
                         self.can_open_archive(),
                         Button::new(
