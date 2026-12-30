@@ -196,6 +196,28 @@ the native windows, motion preference and keyboard in both appearances.
   also exercise an unfinished preview, a filter, a superseded request
   and a canceled picker. The [name editor test](../../crates/ui-egui/src/tests/inline_rename.rs)
   checks the typed name before and after cancellation.
+- For A02–A03 run the [Drop Bar tests](../../crates/ui-egui/src/tests/drop_bar.rs)
+  and repeat the [Finder drop](../../screenshots/drop-bar-collect/README.md).
+  Count one test per distinct path and one report per batch. Check the
+  original bytes, Activity entries, a drop away from the tiles and the
+  one-archive restriction on extraction presets. The older Finder
+  captures show individual drops. The mixed batch uses scripted input.
+- For A06 the [replacement tests](../../crates/ui-egui/src/tests/system_open.rs)
+  hold a successful read through Cancel Operation. Check the original
+  document identity, selection, preview and Recents after the late reply.
+  The [large archive tests](../../crates/ui-egui/src/tests/large_open.rs)
+  also stop after progress arrives and open a small archive immediately.
+- For A07 the [disk drop tests](../../crates/ui-egui/src/tests/disk_drop.rs)
+  cancel a replacement, ask about unsaved edits before switching and
+  add a whole dropped archive as one file. An ordinary document goes
+  directly to review. These tests inject a drop into the workspace.
+- For A16 and A18 use the [sandbox replays](../../screenshots/macos-workspace/README.md#opening-files-in-the-app-sandbox).
+  Run the split-zip and path scenes of
+  [the packaged app checks](../../scripts/capture_macos_settings_activity.swift).
+  Cancel folder access, reopen and allow. Restart, test all 28 entries,
+  replace the folder and verify that access is requested again.
+  Compare the original and replacement sets. For Open by Path cancel
+  access to one file and try again. Confirm the same window and bytes.
 - A08–A09, A11 and A17 use `--workspace-opening`. Select Alpine lake.png,
   open Protected.7z and enter an incorrect password. Check the focused
   secure field and the unchecked Keychain option on both attempts. Cancel

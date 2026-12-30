@@ -1025,6 +1025,24 @@ Two names were taken. Use Free Name chose Alpine prints (2).zip.
 The 1092 × 666 point document captures include the native title bar and
 toolbar. The 743 × 384 point Finder capture shows the content area only.
 
+## Opening files in the App Sandbox
+
+The package and [native replay](../../scripts/capture_macos_settings_activity.swift)
+used `7db3853c295bfd91e86e04def70f287e43b17369` on macOS 15.8.3
+(24H241), Light at 1×, 1024 × 768 points. Each 1024 × 716 frame
+includes the menu bar and window chrome. The folder suffixes identify
+temporary test fixtures.
+
+- [A16](A16.png) requests the folder holding three ZIP volumes.
+  After cancellation, the archive remained closed. Allow opened it.
+  [Test Archive after restart](A16-verified.png) verified 28 entries.
+  [The split ZIP check](https://github.com/stokaro/arcforge/actions/runs/52758822297/job/163311738354)
+  required fresh access after folder replacement and compared all six files.
+- [A18](A18-grant.png) requests just Editor Round Trip.zip.
+  [The path check](https://github.com/stokaro/arcforge/actions/runs/52758822297/job/163311738434)
+  verified that Cancel kept the original bytes and returned to the
+  same empty window. A second request with Allow opened the file.
+
 ## External editor on macOS 15
 
 The [App Store editor check](https://github.com/stokaro/arcforge/actions/runs/52746100089/job/163265137038)
