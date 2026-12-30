@@ -445,6 +445,9 @@ the native windows, motion preference and keyboard in both appearances.
   cursor to Blue hour.png. Read the current bounds of the row and
   outline after startup, intersect them and only target the visible
   area. Check the original focus and range again before VO-Shift-F5.
+  VoiceOver can speak the name before it speaks the selection. Record
+  the elapsed time for each phrase after that single command. Allow up
+  to 15 seconds for both and reject “not selected” or “deselected”.
   Require the name and selection in speech, all three accessible
   identities and keyboard focus in Archive contents afterward. Keep the
   reader on and press Shift-Command-R. Read the Cancel button in the

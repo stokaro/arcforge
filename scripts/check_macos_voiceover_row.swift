@@ -603,6 +603,13 @@ func workspaceKeyboardOff(beforePreview: Bool) -> Bool {
     return restored.0 == 0 && read("keyboard_readback") == 0
 }
 
+/// VoiceOver can speak the outline row and its selection in two phrases.
+func selectedBlueHour(_ phrases: [String]) -> Bool {
+    let speech = phrases.joined(separator: " ").lowercased()
+    return speech.contains("blue hour") && !speech.contains("not selected") && !speech.contains("deselected")
+        && speech.split(whereSeparator: { !$0.isLetter }).contains("selected")
+}
+
 func readWorkspaceRange(_ app: AXUIElement) {
     let names = ["Alpine lake.png", "Blue hour.png", "First light.png"]
     report["source_commit"] = environment["GITHUB_SHA"]
@@ -738,11 +745,18 @@ func readWorkspaceRange(_ app: AXUIElement) {
         problems.append("The archive lost focus or selection before VO-Shift-F5.")
         return
     }
+    let rowCommand = Date()
     send(96, [.maskControl, .maskAlternate, .maskShift], extra: .maskSecondaryFn)
-    pause(6)
-    phrases = spoken.take().map { $0.phrase }
-    let speech = phrases.joined(separator: " ").lowercased()
-    if !speech.contains("blue hour") || !speech.contains("selected") || speech.contains("not selected") {
+    phrases = []
+    var latencies: [Double] = []
+    let spokeSelection = waitFor {
+        let fresh = spoken.take().filter { $0.time >= rowCommand }
+        phrases += fresh.map { $0.phrase }
+        latencies += fresh.map { $0.time.timeIntervalSince(rowCommand) }
+        return selectedBlueHour(phrases)
+    }
+    report["row_phrase_seconds"] = latencies
+    if !spokeSelection {
         problems.append("VoiceOver did not identify Blue hour as selected.")
     }
     let after = selection(app)
