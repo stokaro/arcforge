@@ -1,4 +1,4 @@
-"""Reproduce the Mac workspace review and check results with Python's ZIP reader."""
+"""Check Mac workspace results with Python's ZIP reader and 7-Zip for split archives."""
 
 import argparse
 import csv
@@ -9,6 +9,7 @@ import hashlib
 import io
 import os
 from pathlib import Path
+import random
 import re
 import struct
 import subprocess
@@ -343,6 +344,52 @@ def check_move(root, final):
         retained["Instructions.txt"] = INSTRUCTIONS
     if members(source) != retained:
         raise ValueError("The source changed at the wrong step or lost its nested ZIP")
+
+
+def check_split_members(listing, payload, groups=110, members=1000):
+    """Compare the synthetic F22 set in the reader's order, without extracting to disk."""
+    directories = {"Print"} | {f"Print/Session {i:02}" for i in range(groups)}
+    seen = set()
+    pattern = re.compile(r"Print/Session (\d{2,3})/Alpine lake, evening light and clouds over the mountain ridge (\d{4})\.raw")
+    for line in listing:
+        if not line.startswith("Path = "):
+            continue
+        path = line.removeprefix("Path = ").rstrip("\r\n")
+        kind = next(listing, "").strip()
+        size = next(listing, "").strip()
+        if path in directories and kind == "Folder = +" and size == "Size = 0":
+            directories.remove(path)
+            continue
+        match = pattern.fullmatch(path)
+        if not match or kind != "Folder = -" or size != "Size = 220":
+            raise ValueError(f"Unexpected split ZIP entry: {path}")
+        group, index = map(int, match.groups())
+        if (group >= groups or index >= members or (group, index) in seen
+                or match[1] != f"{group:02}"):
+            raise ValueError(f"Unexpected or repeated member: {path}")
+        if payload.read(220) != random.Random(group * members + index).randbytes(220):
+            raise ValueError(f"Split ZIP data differs: {path}")
+        seen.add((group, index))
+    if directories or len(seen) != groups * members or payload.read(1):
+        raise ValueError("Incomplete split ZIP listing or extra data")
+
+
+def check_split(root):
+    archive = root / "Alpine prints (2).zip"
+    first = archive.with_suffix(".z01")
+    if any(p.is_symlink() or not p.is_file() for p in (archive, first)) or first.stat().st_size != 32 * 1024**2:
+        raise ValueError("Expected the opening ZIP and its 32 MiB companion")
+    test = subprocess.run(["7zz", "t", archive], stdout=subprocess.PIPE, text=True, check=True)
+    expected = {"Type = zip", "Multivolume = +", "Volume Index = 1", "Volumes = 2",
+                f"Physical Size = {archive.stat().st_size}",
+                f"Total Physical Size = {first.stat().st_size + archive.stat().st_size}"}
+    if not expected.issubset(test.stdout.splitlines()):
+        raise ValueError("7-Zip did not account for both ZIP volumes")
+    with subprocess.Popen(["7zz", "l", "-slt", "-ba", archive], stdout=subprocess.PIPE, text=True) as listing, \
+            subprocess.Popen(["7zz", "x", "-so", archive], stdout=subprocess.PIPE) as payload:
+        check_split_members(listing.stdout, payload.stdout)
+        if listing.wait() or payload.wait():
+            raise ValueError("7-Zip could not finish reading the split set")
 
 
 def check_batch(root):
@@ -683,7 +730,7 @@ def main():
         "prepare", "documents", "before", "canceled", "completed", "written", "saved", "batch", "recovered",
         "prepare-move", "moved", "nested", "prepare-mail", "mail", "prepare-listing", "listing",
         "prepare-names", "names", "prepare-tools", "tools", "prepare-damage",
-        "prepare-repair", "repaired", "prepare-records",
+        "prepare-repair", "repaired", "prepare-records", "split",
         "prepare-folders", "folders", "prepare-installers", "installers",
     ))
     parser.add_argument("root", type=Path)
@@ -740,6 +787,8 @@ def main():
         check_nested(args.root)
     elif args.step == "batch":
         check_batch(args.root)
+    elif args.step == "split":
+        check_split(args.root)
     else:
         check_projects(args.root, args.step)
 

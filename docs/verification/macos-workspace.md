@@ -247,8 +247,30 @@ the native windows, motion preference and keyboard in both appearances.
   Close the window then, or request Close while writing and let the
   job reach Opening with its warning still visible. Check withdrawal
   of the warning, both files and exactly one successful creation in
-  Activity. The packaged split ZIP replay lets Opening finish. A timed
-  key press during that final read remains unverified.
+  Activity.
+- For the [large ZIP replays](../../screenshots/macos-workspace/README.md#f13-f22-and-f23-on-macos-27),
+  start each run with fresh Field notes.zip fixtures in a disposable Mac.
+  Give New Archive 110 folders of 1,000 files each, in a folder named
+  Print. The driver creates all 110,000 files, so leave space for them,
+  the two ZIP parts and a copy of the output. A 32 MiB part size and the
+  long names exercise a central directory larger than the in-memory limit.
+  The new ZIP may use a private file for that directory while its member
+  data stays in the original parts.
+  - `--workspace-split-open-stop` checks the document title, original rows,
+    three-item Inspector and indeterminate progress after publication.
+    Send Command-Period at Opening and verify both selections in Finder.
+  - `--workspace-split-open-done` dismisses the same report with Done.
+    Both paths must restore the three selected images in the original ZIP.
+  - `--workspace-split-large` lets the new ZIP open. Expect 110,111 entries
+    with no selection. In all three runs require a single completed creation
+    in Activity, the proposed opening path and intact inputs and neighbors.
+  - Run `python3 -B scripts/macos_workspace.py split OUTPUT_DIR` on each
+    returned directory with `7zz` on PATH. It tests the volumes, lists the
+    members and compares the extracted stream against the expected bytes
+    for each name. Require a two-volume ZIP with both physical sizes
+    accounted for. An unrelated first part beside an ordinary ZIP,
+    duplicate path, lost directory, extra byte or failed reader must
+    fail the check.
 - Run the optional `--workspace-split-stop` with Field notes.zip in a
   new fixture directory. Allow space for a 600,000,000-byte input and
   the temporary archive. Select three images, add Print.raw to New

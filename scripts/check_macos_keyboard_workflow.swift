@@ -19,6 +19,7 @@
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-records OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-flat|--workspace-plan|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-split-stop OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-moved|--workspace-denied OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
@@ -186,7 +187,8 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-split-stop", "--workspace-split", "--workspace-save",
+           "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-split-stop",
+               "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
     var virtual: Int32 = 0
@@ -5179,10 +5181,14 @@ func finderBatchSelection(_ folder: URL, outputs: [URL]) -> (CGRect, [String])? 
     return nil
 }
 
-// F11, F12 and F23. Exercise a late volume collision without replacing any
+// F11–F13 and F22–F23. Exercise a late volume collision without replacing any
 // input, old output or file that arrived while the question was open.
 func checkWorkspaceSplit() throws {
-    let stopping = auditTool == "--workspace-split-stop"
+    let finish = auditTool == "--workspace-split-large"
+    let reveal = auditTool == "--workspace-split-open-stop"
+    let directory = finish || reveal || auditTool == "--workspace-split-open-done"
+    let stopWriting = auditTool == "--workspace-split-stop"
+    let useFreeName = directory || stopWriting
     let source = try startFieldNotes(range: true)
     let selected = selectedArchiveLabels()
     let original = try Data(contentsOf: source)
@@ -5190,23 +5196,58 @@ func checkWorkspaceSplit() throws {
     let files = FileManager.default
     try files.createDirectory(at: project, withIntermediateDirectories: false)
     func path(_ name: String) -> URL { project.appendingPathComponent(name) }
-    let input = "Print.raw", name = "Alpine prints.zip"
+    let input = directory ? "Print" : "Print.raw", name = "Alpine prints.zip"
     let late = "Alpine prints (2).z01", opened = "Alpine prints (3).zip", other = "Alpine prints (3).z01"
     try sizeWorkflowDocument()
-    _ = try python("""
-    import random, sys
-    with open(sys.argv[1], "xb") as file:
-        randomizer = random.Random(1203)
-        for _ in range(int(sys.argv[2])):
-            file.write(randomizer.randbytes(100_000))
-    """, [path(input).path, stopping ? "6000" : "1"])
+    if directory {
+        _ = try python("""
+        import pathlib, random, sys
+        folder = pathlib.Path(sys.argv[1])
+        folder.mkdir()
+        for block in range(110):
+            group = folder / f"Session {block:02}"
+            group.mkdir()
+            for item in range(1000):
+                name = f"Alpine lake, evening light and clouds over the mountain ridge {item:04}.raw"
+                (group / name).write_bytes(random.Random(block * 1000 + item).randbytes(220))
+        """, [path(input).path])
+    } else {
+        _ = try python("""
+        import random, sys
+        with open(sys.argv[1], "xb") as file:
+            randomizer = random.Random(1203)
+            for _ in range(int(sys.argv[2])):
+                file.write(randomizer.randbytes(100_000))
+        """, [path(input).path, stopWriting ? "6000" : "1"])
+    }
     for occupied in [name, "Alpine prints (1).z01"] {
         try Data(occupied.utf8).write(to: path(occupied), options: .withoutOverwriting)
     }
     func snapshot() throws -> [String: Data] {
         var result: [String: Data] = [:]
         for file in try files.contentsOfDirectory(atPath: project.path) where file != ".DS_Store" {
-            if stopping && file == input {
+            if directory && file == input {
+                let digest = try python("""
+                import hashlib, pathlib, sys
+                root = pathlib.Path(sys.argv[1])
+                result = hashlib.sha256()
+                count = 0
+                for directory in sorted(root.iterdir()):
+                    if directory.name == ".DS_Store":
+                        continue
+                    assert not directory.is_symlink() and directory.is_dir()
+                    for child in sorted(directory.iterdir()):
+                        if child.name == ".DS_Store":
+                            continue
+                        assert not child.is_symlink() and child.is_file()
+                        result.update(str(child.relative_to(root)).encode())
+                        result.update(child.read_bytes())
+                        count += 1
+                assert count == 110_000
+                print(result.hexdigest())
+                """, [path(file).path])
+                result[file] = Data(digest.utf8)
+            } else if stopWriting && file == input {
                 // A memory-mapped snapshot could change along with the source.
                 let digest = try python("""
                 import hashlib, sys
@@ -5247,15 +5288,17 @@ func checkWorkspaceSplit() throws {
         _ = try awaitState("Missing the entered \(field)") { textFromFocus() == value ? true : nil }
         try key(Key.tab, name: "Tab (commit \(field))")
     }
-    try step(stopping ? "F12 prepare a split ZIP" : "F11 cancel a split ZIP name conflict and select the draft") {
+    try step(useFreeName ? "F12 prepare a split ZIP" : "F11 cancel a split ZIP name conflict and select the draft") {
         try key(45, .maskCommand, name: "Command-N")
-        let form = try awaitState("No creation sheet") { panel(["Add Files…"]) }
-        try pressFormButton("Add Files…", on: form) { panel(["Open", "Choose"]) != nil }
+        let add = directory ? "Add Folders…" : "Add Files…"
+        let form = try awaitState("No creation sheet") { panel([add]) }
+        try pressFormButton(add, on: form) { panel(["Open", "Choose"]) != nil }
         pause(0.4)
         _ = try goTo(path(input).path, name: input, then: "select \(input)")
         let picker = try awaitState("Missing the file panel") { panel(["Open", "Choose"]) }
         try pressFormButton(buttons(picker).contains("Open") ? "Open" : "Choose", on: picker) {
             guard panel(["Open", "Choose"]) == nil, let form = panel(["More Options"]) else { return false }
+            if directory { return formText(form).contains { $0.contains("110,000 files, ") } }
             return formText(form).contains { $0.contains("1 file, ") }
         }
         try enter("Name", value: name)
@@ -5278,8 +5321,8 @@ func checkWorkspaceSplit() throws {
             descendants(popup).first { text($0, "AXRole") == "AXMenuItem" && label($0) == "Another size" }
         }
         _ = AXUIElementPerformAction(item, "AXPress" as CFString)
-        try enter("Another size", value: stopping ? "16 MiB" : "64 KiB")
-        if stopping { return ["input":input] }
+        try enter("Another size", value: directory ? "32 MiB" : stopWriting ? "16 MiB" : "64 KiB")
+        if useFreeName { return ["input":input] }
         func explainsSet(_ form: AXUIElement) -> Bool {
             formText(form).contains { $0.contains("2 parts") && $0.contains("Alpine prints.z01")
                 && $0.contains("Open “Alpine prints.zip”") }
@@ -5307,8 +5350,10 @@ func checkWorkspaceSplit() throws {
         capture("F11-canceled")
         return ["draft":name, "selected":true, "untouched":true, "parts_and_save":true]
     }
-    if stopping {
-        try step("F12 stop the first split ZIP before publication") {
+    if useFreeName {
+        let title = finish ? "F23 open a split ZIP with a large directory" :
+            directory ? "F22 stop opening and F13 keep the complete set" : "F12 stop a split ZIP before publication"
+        try step(title) {
             try key(Key.returnKey, .maskCommand, name: "Command-Return on Parts")
             let question = try awaitState("Missing the occupied opening file") { panel(["Use Free Name"]) }
             try require(formText(question).contains { $0.contains("Alpine prints (2).zip") },
@@ -5318,6 +5363,101 @@ func checkWorkspaceSplit() throws {
             }) else { throw Failure("Missing the free name action") }
             keyLog.append("AXPress (Use Free Name)")
             try require(AXUIElementPerformAction(useName, "AXPress" as CFString) == .success, "Could not start writing")
+            if directory {
+                let outputs = [path("Alpine prints (2).z01"), path("Alpine prints (2).zip")]
+                guard let document = archiveWindow(), let area = bounds(document) else { throw Failure("No document") }
+                func state(_ node: AXUIElement) -> String? {
+                    [text(node, "AXValue"), label(node)].compactMap { $0 }.first {
+                        $0.hasPrefix("Writing ZIP") || $0.hasPrefix("Verifying ZIP") || $0.contains("Opening it")
+                    }
+                }
+                let status = try awaitState("No creation status", timeout: 45, interval: 0.04) {
+                    descendants(document).first { state($0) != nil }
+                }
+                // Cache only the elements. Reread their current values before
+                // canceling the short automatic open.
+                // The disabled outline omits AXSelected during the job.
+                // Check the three row names and the Inspector's independent
+                // summary and item names, then the live selection on return.
+                let rows = archiveRows().filter { label($0).map(selected.contains) == true }
+                let details = descendants(document).filter {
+                    guard text($0, "AXRole") != "AXRow", let item = label($0) else { return false }
+                    return selected.contains(item) || item == "3 Items"
+                }
+                let meter = try awaitState("No split ZIP progress", timeout: 10, interval: 0.05) {
+                    descendants(document).first { node in
+                        [label(node), text(node, "AXValue")].compactMap { $0 }.contains {
+                            $0.contains(outputs[1].lastPathComponent) && $0.contains("Create")
+                        }
+                    }
+                }
+                _ = try awaitState("The split ZIP was never published", timeout: 240, interval: 0.02) {
+                    files.fileExists(atPath: outputs[1].path) ? true : nil
+                }
+                let phase: String
+                if finish {
+                    _ = try awaitState("The newly created ZIP did not open", timeout: 90) {
+                        guard sheets().isEmpty, windowTitle() == outputs[1].lastPathComponent,
+                              shown(input), selectedArchiveLabels().isEmpty else { return nil as Bool? }
+                        return formText(document).contains("110111") ? true : nil
+                    }
+                    capture("F23-large", frame: area)
+                    phase = "opened"
+                } else {
+                    phase = try awaitState("Opening the split ZIP was not visible", timeout: 6, interval: 0.01) {
+                        guard let line = state(status), line == "The archive was created. Opening it…" else { return nil as String? }
+                        return line
+                    }
+                    let progress = [label(meter), text(meter, "AXValue")].compactMap { $0 }
+                    keyLog.append(String(progress.joined(separator: " ").prefix(160)))
+                    try require(progress.contains("Create “Alpine prints (2).zip” · Opening the new archive") &&
+                                !progress.contains { $0.contains("%") }, "Opening was not indeterminate")
+                    let remaining = rows.compactMap { label($0) }
+                    let summary = details.compactMap { label($0) }
+                    keyLog.append("Opening with " + summary.joined(separator: ", "))
+                    try require(text(document, "AXTitle") == source.lastPathComponent && remaining == selected &&
+                                selected.count == 3 && summary == ["3 Items"] + selected && state(status) == phase,
+                                "Opening replaced the current workspace")
+                    capture("F22", frame: area)
+                    try key(47, .maskCommand, name: "Command-Period")
+                    let result = try awaitState("Missing the creation report after canceling the open") {
+                        panel(["Show in Finder"])
+                    }
+                    let detail = formText(result).joined(separator: " ")
+                    capture("F13")
+                    try require(detail.contains("was created") && detail.contains("was not opened") && detail.contains("canceled") &&
+                                outputs.allSatisfy { detail.contains($0.lastPathComponent) }, "Incorrect retained files")
+                    if reveal {
+                        try pressFormButton("Show in Finder", on: result)
+                        let (rect, observed) = try awaitState("Finder did not select both ZIP files") {
+                            finderBatchSelection(project, outputs: outputs)
+                        }
+                        capture("F13-finder", frame: rect)
+                        report["finder_selected"] = observed
+                        _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+                    } else {
+                        try pressFormButton("Done", on: result)
+                    }
+                    _ = try awaitState("The original selection was not restored") {
+                        archiveHasKeyboard() && sheets().isEmpty && windowTitle() == source.lastPathComponent &&
+                            selected.count == 3 && selectedArchiveLabels() == selected ? true : nil
+                    }
+                }
+                let history = preferences.appendingPathComponent("activity.jsonl")
+                guard let bytes = try? Data(contentsOf: history),
+                      let record = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+                      record["kind"] as? String == "create", record["outcome"] as? String == "completed",
+                      let target = record["destination"] as? [String: String],
+                      target["value"] == outputs[1].path.utf8.map({ String(format: "%02x", $0) }).joined()
+                else { throw Failure("Missing the completed creation in Activity") }
+                let after = try snapshot()
+                try require(Set(after.keys) == Set(before.keys).union(outputs.map(\.lastPathComponent)) &&
+                            before.allSatisfy { after[$0.key] == $0.value } && after[outputs[0].lastPathComponent]?.count == 33_554_432,
+                            "The source files or published volumes changed")
+                try require(try Data(contentsOf: source) == original, "The original archive changed")
+                for file in outputs { try files.copyItem(at: file, to: output.appendingPathComponent(file.lastPathComponent)) }
+                return ["phase": phase, "published": true, "originals": true, "selected": selectedArchiveLabels()]
+            }
             let writing = try awaitState("The split ZIP was not writing", interval: 0.03) {
                 guard let window = archiveWindow(), sheets().isEmpty else { return nil as String? }
                 return formText(window).first { $0.hasPrefix("Writing ZIP") || $0.hasPrefix("Verifying ZIP") }
@@ -7465,7 +7605,8 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-split-stop", "--workspace-split",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-split-stop",
+        "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
     "--workspace-names", "--workspace-tools", "--workspace-recovery", "--workspace-repair", "--workspace-folders"].contains(auditTool) {
@@ -7480,7 +7621,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-context", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-split-stop", "--workspace-split"].contains(auditTool) {
+            "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-split-stop",
+                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
         }
@@ -7503,7 +7645,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceSearch()
         } else if auditTool == "--workspace-navigation" {
             try checkWorkspaceNavigation()
-        } else if ["--workspace-split", "--workspace-split-stop"].contains(auditTool) {
+        } else if ["--workspace-split", "--workspace-split-stop",
+            "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large"].contains(auditTool) {
             try checkWorkspaceSplit()
         } else if auditTool == "--workspace-flat" {
             try checkWorkspaceFlat()

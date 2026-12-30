@@ -6,12 +6,55 @@ from email.message import EmailMessage
 import hashlib
 import io
 from pathlib import Path
+import random
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
 from zipfile import BadZipFile, ZIP_STORED, ZipFile
 
 import macos_workspace as workspace
+
+
+class SplitSetTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("7zz"), "needs the independent 7-Zip reader")
+    def test_an_ordinary_zip_and_an_unrelated_z01_are_not_a_volume_set(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            archive = root / "Alpine prints (2).zip"
+            with ZipFile(archive, "w") as writer:
+                writer.writestr("Print/", b"")
+            with archive.with_suffix(".z01").open("xb") as file:
+                file.truncate(32 * 1024**2)
+            with patch.object(workspace, "check_split_members"):
+                with self.assertRaisesRegex(ValueError, "both ZIP volumes"):
+                    workspace.check_split(root)
+
+    def test_independent_reader_checks_every_path_and_member_in_the_large_split_set(self):
+        names = ["Print", "Print/Session 00"] + [
+            f"Print/Session 00/Alpine lake, evening light and clouds over the mountain ridge {i:04}.raw"
+            for i in range(2)
+        ]
+        data = [random.Random(i).randbytes(220) for i in range(2)]
+
+        def verify(paths, content):
+            listing = [f"Path = {path}\nFolder = {'-' if path.endswith('.raw') else '+'}\n"
+                       f"Size = {220 if path.endswith('.raw') else 0}\n\n" for path in paths]
+            workspace.check_split_members(io.StringIO("".join(listing)), io.BytesIO(content), 1, 2)
+
+        verify(names, b"".join(data))
+        verify(names[:2] + names[2:][::-1], b"".join(data[::-1]))
+        for paths, content in [
+            (names, data[1] + data[0]),
+            (names, b"".join(data)[:-1]),
+            (names, b"".join(data) + b"x"),
+            (names[:-1], data[0]),
+            (names[1:], b"".join(data)),
+            (names + names[-1:], b"".join(data) + data[1]),
+            (names + ["Print/Session 01"], b"".join(data)),
+        ]:
+            with self.assertRaises(ValueError):
+                verify(paths, content)
 
 
 class InstallerTest(unittest.TestCase):

@@ -787,6 +787,31 @@ Both 1092 × 666 point captures include the native title bar and toolbar.
   input bytes matched their original contents. No part or staging
   file remained. The same three images were selected again.
 
+## F13, F22 and F23 on macOS 27
+
+The [large split ZIP replays](../../docs/verification/macos-workspace.md#regression-cases)
+used separate disposable macOS 27.3 (26C62) Apple silicon guests, Light,
+1920 × 1080 at 1×. The clean ad hoc Full direct package came from
+`13d07f83d3bb68c0ef3809938462e06b34697b4f`. The [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
+selected three images in Field notes.zip and added Print to New Archive.
+Two names were taken. Use Free Name chose Alpine prints (2).zip.
+
+- [Opening](F22.png) keeps the original title, selection and Inspector.
+  The bottom row has a spinner and Stop, with no percentage for the
+  opening phase. Command-Period stopped the automatic open.
+- [The report](F13.png) confirms creation and names both volumes.
+  [Show in Finder](F13-finder.png) selected just those two. Returning
+  to ArcForge restored the three images. A separate debug build from
+  the same source also returned to that selection through Done.
+- [Successful open](F23-large.png) shows the Print folder, no selection
+  and 110,111 entries including folders. In both Full runs, Activity
+  recorded one successful creation. The input tree, occupied names and
+  Field notes.zip were unchanged. 7-Zip verified both sets, including
+  111 folders, 110,000 files and all 24,200,000 original bytes per run.
+
+The 1092 × 666 point document captures include the native title bar and
+toolbar. The 743 × 384 point Finder capture shows the content area only.
+
 ## F07, F11 and F23 on macOS 27
 
 Run `--workspace-split` with [Field notes.zip](../../docs/verification/macos-workspace.md#reproduce-the-first-route)
