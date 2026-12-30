@@ -353,6 +353,25 @@ the two sizes through Accessibility and checks them before capture.
 The images here do not establish later keyboard steps, Intel behavior,
 VoiceOver speech or motion cadence. This change targets only macOS.
 
+## Restoring purchases and keeping Pro on macOS 27
+
+The [local store job](https://github.com/stokaro/arcforge/actions/runs/52746100089/job/163265137256)
+ran the packaged `app-store` variant and driver at
+`517a925a53a658df7efdc1d1ab1720cd847b046e` on macOS 27.0.1 (26A434),
+Apple silicon, Light, 1024 × 768 points at 1×. Run
+[the purchase replay](../../scripts/check_macos_store_purchases.py)
+with Xcode's test store. These are native windows including title bars.
+All prices and dates come from that store and machine.
+
+| Frame | Size in points | What to check |
+| --- | --- | --- |
+| [L12](L12.png) | 720 × 570 | Restore an empty account. The message above Restore Purchases distinguishes an empty result from a failed check. The trial remains available. |
+| [L13 with a trial](L13-trial.png) | 720 × 529 | Buy Pro with 75 seconds left in an Ultimate trial. Pro shows Bought. The original deadline and the level retained afterward fit below the cards. |
+| [L13 after expiry](L13.png) | 720 × 457 | Keep the same window open through expiry. At 77.3 seconds the trial message was gone, Pro still showed Bought and the upgrade still cost the difference. |
+
+This run does not establish production account behavior or access to an
+already open Ultimate document after expiry.
+
 ## Levels and Unpacker on macOS 15
 
 The [packaged tests](https://github.com/stokaro/arcforge/actions/runs/52729770704)
@@ -1005,6 +1024,25 @@ Two names were taken. Use Free Name chose Alpine prints (2).zip.
 
 The 1092 × 666 point document captures include the native title bar and
 toolbar. The 743 × 384 point Finder capture shows the content area only.
+
+## G02 on macOS 15
+
+The [App Store update job](https://github.com/stokaro/arcforge/actions/runs/52746100089/job/163265137062)
+ran the [app-store-update replay](../../scripts/check_macos_store_purchases.py)
+at `517a925a53a658df7efdc1d1ab1720cd847b046e`. Use the synthetic
+Field Notes.zip and Current Files folder on a disposable Mac. The three
+frames include window chrome at 1024 × 684 points, Light, Apple silicon,
+macOS 15.8.3 (24H241), 1024 × 768 at 1×.
+
+1. [Review the folder](G02.png). Cancel once, confirm the archive is
+   unchanged, then open the same review again. It lists an addition,
+   a replacement and a removal.
+2. [Review Save](G02-save.png). Stage Changes leaves the ZIP untouched.
+   Cancel Save once and check that all edits remain pending.
+3. [Inspect the saved ZIP](G02-result.png). The independent reader
+   found exactly Checklist.txt and Itinerary.txt with the expected bytes.
+   The runner could not retain the old group. The warning in the sheet
+   and status line remains relevant even after content verification.
 
 ## F07, F11 and F23 on macOS 27
 

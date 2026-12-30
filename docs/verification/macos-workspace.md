@@ -326,6 +326,14 @@ the native windows, motion preference and keyboard in both appearances.
   observations before moving the pointer. Require the reader to say the
   name and role. The keyboard replay independently opens the short form
   with Command-N.
+- G02 uses the [App Store synchronization replay](../../scripts/capture_macos_settings_activity.swift)
+  at the archive root. Cancel synchronization and compare all files.
+  Stage one addition, one removal and one replacement. Cancel Save and
+  verify the pending changes before saving. [The captures](../../screenshots/macos-workspace/README.md#g02-on-macos-15)
+  show the group warning separately from the ZIP contents. In the
+  [subtree test](../../crates/ui-egui/src/tests/add_inputs.rs), run
+  `a_reviewed_sync_is_one_undo_step_and_saves_verified_payloads` to
+  check the Docs boundary, Undo, Redo and a separate output.
 - G03–G07, G15, G25 and H01 use a separate temporary directory. Replace
   the selected stem with Blue hour. Check the extension, rejected name
   and explanation in the focused field's AXHelp. Escape must restore
@@ -1183,6 +1191,7 @@ the native windows, motion preference and keyboard in both appearances.
   original deadline after both purchases are verified, then watch the
   same window through expiry. Check the elapsed time and the upgrade
   offer. Restore a paid purchase and an empty account separately.
+  Compare the [empty result and trial transition](../../screenshots/macos-workspace/README.md#restoring-purchases-and-keeping-pro-on-macos-27).
   The [message checks](../../scripts/check_macos_restore.swift) also
   cover an incomplete scan and a lost paid level during a trial.
   They do not simulate Apple's signature verification. An actual
