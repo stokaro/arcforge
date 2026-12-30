@@ -620,13 +620,19 @@ the native windows, motion preference and keyboard in both appearances.
   all 4096 bytes and offsets. For the small PDF, also switch to the
   built-in viewer without leaving the preview or changing preferences.
   Both PDF sizes have the same 60-second first-page deadline. The RTF
-  limit remains 30 seconds. On timeout, record only the viewer's attach
-  and detach events. A first-page failure also means the run never
+  limit remains 30 seconds. Record time to first paint for the initial
+  view and its replacement separately. On either timeout, record only
+  the viewer's attach and detach events. A first-page failure also means the run never
   reached the Settings step needed for the next-launch comparison.
   See the [Full captures](../../screenshots/macos-workspace/README.md#c21-to-c23-and-c26-on-macos-27).
   Only the next-launch test reuses preferences.
   Confirm the built-in renderer in that process without a temporary
   document. Each directory has a separate exit code.
+  In the [macOS 26 replay on `15bff0d57`](https://github.com/stokaro/arcforge/actions/runs/52772859257/job/163341821469),
+  the large PDF appeared in one second. Reload attached its replacement,
+  which still showed a spinner at the deadline. The new view joins its
+  window before it receives the item. A successful rerun alone cannot
+  establish why the earlier renderer stalled.
 - M08 and M16 run [VoiceOver](../../scripts/check_macos_voiceover_row.swift)
   on the same package in a fresh process. Expand Illustrations, extend
   the selection through First light.png and start VoiceOver. If the reader

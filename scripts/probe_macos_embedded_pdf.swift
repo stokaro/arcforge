@@ -351,7 +351,14 @@ func replay() throws {
         let _: Bool = try wait("replacement Quick Look view") {
             viewerEvents() == ["attached", "detached", "attached"] ? true : nil
         }
-        try checkPage("05-reloaded-pdf.png")
+        let reloadStart = Date()
+        do {
+            try checkPage("05-reloaded-pdf.png")
+        } catch {
+            print("Quick Look events before the reloaded page timed out: \(viewerEvents())")
+            throw error
+        }
+        print("Reloaded page rendered in \(Date().timeIntervalSince(reloadStart)) s")
         let current = try FileManager.default.attributesOfItem(atPath: path.path)
         guard files(in: scratch, named: scratchName) == [path],
               (current[.systemFileNumber] as? NSNumber) == number,

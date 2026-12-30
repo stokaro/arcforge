@@ -184,6 +184,9 @@ impl EmbeddedQuickLook {
     ) -> Option<Self> {
         let mtm = MainThreadMarker::new()?;
         let parent = content_view(&handle)?;
+        // A detached viewport cannot host a preview. The owner can retry
+        // once AppKit has installed its content view in the window.
+        let _owner = parent.window()?;
         let rect = content_rect(parent, bounds)?;
         let class = AnyClass::get(c"QLPreviewView")?;
         let item = preview_item(path, title, lease, mtm)?;
@@ -196,10 +199,12 @@ impl EmbeddedQuickLook {
                 msg_send![allocated, initWithFrame: rect, style: 0usize];
             let view = view?;
             let _: () = msg_send![&*view, setShouldCloseWithWindow: false];
+            // Assigning the item starts loading. Attach the replacement to
+            // its window first, including on an explicit PDF reload.
+            parent.addSubview(&view);
             let _: () = msg_send![&*view, setPreviewItem: &*item];
             view
         };
-        parent.addSubview(&view);
         if std::env::var_os("ARCFORGE_TRACE_PREVIEW_FRAMES").is_some() {
             eprintln!("ArcForge embedded Quick Look attached");
         }

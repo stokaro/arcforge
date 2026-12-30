@@ -329,6 +329,26 @@ fn stays_in_its_viewport_and_detaches(mtm: MainThreadMarker) {
 
     drop(preview);
     assert_eq!(content.subviews().count(), initial_count);
+    // Reload in the same viewport and with the very same local file.
+    let reloaded = EmbeddedQuickLook::attach(
+        handle,
+        &image,
+        "Sample.png",
+        larger,
+        true,
+        std::sync::Arc::new(()),
+    )
+    .expect("the replacement can attach to the same viewport");
+    let replacement = content.subviews().objectAtIndex(initial_count);
+    assert!(!std::ptr::eq(&*view, &*replacement));
+    assert!(view.window().is_none());
+    assert!(
+        replacement
+            .window()
+            .is_some_and(|owner| std::ptr::eq(&*owner, &*window))
+    );
+    drop(reloaded);
+    assert_eq!(content.subviews().count(), initial_count);
     assert!(image.is_file(), "the calling session owns the preview file");
 }
 
