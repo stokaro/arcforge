@@ -453,7 +453,7 @@ impl FormHost {
         if let Some(brief) = self.form().brief() {
             self.announce(&brief.notice);
         }
-        if self.focus_brief() {
+        if self.focus_name(false) {
             return;
         }
         window.setInitialFirstResponder(first.as_deref());
@@ -762,11 +762,14 @@ impl FormHost {
         }
     }
 
-    fn focus_brief(&self) -> bool {
+    fn focus_name(&self, after_question: bool) -> bool {
         let form = self.form();
-        let Some(brief) = form.brief() else {
+        let Some(brief) = form.assistant.as_ref().and_then(|a| a.brief.as_ref()) else {
             return false;
         };
+        if !brief.shown && !after_question {
+            return false;
+        }
         let Some(view) = self
             .shown()
             .and_then(|shown| shown.enabled_stop(&format!("row.{}", brief.focus)))
@@ -788,6 +791,14 @@ impl FormHost {
         let kind = Kind::of(&form);
         let previous = self.form();
         let entering = previous.brief().is_none() && form.brief().is_some();
+        // The name question owns a locked assistant with no progress
+        // message. Escape returns to its name row in either form. An
+        // ordinary update must leave the field editor's selection alone.
+        let after_question = previous
+            .assistant
+            .as_ref()
+            .is_some_and(|a| a.locked && a.status.is_empty() && a.brief.is_some())
+            && form.assistant.as_ref().is_some_and(|a| !a.locked);
         let announce = previous.brief().map(|it| &it.notice) != form.brief().map(|it| &it.notice);
         *self.ivars().form.borrow_mut() = Rc::new(form);
         if self.root().is_none_or(|root| root.kind != kind) {
@@ -799,8 +810,8 @@ impl FormHost {
             });
         }
         self.refresh();
-        if entering {
-            self.focus_brief();
+        if entering || after_question {
+            self.focus_name(after_question);
         }
         if announce && let Some(brief) = self.form().brief() {
             self.announce(&brief.notice);

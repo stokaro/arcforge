@@ -956,10 +956,28 @@ impl NewArchive {
         self.offer(appearance, false)
     }
 
+    // The Mac split ZIP alert proposes one stem for the complete set.
+    // Neither accepting it nor dismissing it can remove an earlier volume.
+    #[cfg(target_os = "macos")]
+    fn split_zip_question(&self) -> bool {
+        self.order.as_ref().is_some_and(|order| {
+            order.is_one()
+                && order.kind == ArchiveKind::Zip
+                && order
+                    .options
+                    .volumes()
+                    .is_some_and(|parts| parts.kind == arcforge_core::archive::VolumeKind::Native)
+        })
+    }
+
     /// The answers of the question about a name, in the order of its
     /// buttons.
     fn answers(&self) -> Vec<Answer> {
         let mut answers = vec![Answer::SaveAs];
+        #[cfg(target_os = "macos")]
+        if self.split_zip_question() {
+            return answers;
+        }
         if self.order.as_ref().is_some_and(|order| !order.is_one()) {
             return answers;
         }
@@ -1029,6 +1047,18 @@ impl NewArchive {
                         ),
                     )
                 };
+                #[cfg(target_os = "macos")]
+                let (question, detail) = if self.split_zip_question() {
+                    (
+                        "An archive already has this name.".to_owned(),
+                        format!(
+                            "The destination already contains {}. Use “{free}” and the same new name for all its parts. Existing files will stay unchanged.",
+                            named()
+                        ),
+                    )
+                } else {
+                    (question, detail)
+                };
                 Some(alert(
                     question,
                     detail,
@@ -1037,6 +1067,10 @@ impl NewArchive {
                         .into_iter()
                         .map(|answer| match answer {
                             Answer::SaveAs if !one => (platform_case("Use Free Names"), 'U'),
+                            #[cfg(target_os = "macos")]
+                            Answer::SaveAs if self.split_zip_question() => {
+                                ("Use Free Name".into(), 'U')
+                            }
                             Answer::SaveAs => (format!("Save as “{free}”"), 'S'),
                             Answer::Trash => (platform_case(super::relocation::MOVE_TO_TRASH), 'T'),
                             Answer::Rename => (platform_case("Change Name…"), 'N'),
@@ -1670,6 +1704,8 @@ impl ArchiveWorkspace {
             encrypted: order.protection.is_asked(),
             place: Some(Box::new(PlaceCheck {
                 destination,
+                #[cfg(target_os = "macos")]
+                original_name: creation.split_zip_question().then(|| creation.name()),
                 suffix: order.suffix(),
                 several: match &order.inputs {
                     CreationPlan::Separate(batch) => Some(batch.clone()),
@@ -1733,11 +1769,19 @@ impl ArchiveWorkspace {
             NativeAlertAnswer::Action(index) => creation.answers().get(index).copied(),
             _ => None,
         };
+        #[cfg(target_os = "macos")]
+        let split_zip = creation.split_zip_question();
         match (chosen, &mut creation.order) {
             (Some(Answer::SaveAs), Some(order)) => {
                 if let Err(error) = order.rename(&found) {
                     let reason = contents::sentence(&native_path::archive_error(&error));
                     return creation.fail(Step::Save, reason);
+                }
+                // Recheck the proposal while retaining the original draft
+                // for Escape and for any subsequent free name.
+                #[cfg(target_os = "macos")]
+                if split_zip {
+                    return self.check_creation(Vec::new(), context);
                 }
                 if order.is_one()
                     && let Some(name) = found.free.as_deref().and_then(Path::file_name)
@@ -1751,6 +1795,14 @@ impl ArchiveWorkspace {
             (Some(Answer::Trash), Some(_)) => return self.check_creation(found.taken, context),
             (Some(Answer::Rename), _) => {
                 creation.view.steps = true;
+                creation.view.step = Step::Save;
+            }
+            #[cfg(target_os = "macos")]
+            (None, _)
+                if split_zip
+                    && creation.view.steps
+                    && matches!(answer, NativeAlertAnswer::Cancel) =>
+            {
                 creation.view.step = Step::Save;
             }
             _ => {}

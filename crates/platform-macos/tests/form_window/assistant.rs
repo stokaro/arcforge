@@ -8,7 +8,7 @@ use objc2_app_kit::{
     NSAccessibility, NSButton, NSControlStateValueOff, NSControlStateValueOn, NSSecureTextField,
     NSSlider, NSTableView, NSTextField,
 };
-use objc2_foundation::NSSize;
+use objc2_foundation::{NSRange, NSSize};
 
 use super::Test;
 use super::drive::{Driven, labels, send, wait};
@@ -19,6 +19,10 @@ use super::pages::nothing_overlaps_in;
 
 pub(crate) const TESTS: &[Test] = &[
     ("a_short_form_starts_on_its_name", short_form),
+    (
+        "a_dismissed_name_question_selects_the_whole_draft",
+        name_after_cancel,
+    ),
     ("the_batch_check_fits_after_more_options", batch_footer),
     ("an_assistant_has_steps", an_assistant_has_steps),
     ("return_goes_on_and_creates_at_the_end", return_goes_on),
@@ -404,6 +408,41 @@ fn batch_footer(_: MainThreadMarker) {
                 .stringValue()
                 .is_empty()
         );
+    }
+}
+
+fn name_after_cancel(_: MainThreadMarker) {
+    for short in [false, true] {
+        let mut form = on(if short { 0 } else { 4 });
+        if short {
+            form.pages = vec![form.pages.remove(4)];
+        }
+        form.assistant.as_mut().unwrap().brief = Some(arcforge_form::Brief {
+            shown: short,
+            focus: NAME,
+            more: "More Options".into(),
+            fewer: "Fewer Options".into(),
+            ..Default::default()
+        });
+        let mut waiting = form.clone();
+        let controls = waiting.assistant.as_mut().unwrap();
+        controls.locked = true;
+        controls.status.clear();
+        controls.can_finish = false;
+        if !short {
+            waiting.page = 0;
+        }
+        for row in &mut waiting.pages[waiting.page].rows {
+            row.enabled = false;
+        }
+        let driven = Driven::new(waiting);
+        driven.update(form.clone());
+        assert_eq!(driven.editor().string().to_string(), "Photos.zip");
+        assert_eq!(driven.editor().selectedRange(), NSRange::new(0, 10));
+        driven.editor().setSelectedRange(NSRange::new(2, 0));
+        driven.update(form);
+        assert_eq!(driven.editor().selectedRange(), NSRange::new(2, 0));
+        assert!(driven.events().is_empty());
     }
 }
 

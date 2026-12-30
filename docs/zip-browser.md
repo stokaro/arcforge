@@ -1560,8 +1560,12 @@ file: a gzip file of `Notes.tar` is `Notes.tar.gz`.
 ArcForge never replaces a file with a new archive. When the name is taken,
 Create asks and offers the next free name, such as `Notes (1).zip`. Parts of
 an earlier archive that would be read as parts of the new one are named
-before anything is written. They can be moved to the Trash, or the new
-archive gets another name.
+before anything is written. On macOS, for a split ZIP, **Use Free Name**
+chooses a common name for all parts and checks the set again. If a new
+part appeared in the meantime, ArcForge asks again. Cancel returns to
+the original name with its text selected. The old files stay in place.
+For other multipart formats the question can also offer to move the
+earlier parts to the Trash.
 
 Files that cannot be packed are listed under **Left Out**, and the button
 says **Create Anyway** then. The ZIP write limits can refuse the files as a

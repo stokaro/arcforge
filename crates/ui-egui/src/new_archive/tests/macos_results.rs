@@ -56,6 +56,66 @@ fn check_selection(window: &mut Window, desktop: &Shows, expected: &[PathBuf]) {
 }
 
 #[test]
+fn a_split_zip_rechecks_the_whole_stem_before_publishing_and_opens_without_a_selection() {
+    let mut window = parts(false, Arc::new(Shows::default()));
+    window.text(Step::Save, key::NAME, "Alpine prints.zip");
+    window.write("Alpine prints.z01", b"earlier part");
+    window.write("Alpine prints (1).zip", b"another archive");
+    // Command-Return from Parts must still lead back to the name after Escape.
+    window.send(FormEvent::Page(window.page_of(Step::Parts)));
+    window.create();
+    let first = window.asked().last().cloned().unwrap();
+    assert!(first.detail.contains("Alpine prints.z01"), "{first:?}");
+    assert!(first.detail.contains("Alpine prints (2).zip"), "{first:?}");
+    assert_eq!(first.labels, ["Use Free Name"]);
+    window.answer("");
+    assert_eq!(window.form().page, window.page_of(Step::Save));
+    assert_eq!(
+        window.creation().draft.name.as_deref(),
+        Some("Alpine prints.zip")
+    );
+    assert!(!window.path("Alpine prints.zip").exists());
+    window.create();
+    window.write("Alpine prints (2).z01", b"arrived during the question");
+    window.answer("Use Free Name");
+    let second = window.asked().last().cloned().unwrap();
+    assert!(
+        second.detail.contains("Alpine prints (2).z01"),
+        "{second:?}"
+    );
+    assert!(
+        second.detail.contains("Alpine prints (3).zip"),
+        "{second:?}"
+    );
+    assert!(!window.path("Alpine prints (2).zip").exists());
+    window.answer("Use Free Name");
+    assert_eq!(window.archive(), window.path("Alpine prints (3).zip"));
+    assert!(window.path("Alpine prints (3).z01").is_file());
+    assert_eq!(window.entries().len(), 2);
+    assert_eq!(window.workspace.selected, None);
+    assert_eq!(window.workspace.selection_count(), 0);
+    let document = window.workspace.document.as_ref().unwrap();
+    assert!(!document.edits.can_undo() && !document.edits.can_redo());
+    assert_eq!(
+        std::fs::read(window.path("Alpine prints.z01")).unwrap(),
+        b"earlier part"
+    );
+    assert_eq!(
+        std::fs::read(window.path("Alpine prints (1).zip")).unwrap(),
+        b"another archive"
+    );
+    assert_eq!(
+        std::fs::read(window.path("Alpine prints (2).z01")).unwrap(),
+        b"arrived during the question"
+    );
+    assert_eq!(
+        std::fs::read(window.path("photo.raw")).unwrap(),
+        vec![42; 100_000]
+    );
+    assert_eq!(std::fs::read(window.path("notes.txt")).unwrap(), b"meeting");
+}
+
+#[test]
 fn canceling_open_reveals_both_saved_parts_and_keeps_inputs() {
     let desktop = Arc::new(Shows::default());
     let mut window = parts(false, desktop.clone());
