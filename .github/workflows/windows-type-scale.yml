@@ -170,7 +170,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: arcforge-${{ matrix.target }}
-          run-id: 52818560204
+          run-id: 52829184706
           github-token: ${{ github.token }}
           path: dist
       - name: Verify the archive and prepare a disposable copy
@@ -184,7 +184,7 @@ jobs:
           Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir
           $app = Join-Path $dir $zip.BaseName
           $info = Get-Content -LiteralPath "$app/BUILD-INFO.json" -Raw | ConvertFrom-Json
-          if ($info.source_commit -notin @('688ec0a8f9399292b19f610fce2b3f124c0732aa', '757009a902b20cbae426227893842a2b2a144943') -or $info.source_dirty -ne $false -or $info.target -ne $env:TARGET) {
+          if ($info.source_commit -notin @('92e220c7f49fa961f82f3b7f5c4c87161eb01139', '2b9db46ba7720edc4be94a8bc30702d3ac880db8') -or $info.source_dirty -ne $false -or $info.target -ne $env:TARGET) {
             throw 'Unexpected product revision, tree or architecture.'
           }
           $output = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/evidence"
@@ -265,7 +265,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 688ec0a8f9399292b19f610fce2b3f124c0732aa
+          ref: 92e220c7f49fa961f82f3b7f5c4c87161eb01139
           persist-credentials: false
           sparse-checkout: |
             scripts
@@ -287,7 +287,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: arcforge-${{ inputs.macos_comparison }}
-          run-id: 52818560204
+          run-id: 52829184706
           github-token: ${{ github.token }}
           path: dist-free
       - name: Check the PR package with the separate Free edition expectations
@@ -311,7 +311,7 @@ jobs:
           d=json.load(open(os.environ['INFO']))
           print(d)
           assert d['variant']=='free' and d['target']==os.environ['TARGET']
-          assert d['source_commit']=='757009a902b20cbae426227893842a2b2a144943' and d['source_dirty'] is False
+          assert d['source_commit']=='2b9db46ba7720edc4be94a8bc30702d3ac880db8' and d['source_dirty'] is False
           PYTHON
           python3 -Bu scripts/check_macos_quicklook.py --app "${app[0]}" --output "$RUNNER_TEMP/arcforge-quicklook" "${options[@]}"
       - name: Keep build identity alongside the report
