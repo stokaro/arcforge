@@ -81,7 +81,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: ${{ env.TARGET }}-field-notes
-      - run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+      - run: python -B scripts/count_live_calls.py
+      - run: cargo build --config "$env:RUNNER_TEMP/observe.toml" --locked --target $env:TARGET -p arcforge --features native-capture
       - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - run: cargo build --locked --target $env:TARGET -p arcforge-platform-windows --example observe_extraction
       - name: Review extraction and Save As with the contrast theme
