@@ -9874,7 +9874,8 @@ impl ArchiveWorkspace {
                         if ui.small_button("Details…").clicked() {
                             self.extraction.open = true;
                         }
-                    } else if let Some(entry) = self.activity.linked(&self.status)
+                    } else if !(self.windows_workspace && self.inline_extraction())
+                        && let Some(entry) = self.activity.linked(&self.status)
                         && ui
                             .small_button("Details…")
                             .on_hover_text("Show this operation in the activity log.")

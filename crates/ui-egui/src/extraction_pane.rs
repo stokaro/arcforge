@@ -669,6 +669,8 @@ impl ArchiveWorkspace {
             |p| super::bounded_display(&p.used.name),
         );
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = ui.spacing().interact_size.y.max(31.);
+            ui.set_row_height(super::extract_into::control_height(ui));
             let label = ui.label("Preset");
             let remaining = ui.available_size_before_wrap().x;
             let indent = (65. - label.rect.width()).clamp(0., (remaining - 134.).max(0.));
@@ -676,29 +678,20 @@ impl ArchiveWorkspace {
                 ui.add_space(indent);
             }
             let width = (ui.available_size_before_wrap().x - 1.).max(60.);
-            if choices.titles.is_empty() {
-                ui.add_sized([width, 31.], egui::Label::new(&current).truncate())
-                    .on_hover_text("Add extraction presets in Settings");
-                return;
+            let available = !choices.titles.is_empty();
+            if !ui.visuals().dark_mode && appearance::system_contrast(ui.ctx()).is_none() {
+                ui.visuals_mut().widgets.inactive.weak_bg_fill = super::content_color(ui);
             }
-            let button = ui.add_enabled(
-                !stale,
-                review_button(ui, &current)
-                    .truncate()
-                    .min_size(egui::vec2(width, 31.)),
+            let button = super::row_menu::popup_button(
+                ui,
+                !stale && available,
+                "Preset",
+                &current,
+                Some(width),
             );
-            if width
-                > ui.painter()
-                    .layout_no_wrap(
-                        current.clone(),
-                        super::typography::regular(super::METRICS.body),
-                        ui.visuals().text_color(),
-                    )
-                    .size()
-                    .x
-                    + 54.
-            {
-                chevron(ui, button.rect.right_center() - egui::vec2(16., 0.), false);
+            if !available {
+                button.on_disabled_hover_text("Add extraction presets in Settings");
+                return;
             }
             if button.clicked() {
                 let item = |name: &str, choice| {
@@ -902,7 +895,7 @@ impl ArchiveWorkspace {
                                     .frame(false)
                                     .min_size(egui::vec2(20., 21.)),
                             );
-                            chevron(ui, places.rect.center(), false);
+                            chevron(ui, places.rect.center(), false, ui.visuals().text_color());
                             places.widget_info(|| {
                                 egui::WidgetInfo::labeled(
                                     egui::Role::Button,
@@ -920,7 +913,7 @@ impl ArchiveWorkspace {
         };
         if wide {
             ui.horizontal_top(|ui| {
-                let field = (ui.available_width() - ui.spacing().item_spacing.x - 84.).max(80.);
+                let field = (ui.available_width() - ui.spacing().item_spacing.x - 83.).max(80.);
                 ui.allocate_ui_with_layout(
                     egui::vec2(field, 31.),
                     egui::Layout::top_down(egui::Align::Min),
@@ -1256,12 +1249,12 @@ impl ArchiveWorkspace {
                         ui.label("Save first to include staged file contents.");
                     }
                     (allowed, action) = egui::Frame::NONE
-                        .inner_margin(12)
+                        .inner_margin(egui::Margin { bottom: 18, ..egui::Margin::same(12) })
                         .corner_radius(6)
                         .fill(super::chrome_color(ui))
                         .show(ui, |ui| self.output_review(ui, &mut pane, title, measured))
                         .inner;
-                    ui.add_space(5.);
+                    ui.add_space(7.);
                     self.review_preset_picker(ui, pane.stale);
                     let expanded = self.extraction.expanded;
                     let title = if expanded {
@@ -1269,20 +1262,21 @@ impl ArchiveWorkspace {
                     } else {
                         "More options"
                     };
-                    let mut disclosure = egui::Button::new(title);
-                    if appearance::system_contrast(ui.ctx()).is_none() {
-                        disclosure = egui::Button::new(
-                            egui::RichText::new(title).color(super::windows_workspace::accent(ui)),
-                        )
-                        .frame_when_inactive(false);
-                    }
-                    ui.horizontal(|ui| {
-                        let (r, _) = ui.allocate_exact_size(egui::vec2(13., 20.), egui::Sense::hover());
-                        chevron(ui, r.center(), expanded);
-                        if ui.add(disclosure).clicked() {
-                            self.extraction.expanded = !expanded;
-                        }
+                    let accent = appearance::system_contrast(ui.ctx())
+                        .is_none()
+                        .then(|| super::windows_workspace::accent(ui));
+                    let arrow = egui::Atom::paint(egui::vec2(10., 10.), |ui, atom| {
+                        chevron(ui, atom.rect.center(), expanded, accent.unwrap_or(atom.fallback_text_color));
                     });
+                    let label = match accent {
+                        Some(color) => egui::RichText::new(title).color(color),
+                        None => egui::RichText::new(title),
+                    };
+                    let disclosure = egui::Button::new((arrow, label))
+                        .frame_when_inactive(accent.is_none());
+                    if ui.add(disclosure).clicked() {
+                        self.extraction.expanded = !expanded;
+                    }
                     if self.extraction.expanded && ui.button("Copy path").clicked() {
                         ui.ctx().copy_text(full);
                     }
@@ -1490,9 +1484,8 @@ fn review_button<'a>(ui: &egui::Ui, text: &'a str) -> egui::Button<'a> {
     }
 }
 
-fn chevron(ui: &egui::Ui, center: egui::Pos2, expanded: bool) {
+fn chevron(ui: &egui::Ui, center: egui::Pos2, expanded: bool, fg: egui::Color32) {
     let dy = if expanded { -2. } else { 2. };
-    let fg = ui.visuals().text_color();
     ui.painter().add(egui::Shape::line(
         vec![
             center + egui::vec2(-4., -dy),

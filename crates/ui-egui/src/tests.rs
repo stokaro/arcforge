@@ -7982,7 +7982,7 @@ fn windows_flat_properties_use_the_existing_inspector_margin_before_stacking() {
         ("Extended attributes", "user.origin (7 bytes)".to_owned()),
         ("Size", "31 bytes".to_owned()),
     ];
-    let _ = context.run_ui(Default::default(), |ui| {
+    let mut output = context.run_ui(Default::default(), |ui| {
         let label = ui.painter().layout_no_wrap(
             rows[1].0.to_owned(),
             typography::regular(typography::INSPECTOR_BODY),
@@ -7996,17 +7996,17 @@ fn windows_flat_properties_use_the_existing_inspector_margin_before_stacking() {
             "the pane already supplies side margins"
         );
         assert_eq!(card.show(ui, &rows, 22.).height(), 66.);
-        let mut narrow = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+        let narrow = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
             egui::vec2(160., 400.),
         )));
-        narrow.set_width(160.);
         assert!(
             InspectorCardLayout::measure_with_inset(&narrow, &rows, 0.)
                 .stacked_rows
                 .is_some()
         );
     });
+    output.textures_delta.clear();
 }
 
 #[test]

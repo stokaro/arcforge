@@ -4011,6 +4011,29 @@ fn windows_folded_review_labels_the_measured_output_and_keeps_paths_reachable() 
 }
 
 #[test]
+fn windows_review_exposes_the_default_as_a_disabled_preset_picker() {
+    let fixture = archive(&[(b"one.txt", b"alpha"), (b"two.txt", b"beta")]);
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    workspace.selected_entries.insert(0);
+    workspace.present_extraction(ExtractionScope::Selected, folder(&fixture), false);
+    workspace.extraction.expanded = false;
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let size = egui::vec2(1024., 624.);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let tree = output.platform_output.accesskit_update.unwrap();
+    let label = crate::row_menu::popup_name(context.os(), "Preset", "Default");
+    assert!(tree.nodes.iter().any(|(_, node)| {
+        node.role() == egui::accesskit::Role::ComboBox
+            && node.label() == Some(label.as_str())
+            && node.value() == Some("Default")
+            && node.is_disabled()
+    }));
+}
+
+#[test]
 fn windows_review_shows_the_default_and_current_count_before_extracting() {
     let fixture = archive(&[
         (b"images/a.txt", b"alpha"),
