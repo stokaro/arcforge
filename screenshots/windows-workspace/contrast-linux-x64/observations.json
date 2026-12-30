@@ -1,0 +1,119 @@
+{
+  "target": "x86_64-unknown-linux-gnu",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-unknown-linux-gnu",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture",
+      "-p",
+      "arcforge-alert-gtk"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "625dca706222803ad3ad8040ce096d3f8ddb13858dfd0309a7eec5ff51e1ef57",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "source_commit": "3613d6a930760816b51a7aeee807e97d817f7536",
+  "source_dirty": false,
+  "binary_sha256": "566b6fc56a5275467fffd27a37af654d99993a28848260b59a05a47dde24a653",
+  "nested_save_back": {
+    "child": "Field Notes edited.zip",
+    "child_sha256": "cf1ea1d12f01b190accda0aebfc9026a76ee5de4b6298e4aea51e0b0af7a3408",
+    "parent": "Project files edited.zip",
+    "parent_sha256": "a6064389e936637f964c01f94fd45df20e71b37b99e686e082adc50cfe18ace3"
+  },
+  "scenes": [
+    {
+      "name": "159-filtered-workspace",
+      "file": "159-filtered-workspace-native-window.png",
+      "dimensions": [
+        1282,
+        825
+      ],
+      "api": "X11 XGetImage of visible Openbox frame bounds",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": true
+    },
+    {
+      "name": "02-image-preview",
+      "file": "02-image-preview.png",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "api": "egui::Context::request_screenshot",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": false
+    },
+    {
+      "name": "05-staged-delete",
+      "file": "05-staged-delete.png",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "api": "egui::Context::request_screenshot",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": false
+    },
+    {
+      "name": "36-extract-conflicts",
+      "file": "36-extract-conflicts.png",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "api": "egui::Context::request_screenshot",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": false
+    },
+    {
+      "name": "130-nested-child-staged",
+      "file": "130-nested-child-staged.png",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "api": "egui::Context::request_screenshot",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": false
+    },
+    {
+      "name": "131-nested-parent-saved",
+      "file": "131-nested-parent-saved.png",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "api": "egui::Context::request_screenshot",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": false
+    }
+  ],
+  "manifest_sha256": "abf3e4c030b0560fb37dee946c77829c8fc7759b021eab95ed6283a7b4974b89",
+  "validated_manifest_entries": 177,
+  "document-windows/flow/replay.json": {
+    "status": "passed",
+    "completed": 12,
+    "sha256": "dcc8daf8379272d40a2b1d2de55325e1726b8c4590981d7a1a8f035292a26865"
+  }
+}

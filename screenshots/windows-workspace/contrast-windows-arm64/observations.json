@@ -1,0 +1,112 @@
+{
+  "target": "aarch64-pc-windows-msvc",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "aarch64-pc-windows-msvc",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "625dca706222803ad3ad8040ce096d3f8ddb13858dfd0309a7eec5ff51e1ef57",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "source_commit": "3613d6a930760816b51a7aeee807e97d817f7536",
+  "source_dirty": false,
+  "binary_sha256": "8517cfefb97080428b3848380940596f4d17e38af425f3449617483873880bee",
+  "nested_save_back": {
+    "child": "Field Notes edited.zip",
+    "child_sha256": "9ce3cfe030a00bc4678028619bb47ccd0741bbbc1be28aa7a61aa2c9d7946c34",
+    "parent": "Project files edited.zip",
+    "parent_sha256": "a2ce3d80ef1ff6be6ce03104e3dace3ca16767b90332af2464ff6cec6dc7d619"
+  },
+  "scenes": [
+    {
+      "name": "159-filtered-workspace",
+      "file": "159-filtered-workspace-native-window.png",
+      "dimensions": [
+        962,
+        641
+      ],
+      "api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": true
+    },
+    {
+      "name": "02-image-preview",
+      "file": "02-image-preview-native-window.png",
+      "dimensions": [
+        962,
+        641
+      ],
+      "api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": true
+    },
+    {
+      "name": "05-staged-delete",
+      "file": "05-staged-delete.png",
+      "dimensions": [
+        960,
+        640
+      ],
+      "api": "egui::Context::request_screenshot",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": false
+    },
+    {
+      "name": "36-extract-conflicts",
+      "file": "36-extract-conflicts-native-window.png",
+      "dimensions": [
+        678,
+        512
+      ],
+      "api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": true
+    },
+    {
+      "name": "130-nested-child-staged",
+      "file": "130-nested-child-staged-native-window.png",
+      "dimensions": [
+        962,
+        641
+      ],
+      "api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": true
+    },
+    {
+      "name": "131-nested-parent-saved",
+      "file": "131-nested-parent-saved-native-window.png",
+      "dimensions": [
+        962,
+        641
+      ],
+      "api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": true
+    }
+  ],
+  "manifest_sha256": "6db53ad1e5d280e62e13b4736f4bf166e85f3046e27963a2073b1c45b72f716c",
+  "validated_manifest_entries": 175
+}

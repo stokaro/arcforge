@@ -1,0 +1,242 @@
+{
+  "mac": {
+    "workspace_demo": {
+      "Documents/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Documents/Handbook.txt": "3654e1e91695ee3ed1a44d373e5ef47d0b7a905a3be6de435342599eb2e6f225",
+      "Documents/Release-notes.md": "85304992c1e54428905f635ca504a324a8758c84a61b484c79a0338766cda466",
+      "Documents/Notes/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Documents/Notes/Привет.txt": "1d66e8152afbf95cc9f0af646ec7b7dc3e2b25f2c133a972a1f5e848b001d8b1",
+      "Source/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Source/main.rs": "51d74f4b933dabe6a5ef2df17e7d513d51e948d1610193f2ea35a6baa9371d0c",
+      "Source/Cargo.toml": "6f012842a092c5af6652d7e925c67f134122c4edd65206b3821fd08a8c6da8f5",
+      "Data/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Data/settings.json": "3dfcb4ef324d9db87e73bb890bc380344bd3e759db11299f75f49d8bb1a1aa5b",
+      "Data/sample.bin": "10fc3c51a152e90e5b90319b601d92ccf37290ef53c35ff92507687d8a911a08",
+      "README.txt": "240b424bbc4ca307acffdb4da073d9582ed9ec920c11f9302acd92aaaa35f202",
+      "Photos/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "demo_zip_sha256": "8b97eceee66e86a0700ba16931aa043e3926181571a2331d7120fa34e7feb028",
+    "artifact": {
+      "child": "Field Notes edited.zip",
+      "child_sha256": "cf1ea1d12f01b190accda0aebfc9026a76ee5de4b6298e4aea51e0b0af7a3408",
+      "parent": "Project files edited.zip",
+      "parent_sha256": "5a6d13d032421d2855389a346f3cf025f54e9013f911dae965671e7826ea71da"
+    },
+    "entries": {
+      "child": {
+        "About.txt": "9411039d7abbf4b61a161ab71570dacc99fbd38e4bd4100031f41584476141c2",
+        "Notes/Readings.csv": "1629b9c94b5c4693998e4001d1c548d91f8312318884df42ec306f29411bd134",
+        "Notes/Survey log.txt": "7d1f1f893243fc3d5007d13061a5a719569c2279d39296013407757490f63502",
+        "Data/samples.bin": "95c7a00c4d574e7c8995fd744de6668fc22eb03add7055014707c97be3573567"
+      },
+      "parent": {
+        "README.txt": "5cddea7ce8151c09fc0c92cbbb7fa63b04c816920aa21f04185a0b7805060ab5",
+        "Documents/Plan.txt": "24a9657b0dcbf6500f3a65e745934e639997bef79c5190557b6a0c52b8e026e1",
+        "Releases/Field Notes 1.0.zip": {
+          "About.txt": "9411039d7abbf4b61a161ab71570dacc99fbd38e4bd4100031f41584476141c2",
+          "Notes/Readings.csv": "1629b9c94b5c4693998e4001d1c548d91f8312318884df42ec306f29411bd134",
+          "Notes/Survey log.txt": "7d1f1f893243fc3d5007d13061a5a719569c2279d39296013407757490f63502",
+          "Data/samples.bin": "95c7a00c4d574e7c8995fd744de6668fc22eb03add7055014707c97be3573567"
+        },
+        "Releases/Field Notes 1.1.zip": {
+          "About.txt": "fb681e1aa58ebd4476b7a6b9fdff42542151fc7dd983413fe555ef218a287e6c",
+          "Notes/Readings.csv": "981e81df217f83d2590f7b2060f6389be638df1d5709680b942cf09bbdc984b9"
+        }
+      }
+    },
+    "saved_as": "Releases/Field Notes 1.0.zip",
+    "validated_manifest_entries": 170
+  },
+  "linux-arm64": {
+    "workspace_demo": {
+      "Documents/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Documents/Handbook.txt": "3654e1e91695ee3ed1a44d373e5ef47d0b7a905a3be6de435342599eb2e6f225",
+      "Documents/Release-notes.md": "85304992c1e54428905f635ca504a324a8758c84a61b484c79a0338766cda466",
+      "Documents/Notes/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Documents/Notes/Привет.txt": "1d66e8152afbf95cc9f0af646ec7b7dc3e2b25f2c133a972a1f5e848b001d8b1",
+      "Source/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Source/main.rs": "51d74f4b933dabe6a5ef2df17e7d513d51e948d1610193f2ea35a6baa9371d0c",
+      "Source/Cargo.toml": "6f012842a092c5af6652d7e925c67f134122c4edd65206b3821fd08a8c6da8f5",
+      "Data/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Data/settings.json": "3dfcb4ef324d9db87e73bb890bc380344bd3e759db11299f75f49d8bb1a1aa5b",
+      "Data/sample.bin": "10fc3c51a152e90e5b90319b601d92ccf37290ef53c35ff92507687d8a911a08",
+      "README.txt": "240b424bbc4ca307acffdb4da073d9582ed9ec920c11f9302acd92aaaa35f202",
+      "Photos/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "demo_zip_sha256": "8b97eceee66e86a0700ba16931aa043e3926181571a2331d7120fa34e7feb028",
+    "artifact": {
+      "child": "Field Notes edited.zip",
+      "child_sha256": "cf1ea1d12f01b190accda0aebfc9026a76ee5de4b6298e4aea51e0b0af7a3408",
+      "parent": "Project files edited.zip",
+      "parent_sha256": "bb0398334e234de1e134a5f3bd2a9565edeca2ba638809a26e3107f0f1e97548"
+    },
+    "entries": {
+      "child": {
+        "About.txt": "9411039d7abbf4b61a161ab71570dacc99fbd38e4bd4100031f41584476141c2",
+        "Notes/Readings.csv": "1629b9c94b5c4693998e4001d1c548d91f8312318884df42ec306f29411bd134",
+        "Notes/Survey log.txt": "7d1f1f893243fc3d5007d13061a5a719569c2279d39296013407757490f63502",
+        "Data/samples.bin": "95c7a00c4d574e7c8995fd744de6668fc22eb03add7055014707c97be3573567"
+      },
+      "parent": {
+        "README.txt": "5cddea7ce8151c09fc0c92cbbb7fa63b04c816920aa21f04185a0b7805060ab5",
+        "Documents/Plan.txt": "24a9657b0dcbf6500f3a65e745934e639997bef79c5190557b6a0c52b8e026e1",
+        "Releases/Field Notes 1.0.zip": {
+          "About.txt": "9411039d7abbf4b61a161ab71570dacc99fbd38e4bd4100031f41584476141c2",
+          "Notes/Readings.csv": "1629b9c94b5c4693998e4001d1c548d91f8312318884df42ec306f29411bd134",
+          "Notes/Survey log.txt": "7d1f1f893243fc3d5007d13061a5a719569c2279d39296013407757490f63502",
+          "Data/samples.bin": "95c7a00c4d574e7c8995fd744de6668fc22eb03add7055014707c97be3573567"
+        },
+        "Releases/Field Notes 1.1.zip": {
+          "About.txt": "fb681e1aa58ebd4476b7a6b9fdff42542151fc7dd983413fe555ef218a287e6c",
+          "Notes/Readings.csv": "981e81df217f83d2590f7b2060f6389be638df1d5709680b942cf09bbdc984b9"
+        }
+      }
+    },
+    "saved_as": "Releases/Field Notes 1.0.zip",
+    "validated_manifest_entries": 177
+  },
+  "linux-x64": {
+    "workspace_demo": {
+      "Documents/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Documents/Handbook.txt": "3654e1e91695ee3ed1a44d373e5ef47d0b7a905a3be6de435342599eb2e6f225",
+      "Documents/Release-notes.md": "85304992c1e54428905f635ca504a324a8758c84a61b484c79a0338766cda466",
+      "Documents/Notes/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Documents/Notes/Привет.txt": "1d66e8152afbf95cc9f0af646ec7b7dc3e2b25f2c133a972a1f5e848b001d8b1",
+      "Source/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Source/main.rs": "51d74f4b933dabe6a5ef2df17e7d513d51e948d1610193f2ea35a6baa9371d0c",
+      "Source/Cargo.toml": "6f012842a092c5af6652d7e925c67f134122c4edd65206b3821fd08a8c6da8f5",
+      "Data/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Data/settings.json": "3dfcb4ef324d9db87e73bb890bc380344bd3e759db11299f75f49d8bb1a1aa5b",
+      "Data/sample.bin": "10fc3c51a152e90e5b90319b601d92ccf37290ef53c35ff92507687d8a911a08",
+      "README.txt": "240b424bbc4ca307acffdb4da073d9582ed9ec920c11f9302acd92aaaa35f202",
+      "Photos/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "demo_zip_sha256": "8b97eceee66e86a0700ba16931aa043e3926181571a2331d7120fa34e7feb028",
+    "artifact": {
+      "child": "Field Notes edited.zip",
+      "child_sha256": "cf1ea1d12f01b190accda0aebfc9026a76ee5de4b6298e4aea51e0b0af7a3408",
+      "parent": "Project files edited.zip",
+      "parent_sha256": "a6064389e936637f964c01f94fd45df20e71b37b99e686e082adc50cfe18ace3"
+    },
+    "entries": {
+      "child": {
+        "About.txt": "9411039d7abbf4b61a161ab71570dacc99fbd38e4bd4100031f41584476141c2",
+        "Notes/Readings.csv": "1629b9c94b5c4693998e4001d1c548d91f8312318884df42ec306f29411bd134",
+        "Notes/Survey log.txt": "7d1f1f893243fc3d5007d13061a5a719569c2279d39296013407757490f63502",
+        "Data/samples.bin": "95c7a00c4d574e7c8995fd744de6668fc22eb03add7055014707c97be3573567"
+      },
+      "parent": {
+        "README.txt": "5cddea7ce8151c09fc0c92cbbb7fa63b04c816920aa21f04185a0b7805060ab5",
+        "Documents/Plan.txt": "24a9657b0dcbf6500f3a65e745934e639997bef79c5190557b6a0c52b8e026e1",
+        "Releases/Field Notes 1.0.zip": {
+          "About.txt": "9411039d7abbf4b61a161ab71570dacc99fbd38e4bd4100031f41584476141c2",
+          "Notes/Readings.csv": "1629b9c94b5c4693998e4001d1c548d91f8312318884df42ec306f29411bd134",
+          "Notes/Survey log.txt": "7d1f1f893243fc3d5007d13061a5a719569c2279d39296013407757490f63502",
+          "Data/samples.bin": "95c7a00c4d574e7c8995fd744de6668fc22eb03add7055014707c97be3573567"
+        },
+        "Releases/Field Notes 1.1.zip": {
+          "About.txt": "fb681e1aa58ebd4476b7a6b9fdff42542151fc7dd983413fe555ef218a287e6c",
+          "Notes/Readings.csv": "981e81df217f83d2590f7b2060f6389be638df1d5709680b942cf09bbdc984b9"
+        }
+      }
+    },
+    "saved_as": "Releases/Field Notes 1.0.zip",
+    "validated_manifest_entries": 177
+  },
+  "windows-arm64": {
+    "workspace_demo": {
+      "Documents/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Documents/Handbook.txt": "3654e1e91695ee3ed1a44d373e5ef47d0b7a905a3be6de435342599eb2e6f225",
+      "Documents/Release-notes.md": "85304992c1e54428905f635ca504a324a8758c84a61b484c79a0338766cda466",
+      "Documents/Notes/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Documents/Notes/Привет.txt": "1d66e8152afbf95cc9f0af646ec7b7dc3e2b25f2c133a972a1f5e848b001d8b1",
+      "Source/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Source/main.rs": "51d74f4b933dabe6a5ef2df17e7d513d51e948d1610193f2ea35a6baa9371d0c",
+      "Source/Cargo.toml": "6f012842a092c5af6652d7e925c67f134122c4edd65206b3821fd08a8c6da8f5",
+      "Data/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Data/settings.json": "3dfcb4ef324d9db87e73bb890bc380344bd3e759db11299f75f49d8bb1a1aa5b",
+      "Data/sample.bin": "10fc3c51a152e90e5b90319b601d92ccf37290ef53c35ff92507687d8a911a08",
+      "README.txt": "240b424bbc4ca307acffdb4da073d9582ed9ec920c11f9302acd92aaaa35f202",
+      "Photos/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "demo_zip_sha256": "8b97eceee66e86a0700ba16931aa043e3926181571a2331d7120fa34e7feb028",
+    "artifact": {
+      "child": "Field Notes edited.zip",
+      "child_sha256": "9ce3cfe030a00bc4678028619bb47ccd0741bbbc1be28aa7a61aa2c9d7946c34",
+      "parent": "Project files edited.zip",
+      "parent_sha256": "a2ce3d80ef1ff6be6ce03104e3dace3ca16767b90332af2464ff6cec6dc7d619"
+    },
+    "entries": {
+      "child": {
+        "About.txt": "9411039d7abbf4b61a161ab71570dacc99fbd38e4bd4100031f41584476141c2",
+        "Notes/Readings.csv": "1629b9c94b5c4693998e4001d1c548d91f8312318884df42ec306f29411bd134",
+        "Notes/Survey log.txt": "7d1f1f893243fc3d5007d13061a5a719569c2279d39296013407757490f63502",
+        "Data/samples.bin": "95c7a00c4d574e7c8995fd744de6668fc22eb03add7055014707c97be3573567"
+      },
+      "parent": {
+        "README.txt": "5cddea7ce8151c09fc0c92cbbb7fa63b04c816920aa21f04185a0b7805060ab5",
+        "Documents/Plan.txt": "24a9657b0dcbf6500f3a65e745934e639997bef79c5190557b6a0c52b8e026e1",
+        "Releases/Field Notes 1.0.zip": {
+          "About.txt": "9411039d7abbf4b61a161ab71570dacc99fbd38e4bd4100031f41584476141c2",
+          "Notes/Readings.csv": "1629b9c94b5c4693998e4001d1c548d91f8312318884df42ec306f29411bd134",
+          "Notes/Survey log.txt": "7d1f1f893243fc3d5007d13061a5a719569c2279d39296013407757490f63502",
+          "Data/samples.bin": "95c7a00c4d574e7c8995fd744de6668fc22eb03add7055014707c97be3573567"
+        },
+        "Releases/Field Notes 1.1.zip": {
+          "About.txt": "fb681e1aa58ebd4476b7a6b9fdff42542151fc7dd983413fe555ef218a287e6c",
+          "Notes/Readings.csv": "981e81df217f83d2590f7b2060f6389be638df1d5709680b942cf09bbdc984b9"
+        }
+      }
+    },
+    "saved_as": "Releases/Field Notes 1.0.zip",
+    "validated_manifest_entries": 175
+  },
+  "windows-x64": {
+    "workspace_demo": {
+      "Documents/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Documents/Handbook.txt": "3654e1e91695ee3ed1a44d373e5ef47d0b7a905a3be6de435342599eb2e6f225",
+      "Documents/Release-notes.md": "85304992c1e54428905f635ca504a324a8758c84a61b484c79a0338766cda466",
+      "Documents/Notes/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Documents/Notes/Привет.txt": "1d66e8152afbf95cc9f0af646ec7b7dc3e2b25f2c133a972a1f5e848b001d8b1",
+      "Source/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Source/main.rs": "51d74f4b933dabe6a5ef2df17e7d513d51e948d1610193f2ea35a6baa9371d0c",
+      "Source/Cargo.toml": "6f012842a092c5af6652d7e925c67f134122c4edd65206b3821fd08a8c6da8f5",
+      "Data/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "Data/settings.json": "3dfcb4ef324d9db87e73bb890bc380344bd3e759db11299f75f49d8bb1a1aa5b",
+      "Data/sample.bin": "10fc3c51a152e90e5b90319b601d92ccf37290ef53c35ff92507687d8a911a08",
+      "README.txt": "240b424bbc4ca307acffdb4da073d9582ed9ec920c11f9302acd92aaaa35f202",
+      "Photos/": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "demo_zip_sha256": "8b97eceee66e86a0700ba16931aa043e3926181571a2331d7120fa34e7feb028",
+    "artifact": {
+      "child": "Field Notes edited.zip",
+      "child_sha256": "9ce3cfe030a00bc4678028619bb47ccd0741bbbc1be28aa7a61aa2c9d7946c34",
+      "parent": "Project files edited.zip",
+      "parent_sha256": "48d929377fce1d64b39bf16ab510413fa2ccb4f194ac4c11e6e333ddc0e1832a"
+    },
+    "entries": {
+      "child": {
+        "About.txt": "9411039d7abbf4b61a161ab71570dacc99fbd38e4bd4100031f41584476141c2",
+        "Notes/Readings.csv": "1629b9c94b5c4693998e4001d1c548d91f8312318884df42ec306f29411bd134",
+        "Notes/Survey log.txt": "7d1f1f893243fc3d5007d13061a5a719569c2279d39296013407757490f63502",
+        "Data/samples.bin": "95c7a00c4d574e7c8995fd744de6668fc22eb03add7055014707c97be3573567"
+      },
+      "parent": {
+        "README.txt": "5cddea7ce8151c09fc0c92cbbb7fa63b04c816920aa21f04185a0b7805060ab5",
+        "Documents/Plan.txt": "24a9657b0dcbf6500f3a65e745934e639997bef79c5190557b6a0c52b8e026e1",
+        "Releases/Field Notes 1.0.zip": {
+          "About.txt": "9411039d7abbf4b61a161ab71570dacc99fbd38e4bd4100031f41584476141c2",
+          "Notes/Readings.csv": "1629b9c94b5c4693998e4001d1c548d91f8312318884df42ec306f29411bd134",
+          "Notes/Survey log.txt": "7d1f1f893243fc3d5007d13061a5a719569c2279d39296013407757490f63502",
+          "Data/samples.bin": "95c7a00c4d574e7c8995fd744de6668fc22eb03add7055014707c97be3573567"
+        },
+        "Releases/Field Notes 1.1.zip": {
+          "About.txt": "fb681e1aa58ebd4476b7a6b9fdff42542151fc7dd983413fe555ef218a287e6c",
+          "Notes/Readings.csv": "981e81df217f83d2590f7b2060f6389be638df1d5709680b942cf09bbdc984b9"
+        }
+      }
+    },
+    "saved_as": "Releases/Field Notes 1.0.zip",
+    "validated_manifest_entries": 175
+  }
+}
