@@ -24,7 +24,7 @@ use crate::password_prompt::{
     Entered, PasswordAnswer, PasswordFuture, PasswordRequest, Retry, new_password_aids,
 };
 use crate::preferences::{Change, PresetChange};
-use crate::{ArchiveWorkspace, NativePickerPurpose, PickerRepaint, native_path};
+use crate::{ArchiveWorkspace, NativePickerPurpose, PickerRepaint, appearance, native_path};
 
 pub(super) const LIST: u16 = 100;
 pub(super) const IMPORT: u16 = 101;
@@ -701,16 +701,16 @@ impl ArchiveWorkspace {
         egui::CentralPanel::default().show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 ui.heading("Review presets");
-                ui.strong(file_name(&review.path));
+                ui.label(appearance::strong(ui, file_name(&review.path)));
                 ui.label("Your existing presets stay as they are. ArcForge adds a number to matching names.");
                 if review.file.presets.iter().any(|entry| entry.preset.after().is_some_and(|plan| !plan.programs.is_empty())) {
                     ui.label("Imported programs cannot run without your approval on this computer.");
                 }
                 ui.add_space(8.);
                 ui.columns(3, |columns| {
-                    columns[0].strong("Name in file");
-                    columns[1].strong("Type");
-                    columns[2].strong("Saved as");
+                    for (column, label) in columns.iter_mut().zip(["Name in file", "Type", "Saved as"]) {
+                        column.label(appearance::strong(column, label));
+                    }
                 });
                 for (entry, name) in review.file.presets.iter().zip(&review.names) {
                     ui.separator();

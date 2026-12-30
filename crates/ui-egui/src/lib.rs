@@ -9889,16 +9889,18 @@ impl ArchiveWorkspace {
             && !cfg!(target_os = "macos")
         {
             separate(ui);
-            ui.add(egui::Label::new(
-                egui::RichText::new(collecting).small().strong(),
-            ));
+            ui.add(egui::Label::new(appearance::strong(
+                ui,
+                egui::RichText::new(collecting).small(),
+            )));
         }
         // macOS says so in the window's subtitle (#102).
         if self.direct_mode && !cfg!(target_os = "macos") {
             separate(ui);
-            ui.add(egui::Label::new(
-                egui::RichText::new(direct_mode::ACTIVE).small().strong(),
-            ))
+            ui.add(egui::Label::new(appearance::strong(
+                ui,
+                egui::RichText::new(direct_mode::ACTIVE).small(),
+            )))
             .on_hover_text(direct_mode::EXPLANATION);
         }
         if let Some(document) = &self.document {
@@ -12472,10 +12474,8 @@ impl ArchiveWorkspace {
                             }
                             if let Some(entry) = self.selected.and_then(|id| document.entry(id)) {
                                 ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(&entry.name.display).strong(),
-                                    )
-                                    .truncate(),
+                                    egui::Label::new(appearance::strong(ui, &entry.name.display))
+                                        .truncate(),
                                 )
                                 .on_hover_text(&entry.name.display);
                             }

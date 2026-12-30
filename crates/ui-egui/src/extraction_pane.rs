@@ -758,10 +758,10 @@ impl ArchiveWorkspace {
                         match &pane.plan {
                             Some(Ok(plan)) => {
                                 allowed = plan.has_output();
-                                ui.strong(format!(
+                                ui.label(appearance::strong(ui, format!(
                                     "{} to extract",
                                     counted(plan.files as u64, "file", "files")
-                                ));
+                                )));
                                 ui.label(format_bytes(plan.bytes));
                                 if plan.folders != 0 {
                                     ui.label(counted(plan.folders as u64, "folder", "folders"));
@@ -804,7 +804,7 @@ impl ArchiveWorkspace {
                         });
                     }
                     ui.add_space(4.);
-                    ui.strong("Destination");
+                    ui.label(appearance::strong(ui, "Destination"));
                     let parent = self.extraction.parent();
                     let full = native_path::display(&parent);
                     ui.add(egui::Label::new(&full).wrap().selectable(true))
@@ -872,7 +872,7 @@ impl ArchiveWorkspace {
                     }
                     if self.extraction.expanded {
                         if let Some(host) = self.post_action_host() {
-                            ui.strong("After extraction");
+                            ui.label(appearance::strong(ui, "After extraction"));
                             if host.unavailable(HostFeature::Reveal).is_none() {
                                 ui.checkbox(&mut pane.after.reveal, "Show extracted files");
                             }
@@ -904,7 +904,7 @@ impl ArchiveWorkspace {
                         ui.label("Save first to include staged file contents.");
                     }
                     ui.separator();
-                    ui.strong("Output preview");
+                    ui.label(appearance::strong(ui, "Output preview"));
                     if pane.stale {
                         ui.label("Choose a scope above to see the new paths.");
                     } else if let Some(reason) =
