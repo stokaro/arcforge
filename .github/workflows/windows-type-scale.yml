@@ -165,7 +165,7 @@ jobs:
             runner: windows-11-arm
           - target: x86_64-pc-windows-msvc
             runner: windows-2025
-    name: Narrator on the packaged PR executable (${{ matrix.target }})
+    name: Check the packaged PR executable (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -207,23 +207,39 @@ jobs:
           Copy-Item -LiteralPath "$($zip.FullName).sha256", "$app/BUILD-INFO.json" -Destination $output
           "ARCFORGE_FIELD_NOTES_EXE=$app/arcforge.exe" >> $env:GITHUB_ENV
           ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -ApplicationDirectory $app
+      - name: Select a desktop for the original frame size
+        if: inputs.native_scenes
+        shell: powershell
+        run: ./scripts/probe_p1_parity_display.ps1 -Action Select -Report "$env:RUNNER_TEMP/evidence/display-mode.json"
+      - name: Measure all five states with the release executable
+        if: inputs.native_scenes
+        run: ./scripts/design_capture.ps1 -Application "$env:ARCFORGE_FIELD_NOTES_EXE" -Output "$env:RUNNER_TEMP/evidence/desktop"
+      - name: Measure Paint, Settings, Explorer and Notepad on the same client desktop
+        if: always() && !cancelled() && inputs.native_scenes && env.ARCFORGE_FIELD_NOTES_EXE && matrix.runner == 'windows-11-arm'
+        run: ./scripts/compare_windows_controls.ps1 -Output "$env:RUNNER_TEMP/evidence/controls"
+      - name: Restore the desktop
+        if: always() && !cancelled() && inputs.native_scenes
+        shell: powershell
+        run: |
+          $report="$env:RUNNER_TEMP/evidence/display-mode.json"
+          if (Test-Path -LiteralPath $report) { ./scripts/probe_p1_parity_display.ps1 -Action Restore -Report $report }
       - name: Restore two minimized archives and launch a third in the release build
-        if: ${{ !inputs.accessibility }}
+        if: ${{ !inputs.accessibility && !inputs.native_scenes }}
         run: ./scripts/run_windows_native_desktop.ps1 -Check DocumentWindows -Output "$env:RUNNER_TEMP/evidence/documents"
       - name: Record Narrator with the packaged application
-        if: always() && !cancelled() && env.ARCFORGE_FIELD_NOTES_EXE
+        if: always() && !cancelled() && !inputs.native_scenes && env.ARCFORGE_FIELD_NOTES_EXE
         env:
           ARCFORGE_NARRATOR_CONTRAST: "1"
           ARCFORGE_NARRATOR_FIELD_NOTES: "1"
           ARCFORGE_NARRATOR_SELECTION: ${{ inputs.accessibility && '1' || '0' }}
         run: ./scripts/run_windows_native_desktop.ps1 -Check NarratorReading -Output "$env:RUNNER_TEMP/evidence/speech"
       - name: Follow both searches and the Windows history lists in the packaged application
-        if: always() && !cancelled() && env.ARCFORGE_FIELD_NOTES_EXE && !inputs.accessibility
+        if: always() && !cancelled() && !inputs.native_scenes && env.ARCFORGE_FIELD_NOTES_EXE && !inputs.accessibility
         run: ./scripts/run_windows_native_desktop.ps1 -Check KeyboardWorkflow -Output "$env:RUNNER_TEMP/evidence/keyboard"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
-          name: windows-portable-narrator-${{ matrix.target }}
+          name: windows-portable-${{ inputs.native_scenes && 'design' || 'narrator' }}-${{ matrix.target }}
           path: ${{ runner.temp }}/evidence
           retention-days: 14
 
