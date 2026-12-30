@@ -448,7 +448,8 @@ fn the_window_follows_an_archive_that_moved_to_a_folder() {
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_a_disconnected_archive_folder_keeps_the_extracted_files_and_only_retries_the_move() {
-    for retry in [false, true] {
+    use std::os::unix::fs::MetadataExt;
+    for (retry, edit) in [(false, false), (true, false), (true, true)] {
         let fixture = Fixture::new(b"entry.txt");
         let context = egui::Context::default();
         let mut workspace = opened_workspace(&fixture, &context);
@@ -467,6 +468,7 @@ fn macos_a_disconnected_archive_folder_keeps_the_extracted_files_and_only_retrie
         let actions = extracted(&workspace, &fixture, &plan, &ExtractionSelection::All);
         let output = fixture.directory.join("out/entry.txt");
         assert_eq!(fs::read(&output).unwrap(), b"Fixture preview\n");
+        let before = fs::metadata(&output).unwrap();
         fs::rename(&folder, &offline).unwrap();
         fs::create_dir(&folder).unwrap();
         let alerts = Arc::new(Mutex::new(Vec::new()));
@@ -475,11 +477,17 @@ fn macos_a_disconnected_archive_folder_keeps_the_extracted_files_and_only_retrie
         let edited = output.clone();
         workspace.set_native_alerts(Box::new(move |alert, _| {
             let mut seen = seen.lock().unwrap();
-            assert!(seen.is_empty(), "the move asked twice");
             seen.push(alert);
+            if seen.len() > 1 {
+                // A changed output must block the source move, even after
+                // the original archive folder has returned.
+                assert!(retry && edit && seen.len() == 2, "{seen:?}");
+                return Box::pin(std::future::ready(NativeAlertAnswer::Cancel));
+            }
             assert!(fs::read_dir(&mounted).unwrap().next().is_none());
-            // A retry must leave an edit to the extracted file alone.
-            fs::write(&edited, b"edited").unwrap();
+            if edit {
+                fs::write(&edited, b"edited").unwrap();
+            }
             let answer = if retry {
                 fs::remove_dir(&mounted).unwrap();
                 fs::rename(&offline, &mounted).unwrap();
@@ -492,7 +500,15 @@ fn macos_a_disconnected_archive_folder_keeps_the_extracted_files_and_only_retrie
         workspace.run_post_actions(actions, &context);
         finish(&mut workspace, &context);
         let alerts = alerts.lock().unwrap();
-        assert_eq!(alerts.len(), 1);
+        assert_eq!(alerts.len(), 1 + usize::from(edit));
+        if edit {
+            assert!(
+                alerts[1].detail.contains("entry.txt"),
+                "{}",
+                alerts[1].detail
+            );
+            assert!(alerts[1].detail.contains("changed"), "{}", alerts[1].detail);
+        }
         let alert = &alerts[0];
         assert!(
             alert.question.starts_with("Extracted “fixture.zip”"),
@@ -508,15 +524,26 @@ fn macos_a_disconnected_archive_folder_keeps_the_extracted_files_and_only_retrie
         assert_eq!(history[0].source.as_ref(), Some(&fixture.path));
         assert!(history[0].report.contains("Archive"));
         let moved = folder.join("fixture.zip");
-        assert_eq!(moved.exists(), retry);
-        assert_ne!(fixture.path.exists(), retry);
-        if retry {
+        let should_move = retry && !edit;
+        assert_eq!(moved.exists(), should_move);
+        assert_ne!(fixture.path.exists(), should_move);
+        if should_move {
             assert_eq!(history[1].outcome, ActivityOutcome::Completed);
             assert_eq!(fs::read(moved).unwrap(), original);
         } else {
             assert_eq!(fs::read(&fixture.path).unwrap(), original);
         }
-        assert_eq!(fs::read(output).unwrap(), b"edited");
+        if edit {
+            assert_eq!(history[1].outcome, ActivityOutcome::Failed);
+            assert_eq!(fs::read(&output).unwrap(), b"edited");
+        } else {
+            assert_eq!(fs::read(&output).unwrap(), b"Fixture preview\n");
+            assert_eq!(
+                fs::metadata(&output).unwrap().modified().unwrap(),
+                before.modified().unwrap()
+            );
+        }
+        assert_eq!(fs::metadata(output).unwrap().ino(), before.ino());
         let asked = desktop.asked.lock().unwrap();
         assert!(asked.trashed.is_empty());
         assert_eq!(asked.notices.len(), 1);
