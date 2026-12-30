@@ -5087,7 +5087,7 @@ impl NativeShell {
             true
         });
         let swipe_monitor = monitor_history_swipes(&window, &target);
-        let tab_monitor = monitor_control_tabs(
+        let tab_monitor = monitor_control_keys(
             &window,
             &target,
             [
@@ -6956,13 +6956,15 @@ fn link_key_views(window: &NSWindow, workspace: &NSView, controls: &[&NSView]) {
 /// Tab and Shift-Tab in an AppKit control over the workspace. The workspace is
 /// one view to AppKit, with many stops of its own, and only it knows which one
 /// is next to the control (#718). The search field takes these keys in its
-/// field editor instead.
-fn monitor_control_tabs(
+/// field editor instead. Return activates just the focused preview button
+/// without making it the default for the entire document.
+fn monitor_control_keys(
     window: &NSWindow,
     target: &ShellTarget,
     controls: [(WorkspaceControl, Retained<NSView>); 9],
 ) -> Option<Retained<AnyObject>> {
     const TAB: u16 = 48;
+    const RETURN: u16 = 36;
     let window = window.retain();
     let target = target.retain();
     let handler = RcBlock::new(move |event: std::ptr::NonNull<NSEvent>| {
@@ -6973,7 +6975,8 @@ fn monitor_control_tabs(
             | NSEventModifierFlags::Option
             | NSEventModifierFlags::Command;
         let forward = !modifiers.contains(NSEventModifierFlags::Shift);
-        let focused = (key.keyCode() == TAB
+        let code = key.keyCode();
+        let focused = ((code == TAB || (code == RETURN && forward))
             && !modifiers.intersects(others)
             && key
                 .window(target.mtm())
@@ -6987,6 +6990,25 @@ fn monitor_control_tabs(
         let control = controls
             .iter()
             .find(|(_, control)| focused.isDescendantOf(control));
+        if code == RETURN {
+            let Some((WorkspaceControl::InspectorPreview, view)) = control else {
+                return event.as_ptr();
+            };
+            if !std::ptr::eq(&*focused, &**view)
+                || !window.isKeyWindow()
+                || window.attachedSheet().is_some()
+                || view.isHidden()
+                || !view
+                    .downcast_ref::<NSButton>()
+                    .is_some_and(|button| button.isEnabled())
+            {
+                return event.as_ptr();
+            }
+            if !key.isARepeat() {
+                target.enqueue(Command::OpenPreviewWindow);
+            }
+            return std::ptr::null_mut();
+        }
         if let Some((control, _)) = control {
             target.enqueue(Command::LeaveControl {
                 control: *control,

@@ -2579,6 +2579,11 @@ HTML (`.html`, `.htm`, `.xhtml`) and Markdown (`.md`, `.markdown` and similar) p
 
 On macOS, Windows, and Linux, press **Space** with one file selected or use the **Open Preview Window** button in its inspector. The resizable window shares the verified preview with the inspector and offers Rendered, Text, Image, PDF, and Hex when available. Use **Command/Ctrl+A** to select all preview text or Hex and **Command/Ctrl+C** to copy it. In the PDF tab, **Page Up** and **Page Down** move to the previous or next page in the continuous view. Press **Escape** or **Space**, or use the window's close control. It closes when the selection or archive changes. An entry above the automatic limit shows its size and offers **Load Full Preview** if it fits the whole-entry budget.
 
+On macOS with Keyboard navigation enabled, use Tab to reach **Open Preview
+Window** in Overview. Return or Space opens the preview. Escape closes
+the preview and returns focus to the button. Tab continues through the
+workspace without changing the selection.
+
 On macOS, opening the window from the Inspector’s **Hex** tab keeps the
 byte view even when a selection read is still finishing. Close the window
 and return to Overview to open the original representation. The Inspector
