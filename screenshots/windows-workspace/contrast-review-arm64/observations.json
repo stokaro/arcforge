@@ -1,0 +1,69 @@
+{
+  "product": {
+    "application_sha256": "e50b3f96c895fe3a9517e545737f68a10958bdb28ae10ab49ae28a78b630c699",
+    "driver_commit": "f719c5ab0b4f85588b0392261df42523a0869603",
+    "product_commit": "f719c5ab0b4f85588b0392261df42523a0869603",
+    "target": "aarch64-pc-windows-msvc"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.10251",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261213.244.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "frames": {
+    "dark-options": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "dark-complete": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "conflicts-partial": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "keys-reopened": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    }
+  },
+  "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+  "contrast": true,
+  "narrator_version": "10.0.26100.10075 (WinBuild.160101.0800)",
+  "narrator_status": "passed",
+  "heard": {
+    "dark-three": true,
+    "dark-options": true,
+    "dark-complete": true,
+    "conflicts-partial": true,
+    "conflicts-late": true,
+    "conflicts-complete": true,
+    "keys-sorted": true,
+    "keys-redo": true,
+    "keys-reopened": true
+  },
+  "reports": {
+    "field-notes.json": "c1a4843bed557c26710040eacd3f9236e3da2c855cfa910d53cca0ebcd4ccfc9",
+    "narrator.json": "febe304947ebb7bf46cdfa48aad3c6d69e0d3265ebe5f4877b0a282b3845f076"
+  }
+}
