@@ -11828,7 +11828,14 @@ impl ArchiveWorkspace {
         else {
             return;
         };
+        #[cfg(target_os = "macos")]
+        let before = (self.levels.depth(), self.folder.clone());
         self.go_to_path(item.depth, item.folder, context);
+        #[cfg(target_os = "macos")]
+        if self.levels.depth() != before.0 || self.folder != before.1 {
+            // Return keyboard navigation to the archive after using NSPathControl.
+            self.focus_pane_from_row(pane_focus::Pane::Archive, context);
+        }
     }
 
     fn portable_archive_path(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {

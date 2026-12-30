@@ -2518,14 +2518,20 @@ fn archive_path_follows_the_selected_file_and_opens_its_parent_folder() {
     assert_eq!(file.as_deref(), Some("Guide.txt"));
 
     workspace.open_archive_path_level(3, &context);
+    #[cfg(target_os = "macos")]
+    assert!(!workspace.take_render_view_request());
     assert!(
         workspace.folder.is_none(),
         "a file is not a folder destination"
     );
     workspace.open_archive_path_level(2, &context);
+    #[cfg(target_os = "macos")]
+    assert!(workspace.take_render_view_request());
     assert_eq!(workspace.folder.as_deref(), Some("Documents/Notes/"));
     finish_job(&mut workspace);
     workspace.open_archive_path_level(0, &context);
+    #[cfg(target_os = "macos")]
+    assert!(workspace.take_render_view_request());
     assert!(workspace.folder.is_none());
 }
 
