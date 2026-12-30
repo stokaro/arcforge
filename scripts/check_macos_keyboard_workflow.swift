@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-records OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-flat OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-flat|--workspace-plan OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-moved|--workspace-denied OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
@@ -185,7 +185,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-flat", "--workspace-keychain"].contains(CommandLine.arguments[2])
+           "--workspace-flat", "--workspace-plan", "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
     var virtual: Int32 = 0
     var size = MemoryLayout<Int32>.size
@@ -1339,6 +1339,12 @@ func sizeWorkspace(_ appearance: String) throws -> CGSize {
     try sizeWorkspace(compact: appearance == "dark")
 }
 
+// These routes test actions in a document. The separate appearance
+// checks still require their exact wide and compact reference frames.
+func sizeWorkflowDocument() throws {
+    _ = try sizeWorkspace(compact: display.width < 1092 || display.height < 666)
+}
+
 func sizeWorkspace(compact: Bool) throws -> CGSize {
     guard let document = archiveWindow() else { throw Failure("No document window to resize") }
     var size = CGSize(width: compact ? 900 : 1092, height: compact ? 580 : 666)
@@ -1755,6 +1761,60 @@ func loseDestination(_ folder: URL, reviewed: AXUIElement, denied: Bool) throws 
     }
 }
 
+// D14. The optional Surveys.7z fixture contains nine years with
+// 10,000 entries each. The same archive must remain usable after Stop.
+func checkWorkspacePlan() throws {
+    let source = output.appendingPathComponent("Surveys.7z")
+    let projects = output.appendingPathComponent("Projects", isDirectory: true)
+    let files = FileManager.default
+    let original = try Data(contentsOf: source)
+    try files.createDirectory(at: projects, withIntermediateDirectories: false)
+    try files.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"dark"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz keyboard and AppKit accessibility actions"
+    report["appearance"] = "dark"
+    report["fixture"] = source.lastPathComponent
+    try start(source, showing: ["2018","2026"])
+    try sizeWorkflowDocument()
+    guard let win = archiveWindow() else { throw Failure("No Surveys document") }
+    try step("D14 cancel after measuring paths in a large plan") {
+        try key(Key.r, .maskCommand, name: "Command-R")
+        let short = try openProjectsPlan(in: projects)
+        guard let show = descendants(short).first(where: {
+            text($0, "AXRole") == "AXButton" && label($0) == "Show All…"
+        }) else { throw Failure("Missing Show All") }
+        keyLog.append("AXPress (Show All…)")
+        try require(AXUIElementPerformAction(show, "AXPress" as CFString) == .success, "Could not review the plan")
+        let (progress, count) = try awaitState("Missing the measured path count") { () -> (AXUIElement, Int)? in
+            guard let form = sheet(withButton: ["Cancel Extraction"]) else { return nil }
+            let values = formText(form)
+            guard values.contains("Checking the destination…"),
+                  values.contains("Nothing is written while the folder is checked."),
+                  !values.contains(where: { $0.contains("%") }),
+                  let label = values.first(where: { $0.hasSuffix(" entries checked") }),
+                  let count = Int(label.prefix(while: { $0 != " " }).filter(\.isNumber)),
+                  count > 0 && count < 90_009 else { return nil }
+            return (form, count)
+        }
+        capture("D14")
+        try pressFormButton("Cancel Extraction", on: progress)
+        let draft = try awaitState("Cancel did not return to the draft") { sheet(withButton: ["More Options"]) }
+        try pressFormButton("Cancel", on: draft)
+        _ = try awaitState("Cancel did not return to Surveys.7z") {
+            sheets().isEmpty && active(win) && shown("2018") && shown("2026") ? true : nil
+        }
+        try clickArchiveRow("2018")
+        try key(Key.right, name: "Expand the first year")
+        _ = try awaitState("Could not browse the archive again") { shown("Sample 00000.txt") ? true : nil }
+        try require(sheets().isEmpty && active(win), "A stale review took over the document")
+        try require(try files.contentsOfDirectory(atPath: projects.path).isEmpty, "A canceled plan wrote to Projects")
+        capture("D14-browsing")
+        return ["checked": count, "canceled":true, "empty":true, "browsing":true]
+    }
+    try require(try Data(contentsOf: source) == original, "The original archive changed")
+    report["untouched"] = true
+}
+
 // D10. One disposable archive and a separate, initially empty destination.
 // Compare the final directory and bytes independently of ArcForge.
 func checkWorkspaceFlat() throws {
@@ -1776,7 +1836,7 @@ func checkWorkspaceFlat() throws {
     report["appearance"] = "light"
     report["fixture"] = source.lastPathComponent
     try start(source, showing: ["North", "South", "What's new?.txt"])
-    _ = try sizeWorkspace(compact: false)
+    try sizeWorkflowDocument()
     let option = "Leave out the archive’s folders"
     try step("D10 inspect both source paths and keep the question mark") {
         try key(Key.r, .maskCommand, name: "Command-R")
@@ -5275,7 +5335,7 @@ func checkWorkspaceFiles() throws {
     let before = try Data(contentsOf: source)
     let extra = project.appendingPathComponent("Letters.zip")
     let letter = try Data(contentsOf: fixtures.appendingPathComponent("Delivery.zip"))
-    _ = try sizeWorkspace(compact: false)
+    try sizeWorkflowDocument()
     guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("No document") }
     report["input"] = "Quartz Control-click and keyboard input with AppKit accessibility actions"
     report["window_points"] = [area.width, area.height]
@@ -5399,7 +5459,7 @@ func checkWorkspaceFiles() throws {
 func checkWorkspaceContext() throws {
     let source = try startFieldNotes(range: false)
     let before = try Data(contentsOf: source)
-    _ = try sizeWorkspace(compact: false)
+    try sizeWorkflowDocument()
     guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("No document") }
     report["input"] = "Quartz Control-click and keyboard input with AppKit accessibility actions"
     report["window_points"] = [area.width, area.height]
@@ -5533,7 +5593,7 @@ func clickArchiveRow(_ name: String, disclosure: Bool = false) throws {
 // appear in the Inspector and in Files, so measure only the AXRows.
 func checkWorkspaceNavigation() throws {
     let source = try startFieldNotes(range: false)
-    _ = try sizeWorkspace(compact: false)
+    try sizeWorkflowDocument()
     let before = try Data(contentsOf: source)
     guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("No document") }
     report["input"] = "Quartz keyboard and pointer input"
@@ -5698,7 +5758,7 @@ func checkWorkspaceNavigation() throws {
 
 func checkWorkspaceFilter() throws {
     let source = try startFieldNotes(range: false)
-    _ = try sizeWorkspace(compact: false)
+    try sizeWorkflowDocument()
     let before = try Data(contentsOf: source)
     guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("No document") }
     report["input"] = "Quartz keyboard and pointer input with AppKit accessibility actions"
@@ -6217,6 +6277,8 @@ func prepareWorkspaceDisplay(_ appearance: String) throws {
             }
         }
     }
+    report["display_points"] = [display.width, display.height]
+    report["backing_scale"] = NSScreen.main?.backingScaleFactor ?? 1
 }
 
 func checkWorkspace(_ appearance: String) throws {
@@ -6224,8 +6286,6 @@ func checkWorkspace(_ appearance: String) throws {
     let original = try Data(contentsOf: source)
     let name = "Alpine lake.png"
     try prepareWorkspaceDisplay(appearance)
-    report["display_points"] = [display.width, display.height]
-    report["backing_scale"] = NSScreen.main?.backingScaleFactor ?? 1
     let project = output.appendingPathComponent("Projects", isDirectory: true)
     try FileManager.default.createDirectory(at: project, withIntermediateDirectories: false)
     for (archive, title) in [("Delivery.zip", "Letters.zip"), ("Duplicates.zip", "Maps.zip")] {
@@ -6980,7 +7040,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat", "--workspace-plan",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
     "--workspace-names", "--workspace-tools", "--workspace-recovery", "--workspace-repair", "--workspace-folders"].contains(auditTool) {
@@ -6991,6 +7051,13 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
                          "--workspace-moved", "--workspace-denied"].contains(auditTool),
                         "Unsupported VoiceOver operation")
             try require(reader != nil, "VoiceOver did not start before opening the document")
+        }
+        // Each invocation has its own temporary display configuration.
+        // Establish the wide desktop before launching the document.
+        if ["--workspace-context", "--workspace-navigation", "--workspace-filter",
+            "--workspace-files", "--workspace-flat", "--workspace-plan"].contains(auditTool) {
+            report["initial_display_points"] = [display.width, display.height]
+            try prepareWorkspaceDisplay("light")
         }
         if auditTool == "--workspace-inspector" {
             try checkInspectorKeyboard()
@@ -7013,6 +7080,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceNavigation()
         } else if auditTool == "--workspace-flat" {
             try checkWorkspaceFlat()
+        } else if auditTool == "--workspace-plan" {
+            try checkWorkspacePlan()
         } else if auditTool == "--workspace-filter" {
             try checkWorkspaceFilter()
         } else if auditTool == "--workspace-context" {
