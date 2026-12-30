@@ -1912,7 +1912,7 @@ impl ShellTarget {
             if let Some(submenu) = item.submenu() {
                 item.setHidden(!self.hide_left_out(&submenu));
             } else if (1..SORT_COLUMN_TAG).contains(&item.tag()) {
-                // Sort By hides items of its own, which have higher tags.
+                // Column and preset items use their own tag ranges.
                 item.setHidden(self.ivars().left_out.borrow().contains(&item.tag()));
             } else if [CREATE_PRESET_TAG, EXTRACT_PRESET_TAG]
                 .iter()
@@ -5993,18 +5993,12 @@ impl NativeShell {
                 _ => false,
             };
             item.setState(if checked { 1 } else { 0 });
-            match action {
-                // Sort By lists the shown columns and the sorted one.
-                Action::SortColumn => item.setHidden(
-                    !checked
-                        && !column_index(item.tag(), SORT_COLUMN_TAG)
-                            .is_some_and(|column| state.column_mask & (1 << column) != 0),
-                ),
-                // The Name column is always shown.
-                Action::ToggleColumn if column_index(item.tag(), TOGGLE_COLUMN_TAG) == Some(0) => {
-                    item.setEnabled(false)
-                }
-                _ => {}
+            // Column visibility never limits the available sort keys.
+            // The Name column itself must always be visible.
+            if matches!(action, Action::ToggleColumn)
+                && column_index(item.tag(), TOGGLE_COLUMN_TAG) == Some(0)
+            {
+                item.setEnabled(false);
             }
             match action {
                 Action::Favorites => {

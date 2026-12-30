@@ -18,6 +18,10 @@ pub(crate) const TESTS: &[Test] = &[
     ),
     ("text_toolbar_keeps_both_mode_actions", text_toolbar),
     (
+        "sort_keys_include_columns_hidden_in_the_document",
+        sort_keys,
+    ),
+    (
         "archive_search_preserves_typing_ahead_of_the_next_frame",
         archive_search,
     ),
@@ -583,6 +587,62 @@ fn document_menu(mtm: MainThreadMarker) {
     assert_eq!(occurrences(&second), 0);
     assert_eq!(occurrences(&first), 1);
     drop(destination);
+}
+
+fn sort_keys(mtm: MainThreadMarker) {
+    use super::pictures;
+    use arcforge_platform_macos::{ARCHIVE_COLUMNS, NativeShell};
+    use objc2_app_kit::{NSAppearanceNameAqua, NSApplication};
+    use objc2_foundation::NSString;
+    use raw_window_handle::WindowHandle;
+
+    let app = NSApplication::sharedApplication(mtm);
+    // SAFETY: AppKit's appearance name is immutable on the main thread.
+    let window = pictures::owner(mtm, unsafe { NSAppearanceNameAqua });
+    // SAFETY: The owner retains this view until the shell is dropped.
+    let handle = unsafe { WindowHandle::borrow_raw(pictures::handle(&window)) };
+    let shell = NativeShell::attach_document(&handle, Edition::default(), false, || {}).unwrap();
+    shell.show_menus();
+    let mut menu = app.mainMenu().unwrap();
+    for title in ["View", "Sort By"] {
+        menu = menu
+            .itemWithTitle(&NSString::from_str(title))
+            .unwrap()
+            .submenu()
+            .unwrap();
+    }
+    let item = |name| menu.itemWithTitle(&NSString::from_str(name)).unwrap();
+    let crc = ARCHIVE_COLUMNS
+        .iter()
+        .position(|&title| title == "CRC-32")
+        .unwrap() as u8;
+    for sort in [None, Some((crc, false)), Some((crc, true)), None] {
+        shell.update(
+            &State {
+                can_change_folder_order: true,
+                column_mask: 1, // Only Name is shown in the document.
+                sort,
+                ..State::default()
+            },
+            [0.0, 0.0],
+        );
+        for (index, name) in ARCHIVE_COLUMNS.iter().enumerate() {
+            let key = item(name);
+            assert!(!key.isHidden() && key.isEnabled(), "{name}");
+            assert_eq!(
+                key.state() != 0,
+                sort.is_some_and(|(key, _)| usize::from(key) == index)
+            );
+        }
+        assert_eq!(item("Archive Order").state() != 0, sort.is_none());
+        for (label, descending) in [("Ascending", false), ("Descending", true)] {
+            assert_eq!(item(label).isEnabled(), sort.is_some());
+            assert_eq!(
+                item(label).state() != 0,
+                sort.is_some_and(|(_, down)| down == descending)
+            );
+        }
+    }
 }
 
 fn restricted_folders(mtm: MainThreadMarker) {

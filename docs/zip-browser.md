@@ -91,6 +91,11 @@ ahead of files in either direction. Outline applies the split among siblings
 at each level, keeping every folder with its children. Columns applies it
 within each folder pane.
 
+On macOS, **View > Sort By** lists all 14 fields, including columns
+hidden in the document. Sorting leaves column visibility unchanged.
+**CRC-32** uses recorded values without starting a checksum job.
+**Archive Order** clears the sort key and disables both directions.
+
 Right-click a heading to choose visible columns or toggle **Auto Size
 Columns**; **View > Columns** offers the same choices from the keyboard.
 On Windows and Linux that submenu is **View > Visible Columns** (**Visible
