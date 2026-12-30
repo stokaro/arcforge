@@ -682,3 +682,13 @@ B13 and B24 previously linked to a command trace. The [first eight frames](searc
 At b047ac1 the same Rust sources and keyboard driver as this change ran the full 25 steps on [Windows 11 Enterprise ARM64](history-arm64/README.md) and [Windows Server 2025 x64](history-x64/README.md). Each set includes the two queries, root, Folder and both menus. At 7ac283c the first driver pressed End and timed out without a highlighted entry on [ARM64](https://github.com/stokaro/arcforge/actions/runs/52647220477) and [x64](https://github.com/stokaro/arcforge/actions/runs/52647335193). The passing driver uses the arrow keys and verifies the highlighted Win32 item before Enter. It requests focus through UI Automation. A separate local pointer test opens both menus with the secondary button. Scroll restoration on a long folder list remains unverified.
 
 Reproduce with the [keyboard driver](../../scripts/check_windows_keyboard_workflow.ps1) on an isolated GitHub Windows desktop. It generates Files pane.zip with Folder/Inside.txt and From Files.txt, and compares its hash before and after navigation. A separate pinned Inner folder has no matching ZIP member. The original ZIP on both hosts had SHA-256 `8b0b8efa05f0b721d5019c16ae51103a75e4383ddbc00b4a9d69aa006a187051`.
+
+## Stack use in the window map
+
+[Initial failure, paired builds and original window frames](document-stack/README.md). An x64 debug application exhausted its main-thread stack while the third document was opening. Each map entry now owns the window through a box. The two all-feature builds at 0ab181b and 7f90562 each passed 19 steps on two isolated desktops. The changed map value measured 72 bytes, down from 30,640 bytes. This postpones no work and changes no thread stack size. The original layout also passed these repeats, so the exact failing call remains unknown.
+
+## Speech on the full Windows ZIPs
+
+[Windows 11 Enterprise ARM64](release-speech-arm64/README.md) and [Windows Server 2025 x64](release-speech-x64/README.md) used the release binaries from merge 815dd1d of PR head 1b06ef2. Both completed the [window replay and Narrator checks](https://github.com/stokaro/arcforge/actions/runs/52656242154). These observations predate the history lists and the change to window storage.
+
+The ARM64 release run includes the previously missing Saved Braies.zip. All nine phrases occurred in order in the four Speech recap intervals on both machines. Separate reads of the two downloaded archives verified the contents of all twelve entries. Both archives had the SHA-256 digest `757c54b644ebb31d40fa5afbf9a4ff0c516c6fe8eb24a585594b4c210dfb7107` and also passed a byte comparison. The earlier incomplete speech reads remain recorded above.
