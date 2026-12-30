@@ -75,6 +75,135 @@ fn end(
     window.workspace.poll();
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn opening_a_saved_set_does_not_count_each_read_as_another_transfer() {
+    use crate::jobs::JobProgress;
+    use arcforge_core::archive::{CreatePhase, CreateProgress};
+
+    let mut window = Window::open(&["notes.txt"]);
+    let held = writing(&mut window);
+    let id = held.0.job(held.1.ticket);
+    for (phase, bytes) in [
+        (CreatePhase::Writing, 512),
+        (CreatePhase::Opening, 800),
+        (CreatePhase::Opening, 1),
+    ] {
+        let queue = window.workspace.operations.queue.as_ref().unwrap();
+        queue.report(
+            id,
+            JobProgress::Creation(CreateProgress {
+                phase,
+                entries_done: 0,
+                entries_total: 1,
+                bytes_done: bytes,
+                bytes_total: 1024,
+            }),
+        );
+        window.workspace.poll();
+        // The operation remains visible after the latest report is consumed.
+        window.workspace.poll();
+        let rows = window.workspace.operations.rows();
+        let row = &rows[0];
+        assert_eq!(row.id, id);
+        if phase == CreatePhase::Writing {
+            assert!(row.progress.contains("Writing 50%"), "{}", row.progress);
+        } else {
+            assert_eq!(row.progress, "Opening the new archive");
+            assert_eq!(
+                window.workspace.status,
+                "The archive was created. Opening it…"
+            );
+        }
+    }
+    window
+        .workspace
+        .dispatch_command(WorkspaceCommand::CancelOperation, &window.context);
+    assert!(held.1.cancel.is_cancelled());
+    assert_eq!(window.workspace.operations.rows()[0].progress, "Stopping");
+    end(&mut window, held, Err(ArchiveError::Cancelled));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn closing_during_opening_keeps_the_published_set_and_retires_the_writing_warning() {
+    use crate::jobs::{self, Completed, JobProgress};
+    use arcforge_core::activity::{ActivityKind, ActivityOutcome};
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+
+    for while_writing in [false, true] {
+        let mut window = super::macos_results::parts(false, Arc::new(Shows::default()));
+        window.text(Step::Save, key::NAME, "Prints.zip");
+        let (held, request) = writing(&mut window);
+        let ticket = request.ticket;
+        let cancel = request.cancel.clone();
+        let warning = if while_writing {
+            assert!(window.workspace.hold_window_close());
+            service(&mut window);
+            assert_eq!(window.asked().len(), 1);
+            let flag = window.asked()[0].close_requested.clone().unwrap();
+            assert!(!flag.load(std::sync::atomic::Ordering::Acquire));
+            Some(flag)
+        } else {
+            None
+        };
+
+        // Pause the real worker at its first read, after both files are in place.
+        let (opened, opening) = channel();
+        let (release, resume) = channel();
+        let resume = Mutex::new(resume);
+        let worker = std::thread::spawn(move || {
+            let report: jobs::ReportProgress = Arc::new(move |progress| {
+                if matches!(&progress, JobProgress::Creation(at) if at.phase == CreatePhase::Opening)
+                {
+                    opened.send(progress).unwrap();
+                    let _ = resume.lock().unwrap().recv_timeout(Duration::from_secs(10));
+                }
+            });
+            jobs::complete(&request, &report, &Default::default())
+        });
+        let sample = opening.recv_timeout(Duration::from_secs(10)).unwrap();
+        window
+            .workspace
+            .operations
+            .queue
+            .as_ref()
+            .unwrap()
+            .report(held.job(ticket), sample);
+        window.workspace.poll();
+        assert!(window.path("Prints.zip").is_file() && window.path("Prints.z01").is_file());
+        if let Some(flag) = warning {
+            service(&mut window);
+            assert!(flag.load(std::sync::atomic::Ordering::Acquire));
+            // A withdrawn system alert responds just as Cancel does.
+            window.answers.lock().unwrap().push_back(String::new());
+            service(&mut window);
+            assert!(!window.workspace.take_window_close_canceled());
+        }
+        assert!(window.workspace.hold_window_close(), "wait for the reader");
+        service(&mut window);
+        assert_eq!(window.asked().len(), usize::from(while_writing));
+        assert!(cancel.is_cancelled());
+        release.send(()).unwrap();
+        let result = worker.join().unwrap();
+        assert!(matches!(
+            &result,
+            Ok(Completed::Created {
+                view: Err(NotOpened::Canceled),
+                ..
+            })
+        ));
+        held.send(jobs::Reply { ticket, result });
+        window.workspace.poll();
+        assert!(window.path("Prints.zip").is_file() && window.path("Prints.z01").is_file());
+        let entries = window.workspace.activity.entries();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].1.kind, ActivityKind::Create);
+        assert_eq!(entries[0].1.outcome, ActivityOutcome::Completed);
+    }
+}
+
 #[test]
 fn closing_the_window_asks_before_it_stops_the_writing() {
     let stop = platform_case("Stop Writing");

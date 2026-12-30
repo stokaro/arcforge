@@ -298,7 +298,15 @@ impl Operations {
 
     /// The name of a new archive that is written or waits for its turn.
     pub fn creating(&self) -> Option<String> {
+        #[cfg(not(target_os = "macos"))]
         let mut started = self.started.values();
+        // Closing can cancel the read after publication. Retire a pending
+        // Stop Writing question even while the reader is still stopping.
+        #[cfg(target_os = "macos")]
+        let mut started = self
+            .started
+            .iter()
+            .filter_map(|(id, job)| (!self.queue.as_ref()?.opening_created(*id)).then_some(job));
         started.find_map(|(_, operation)| match operation {
             Operation::Create { label, .. } => Some(label.clone()),
             _ => None,
@@ -371,7 +379,7 @@ impl Operations {
                     (JobState::Running, Some(ExtractionQuestion::CheckingPassword(_))) => {
                         "Checking password…".into()
                     }
-                    (state, _) => state_text(state, job.view()),
+                    (state, _) => state_text(state, Some(job)),
                 };
                 let title = scheduled.title.clone();
                 #[cfg(target_os = "macos")]
@@ -1293,7 +1301,7 @@ impl ArchiveWorkspace {
                 (
                     scheduled.id,
                     scheduled.state,
-                    progress_line(&scheduled.title, scheduled.state, job.view()),
+                    progress_line(&scheduled.title, scheduled.state, Some(job)),
                 )
             })
             .collect();
@@ -1354,12 +1362,17 @@ fn outcome_of(result: &Result<Completed, ArchiveError>) -> JobOutcome {
 }
 
 /// One job in a line: what it does, how far it is, and how fast.
-pub(super) fn progress_line(title: &str, state: JobState, view: Option<&ProgressView>) -> String {
-    format!("{title} · {}", state_text(state, view))
+fn progress_line(title: &str, state: JobState, job: Option<&super::queue::Job>) -> String {
+    format!("{title} · {}", state_text(state, job))
 }
 
 /// A job's state, and its progress while it runs.
-pub(super) fn state_text(state: JobState, view: Option<&ProgressView>) -> String {
+fn state_text(state: JobState, job: Option<&super::queue::Job>) -> String {
+    #[cfg(target_os = "macos")]
+    if let Some(phase) = job.and_then(|job| job.opening_phase(state)) {
+        return phase.to_owned();
+    }
+    let view = job.and_then(super::queue::Job::view);
     match state {
         JobState::Running => view.map_or_else(|| "Running…".into(), progress_text),
         state => state.label().into(),

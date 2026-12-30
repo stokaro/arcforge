@@ -567,6 +567,19 @@ The window keeps what each job is for in `operations::Operations`, with the tick
 
 Progress goes through a latest-report slot per job, read once a frame. `jobs::ProgressMeter` turns the reports into a `ProgressView` that says only what was measured: the bytes done, a fraction only when the total is known, the current entry, the throughput over the last 5 seconds once a second of reports exists, and a time left only when the total is known, the job does not read a solid stream, it has run 5 seconds in this phase, and the speed of the two halves of the window differs by at most half their mean. The status bar shows the one running operation, or "N Operations…", which opens Activity. Activity lists running and queued operations above the log, with Stop.
 
+On macOS the job queue keeps the creation phase after the window
+consumes a worker report. During `CreatePhase::Opening`, the parts are
+already published and each read may restart its counters. Activity and
+the status bar show the phase without a fraction, speed or estimate.
+Closing withdraws any pending Stop Writing warning and waits for the
+reader. The worker's final report decides the creation outcome.
+
+For the Mac rate calculation, keep the initial point and the latest
+sample in each tenth of a second within the rolling window. A burst of
+updates cannot push the whole measured second out of the sample buffer.
+The byte count and current member still follow every report. A change
+of phase or a decrease in the byte count starts a new measurement.
+
 On macOS the extraction sheet resolves a current entry against the
 request's document. A background review without a request cannot borrow
 the foreground document. Activity and the sheet use the prepared

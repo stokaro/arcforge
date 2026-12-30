@@ -30,6 +30,8 @@ pub(crate) struct Asked {
     pub question: String,
     pub detail: String,
     pub labels: Vec<String>,
+    #[cfg(target_os = "macos")]
+    close_requested: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 /// Whatever has a workspace whose New Archive a test uses.
@@ -247,6 +249,8 @@ impl Window {
                     question: alert.question.to_string(),
                     detail: alert.detail.to_string(),
                     labels: labels.clone(),
+                    #[cfg(target_os = "macos")]
+                    close_requested: alert.close_requested.clone(),
                 });
                 let answers = answers.clone();
                 Box::pin(std::future::poll_fn(move |_| {

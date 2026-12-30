@@ -1603,6 +1603,11 @@ where they are. ArcForge skips follow-up actions and keeps the inputs.
 The Mac report lists every part, including RAR recovery volumes, and
 **Show in Finder** selects them together.
 
+On the Mac, Activity shows **Opening the new archive** without a
+percentage because each read can start counting from zero. If you
+close the window as the last part is saved, the Stop Writing warning
+goes away once opening starts. The window waits for the reader to stop.
+
 The format, its settings and the folder are remembered for the next archive.
 A password, the name, the parts, the filter and what happens afterward are
 not. A default preset comes before what is remembered. For the memory that a

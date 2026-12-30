@@ -3,7 +3,7 @@ use arcforge_core::archive::{
     CancellationToken, StreamLimits, create_and_open_archive, create_archive_batch,
 };
 
-fn parts(each: bool, desktop: Arc<Shows>) -> Window {
+pub(super) fn parts(each: bool, desktop: Arc<Shows>) -> Window {
     let mut window = Window::new();
     window.workspace.set_desktop(desktop);
     window.write("photo.raw", &[42; 100_000]);
