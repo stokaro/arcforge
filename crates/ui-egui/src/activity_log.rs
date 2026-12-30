@@ -634,53 +634,99 @@ impl Drop for Writer {
     }
 }
 
-/// The finished operations, with the number that names each in the window.
-#[derive(Default)]
-pub(super) struct ActivityLog {
+/// The finished rows use stable keys. Each window keeps a read-only
+/// snapshot so forms can borrow a row without holding the desktop lock.
+#[derive(Clone, Default)]
+struct History {
     /// The oldest first.
     entries: Vec<(u32, Arc<ActivityEntry>)>,
     next: u32,
     retention: ActivityRetention,
-    running: Option<Running>,
-    /// Queued operations (#46) that run beside the window's worker.
-    queued: Vec<Running>,
-    writer: Option<Writer>,
+    revision: u64,
     #[cfg(target_os = "macos")]
     saved_history: bool,
     #[cfg(target_os = "macos")]
     clearing: bool,
     #[cfg(target_os = "macos")]
     clear_problem: Option<String>,
-    /// The status line of the latest entry. The status bar links to the
-    /// entry while it still shows that line.
+}
+
+#[cfg(target_os = "macos")]
+struct DesktopHistory {
+    settings: Option<PathBuf>,
+    settings_unreadable: bool,
+    context: egui::Context,
+    history: History,
+    writer: Option<Writer>,
+}
+
+#[derive(Default)]
+pub(super) struct ActivityLog {
+    history: History,
+    #[cfg(target_os = "macos")]
+    pub(super) choice: Arc<super::preferences::RetentionChoice>,
+    writer: Option<Writer>,
+    #[cfg(target_os = "macos")]
+    shared: Option<Arc<std::sync::Mutex<DesktopHistory>>>,
+    running: Option<Running>,
+    queued: Vec<Running>,
+    /// A link from this document's status bar to its own last report.
     latest: Option<(u32, String)>,
-    /// Counts the changes of the list, so the window's form is built again
-    /// only after one.
-    revision: u64,
 }
 
 impl ActivityLog {
-    /// A session keeps as many entries as the file at its largest.
-    const SESSION_ENTRIES: usize = 1000;
+    /// Never wait for disk while updating the shared rows. The writer
+    /// only receives commands and returns results through channels.
+    fn update<T>(&mut self, edit: impl FnOnce(&mut History, Option<&Writer>) -> T) -> T {
+        #[cfg(target_os = "macos")]
+        if let Some(shared) = &self.shared {
+            let mut session = shared.lock().expect("desktop activity");
+            let DesktopHistory {
+                history, writer, ..
+            } = &mut *session;
+            let previous = history.revision;
+            let result = edit(history, writer.as_ref());
+            let changed = previous != history.revision;
+            if self.history.revision != history.revision {
+                self.history.clone_from(history);
+            }
+            if changed {
+                // The root also wakes covered documents and their native forms.
+                let context = session.context.clone();
+                drop(session);
+                context.request_repaint_of(egui::ViewportId::ROOT);
+            }
+            return result;
+        }
+        edit(&mut self.history, self.writer.as_ref())
+    }
 
     pub(super) fn entries(&self) -> &[(u32, Arc<ActivityEntry>)] {
-        &self.entries
+        &self.history.entries
     }
 
     pub(super) fn entry(&self, key: u32) -> Option<&Arc<ActivityEntry>> {
         let index = self
+            .history
             .entries
             .binary_search_by_key(&key, |(entry, _)| *entry)
             .ok()?;
-        Some(&self.entries[index].1)
+        Some(&self.history.entries[index].1)
     }
 
     pub(super) fn revision(&self) -> u64 {
-        self.revision
+        self.history.revision
     }
 
     pub(super) fn retention(&self) -> ActivityRetention {
-        self.retention
+        self.history.retention
+    }
+
+    /// A peer can finish or clear a report between a native table
+    /// event and the next background poll. Never act on that stale row.
+    #[cfg(target_os = "macos")]
+    pub(super) fn refresh_rows(&mut self) {
+        self.update(|_, _| ());
     }
 
     /// A job was submitted. One runs at a time.
@@ -743,16 +789,127 @@ impl ActivityLog {
             status.to_owned()
         };
         let entry = entry.bounded();
-        if let Some(writer) = &self.writer {
-            // Without its thread, the log still works for the session.
-            let _ = writer
-                .changes
-                .send(Change::Append(vec![entry.clone()], self.retention));
-        }
-        let key = self.push(entry);
+        let key = self.update(|history, writer| {
+            if let Some(writer) = writer {
+                let _ = writer
+                    .changes
+                    .send(Change::Append(vec![entry.clone()], history.retention));
+            }
+            let key = history.push(entry);
+            history.trim();
+            key
+        });
         self.latest = Some((key, status.to_owned()));
-        self.trim();
     }
+
+    pub(super) fn set_retention(&mut self, retention: ActivityRetention) {
+        self.update(|history, writer| {
+            let before = std::mem::replace(&mut history.retention, retention);
+            history.trim();
+            #[cfg(target_os = "macos")]
+            if before != retention {
+                history.revision += 1;
+            }
+            if let Some(writer) = writer {
+                // A session-only history has no copy on disk.
+                let change = if before == ActivityRetention::Session {
+                    let entries = history
+                        .entries
+                        .iter()
+                        .map(|(_, entry)| entry.as_ref().clone());
+                    Change::Append(entries.collect(), retention)
+                } else {
+                    Change::Trim(retention)
+                };
+                let _ = writer.changes.send(change);
+            }
+        });
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn can_clear(&self) -> bool {
+        !self.history.clearing && (self.history.saved_history || !self.history.entries.is_empty())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn history_notice(&self) -> String {
+        let scope = if self.history.entries.is_empty() {
+            ""
+        } else {
+            "Copy All includes every report, even hidden rows. Reports may contain file paths."
+        };
+        if let Some(reason) = &self.history.clear_problem {
+            return format!("{reason} {scope}").trim_end().to_owned();
+        }
+        if self.history.entries.is_empty() && self.can_clear() {
+            return "Clear Log also removes saved copies of damaged logs.".into();
+        }
+        scope.into()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn session_only(&self) -> bool {
+        if let Some(shared) = &self.shared {
+            return shared.lock().expect("desktop activity").writer.is_none();
+        }
+        self.writer.is_none()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn clear_status(&self) -> &'static str {
+        if self.session_only() {
+            "Cleared this session’s reports. Saved history is unchanged."
+        } else if self.history.clearing {
+            CLEARING
+        } else if self.history.saved_history {
+            "The activity log writer is unavailable. Saved history may remain."
+        } else {
+            "The activity log was cleared."
+        }
+    }
+
+    #[cfg(any(not(target_os = "macos"), test))]
+    pub(super) fn clear(&mut self) {
+        self.clear_reviewed(self.revision());
+    }
+
+    pub(super) fn clear_reviewed(&mut self, revision: u64) -> bool {
+        let cleared = self.update(|history, writer| {
+            if history.revision != revision {
+                return false;
+            }
+            history.entries.clear();
+            history.revision += 1;
+            if let Some(writer) = writer {
+                #[cfg(target_os = "macos")]
+                {
+                    history.clearing = writer.changes.send(Change::Clear).is_ok();
+                    history.saved_history = true;
+                    history.clear_problem = (!history.clearing).then(|| {
+                        "The activity log writer is unavailable. Saved history may remain."
+                            .to_owned()
+                    });
+                }
+                #[cfg(not(target_os = "macos"))]
+                let _ = writer.changes.send(Change::Clear);
+            }
+            true
+        });
+        if cleared {
+            self.latest = None;
+        }
+        cleared
+    }
+
+    /// The latest entry, while `status` is the line it was added with.
+    pub(super) fn linked(&self, status: &str) -> Option<u32> {
+        let (key, line) = self.latest.as_ref()?;
+        (line == status && self.entry(*key).is_some()).then_some(*key)
+    }
+}
+impl History {
+    /// A session keeps as many entries as the file at its largest.
+    const SESSION_ENTRIES: usize = 1000;
 
     fn push(&mut self, entry: ActivityEntry) -> u32 {
         // The Mac Activity table can send a Copy or Reveal command with
@@ -781,82 +938,6 @@ impl ActivityLog {
         }
     }
 
-    pub(super) fn set_retention(&mut self, retention: ActivityRetention) {
-        let before = std::mem::replace(&mut self.retention, retention);
-        self.trim();
-        if let Some(writer) = &self.writer {
-            // The file does not have what was logged for the session only.
-            let change = if before == ActivityRetention::Session {
-                let entries = self.entries.iter().map(|(_, entry)| entry.as_ref().clone());
-                Change::Append(entries.collect(), retention)
-            } else {
-                Change::Trim(retention)
-            };
-            let _ = writer.changes.send(change);
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(super) fn can_clear(&self) -> bool {
-        !self.clearing && (self.saved_history || !self.entries.is_empty())
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(super) fn history_notice(&self) -> String {
-        let scope = if self.entries.is_empty() {
-            ""
-        } else {
-            "Copy All includes every report, even hidden rows. Reports may contain file paths."
-        };
-        if let Some(reason) = &self.clear_problem {
-            return format!("{reason} {scope}").trim_end().to_owned();
-        }
-        if self.entries.is_empty() && self.can_clear() {
-            return "Clear Log also removes saved copies of damaged logs.".into();
-        }
-        scope.into()
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(super) fn session_only(&self) -> bool {
-        self.writer.is_none()
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(super) fn clear_status(&self) -> &'static str {
-        if self.session_only() {
-            "Cleared this session’s reports. Saved history is unchanged."
-        } else if self.clearing {
-            CLEARING
-        } else if self.saved_history {
-            "The activity log writer is unavailable. Saved history may remain."
-        } else {
-            "The activity log was cleared."
-        }
-    }
-
-    pub(super) fn clear(&mut self) {
-        self.entries.clear();
-        self.latest = None;
-        self.revision += 1;
-        if let Some(writer) = &self.writer {
-            #[cfg(target_os = "macos")]
-            {
-                self.clearing = writer.changes.send(Change::Clear).is_ok();
-                self.saved_history = true;
-                self.clear_problem = (!self.clearing).then(|| self.clear_status().to_owned());
-            }
-            #[cfg(not(target_os = "macos"))]
-            let _ = writer.changes.send(Change::Clear);
-        }
-    }
-
-    /// The latest entry, while `status` is the line it was added with.
-    pub(super) fn linked(&self, status: &str) -> Option<u32> {
-        let (key, line) = self.latest.as_ref()?;
-        (line == status && self.entry(*key).is_some()).then_some(*key)
-    }
-
     /// Put what the file held before the entries of this session.
     #[cfg(target_os = "macos")]
     fn loaded(&mut self, stored: Vec<ActivityEntry>) {
@@ -868,9 +949,9 @@ impl ActivityLog {
     }
 
     #[cfg(not(target_os = "macos"))]
-    fn loaded(&mut self, stored: Vec<ActivityEntry>) {
+    fn loaded(&mut self, stored: Vec<ActivityEntry>, link: &mut Option<(u32, String)>) {
         let session = std::mem::take(&mut self.entries);
-        let latest = self.latest.take().map(|(key, line)| {
+        let latest = link.take().map(|(key, line)| {
             let position = session.iter().position(|(entry, _)| *entry == key);
             (position, line)
         });
@@ -885,7 +966,7 @@ impl ActivityLog {
             if let Some((Some(position), line)) = &latest
                 && *position == index
             {
-                self.latest = Some((key, line.clone()));
+                *link = Some((key, line.clone()));
             }
         }
         self.trim();
@@ -894,15 +975,47 @@ impl ActivityLog {
 }
 
 impl ArchiveWorkspace {
+    /// Attach a new Mac document before loading its settings. The desktop
+    /// owns a single writer. Stop commands and live tickets remain local.
+    #[cfg(target_os = "macos")]
+    pub fn share_activity_with(&mut self, owner: &mut Self, context: &egui::Context) {
+        let log = &mut owner.activity;
+        let shared = log.shared.get_or_insert_with(|| {
+            Arc::new(std::sync::Mutex::new(DesktopHistory {
+                settings: owner.settings_path.clone(),
+                settings_unreadable: owner.settings_unreadable,
+                context: context.clone(),
+                history: log.history.clone(),
+                writer: log.writer.take(),
+            }))
+        });
+        self.activity.history = shared.lock().expect("desktop activity").history.clone();
+        self.activity.shared = Some(shared.clone());
+        self.activity.choice = log.choice.clone();
+    }
+
     /// Read the log beside the settings file and keep it there. Without
     /// settings nobody knows whether the user wants a file, so the log is
     /// for the session then and the file stays as it is.
     pub(super) fn load_activity(&mut self, retention: ActivityRetention, context: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        if let Some(shared) = &self.activity.shared {
+            let session = shared.lock().expect("desktop activity");
+            if session.settings_unreadable == self.settings_unreadable
+                && session.settings == self.settings_path
+            {
+                return;
+            }
+            drop(session);
+            self.activity = ActivityLog::default();
+        }
         if self.settings_unreadable {
-            self.activity.retention = ActivityRetention::Session;
+            self.activity.history.retention = ActivityRetention::Session;
             return;
         }
-        self.activity.retention = retention;
+        self.activity.history.retention = retention;
+        #[cfg(target_os = "macos")]
+        self.activity.choice.choose(retention);
         let Some(folder) = self
             .settings_path
             .as_deref()
@@ -920,69 +1033,80 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn poll_activity(&mut self) {
-        let Some(writer) = &self.activity.writer else {
-            return;
-        };
-        let results: Vec<Written> = writer.results.try_iter().collect();
-        for result in results {
-            match result {
-                // Clear was queued after the initial read. Do not put that
-                // history back into a window the user has just cleared.
-                #[cfg(target_os = "macos")]
-                Written::Loaded { .. } if self.activity.clearing => {}
-                #[cfg(target_os = "macos")]
-                Written::Cleared { explicit, result } => {
-                    if !explicit && self.activity.clearing {
-                        continue;
-                    }
-                    self.activity.clearing = false;
-                    self.activity.saved_history = result.is_err();
-                    self.activity.clear_problem = result.err().map(|error| {
-                        escape_display(&format!(
-                            "Could not clear the saved activity log. Try Clear Log again. {error}"
-                        ))
-                    });
-                    self.activity.revision += 1;
-                    if explicit && self.status == CLEARING {
-                        self.status = if self.activity.saved_history {
-                            "The saved log may still contain past operations."
-                        } else {
-                            "The activity log was cleared."
+        let status = &mut self.status;
+        #[cfg(not(target_os = "macos"))]
+        let mut latest = self.activity.latest.take();
+        self.activity.update(|history, writer| {
+            let Some(writer) = writer else { return };
+            let results: Vec<Written> = writer.results.try_iter().collect();
+            for result in results {
+                match result {
+                    // Clear was queued after the initial read. Do not put that
+                    // history back into a window the user has just cleared.
+                    #[cfg(target_os = "macos")]
+                    Written::Loaded { .. } if history.clearing => {}
+                    #[cfg(target_os = "macos")]
+                    Written::Cleared { explicit, result } => {
+                        if !explicit && history.clearing {
+                            continue;
                         }
-                        .into();
+                        history.clearing = false;
+                        history.saved_history = result.is_err();
+                        history.clear_problem = result.err().map(|error| {
+                            let message = format!("Could not clear the saved activity log. Try Clear Log again. {error}");
+                            escape_display(&message)
+                        });
+                        history.revision += 1;
                     }
-                }
-                Written::Loaded {
-                    result: Ok(loaded),
-                    #[cfg(target_os = "macos")]
-                    saved,
-                } => {
-                    #[cfg(target_os = "macos")]
-                    {
-                        self.activity.saved_history = saved;
+                    Written::Loaded {
+                        result: Ok(loaded),
+                        #[cfg(target_os = "macos")]
+                        saved,
+                    } => {
+                        #[cfg(target_os = "macos")]
+                        {
+                            history.saved_history = saved;
+                        }
+                        if let Some(aside) = &loaded.set_aside {
+                            *status = format!(
+                                "The activity log was damaged. The old file is {}.",
+                                native_path::display(aside)
+                            );
+                        }
+                        #[cfg(target_os = "macos")]
+                        history.loaded(loaded.entries);
+                        #[cfg(not(target_os = "macos"))]
+                        history.loaded(loaded.entries, &mut latest);
                     }
-                    if let Some(aside) = &loaded.set_aside {
-                        self.status = format!(
-                            "The activity log was damaged. The old file is {}.",
-                            native_path::display(aside)
-                        );
+                    Written::Loaded {
+                        result: Err(error), ..
+                    } => {
+                        #[cfg(target_os = "macos")]
+                        {
+                            history.saved_history = true;
+                            history.revision += 1;
+                        }
+                        *status = format!("The activity log could not be read: {error}");
                     }
-                    self.activity.loaded(loaded.entries);
-                }
-                Written::Loaded {
-                    result: Err(error), ..
-                } => {
-                    #[cfg(target_os = "macos")]
-                    {
-                        self.activity.saved_history = true;
+                    Written::Saved(Ok(())) => {}
+                    Written::Saved(Err(error)) => {
+                        eprintln!("arcforge: the activity log could not be written: {error}");
                     }
-                    self.status = format!("The activity log could not be read: {error}");
-                }
-                Written::Saved(Ok(())) => {}
-                Written::Saved(Err(error)) => {
-                    eprintln!("arcforge: the activity log could not be written: {error}");
                 }
             }
+        });
+        #[cfg(target_os = "macos")]
+        if self.status == CLEARING && !self.activity.history.clearing {
+            self.status = if self.activity.history.saved_history {
+                "The saved log may still contain past operations."
+            } else {
+                "The activity log was cleared."
+            }
+            .into();
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.activity.latest = latest;
         }
     }
 
@@ -1003,6 +1127,8 @@ impl ArchiveWorkspace {
         retention: ActivityRetention,
         context: &egui::Context,
     ) {
+        #[cfg(target_os = "macos")]
+        self.activity.choice.choose(retention);
         self.activity.set_retention(retention);
         self.save_setting(
             super::preferences::Change::ActivityRetention(retention),

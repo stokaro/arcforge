@@ -199,10 +199,16 @@ pub(crate) fn clear_alert(appearance: Appearance) -> NativeAlert {
 #[derive(Default)]
 pub(crate) struct ClearLog {
     alert: Option<(NativeAlertFuture, Waker)>,
+    #[cfg(target_os = "macos")]
+    revision: u64,
 }
 
 impl ArchiveWorkspace {
     pub(super) fn activity_form(&mut self) -> Option<Form> {
+        #[cfg(target_os = "macos")]
+        if self.forms.activity.is_some() {
+            self.activity.refresh_rows();
+        }
         let relative_dates = self.relative_dates;
         let revision = self.activity.revision();
         let can_review = self.can_present_background_extraction_review();
@@ -354,6 +360,8 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn apply_activity_event(&mut self, event: FormEvent, context: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        self.activity.refresh_rows();
         let Some(state) = &mut self.forms.activity else {
             return;
         };
@@ -396,6 +404,10 @@ impl ArchiveWorkspace {
                         }
                     }
                     button::COPY_ALL => {
+                        #[cfg(target_os = "macos")]
+                        if self.activity.entries().is_empty() {
+                            return;
+                        }
                         let log: Vec<String> = self
                             .activity
                             .entries()
@@ -422,7 +434,11 @@ impl ArchiveWorkspace {
                         if !self.activity.can_clear() {
                             return;
                         }
-                        self.clear_log = Some(ClearLog::default());
+                        self.clear_log = Some(ClearLog {
+                            alert: None,
+                            #[cfg(target_os = "macos")]
+                            revision: self.activity.revision(),
+                        });
                     }
                     _ => {}
                 }
@@ -530,16 +546,23 @@ impl ArchiveWorkspace {
         }
         let (future, waker) = dialog.alert.as_mut().expect("alert was presented");
         if let Poll::Ready(answer) = future.as_mut().poll(&mut TaskContext::from_waker(waker)) {
+            #[cfg(target_os = "macos")]
+            let revision = dialog.revision;
             self.clear_log = None;
             match answer {
                 NativeAlertAnswer::Action(0) => {
-                    self.activity.clear();
                     #[cfg(target_os = "macos")]
                     {
-                        self.status = self.activity.clear_status().into();
+                        self.status = if self.activity.clear_reviewed(revision) {
+                            self.activity.clear_status()
+                        } else {
+                            "Activity changed. Review the current reports before clearing the log."
+                        }
+                        .into();
                     }
                     #[cfg(not(target_os = "macos"))]
                     {
+                        self.activity.clear();
                         self.status = "The activity log was cleared.".into();
                     }
                 }

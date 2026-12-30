@@ -76,6 +76,31 @@ impl PreviewChoice {
     }
 }
 
+/// A separate revision from the table rows. A new report never
+/// supersedes a choice, but another document's later edit does.
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+pub(super) struct RetentionChoice(std::sync::Mutex<(u64, ActivityRetention)>);
+
+#[cfg(target_os = "macos")]
+impl RetentionChoice {
+    fn snapshot(&self) -> (u64, ActivityRetention) {
+        *self.0.lock().expect("activity retention")
+    }
+
+    pub(super) fn choose(&self, value: ActivityRetention) {
+        let mut current = self.0.lock().expect("activity retention");
+        *current = (current.0.wrapping_add(1), value);
+    }
+
+    fn reset_if_current(&self, revision: u64) {
+        let mut current = self.0.lock().expect("activity retention");
+        if current.0 == revision {
+            current.1 = ActivityRetention::default();
+        }
+    }
+}
+
 /// One choice to save.
 pub(super) enum Change {
     Appearance(Appearance),
@@ -131,6 +156,8 @@ pub(super) enum Change {
         edition: Edition,
         #[cfg(target_os = "macos")]
         viewer_revision: u64,
+        #[cfg(target_os = "macos")]
+        retention_revision: u64,
     },
     /// Nothing to save: the file is only read again, for what another
     /// window or the command line changed in it.
@@ -526,6 +553,7 @@ impl SettingsSaver {
         context: egui::Context,
         credentials: Option<RememberedPasswords>,
         #[cfg(target_os = "macos")] use_system_viewer: Arc<PreviewChoice>,
+        #[cfg(target_os = "macos")] retention_choice: Arc<RetentionChoice>,
     ) -> Result<Self, String> {
         let (changes, pending) = mpsc::channel::<SettingsWrite>();
         let (reply, results) = mpsc::channel();
@@ -555,6 +583,11 @@ impl SettingsSaver {
                     #[cfg(target_os = "macos")]
                     let reset = batch.iter().find_map(|change| match change {
                         Change::ResetOwned { viewer_revision, .. } => Some(*viewer_revision),
+                        _ => None,
+                    });
+                    #[cfg(target_os = "macos")]
+                    let reset_retention = batch.iter().find_map(|change| match change {
+                        Change::ResetOwned { retention_revision, .. } => Some(*retention_revision),
                         _ => None,
                     });
                     let result = if newer_version {
@@ -608,8 +641,19 @@ impl SettingsSaver {
                                 }
                             }
                             #[cfg(target_os = "macos")]
+                            if reset_retention.is_some() || batch.iter().any(|change| matches!(change, Change::ActivityRetention(_))) {
+                                let (revision, current) = retention_choice.snapshot();
+                                if reset_retention != Some(revision) {
+                                    settings.set_activity_retention(current);
+                                }
+                            }
+                            #[cfg(target_os = "macos")]
                             { write }
                         }, |_saved| {
+                            #[cfg(target_os = "macos")]
+                            if let Some(revision) = reset_retention {
+                                retention_choice.reset_if_current(revision);
+                            }
                             #[cfg(target_os = "macos")]
                             if let Some(revision) = reset {
                                 use_system_viewer.apply_reset(revision, _saved.use_system_viewer_for_previews());
@@ -1330,11 +1374,13 @@ impl ArchiveWorkspace {
         let change = Change::ResetOwned {
             edition: self.edition(),
             viewer_revision: self.use_system_viewer.snapshot().0,
+            retention_revision: self.activity.choice.snapshot().0,
         };
         let Some(path) = self.settings_path.clone() else {
             change.apply(&mut self.stored);
             self.use_system_viewer
                 .choose(self.stored.use_system_viewer_for_previews());
+            self.activity.choice.choose(ActivityRetention::default());
             self.reset_owned_settings(context);
             return;
         };
@@ -1373,7 +1419,16 @@ impl ArchiveWorkspace {
             }
         }
         self.operations.set_concurrency(JobConcurrency::Automatic);
+        #[cfg(not(target_os = "macos"))]
         self.activity.set_retention(ActivityRetention::default());
+        #[cfg(target_os = "macos")]
+        {
+            self.activity.refresh_rows();
+            let current = self.activity.choice.snapshot().1;
+            if self.activity.retention() != current {
+                self.activity.set_retention(current);
+            }
+        }
         self.set_hidden_files_shown(false);
         #[cfg(target_os = "macos")]
         self.refresh_archive_visibility(context);
@@ -1794,6 +1849,8 @@ impl ArchiveWorkspace {
                 self.credentials.clone(),
                 #[cfg(target_os = "macos")]
                 Arc::clone(&self.use_system_viewer),
+                #[cfg(target_os = "macos")]
+                Arc::clone(&self.activity.choice),
             ) {
                 Ok(saver) => self.settings_saver = Some(saver),
                 Err(error) => {

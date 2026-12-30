@@ -353,7 +353,14 @@ impl DocumentDesktop {
         self.next_child += 1;
         let id = ViewportId::from_hash_of(("archive document", self.next_child));
         let mut window = DesktopApp {
-            workspace: configured_workspace(None, self.settings.as_deref(), context, false),
+            workspace: configured_workspace(
+                None,
+                self.settings.as_deref(),
+                context,
+                false,
+                #[cfg(target_os = "macos")]
+                Some(&mut self.root.workspace),
+            ),
             ..Default::default()
         };
         #[cfg(target_os = "macos")]

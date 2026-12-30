@@ -622,6 +622,22 @@ the status bar show the phase without a fraction, speed or estimate.
 Closing withdraws any pending Stop Writing warning and waits for the
 reader. The worker's final report decides the creation outcome.
 
+Mac documents in the same desktop and settings profile share finished
+Activity rows and one background writer. The first window contributes
+the current history and writer when the next document joins. The shared
+history assigns row keys, trims to the selected limit and publishes a
+new revision after an operation, a load, a retention change or a clear.
+Each window reads a snapshot of bounded reports and refreshes it before
+handling a native table action. A stale Clear confirmation cannot
+delete a later report. The choice of how long to keep history has a
+separate revision so that an earlier settings reset cannot overwrite
+a later decision to keep reports only until quit.
+
+Only the originating document owns live jobs, Stop, outstanding questions
+and links from its status bar. Closing that document waits for the worker
+and leaves its final report available to other windows. A window that
+could not read settings cannot join another window's disk writer.
+
 For the Mac rate calculation, keep the initial point and the latest
 sample in each tenth of a second within the rolling window. A burst of
 updates cannot push the whole measured second out of the sample buffer.

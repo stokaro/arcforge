@@ -1220,6 +1220,13 @@ the problem and lets you try again.
 If ArcForge could not read Settings, clearing affects only this session.
 The confirmation says that saved history will stay on disk.
 
+Mac windows using the same profile share finished reports. If you close
+a window during extraction, open **Window > Activity** in a remaining
+window to see the result and any files left on disk. Stop and questions
+about work in progress stay with the window that started it. If the
+log changes while you are confirming Clear Log, review it again before
+clearing it.
+
 On Mac, **Show in Finder** for an extraction selects the files ArcForge
 wrote, including a partial new file. If you stopped a replacement, the
 original stays out of that selection. Activity reports the bytes written

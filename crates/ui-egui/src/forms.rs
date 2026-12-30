@@ -336,6 +336,8 @@ impl ArchiveWorkspace {
 
     /// Open the activity log, at `entry` when one is named.
     pub(super) fn open_activity(&mut self, entry: Option<u32>) {
+        #[cfg(target_os = "macos")]
+        self.activity.refresh_rows();
         if self.forms.activity.is_some() {
             self.forms.activate[FormWindow::Activity as usize] = true;
         }

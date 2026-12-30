@@ -556,6 +556,190 @@ fn previous(path: &std::path::Path, summary: &str, kind: ActivityKind) -> Activi
 }
 
 #[test]
+fn the_surviving_document_can_copy_the_only_report_after_close() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let settings = fixture.path.with_file_name("settings.json");
+    let log = settings.with_file_name(activity::FILE_NAME);
+    let mut first = ArchiveWorkspace::default();
+    first.load_settings(settings.clone(), &context);
+    let mut closing = ArchiveWorkspace::default();
+    closing.share_activity_with(&mut first, &context);
+    closing.load_settings(settings, &context);
+    let mut canceled = previous(&fixture.path, "", ActivityKind::Extract);
+    canceled.outcome = ActivityOutcome::Canceled;
+    canceled.report = "Incomplete file: 03.raw\n65113 bytes written to this file".into();
+    closing.status = "Extraction canceled".into();
+    closing.record_activity(crate::activity_log::Finished::new(canceled, false));
+    let expected = logged(&closing);
+    drop(closing);
+    first.open_activity(None);
+    assert_eq!(logged(&first), expected);
+    assert_eq!(first.activity.linked("Extraction canceled"), None);
+    let event = button(&mut first, &context, "Copy");
+    first.apply_form_event(FormWindow::Activity, event, &context);
+    assert!(context.output_mut(|out| {
+        out.commands.iter().any(|command|
+        matches!(command, egui::OutputCommand::CopyText(text) if text.contains("65113 bytes"))
+    )
+    }));
+    let visible = logged(&first);
+    assert_eq!(visible.len(), 1);
+    assert!(visible[0].report.contains("65113 bytes"));
+    drop(first);
+    assert_eq!(
+        activity::load(&log).unwrap().entries,
+        [expected[0].as_ref().clone()]
+    );
+}
+
+#[test]
+fn clear_in_another_window_does_not_restore_stale_rows_or_reuse_keys() {
+    let fixture = Fixture::new(b"unused.txt");
+    let mut first = ArchiveWorkspace::default();
+    let mut other = ArchiveWorkspace::default();
+    let context = egui::Context::default();
+    other.share_activity_with(&mut first, &context);
+    for window in [&mut first, &mut other] {
+        window.status = "Test complete".into();
+        window.record_activity(crate::activity_log::Finished::new(
+            previous(&fixture.path, "", ActivityKind::Test),
+            false,
+        ));
+    }
+    let old = first.activity.linked("Test complete").unwrap();
+    let new = other.activity.linked("Test complete").unwrap();
+    assert_ne!(old, new);
+    first.poll_activity();
+    assert_eq!(logged(&first).len(), 2);
+    assert_eq!(first.activity.linked("Test complete"), Some(old));
+    let before = other.activity.revision();
+    other.open_activity(None);
+    let copy = button(&mut other, &context, "Copy");
+    let all = button(&mut other, &context, "Copy All");
+    first.activity.clear();
+    for event in [copy, all] {
+        other.apply_form_event(FormWindow::Activity, event, &context);
+    }
+    assert!(!context.output_mut(|out| {
+        out.commands.iter().any(|command|
+        matches!(command, egui::OutputCommand::CopyText(text) if text.contains("Test complete"))
+    )
+    }));
+    assert!(other.activity.revision() > before);
+    assert!(logged(&other).is_empty());
+    assert_eq!(other.activity.linked("Test complete"), None);
+    other.record_activity(crate::activity_log::Finished::new(
+        previous(&fixture.path, "", ActivityKind::Test),
+        true,
+    ));
+    first.poll_activity();
+    assert_eq!(logged(&first).len(), 1);
+    assert!(first.activity.entry(old).is_none());
+    assert!(first.activity.entry(new).is_none());
+    assert!(!logged(&first)[0].summary.contains("Test complete"));
+    assert!(first.activity.session_only());
+}
+
+#[test]
+fn a_second_clear_question_cannot_remove_a_new_report() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut first = ArchiveWorkspace::default();
+    let mut other = ArchiveWorkspace::default();
+    other.share_activity_with(&mut first, &context);
+    first.status = "Before".into();
+    first.record_activity(crate::activity_log::Finished::new(
+        previous(&fixture.path, "", ActivityKind::Test),
+        false,
+    ));
+    for window in [&mut first, &mut other] {
+        window.open_activity(None);
+        let event = button(window, &context, "Clear Log…");
+        script_alerts(window, &[NativeAlertAnswer::Action(0)]);
+        window.apply_form_event(FormWindow::Activity, event, &context);
+    }
+    first.service_clear_log(&NoNativeParent, &context);
+    assert!(logged(&first).is_empty());
+    first.status = "After".into();
+    first.record_activity(crate::activity_log::Finished::new(
+        previous(&fixture.path, "", ActivityKind::Extract),
+        false,
+    ));
+    other.service_clear_log(&NoNativeParent, &context);
+    assert!(other.status.contains("changed"));
+    assert_eq!(logged(&other)[0].summary, "After");
+    first.poll_activity();
+    assert_eq!(logged(&first), logged(&other));
+}
+
+#[test]
+fn unreadable_settings_cannot_join_a_siblings_disk_writer() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut first = ArchiveWorkspace::default();
+    let mut other = ArchiveWorkspace::default();
+    let settings = fixture.path.with_file_name("settings.json");
+    let log = settings.with_file_name(activity::FILE_NAME);
+    first.load_settings(settings.clone(), &context);
+    wait(&mut first, |it| it.activity.revision() > 0);
+    fs::write(&settings, b"{ broken").unwrap();
+    other.share_activity_with(&mut first, &context);
+    other.load_settings(settings, &context);
+    assert!(other.activity.session_only());
+    other.record_activity(crate::activity_log::Finished::new(
+        previous(&fixture.path, "", ActivityKind::Test),
+        false,
+    ));
+    drop(other);
+    first.poll_activity();
+    assert!(logged(&first).is_empty());
+    drop(first);
+    assert!(!log.exists());
+}
+
+#[test]
+fn a_late_reset_cannot_persist_another_windows_session_reports() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let path = fixture.directory.join("settings.json");
+    let log = path.with_file_name(activity::FILE_NAME);
+    let mut settings = Settings::default();
+    settings.set_appearance(Appearance::Dark);
+    settings.save(&path).unwrap();
+    let mut first = ArchiveWorkspace::default();
+    first.load_settings(path.clone(), &context);
+    let mut other = ArchiveWorkspace::default();
+    other.share_activity_with(&mut first, &context);
+    other.load_settings(path.clone(), &context);
+    script_alerts(&mut first, &[NativeAlertAnswer::Action(0)]);
+    first.reset_settings_dialog = Some(crate::preferences::ResetSettingsDialog::default());
+    first.service_reset_settings(&NoNativeParent, &context);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while Settings::load(&path).unwrap().appearance() != Appearance::System {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    other.set_activity_retention(ActivityRetention::Session, &context);
+    other.settings_saver = None;
+    other.record_activity(crate::activity_log::Finished::new(
+        previous(&fixture.path, "", ActivityKind::Test),
+        false,
+    ));
+    settle_settings_reset(&mut first, &context);
+    first.poll_activity();
+    assert_eq!(first.activity.retention(), ActivityRetention::Session);
+    assert_eq!(logged(&first).len(), 1);
+    drop(other);
+    drop(first);
+    assert_eq!(
+        Settings::load(&path).unwrap().activity_retention(),
+        ActivityRetention::Session
+    );
+    assert!(!log.exists());
+}
+
+#[test]
 fn copy_cannot_move_to_an_older_report_when_the_writer_finishes_loading() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
