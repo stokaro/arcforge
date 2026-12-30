@@ -1158,7 +1158,7 @@ pub struct ArchiveWorkspace {
     #[cfg(windows)]
     windows_menu_bar_attached: bool,
     #[cfg(windows)]
-    windows_title_bar: Option<[f32; 2]>,
+    windows_title_bar: Option<[f32; 3]>,
     #[cfg(windows)]
     windows_title_menu_right: f32,
     caption_search: Option<egui::Rect>,
@@ -2914,7 +2914,8 @@ impl ArchiveWorkspace {
     }
 
     #[cfg(windows)]
-    pub fn set_windows_title_bar(&mut self, metrics: Option<[f32; 2]>) {
+    /// Title band height, system controls width and system controls height, in points.
+    pub fn set_windows_title_bar(&mut self, metrics: Option<[f32; 3]>) {
         self.windows_workspace = true;
         self.windows_title_bar = metrics;
         self.caption_search = None;
@@ -4146,7 +4147,7 @@ impl ArchiveWorkspace {
                     .send_viewport_cmd(egui::ViewportCommand::CancelClose);
             }
             #[cfg(windows)]
-            if let Some([height, buttons]) = self.windows_title_bar {
+            if let Some([height, buttons, _]) = self.windows_title_bar {
                 self.windows_title_menu_right = self.show_windows_title_bar(ui, height, buttons);
             }
             self.show_settings_page(ui);
@@ -4485,7 +4486,7 @@ impl ArchiveWorkspace {
             }
         }
         #[cfg(windows)]
-        let show_menu_bar = if let Some([height, caption_buttons]) = self.windows_title_bar {
+        let show_menu_bar = if let Some([height, caption_buttons, _]) = self.windows_title_bar {
             self.windows_title_menu_right =
                 self.show_windows_title_bar(ui, height, caption_buttons);
             false

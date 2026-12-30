@@ -1560,6 +1560,7 @@ impl NativeShell {
                 workspace.set_windows_title_bar(Some([
                     size.height_px as f32 / scale,
                     size.caption_buttons_px as f32 / scale,
+                    size.caption_height_px as f32 / scale,
                 ]));
                 return;
             }

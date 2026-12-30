@@ -42,6 +42,7 @@ use crate::OwnerWindow;
 pub struct TitleBarMetrics {
     pub height_px: i32,
     pub caption_buttons_px: i32,
+    pub caption_height_px: i32,
 }
 
 struct State {
@@ -272,10 +273,12 @@ impl TitleBar {
             if self.state.height.replace(size.height_px) != size.height_px {
                 extend_top(self.window, size.height_px);
             }
+            return size;
         }
         TitleBarMetrics {
             height_px: self.state.height.get(),
             caption_buttons_px: self.state.buttons.get(),
+            caption_height_px: self.state.height.get(),
         }
     }
 
@@ -448,6 +451,11 @@ fn metrics(window: HWND) -> TitleBarMetrics {
         let width = bounds.right - bounds.left;
         TitleBarMetrics {
             height_px: minimum.max(bounds.bottom - bounds.top),
+            caption_height_px: if result >= 0 && width > 0 && bounds.bottom > bounds.top {
+                bounds.bottom - bounds.top
+            } else {
+                minimum
+            },
             caption_buttons_px: if result >= 0 && width > 0 {
                 width
             } else {
