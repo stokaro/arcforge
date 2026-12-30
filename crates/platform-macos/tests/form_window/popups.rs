@@ -126,48 +126,52 @@ fn filenames(mtm: MainThreadMarker) {
 
 fn extraction(mtm: MainThreadMarker) {
     let names = ["Custom".to_owned(), "Saved – Custom".to_owned()];
-    let update =
-        |shell: &NativeShell, selected: Option<usize>, can_filter, can_choose_after, after| {
-            shell.update_extraction_form(Some(ExtractionForm {
-                can_choose_after,
-                after,
-                filter: selected.map(|selected| ExtractionFilter {
-                    names: &names,
-                    selected,
-                    include: "*.png",
-                    exclude: "First light.png",
-                }),
-                filter_active: can_choose_after,
-                can_filter,
-                expanded: true,
-                serial: 12,
-                title: "Extract",
-                parent: "Documents",
-                parent_name: "Documents",
-                all: true,
+    let update = |shell: &NativeShell,
+                  selected: Option<usize>,
+                  can_filter,
+                  can_choose_after,
+                  after,
+                  compact: Option<usize>| {
+        shell.update_extraction_form(Some(ExtractionForm {
+            can_choose_after,
+            after,
+            filter: selected.map(|selected| ExtractionFilter {
+                names: &names,
+                selected,
+                include: "*.png",
+                exclude: "First light.png",
+            }),
+            filter_active: can_choose_after,
+            can_filter,
+            expanded: compact.is_none(),
+            serial: 12,
+            title: "Extract",
+            parent: "Documents",
+            parent_name: "Documents",
+            all: true,
+            selected: compact.unwrap_or(0),
+            total: 5,
+            new_folder: false,
+            folder_name: "Notes",
+            flatten: false,
+            skip_empty_folders: false,
+            keep_download_mark: true,
+            show_limits: false,
+            policies: &[ExtractionPolicyControl {
+                slot: 0,
+                title: "Files",
+                choices: &["Keep Both", "Skip"],
                 selected: 0,
-                total: 3,
-                new_folder: false,
-                folder_name: "Notes",
-                flatten: false,
-                skip_empty_folders: false,
-                keep_download_mark: true,
-                show_limits: false,
-                policies: &[ExtractionPolicyControl {
-                    slot: 0,
-                    title: "Files",
-                    choices: &["Keep Both", "Skip"],
-                    selected: 0,
-                }],
-                note: "",
-                folder_error: None,
-                limits: "",
-                action: "Extract",
-                can_continue: true,
-            }));
-        };
+            }],
+            note: "",
+            folder_error: None,
+            limits: "",
+            action: "Extract",
+            can_continue: true,
+        }));
+    };
     let show = |shell: &NativeShell, selected, can_filter| {
-        update(shell, selected, can_filter, false, None)
+        update(shell, selected, can_filter, false, None, None)
     };
     with_sheet(
         mtm,
@@ -267,7 +271,7 @@ fn extraction(mtm: MainThreadMarker) {
             assert!(filters.isHidden());
             assert!(include.isHidden() && exclude.isHidden() && saved.isHidden());
             assert!(!all.isHidden() && !policy.isHidden());
-            update(shell, None, true, true, None);
+            update(shell, None, true, true, None, None);
             let controls = [
                 "Limits",
                 "Edit Filters…",
@@ -292,7 +296,7 @@ fn extraction(mtm: MainThreadMarker) {
                     programs,
                 })
             };
-            update(shell, None, true, true, actions(Some(true)));
+            update(shell, None, true, true, actions(Some(true)), None);
             let programs = button("Run approved programs from the preset");
             let reveal = button("Show the extracted files in Finder");
             assert!(saved.isHidden() && all.isHidden() && filters.isHidden());
@@ -301,15 +305,41 @@ fn extraction(mtm: MainThreadMarker) {
                 serial: 12,
                 action: ExtractionFormAction::RevealAfter(true),
             }));
-            update(shell, None, true, true, actions(None));
+            update(shell, None, true, true, actions(None), None);
             assert!(programs.isHidden() && !reveal.isHidden());
             drive::send(&button("Apply"));
             assert!(shell.drain_commands().contains(&Command::ExtractionForm {
                 serial: 12,
                 action: ExtractionFormAction::ApplyAfter,
             }));
-            update(shell, None, true, true, None);
+            update(shell, None, true, true, None, None);
             assert!(!controls[3].isHidden() && reveal.isHidden());
+            update(shell, None, true, true, None, Some(3));
+            let scope = validated(root, "Scope", &[true, true]);
+            assert!(
+                !scope.isHidden(),
+                "Scope must be available before More Options"
+            );
+            assert!(policy.isHidden() && !all.isHidden());
+            assert_eq!(scope.indexOfSelectedItem(), 1);
+            let folder = field("Folder name").frame();
+            let below = scope.frame().origin.y + scope.frame().size.height;
+            assert!(below <= folder.origin.y);
+            assert!(
+                scope.frame().origin.y >= filters.frame().origin.y + filters.frame().size.height
+            );
+            scope.selectItemAtIndex(0);
+            drive::send(&scope);
+            assert!(shell.drain_commands().contains(&Command::ExtractionForm {
+                serial: 12,
+                action: ExtractionFormAction::ScopeAll(false),
+            }));
+            update(shell, Some(0), true, true, None, Some(3));
+            assert!(scope.isHidden() && !include.isHidden());
+            update(shell, None, true, true, actions(None), Some(3));
+            assert!(scope.isHidden() && !reveal.isHidden());
+            update(shell, None, true, true, None, Some(0));
+            assert!(scope.isHidden() && !all.isHidden());
             shell.update_extraction_form(None);
         },
     );

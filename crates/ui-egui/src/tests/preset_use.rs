@@ -905,6 +905,94 @@ fn macos_extraction_discloses_the_approved_command_until_the_user_opts_out() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn macos_a_preset_starts_with_every_entry_and_the_short_sheet_can_narrow_it_once() {
+    use ExtractionFormAction as A;
+    use arcforge_core::archive::ConflictChoice;
+    let mut stage = Stage::new(|settings, folder| {
+        let preset = ExtractPreset {
+            destination: Some(DestinationPolicy::Folder(folder.join("Archives"))),
+            existing_files: Some(ConflictChoice::KeepBoth),
+            after: Some(PostActionPlan {
+                reveal: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let id = add(settings, "Review Copies", Preset::Extract(preset));
+        settings.set_default_preset(&id).unwrap();
+    });
+    let parent = stage.archives();
+    let archive = stage.folder.path().join("field.zip");
+    let bytes = stored_zip_entries(&[
+        (b"Illustrations/A.png", b"A"),
+        (b"Illustrations/B.png", b"B"),
+        (b"Illustrations/C.png", b"C"),
+        (b"Notes.txt", b"Keep the original"),
+    ]);
+    fs::write(&archive, &bytes).unwrap();
+    let context = &stage.context;
+    let workspace = &mut stage.workspace;
+    workspace.set_native_extraction_form_attached(true);
+    workspace.open(archive.clone(), context);
+    finish_job(workspace);
+    workspace.selected_entries = [0, 1, 2].into_iter().collect();
+    for _ in 0..2 {
+        workspace.dispatch_command(C::ExtractWith(PresetChoice::Listed(0)), context);
+        let form = workspace.native_extraction_form().unwrap();
+        assert!(form.all && !form.expanded && form.new_folder);
+        assert_eq!(form.selected, 3);
+        assert_eq!(workspace.extraction.parent(), parent);
+        let send = |w: &mut ArchiveWorkspace, action| {
+            w.answer_native_extraction_form(form.serial, action, context)
+        };
+        send(workspace, A::ScopeAll(false));
+        let short = workspace.native_extraction_form().unwrap();
+        assert!(!short.all && !short.expanded && !short.new_folder);
+        for word in ["Review Copies", "Keep both", "Show results in Finder"] {
+            assert!(short.note.contains(word), "{}", short.note);
+        }
+        assert!(!short.note.contains("Ask reviews"), "{}", short.note);
+        send(workspace, A::ScopeAll(true));
+        assert!(workspace.native_extraction_form().unwrap().new_folder);
+        // The user types in the suggested folder without touching Placement.
+        // An invalid edit must not fall through to direct placement either.
+        send(workspace, A::FolderName("Pictures/Bad".into()));
+        send(workspace, A::ScopeAll(false));
+        let invalid = workspace.native_extraction_form().unwrap();
+        assert!(invalid.new_folder && !invalid.can_continue);
+        send(workspace, A::ScopeAll(true));
+        send(workspace, A::FolderName("Pictures".into()));
+        send(workspace, A::ScopeAll(false));
+        let changed = workspace.native_extraction_form().unwrap();
+        assert!(changed.new_folder && !changed.all);
+        assert_eq!(changed.folder_name, "Pictures");
+        assert_eq!(workspace.extraction.target(), parent.join("Pictures"));
+        send(workspace, A::NewFolder(false));
+        assert_eq!(workspace.extraction.target(), parent);
+        send(workspace, A::Cancel);
+        assert_eq!(workspace.selected_entries, [0, 1, 2].into_iter().collect());
+        workspace.dispatch_command(C::ExtractWith(PresetChoice::Nothing), context);
+        assert!(matches!(
+            workspace.native_picker_request.take(),
+            Some(NativePickerPurpose::ExtractionParent {
+                scope: ExtractionScope::All,
+                keep_name: false,
+            })
+        ));
+        workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
+        let fresh = workspace.native_extraction_form().unwrap();
+        assert!(fresh.all && fresh.new_folder);
+        assert_ne!(fresh.folder_name, "Pictures");
+        assert!(!fresh.note.contains("Review Copies") && !fresh.note.contains("Show results"));
+        assert_eq!(workspace.extraction_defaults.files, ConflictChoice::Stop);
+        workspace.answer_native_extraction_form(fresh.serial, A::Cancel, context);
+        assert!(fs::read_dir(&parent).unwrap().next().is_none());
+        assert_eq!(fs::read(&archive).unwrap(), bytes);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn macos_filter_and_afterward_survive_the_picker_for_one_extraction() {
     use ExtractionFormAction as A;
     let mut stage = Stage::new(|settings, folder| {

@@ -414,8 +414,11 @@ impl ExtractionSheet {
         } else {
             "More Options"
         }));
-        self.scope_label.setHidden(!expanded);
-        self.scope.setHidden(!expanded);
+        // A preset starts with the entire archive, even with highlighted
+        // rows. Let the user narrow it before leaving the short sheet.
+        let show_scope = expanded || (!editing && form.selected != 0);
+        self.scope_label.setHidden(!show_scope);
+        self.scope.setHidden(!show_scope);
         self.flatten.setHidden(!expanded);
         self.skip_empty.setHidden(!expanded);
         self.keep_download_mark.setHidden(!expanded);
@@ -659,13 +662,13 @@ impl ExtractionSheet {
             LIMITS_HEIGHT
         };
         let unused_policies = 2_usize.saturating_sub(self.visible_policies.get()) as f64;
-        // The destination controls stay anchored to the top. In the compact
-        // sheet the note replaces the rows between Folder Name and the footer.
+        // The destination controls stay anchored to the top. Keep the
+        // 33-point row below Folder Name when the user can change scope.
         let (body, extra) = if self.expanded.get() {
             (HEIGHT - unused_policies * POLICY_HEIGHT, 23.0 + limits)
         } else {
             (
-                HEIGHT - 144.0,
+                HEIGHT - 144.0 + if self.scope.isHidden() { 0.0 } else { 33.0 },
                 if self.edit_filter.isHidden() {
                     0.0
                 } else {

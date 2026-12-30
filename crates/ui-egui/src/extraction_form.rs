@@ -247,10 +247,19 @@ impl ArchiveWorkspace {
         if let Some(preset) = &preset {
             notes.insert(0, preset);
         }
-        notes.push(if new_folder {
-            "The new folder must not exist yet. If extraction is interrupted, completed files and partial output stay in the new folder."
-        } else {
-            "Ask reviews existing items before writing. If extraction is interrupted, files written before it stay in the destination."
+        notes.push(match form.placement {
+            Placement::NewDirectory => {
+                "The new folder must not exist yet. If extraction is interrupted, completed files and partial output stay in the new folder."
+            }
+            #[cfg(target_os = "macos")]
+            Placement::ExistingDirectory
+                if defaults.files != arcforge_core::archive::ConflictChoice::Stop =>
+            {
+                "If extraction is interrupted, files written before it stay in the destination."
+            }
+            Placement::ExistingDirectory => {
+                "Ask reviews existing items before writing. If extraction is interrupted, files written before it stay in the destination."
+            }
         });
         let limits = ExtractionLimits::default();
         #[cfg(target_os = "macos")]
@@ -421,6 +430,13 @@ impl ArchiveWorkspace {
                 if self.extraction.placement == Placement::NewDirectory
                     && self.extraction.name_input != name =>
             {
+                #[cfg(target_os = "macos")]
+                {
+                    // Typing in the proposed name chooses that folder just
+                    // as explicitly as selecting In a New Folder. A scope
+                    // change must not bypass the name or its validation.
+                    self.extraction.placement_chosen = true;
+                }
                 self.extraction.name_input = name;
                 if valid_new_folder_name(&self.extraction.name_input) {
                     self.extraction.update_destination_name();
@@ -492,7 +508,12 @@ impl ArchiveWorkspace {
                 ));
             }
         }
-        parts.join(" · ")
+        let summary = parts.join(" · ");
+        #[cfg(target_os = "macos")]
+        if !summary.is_empty() {
+            return format!("{summary}.");
+        }
+        summary
     }
 
     pub(super) fn show_extraction_form(
