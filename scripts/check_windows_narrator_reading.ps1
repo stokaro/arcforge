@@ -113,9 +113,14 @@ try {
         1..12 | ForEach-Object { Start-Sleep -Seconds 1; Clear-NarratorWindows }
         $report.stage = 'keyboard search, extraction, retry, rename and reopening'
         $report.speech = [ordered]@{}
+        $selectionScenes = @('search-selected', 'search-cleared-selection', 'collapsed-delete', 'expanded-after-delete')
+        if ($env:ARCFORGE_NARRATOR_SELECTION -eq '1') {
+            $report.stage = 'filter and collapse a selection with Narrator'
+            $report.expected = $selectionScenes
+        }
         $observe = {
             param([string]$SceneName, [int]$AppId)
-            if ($SceneName -notin @('dark-three', 'dark-options', 'dark-complete', 'conflicts-partial',
+            if ($SceneName -notin $selectionScenes -and $SceneName -notin @('dark-three', 'dark-options', 'dark-complete', 'conflicts-partial',
                 'conflicts-late', 'conflicts-complete', 'keys-sorted', 'keys-redo', 'keys-reopened')) { return }
             $owner = [ArcForgeDesktop]::GetForegroundWindow()
             if ([ArcForgeDesktop]::ProcessOf($owner) -ne $AppId) { throw "Lost the active document at $SceneName." }
@@ -137,7 +142,7 @@ try {
             Start-Sleep -Milliseconds 2200
             # Read at the end of each distinct operation. Avoid changing
             # windows while selecting, reviewing or editing a document.
-            if ($SceneName -notin @('dark-complete', 'conflicts-complete', 'keys-sorted', 'keys-reopened')) { return }
+            if ($SceneName -notin $selectionScenes -and $SceneName -notin @('dark-complete', 'conflicts-complete', 'keys-sorted', 'keys-reopened')) { return }
             # A recap window can exist but fail to serve any text through
             # UI Automation. Reopen just that window once in this case.
             # Never repeat an archive action or replace nonempty speech.
@@ -163,6 +168,27 @@ try {
             throw "Narrator exposed no Speech recap text at $SceneName."
         }
         Save-FieldNotesWorkspace $Application $Output -ObserveSpeech $observe
+        if ($env:ARCFORGE_NARRATOR_SELECTION -eq '1') {
+            # Keep the new text for each action. UIA reports state separately.
+            $report.stage = 'read four new speech intervals during selection changes'
+            $previous = ''
+            $report.intervals = [ordered]@{}
+            foreach ($state in $selectionScenes) {
+                $lines = ($report.speech[$state].text | Sort-Object Length -Descending | Select-Object -First 1).Trim()
+                if (-not $lines.StartsWith($previous, [StringComparison]::Ordinal)) {
+                    throw "Narrator history changed at $state."
+                }
+                $spoken = $lines.Substring($previous.Length).Trim()
+                $report.intervals[$state] = $spoken
+                if (-not $spoken) { throw "No new speech at $state." }
+                $previous = $lines
+            }
+            if ($report.intervals['search-selected'] -notmatch 'Alpine lake[.]png[^.]{0,80}selected') {
+                throw 'The selected image and its state were missing from speech.'
+            }
+            $report.status = 'passed'
+            return
+        }
         $report.stage = 'check spoken names, scope, conflict, result and edited archive'
         $report.heard = [ordered]@{}
         $expected = [ordered]@{
