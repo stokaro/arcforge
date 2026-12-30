@@ -3617,6 +3617,79 @@ func checkWorkspaceChecksum() throws {
                     "The selection or original ZIP changed")
         return ["verified_digits": digest.count]
     }
+    try step("C19 inspect the original filename and open the interpretation review") {
+        let path = "Illustrations/" + name
+        let rows = try python("""
+        import struct, sys, zipfile
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            info = archive.getinfo(sys.argv[2])
+            with open(sys.argv[1], "rb") as f:
+                f.seek(info.header_offset)
+                header = f.read(30)
+                assert header[:4] == b"PK\\x03\\x04"
+                data = f.read(struct.unpack_from("<H", header, 26)[0])
+            assert data == sys.argv[2].encode()
+            print("|".join(data[i:i+10].hex(" ").upper() for i in range(0, len(data), 10)))
+        """, [source.path, path]).components(separatedBy: "|")
+        func find(_ id: String) -> AXUIElement? {
+            descendants(win).first { text($0, "AXIdentifier") == "ArcForge." + id &&
+                ["1","true"].contains(text($0, "AXEnabled") ?? "") }
+        }
+        let point = CGPoint(x: area.maxX - 115, y: area.midY)
+        guard active(win), area.contains(point), sheets().isEmpty,
+              let move = CGEvent(mouseEventSource: eventSource, mouseType: .mouseMoved,
+                   mouseCursorPosition: point, mouseButton: .left) else { throw Failure("No Inspector") }
+        move.post(tap: .cghidEventTap)
+        pause(0.25)
+        func scroll(_ amount: Int32) throws {
+            guard active(win), sheets().isEmpty,
+                  let wheel = CGEvent(scrollWheelEvent2Source: eventSource, units: .pixel,
+                                      wheelCount: 1, wheel1: amount, wheel2: 0, wheel3: 0) else {
+                throw Failure("No Inspector scroll event")
+            }
+            wheel.location = point
+            wheel.post(tap: .cghidEventTap)
+            pause(0.5)
+        }
+        try scroll(-180)
+        let toggle = try awaitState("Missing the metadata disclosure") { find("InspectorMetadata") }
+        try require(find("InspectorEncoding") == nil, "The encoding button appeared before disclosure")
+        try press(toggle, "Filename and Archive Metadata")
+        try scroll(-130)
+        let review = try awaitState("Missing the saved path, filename bytes or encoding button") {
+            let fields = formText(win)
+            guard fields.contains(path), fields.contains("Original filename bytes"),
+                  rows.allSatisfy(fields.contains) else { return nil as AXUIElement? }
+            return find("InspectorEncoding")
+        }
+        capture("C19", frame: area)
+        func checkReview() throws {
+            _ = try awaitState("The encoding sheet did not show the original name and bytes") {
+                guard let form = sheet(withButton: ["Apply"]), buttons(form).contains("Cancel") else { return nil as Bool? }
+                let content = formText(form).joined(separator: "\n")
+                return content.contains("Filename Encoding") && content.contains("Current: " + path)
+                    && content.contains("Central directory bytes: " + rows.joined(separator: " ")) ? true : nil
+            }
+        }
+        // AppKit can run the modal review before AXPress returns. Never repeat the press.
+        keyLog.append("AXPress (Filename Encoding…)")
+        let result = AXUIElementPerformAction(review, "AXPress" as CFString)
+        try require([.success, .cannotComplete, .failure].contains(result), "Encoding action failed (\(result.rawValue))")
+        try checkReview()
+        capture("C19-review", frame: area)
+        try key(Key.escape, name: "Escape (Filename Encoding)")
+        _ = try awaitState("The archive did not return after review") {
+            archiveHasKeyboard() && sheets().isEmpty && selectedArchiveLabels() == [name] ? true : nil
+        }
+        try key(14, [.maskCommand, .maskShift], name: "Shift-Command-E")
+        try checkReview()
+        try key(Key.escape, name: "Escape (Filename Encoding)")
+        _ = try awaitState("The original selection or ZIP changed") {
+            archiveHasKeyboard() && sheets().isEmpty && selectedArchiveLabels() == [name] ? true : nil
+        }
+        try require(try Data(contentsOf: source) == before, "Reviewing the name wrote to the ZIP")
+        return ["path": path, "original_bytes": rows.joined(separator: " "), "reviews_canceled": 2]
+    }
     report["untouched"] = true
 }
 
@@ -6281,9 +6354,10 @@ func openProjectsPlan(in projects: URL = fixtures.appendingPathComponent("Projec
 
 // Compare the plan by physical entry, including decisions for both
 // existing files in Projects. Leave the outputs untouched.
-func reviewSelectedOutputs(_ expected: [String], scene: String) throws {
+func reviewSelectedOutputs(_ expected: [String], scene: String, selectedRows: Int? = nil) throws {
     let short = try openProjectsPlan()
-    let title = expected.count == 1 ? "Extract 1 Selected Item" : "Extract \(expected.count) Selected Items"
+    let count = selectedRows ?? expected.count
+    let title = count == 1 ? "Extract 1 Selected Item" : "Extract \(count) Selected Items"
     let values = formText(short)
     try require(values.contains(title) && values.contains("Directly in “Projects”"),
                 "Wrong selection or output in the extraction plan")
@@ -6575,6 +6649,72 @@ func checkWorkspaceContext() throws {
         try pressFormButton("Cancel", on: plan) { sheets().isEmpty && archiveHasKeyboard() }
         try returned([])
         return ["scope": "Extract Archive", "focus": focusPlace(), "selection": selectedArchiveLabels()]
+    }
+    try step("C20 count a folder once when its child is also selected") {
+        let folder = "Illustrations"
+        try clickArchiveRow(folder)
+        try returned([folder])
+        _ = try awaitState("The folder total did not match the three source records") {
+            let fields = formText(win)
+            return fields.contains("3 sample images") && fields.contains("Items") && fields.contains("3")
+                && fields.contains { $0.contains("(8,707 bytes)") }
+                && fields.contains { $0.contains("(1,850 bytes)") } ? true : nil
+        }
+        capture("C20-folder", frame: area)
+        guard let row = archiveRows().first(where: { label($0) == images[1] }),
+              let rect = bounds(row), let list = contentsList().flatMap(bounds) else {
+            throw Failure("No visible child of Illustrations")
+        }
+        let point = CGPoint(x: rect.minX + 85, y: rect.midY)
+        try require(active(win) && sheets().isEmpty && rect.contains(point) && list.contains(point),
+                    "Command-click would miss Blue hour.png")
+        keyLog.append("Command-click Blue hour.png")
+        try clickArchive(point, flags: .maskCommand)
+        let selected = [folder, images[1]]
+        try returned(selected)
+        _ = try awaitState("The child was counted twice in the selection") {
+            formText(win).contains("2 selected · 8.5 KiB") ? true : nil
+        }
+        capture("C20-overlap", frame: area)
+        try key(Key.r, [.maskCommand, .maskShift], name: "Shift-Command-R")
+        let outputs = ["Decide · Illustrations/Alpine lake.png  (entry 1)",
+                       "Decide · Illustrations/Blue hour.png  (entry 2)",
+                       "Create · Illustrations/First light.png  (entry 3)"]
+        try reviewSelectedOutputs(outputs, scene: "C20", selectedRows: selected.count)
+        try returned(selected)
+        return ["selection": selected, "entries": outputs, "bytes": 8707, "packed": 1850]
+    }
+    try step("C17 inspect Open With for Blue hour.png and cancel Other") {
+        let photo = images[1]
+        try clickArchiveRow(photo)
+        try returned([photo])
+        let menu = try open(photo, scene: "C17-row")
+        guard command("Open With", menu) != nil else { throw Failure("No Open With submenu") }
+        _ = try moveHighlight(to: "Open With", key: Key.down, name: "Down to Open With") { children(menu) }
+        try key(Key.right, name: "Right (Open With)")
+        func applications() -> [AXUIElement] {
+            menuItems(of: command("Open With", menu))
+        }
+        let other = try awaitState("Missing the default PNG application or Other…") {
+            let items = applications()
+            guard items.contains(where: {
+                text($0, "AXTitle")?.hasSuffix(" (default)") == true
+                    && ["1","true"].contains(text($0, "AXEnabled") ?? "")
+            }) else { return nil as AXUIElement? }
+            return items.first {
+                text($0, "AXTitle") == "Other…" && ["1","true"].contains(text($0, "AXEnabled") ?? "")
+            }
+        }
+        capture("C17", frame: area)
+        keyLog.append("AXPress (Other…)")
+        _ = AXUIElementPerformAction(other, "AXPress" as CFString)
+        let panel = try awaitState("Other did not open an application picker") {
+            sheet(withButton: ["Choose","Open"])
+        }
+        try require(buttons(panel).contains("Cancel"), "No Cancel in the picker")
+        try key(Key.escape, name: "Escape (application picker)")
+        try returned([photo])
+        return ["default_listed": true, "picker_canceled": true, "selection": selectedArchiveLabels()]
     }
     try require(try Data(contentsOf: source) == before, "The ZIP changed")
     report["untouched"] = true

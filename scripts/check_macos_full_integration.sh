@@ -344,9 +344,15 @@ check_context() (
                   "Create · Illustrations/First light.png  (entry 3)"],
        "selection":["Alpine lake.png","Blue hour.png","First light.png"]},
       {"focus":"archive list", "selection":[]},
-      {"scope":"Extract Archive", "focus":"archive list", "selection":[]}
+      {"scope":"Extract Archive", "focus":"archive list", "selection":[]},
+      {"selection":["Illustrations","Blue hour.png"], "bytes":8707, "packed":1850,
+       "entries":["Decide · Illustrations/Alpine lake.png  (entry 1)",
+                  "Decide · Illustrations/Blue hour.png  (entry 2)",
+                  "Create · Illustrations/First light.png  (entry 3)"]},
+      {"default_listed":true, "picker_canceled":true, "selection":["Blue hour.png"]}
     ]
     and (["B03", "B16", "B17-other", "B17", "B17-plan", "B17-path", "B21", "B01", "B01-plan"] - .frames == [])
+    and (["C20-folder", "C20-overlap", "C20-plan", "C20-path", "C17-row", "C17"] - .frames == [])
   ' "$run/replay.json"
 )
 
@@ -382,11 +388,14 @@ check_checksum() (
   python3 -B scripts/macos_workspace.py before "$REPLAY_FIXTURES"
   jq -e --arg sha "$PACKAGE_COMMIT" '
     .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Field notes.zip" and all(.steps[]; .ok == true)
     and [.steps[].detail] == [
       {"member":"Alpine lake.png","dimensions":"960 × 640","recorded_crc":"692b4356"},
-      {"verified_digits":64}
+      {"verified_digits":64},
+      {"path":"Illustrations/Alpine lake.png","reviews_canceled":2,
+       "original_bytes":"49 6C 6C 75 73 74 72 61 74 69 6F 6E 73 2F 41 6C 70 69 6E 65 20 6C 61 6B 65 2E 70 6E 67"}
     ]
-    and .frames == ["C01-recorded", "C01-menu", "C01", "C02-result", "C03"]
+    and .frames == ["C01-recorded", "C01-menu", "C01", "C02-result", "C03", "C19", "C19-review"]
   ' "$run/replay.json"
 )
 

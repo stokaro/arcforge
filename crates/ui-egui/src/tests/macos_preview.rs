@@ -165,7 +165,8 @@ fn information_scrolls_each_keyboard_stop_into_view_before_handing_it_to_appkit(
 fn information_can_scroll_to_the_saved_suffix_past_the_normal_label_limit() {
     let context = egui::Context::default();
     configure_style(&context);
-    let path = "Notes📚_".repeat(128) + "Original.txt";
+    let path = "Notes📚_".repeat(160) + "Original.txt";
+    assert!(path.chars().count() > 1024);
     let fixture = Fixture::new(path.as_bytes());
     let mut workspace = opened_workspace(&fixture, &context);
     workspace.set_native_toolbar_attached(true);

@@ -727,6 +727,16 @@ the native windows, motion preference and keyboard in both appearances.
   [image test](../../crates/ui-egui/src/tests/macos_preview.rs) uses a
   reduced raster and the original dimensions. See the
   [Mac captures](../../screenshots/macos-workspace/README.md#c01-to-c03-on-macos-27).
+- C19 continues in Information. Open Filename and Archive Metadata
+  and compare the entire saved path and every byte with the name in
+  the ZIP local header. Open Filename Encoding from the Inspector,
+  cancel it, then repeat with Shift-Command-E. Require the current path
+  and central directory bytes in each review, the same selection after
+  both cancellations and the original ZIP contents. The
+  [Inspector tests](../../crates/ui-egui/src/tests/macos_preview.rs)
+  also exercise Tab and Shift-Tab in a 414-point workspace, a stream
+  without a recorded name and the suffix of a long path during a staged
+  rename. See the [Mac captures](../../screenshots/macos-workspace/README.md#c19-on-macos-27).
 - C04 and C05 use `--workspace-reading` in the same packaged replay.
   The driver creates Survey.zip and reads Notes.txt with an independent ZIP
   reader. Scroll to the last eight bytes in Hex. Compare Copy All Hex and
@@ -758,7 +768,14 @@ the native windows, motion preference and keyboard in both appearances.
   subfolder and another folder with a similar name. In the packaged
   replay select Illustrations. The [pixel check](../../scripts/check_macos_workspace_pixels.swift)
   requires the nine tiles of Alpine lake, the blue sample to its right
-  and the yellow sample below it.
+  and the yellow sample below it. In `--workspace-context` require
+  8,707 bytes and 1,850 compressed bytes. Command-click Blue hour.png
+  and verify the same size for the overlapping selection. Shift-Command-R
+  must show two selected rows and exactly three member IDs once each in
+  Show All. Cancel without changing either existing output. For C17,
+  Control-click Blue hour.png, expand Open With, require a default
+  application and dismiss Other with Escape. Check focus and selection.
+  See the [Mac captures](../../screenshots/macos-workspace/README.md#c17-and-c20-on-macos-27).
 - D11, D15 and D20 use the [scope tests](../../crates/ui-egui/src/tests/extraction_sheet/macos_workspace.rs)
   and [empty preset test](../../crates/ui-egui/src/tests/preset_use.rs).
   Count a selected child of a selected folder once. Replace the selection
@@ -1263,8 +1280,8 @@ unlock, the E04 waiting job and the Store sandbox separately.
 | [C15](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c15 "A partial image") | Existing | Partial image disclosure | [damaged images](../../crates/ui-egui/src/tests/damaged_images.rs) | [large image preview](../../screenshots/large-image-preview/) |
 | [C16](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c16 "Reject a stale preview") | Existing | Reject a stale result | [tests](../../crates/ui-egui/src/tests.rs) | [preview integrity](../../screenshots/preview-integrity/) |
 | [C17](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c17 "Launch Services and Open With") [C18](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c18 "Confirm an external decrypted copy") | Existing | Explicit viewer and approved cleartext handoff | [open with](../../crates/ui-egui/src/tests/open_with.rs) | [temporary copies](../../screenshots/temporary-copies/) |
-| [C19](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c19 "See original name evidence") | Existing | Inspect saved name evidence | [support](../../crates/ui-egui/src/tests/support.rs) | [inspector filename encoding](../../screenshots/inspector-filename-encoding/) |
-| [C20](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c20 "Folder totals and scope") | Review | Compare overlapping folders with the selection total | [layout](../../crates/ui-egui/src/tests/layout.rs) | [inspector exact byte counts](../../screenshots/inspector-exact-byte-counts/) |
+| [C19](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c19 "See original name evidence") | Existing | Inspect the saved path and bytes, then cancel both reviews | [keyboard workflow](../../scripts/check_macos_keyboard_workflow.swift) | [Information and encoding](../../screenshots/macos-workspace/README.md#c19-on-macos-27) |
+| [C20](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c20 "Folder totals and scope") | Existing | Compare overlapping folders with the selection total and physical output list | [keyboard workflow](../../scripts/check_macos_keyboard_workflow.swift) | [folder and child](../../screenshots/macos-workspace/README.md#c17-and-c20-on-macos-27) |
 | [C21](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c21 "Embedded Quick Look for a PDF") [C22](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c22 "Switch to the built-in PDF viewer") | Existing | System and built-in PDF views | [probe macos embedded pdf](../../scripts/probe_macos_embedded_pdf.swift) | [macos embedded pdf](../../screenshots/macos-embedded-pdf/) |
 | [C23](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c23 "Formatted rich text") | Existing | Rich text with original bytes available | [preview formatted](../../crates/ui-egui/src/preview_formatted.rs) | [formatted preview](../../screenshots/formatted-preview/) |
 | [C24](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c24 "A PDF beyond the normal preview limit") [C25](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c25 "Prepare the original for Quick Look") [C26](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c26 "Return to a prepared PDF") | Existing | Prepare once and return to the previous byte page | [probe macos pdf ranges](../../scripts/probe_macos_pdf_ranges.swift) | [macos large pdf quick look](../../screenshots/macos-large-pdf-quick-look/) |

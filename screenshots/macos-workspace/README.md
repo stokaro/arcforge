@@ -768,6 +768,37 @@ frame includes native chrome at 1092 × 666 points.
   or line breaks. The selection stayed on that member and the ZIP bytes
   were unchanged.
 
+## C17 and C20 on macOS 27
+
+Run `--workspace-context` in the [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
+with the [standard fixtures](../../docs/verification/macos-workspace.md#reproduce-the-first-route).
+These images include the 1092 × 666 point document and native chrome
+from the debug app at `a606930f21a4c09e4ae16a5e3dd2af93434a15db` in a disposable macOS 27.3 (26C62)
+guest on Apple silicon, Light, 1920 × 1080 at 1×.
+
+- Select [Illustrations](C20-folder.png) and Command-click
+  [Blue hour.png](C20-overlap.png). Both selections total 8.5 KiB.
+  Shift-Command-R, Projects and Show All reveal the [three files](C20-path.png).
+  Two already exist. The third is new. Cancel keeps the two selected rows.
+- Select Blue hour.png alone. Control-click it and expand [Open With](C17.png).
+  Preview is the default in this guest. Other opens an application picker.
+  Escape leaves the same file selected in ArcForge.
+
+## C19 on macOS 27
+
+Continue the [checksum replay](../../scripts/check_macos_keyboard_workflow.swift)
+in Field notes.zip using the [same fixtures](../../docs/verification/macos-workspace.md#reproduce-the-first-route).
+These images include the 1092 × 666 point document and native chrome
+from the debug app at `a606930f21a4c09e4ae16a5e3dd2af93434a15db` in a disposable macOS 27.3 (26C62)
+guest on Apple silicon, Light, 1920 × 1080 at 1×.
+
+Scroll down in Information and expand [Filename and Archive Metadata](C19.png).
+The three rows contain all 29 bytes of Illustrations/Alpine lake.png.
+Open [Filename Encoding](C19-review.png), check the path and central
+directory bytes, then cancel. Shift-Command-E opens the same review.
+Escape returns to the selected image. The test compares the ZIP with
+its contents before inspection.
+
 ## C04 and C05 on macOS 27
 
 Use the [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
