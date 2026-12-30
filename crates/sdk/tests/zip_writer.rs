@@ -214,6 +214,54 @@ fn random_entries_read_back_and_failed_ones_leave_nothing() {
     }
 }
 
+#[test]
+fn zstandard_writes_method_93_and_keeps_each_frame_independent() {
+    let data = Numbers(231).bytes(400_001);
+    for level in 1..=3 {
+        let options = EntryOptions::default()
+            .with_method(ZipMethod::Zstd)
+            .with_level(level);
+        let mut file = tempfile::tempfile().unwrap();
+        let mut zip = file_writer(&file);
+        let failed = zip_error(zip.add("letter", Pieces::failing(&data, 42), &options));
+        assert_eq!(failed.code(), ErrorCode::ReaderFailed);
+        zip.add("letter", Pieces::new(&data, 42), &options).unwrap();
+        zip.add("empty", io::empty(), &options).unwrap();
+        zip.finish().unwrap();
+
+        let mut stream = Vec::new();
+        let mut zip = ZipWriter::stream(&mut stream, &ZipOptions::default(), &Job::new()).unwrap();
+        zip.add("letter", &data[..], &options).unwrap();
+        zip.add("empty", io::empty(), &options).unwrap();
+        zip.finish().unwrap();
+        let expected = [
+            ("letter".to_owned(), data.clone()),
+            ("empty".to_owned(), vec![]),
+        ];
+        for bytes in [contents(&mut file), stream] {
+            assert_eq!(bytes[8..10], 93_u16.to_le_bytes());
+            assert_eq!(read_back(&bytes, None), expected, "level {level}");
+        }
+    }
+}
+
+#[test]
+fn zstandard_checks_the_budget_before_writing_and_can_go_on() {
+    let job = Job::new().with_limits(Limits::default().with_max_memory_bytes(1 << 20));
+    let mut bytes = Vec::new();
+    let mut zip = ZipWriter::stream(&mut bytes, &ZipOptions::default(), &job).unwrap();
+    let options = EntryOptions::default().with_method(ZipMethod::Zstd);
+    let error = zip_error(zip.add("large", &b"text"[..], &options));
+    assert_eq!(error.code(), ErrorCode::MemoryNeeded, "{error}");
+    zip.add("small", &b"ok"[..], &EntryOptions::default())
+        .unwrap();
+    zip.finish().unwrap();
+    assert_eq!(
+        read_back(&bytes, None),
+        [("small".to_owned(), b"ok".to_vec())]
+    );
+}
+
 fn zip_error<T: std::fmt::Debug>(result: arcforge_sdk::Result<T>) -> arcforge_sdk::Error {
     result.unwrap_err()
 }
@@ -485,6 +533,8 @@ fn options_and_limits_are_checked_and_the_zip_goes_on() {
         (ZipMethod::Deflate, 10),
         (ZipMethod::Bzip2, 0),
         (ZipMethod::Lzma, 10),
+        (ZipMethod::Zstd, 0),
+        (ZipMethod::Zstd, 4),
     ] {
         let options = EntryOptions::default()
             .with_method(method)

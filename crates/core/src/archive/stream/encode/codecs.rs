@@ -18,14 +18,13 @@ pub(in crate::archive) enum Encoder<W: Write> {
     Zstd(Box<zstd_codec::Writer<W>>),
 }
 
-/// The zstd-codec setting of Zstandard level 2 or 3 (#380). Its frames
-/// depend only on the input and the setting, so every platform writes the
-/// same bytes. Level 1 is [`zstd`].
+/// ZIP needs a push writer at every level. Standalone streams and TAR
+/// keep their original pull encoder at level 1 (#380).
 fn zstd_level(level: u32) -> zstd_codec::Level {
-    if level >= 3 {
-        zstd_codec::Level::Best
-    } else {
-        zstd_codec::Level::Better
+    match level {
+        1 => zstd_codec::Level::Fast,
+        2 => zstd_codec::Level::Better,
+        _ => zstd_codec::Level::Best,
     }
 }
 
@@ -127,11 +126,12 @@ pub(super) fn zstd(source: &mut impl Read, target: &mut impl Write) {
     ruzstd::encoding::compress(source, target, ruzstd::encoding::CompressionLevel::Fastest);
 }
 
-/// An entry of a ZIP that is compressed with bzip2 or LZMA.
+/// ZIP encoders other than Stored and Deflate.
 pub(in crate::archive) enum ZipEncoder<W: Write> {
     Bzip2(bzip2::write::BzEncoder<W>),
     /// The range coder writes single bytes.
     Lzma(Box<lzma_rust2::LzmaWriter<BufWriter<W>>>),
+    Zstd(Box<zstd_codec::Writer<W>>),
 }
 
 /// The LZMA settings of `level` for an entry of `size` bytes, where it is
@@ -167,6 +167,12 @@ pub(in crate::archive) fn zip_encoder_memory(
         // libbzip2 names 400 kB and eight times the block, of 100 kB for
         // each level.
         CreateCompression::Bzip2 { level } => Some(400_000 + 800_000 * u64::from(level)),
+        // zstd-codec 0.10.2 uses about 0.8, 1.4 or 3.3 MiB plus
+        // two windows (512 KiB or 2 MiB each) and a 128 KiB block.
+        // Round up with room for the writer even for unpledged input.
+        CreateCompression::Zstd { level: 1 } => Some(3 << 20),
+        CreateCompression::Zstd { level: 2 } => Some(7 << 20),
+        CreateCompression::Zstd { .. } => Some(9 << 20),
         CreateCompression::Stored | CreateCompression::Deflate { .. } => None,
     }
 }
@@ -196,6 +202,14 @@ impl<W: Write> ZipEncoder<W> {
                         .map_err(ArchiveError::from)?,
                 )))
             }
+            CreateCompression::Zstd { level } => Ok(Self::Zstd(Box::new(
+                zstd_codec::Writer::with_state(
+                    inner,
+                    size,
+                    zstd_codec::Encoder::new(zstd_level(u32::from(level))),
+                )
+                .checksum(true),
+            ))),
             CreateCompression::Stored | CreateCompression::Deflate { .. } => Err(
                 ArchiveError::Unsupported("no other encoder for this ZIP method".into()),
             ),
@@ -204,6 +218,7 @@ impl<W: Write> ZipEncoder<W> {
 
     pub(in crate::archive) fn finish(self) -> io::Result<W> {
         match self {
+            Self::Zstd(encoder) => Ok((*encoder).finish()?.0),
             Self::Bzip2(encoder) => encoder.finish(),
             Self::Lzma(encoder) => (*encoder)
                 .finish()?
@@ -218,6 +233,7 @@ impl<W: Write> Write for ZipEncoder<W> {
         match self {
             Self::Bzip2(encoder) => encoder.write(bytes),
             Self::Lzma(encoder) => encoder.write(bytes),
+            Self::Zstd(encoder) => encoder.write(bytes),
         }
     }
 

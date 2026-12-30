@@ -83,12 +83,15 @@ impl CreateOptions {
                     CreateCompression::Deflate { level } => ("Deflate", Selectable(level)),
                     CreateCompression::Bzip2 { level } => ("bzip2", Selectable(level)),
                     CreateCompression::Lzma { level } => ("LZMA", Selectable(level)),
+                    CreateCompression::Zstd { level } => ("Zstandard", Selectable(level)),
                 };
                 plan.dictionary_bytes = match self.compression {
                     CreateCompression::Stored => plan.dictionary_bytes,
                     CreateCompression::Deflate { .. } => Fixed(32 * 1024),
                     CreateCompression::Bzip2 { level } => Fixed(u64::from(level) * 100_000),
                     CreateCompression::Lzma { level } => Fixed(zip_lzma_dictionary(level)),
+                    CreateCompression::Zstd { level: 1 } => Fixed(512 * 1024),
+                    CreateCompression::Zstd { .. } => Fixed(2 << 20),
                 };
                 plan.encoder_memory_bytes = zip_encoder_memory(self.compression, None);
             }

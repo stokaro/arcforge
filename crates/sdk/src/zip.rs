@@ -5,7 +5,7 @@ use std::time::SystemTime;
 
 use arcforge_core::archive::{
     AddZipEntryError, ArchivePassword, CreateCompression, NewZipEntry, ZIP_BZIP2_LEVELS,
-    ZIP_DEFLATE_LEVELS, ZIP_LZMA_LEVELS, ZipEntries,
+    ZIP_DEFLATE_LEVELS, ZIP_LZMA_LEVELS, ZIP_ZSTD_LEVELS, ZipEntries,
 };
 
 use crate::error::{Error, ErrorCode, Result};
@@ -34,6 +34,10 @@ pub enum ZipMethod {
     /// 64 KiB. [`Limits::max_memory_bytes`](crate::Limits::max_memory_bytes)
     /// bounds it.
     Lzma,
+    /// Zstandard (method 93). Levels 1 to 3 select Fast, Better and Best.
+    /// The default is 1. The memory limits are 3, 7 and 9 MiB respectively.
+    /// Readers without Zstandard support cannot extract these entries.
+    Zstd,
 }
 
 /// How to write a ZIP with [`ZipWriter`].
@@ -116,6 +120,7 @@ impl EntryOptions {
             ZipMethod::Deflate => (0..=*ZIP_DEFLATE_LEVELS.end(), 6),
             ZipMethod::Bzip2 => (ZIP_BZIP2_LEVELS, 9),
             ZipMethod::Lzma => (ZIP_LZMA_LEVELS, 6),
+            ZipMethod::Zstd => (ZIP_ZSTD_LEVELS, 1),
         };
         let level = self.level.unwrap_or(default);
         if !levels.contains(&level) {
@@ -129,7 +134,9 @@ impl EntryOptions {
         Ok(match self.method {
             ZipMethod::Bzip2 => CreateCompression::Bzip2 { level },
             ZipMethod::Lzma => CreateCompression::Lzma { level },
-            _ => CreateCompression::Deflate { level },
+            ZipMethod::Zstd => CreateCompression::Zstd { level },
+            ZipMethod::Deflate => CreateCompression::Deflate { level },
+            ZipMethod::Stored => CreateCompression::Stored,
         })
     }
 
