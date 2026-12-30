@@ -284,6 +284,24 @@ check_metadata() (
   ' "$run/replay.json"
 )
 
+check_protection() (
+  set -e
+  local run="$output/workspace-protection"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-protection "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Transfer.zip" and (.steps | length == 3 and all(.ok == true))
+    and .steps[0].detail == {"files":["Ask","Replace","Replace if newer","Keep both","Skip"],
+                             "folders":["Merge","Ask","Keep both","Skip"],"canceled":"Ask","chosen":"Replace"}
+    and .steps[1].detail == {"kept":"Transfer 2.zip","skipped":"Alias.zip","same_file":true,"replace_blocked":true}
+    and .steps[2].detail == {"policy":"Ask"}
+    and .frames == ["D23","D21-paths","D21","D21-ready"]
+  ' "$run/replay.json"
+)
+
 check_flat() (
   set -e
   local run="$output/workspace-flat"
@@ -854,6 +872,7 @@ check_result "$?" "Extract the reviewed files"
 check_metadata
 check_result "$?" "Review the download mark, permission changes and three choices for Mac metadata"
 check_flat
+check_protection
 check_result "$?" "Review flattened paths and compare all three outputs with the original ZIP"
 bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" save light
 check_result "$?" "Save As after revalidating the staged rename"

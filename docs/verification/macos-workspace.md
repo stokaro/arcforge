@@ -886,6 +886,14 @@ the native windows, motion preference and keyboard in both appearances.
   also go back, change the destination, restore the folder hierarchy and
   cancel. Neither destination may contain new files. See the [Full
   capture](../../screenshots/macos-workspace/README.md#d10-on-macos-27).
+- D21 and D23 use `--workspace-protection` on an isolated Projects
+  folder. Make a ZIP and a hard link to it. Check the file and folder
+  menus separately. Hover over Replace if newer, dismiss it and then
+  choose Replace. The [native conflict sheet](../../screenshots/macos-workspace/README.md#d21-and-d23-on-macos-27)
+  must protect both names even under that policy. Verify the complete
+  directory, the original identity, the new member bytes and the reset
+  to Ask. The [placement tests](../../crates/core/src/archive/extraction_tests/placement.rs)
+  also exercise Keep Newer with a newer member.
 - E12 uses a [controlled job](../../crates/ui-egui/src/tests/operations.rs)
   to check the native progress model before the total is known, once
   the worker announces it and after it becomes unknown again. Stop and

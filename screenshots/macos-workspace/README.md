@@ -1048,6 +1048,21 @@ one ordinary file whose name starts with `._`.
   other two choices. Keep as ._ Files wrote five files. Leave Out wrote
   three. Both retained the unpaired file.
 
+## D21 and D23 on macOS 27
+
+Run `--workspace-protection` with the [same fixtures and build](#d04-d05-d24-d27-and-d28-on-macos-27).
+Transfer.zip has two members named after the archive and its hard link.
+The [native file menu](D23.png) still marks Ask when the pointer
+highlights Replace if newer. Dismiss it, then choose Replace.
+
+The [path review](D21-paths.png) still requires two decisions.
+[Both names](D21.png) identify the source archive. The bulk buttons and
+both menus offered only Keep both and Skip. The [final review](D21-ready.png)
+names the extra copy and the skipped link. The driver verified that the
+two original paths still referenced one unmodified archive, read the
+member independently and compared it with Transfer 2.zip. Ask returned
+for the next extraction.
+
 ## D10 on macOS 27
 
 The [output review](D10.png) shows North/View.png and South/View.png
