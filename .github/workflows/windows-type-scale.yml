@@ -59,8 +59,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: x86_64-pc-windows-msvc
-            runner: windows-2025
+          - target: ${{ inputs.native_scenes && 'aarch64-pc-windows-msvc' || 'x86_64-pc-windows-msvc' }}
+            runner: ${{ inputs.native_scenes && 'windows-11-arm' || 'windows-2025' }}
     name: Inspect the document window against B01, B02 and H01 (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -86,6 +86,9 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/evidence" | Out-Null
           ./scripts/probe_p1_parity_display.ps1 -Action Select -Report "$env:RUNNER_TEMP/evidence/display-mode.json"
+      - name: Record installed applications and UI Automation bounds on the same display
+        if: inputs.native_scenes
+        run: ./scripts/compare_windows_controls.ps1 -Output "$env:RUNNER_TEMP/evidence/controls"
       - name: Capture the five comparison states at the original design dimensions
         run: ./scripts/design_capture.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/desktop"
       - name: Restore desktop mode
