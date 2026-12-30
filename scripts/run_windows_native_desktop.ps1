@@ -278,6 +278,7 @@ if ($ChildDesktop) {
                     -Fixtures $env:ARCFORGE_RASTER_FIXTURES -ExpectedDesktop $ChildDesktop *> $commandLog
             }
             'DocumentWindows' {
+                if ($env:ARCFORGE_FIELD_NOTES_EXE) { $application = $env:ARCFORGE_FIELD_NOTES_EXE }
                 $reportFile = 'replay.json'
                 $expectedStatus = 'passed'
                 & "$PSScriptRoot/check_windows_document_windows.ps1" -Application $application -Output $Output -ExpectedDesktop $ChildDesktop *> $commandLog

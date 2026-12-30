@@ -213,8 +213,8 @@ jobs:
           Copy-Item -LiteralPath "$($zip.FullName).sha256", "$app/BUILD-INFO.json" -Destination $output
           "ARCFORGE_FIELD_NOTES_EXE=$app/arcforge.exe" >> $env:GITHUB_ENV
           ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -ApplicationDirectory $app
-      - name: Capture independent Files searches and four history transitions by keyboard
-        run: ./scripts/run_windows_native_desktop.ps1 -Check KeyboardWorkflow -Output "$env:RUNNER_TEMP/evidence/keyboard"
+      - name: Restore two minimized archives and launch a third in the release build
+        run: ./scripts/run_windows_native_desktop.ps1 -Check DocumentWindows -Output "$env:RUNNER_TEMP/evidence/documents"
       - name: Read both extraction summaries and the edited archive with Narrator
         if: always() && !cancelled() && env.ARCFORGE_FIELD_NOTES_EXE
         env:
