@@ -1,0 +1,140 @@
+[
+  {
+    "run": "https://github.com/stokaro/arcforge/actions/runs/52796867758",
+    "desktop": {
+      "product": "Windows 10 Enterprise",
+      "display_version": "25H2",
+      "build": "26200.10251",
+      "architecture": "Arm64",
+      "runner_image": "win11-vs2026-arm64",
+      "runner_image_version": "20261213.244.1",
+      "screen": [
+        1024,
+        768
+      ]
+    },
+    "executable": {
+      "application_sha256": "4602b1701d7ea1269c74f41db68af10330b82bf805fa8a58bf5db77059b95c81",
+      "driver_commit": "2d4d8a2ed6537c500752245397af8dbb4f517d33",
+      "product_commit": "2d4d8a2ed6537c500752245397af8dbb4f517d33",
+      "target": "aarch64-pc-windows-msvc"
+    },
+    "narrator_version": "10.0.26100.10075 (WinBuild.160101.0800)",
+    "strict_status": "failed",
+    "reason": "Narrator exposed no Speech recap text at keys-sorted.",
+    "recap": [
+      {
+        "step": "dark-complete",
+        "spoken": 1,
+        "end": [
+          "Extract, button, ",
+          "Space",
+          "Preview tab item, Inspector, region, ",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "ArcForge dialog, Done, button, ",
+          "Extraction complete, text, read-only, ",
+          "cap D",
+          "Done, button,"
+        ]
+      },
+      {
+        "step": "conflicts-complete",
+        "spoken": 2,
+        "end": [
+          "Extract, button, ",
+          "Field notes.zip - ArcForge region, Inspector, region, ",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "ArcForge dialog, Done, button, ",
+          "Extraction complete, text, read-only, ",
+          "cap D",
+          "Done, button,"
+        ]
+      }
+    ],
+    "LiveRegionChanged_ms": [
+      45093,
+      119103,
+      119111
+    ],
+    "input": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+    "artifacts": {
+      "narrator.json": "d8dafd0b3e5434b2e9588c3edff5221b868147b09634529dfa7b717824e6d7c1",
+      "field-notes.json": "0046265b93e01fcb23f896bb2007cdf79ca07566d8e8331d58ad27c34f4686af",
+      "region.tsv": "1c31705b40ea1ac4af74890d11845898f0aab416379c50be70e0eecc61a13f04",
+      "dark-application.log": "7428f77dc2f016429ddf18c887541e888d718fbee6f2bca4e73646704d4110bb"
+    }
+  },
+  {
+    "run": "https://github.com/stokaro/arcforge/actions/runs/52798734463",
+    "desktop": {
+      "product": "Windows 10 Enterprise",
+      "display_version": "25H2",
+      "build": "26200.10251",
+      "architecture": "Arm64",
+      "runner_image": "win11-vs2026-arm64",
+      "runner_image_version": "20261213.244.1",
+      "screen": [
+        1024,
+        768
+      ]
+    },
+    "executable": {
+      "application_sha256": "fd8a277c86905f672131fec68434985357d25c032faff60a31f60ddf245cfbc6",
+      "driver_commit": "c3f24c4bb2cbc6ce87bb574f1f3757587b0b5dce",
+      "product_commit": "c3f24c4bb2cbc6ce87bb574f1f3757587b0b5dce",
+      "target": "aarch64-pc-windows-msvc"
+    },
+    "narrator_version": "10.0.26100.10075 (WinBuild.160101.0800)",
+    "strict_status": "passed",
+    "reason": null,
+    "recap": [
+      {
+        "step": "dark-complete",
+        "spoken": 1,
+        "end": [
+          "Extract, button, ",
+          "Space",
+          "Preview tab item, Inspector, region, ",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "ArcForge dialog, Done, button, ",
+          "Extraction complete, text, read-only, ",
+          "cap D",
+          "Done, button,"
+        ]
+      },
+      {
+        "step": "conflicts-complete",
+        "spoken": 2,
+        "end": [
+          "Field notes.zip - ArcForge region, Inspector, region, ",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "ArcForge dialog, ",
+          "ArcForge dialog, Done, button, ",
+          "Extraction complete, text, read-only, ",
+          "cap D",
+          "Done, button,"
+        ]
+      }
+    ],
+    "LiveRegionChanged_ms": [
+      44682,
+      115306,
+      115309
+    ],
+    "input": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+    "artifacts": {
+      "narrator.json": "5d8e58635ea323eced8454a4f719c2d6e90441686fd0fac122d1afb2f7351f56",
+      "field-notes.json": "06aa5e10d7f096a3fbb471cbd2b4d71b6881622f803a5e9e73fd75d9947a0e23",
+      "region.tsv": "d1a93be537f91147ef12b8ff404425b7c5a887d76c638898a4bf750379bc2091",
+      "dark-application.log": "41264fa8fcae35ff272d86742140d129d16f2880b8b8624f7975e239716aae01"
+    },
+    "queued_results": [
+      "UIA queue FullNodeId(TreeIndex(0), #17446755292380086532) Some(\"Extracted 3 files · 7.6 MiB · Source archive unchanged\")",
+      "UIA queue FullNodeId(TreeIndex(0), #11155232373696953617) Some(\"Extracted 3 files · 7.6 MiB · Source archive unchanged\")"
+    ],
+    "raises": 27,
+    "queue_count": 27
+  }
+]

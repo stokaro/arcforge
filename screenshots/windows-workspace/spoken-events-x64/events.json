@@ -1,0 +1,140 @@
+[
+  {
+    "run": "https://github.com/stokaro/arcforge/actions/runs/52796867758",
+    "desktop": {
+      "product": "Windows Server 2025 Datacenter",
+      "display_version": "24H2",
+      "build": "26100.34034",
+      "architecture": "X64",
+      "runner_image": "win25-vs2026",
+      "runner_image_version": "20261213.340.1",
+      "screen": [
+        1024,
+        768
+      ]
+    },
+    "executable": {
+      "application_sha256": "efab1ab1b3da2eed3771c24c87292b5eff047fc0b5443930747957c875a13bf9",
+      "driver_commit": "2d4d8a2ed6537c500752245397af8dbb4f517d33",
+      "product_commit": "2d4d8a2ed6537c500752245397af8dbb4f517d33",
+      "target": "x86_64-pc-windows-msvc"
+    },
+    "narrator_version": "10.0.26100.34029 (WinBuild.160101.0800)",
+    "strict_status": "passed",
+    "reason": null,
+    "recap": [
+      {
+        "step": "dark-complete",
+        "spoken": 1,
+        "end": [
+          "Extract, button, ",
+          "Space",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "Preview tab item, Inspector, region, ",
+          "ArcForge dialog, Done, button, ",
+          "Extraction complete, text, read-only, ",
+          "cap D",
+          "Done, button,"
+        ]
+      },
+      {
+        "step": "conflicts-complete",
+        "spoken": 2,
+        "end": [
+          "Field notes.zip - ArcForge region, Inspector, region, ",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "ArcForge dialog, ",
+          "ArcForge dialog, Done, button, ",
+          "Extraction complete, text, read-only, ",
+          "cap D",
+          "Done, button,"
+        ]
+      }
+    ],
+    "LiveRegionChanged_ms": [
+      39834,
+      110537,
+      110542
+    ],
+    "input": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+    "artifacts": {
+      "narrator.json": "d7375cf3367b359e062b0ae84015e8180f88828aed5cd861fce1bd2d1dbf8c70",
+      "field-notes.json": "adf6e9fe468deec0fc9ac77e4ce4ecb0275e8cb3bb0ef567beb2651cf63871f0",
+      "region.tsv": "86698ec9152d8164164e09a9b9e7834effbe162688bcd162bb80d21a8e1640f6",
+      "dark-application.log": "58e1ea5a6493bf72da891ad0cec17b97b26586c4129aab414efbb679f2d8ff8f"
+    }
+  },
+  {
+    "run": "https://github.com/stokaro/arcforge/actions/runs/52798734463",
+    "desktop": {
+      "product": "Windows Server 2025 Datacenter",
+      "display_version": "24H2",
+      "build": "26100.34034",
+      "architecture": "X64",
+      "runner_image": "win25-vs2026",
+      "runner_image_version": "20261213.340.1",
+      "screen": [
+        1024,
+        768
+      ]
+    },
+    "executable": {
+      "application_sha256": "a05d3351d01405156905c658e131098df11d765ae69f7ecc1cfe166fdfeb6f73",
+      "driver_commit": "c3f24c4bb2cbc6ce87bb574f1f3757587b0b5dce",
+      "product_commit": "c3f24c4bb2cbc6ce87bb574f1f3757587b0b5dce",
+      "target": "x86_64-pc-windows-msvc"
+    },
+    "narrator_version": "10.0.26100.34029 (WinBuild.160101.0800)",
+    "strict_status": "passed",
+    "reason": null,
+    "recap": [
+      {
+        "step": "dark-complete",
+        "spoken": 1,
+        "end": [
+          "Extract, button, ",
+          "Space",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "Preview tab item, Inspector, region, ",
+          "ArcForge dialog, Done, button, ",
+          "Extraction complete, text, read-only, ",
+          "cap D",
+          "Done, button,"
+        ]
+      },
+      {
+        "step": "conflicts-complete",
+        "spoken": 2,
+        "end": [
+          "Field notes.zip - ArcForge region, Inspector, region, ",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "ArcForge dialog, ",
+          "ArcForge dialog, Done, button, ",
+          "Extraction complete, text, read-only, ",
+          "cap D",
+          "Done, button,"
+        ]
+      }
+    ],
+    "LiveRegionChanged_ms": [
+      38137,
+      108600,
+      108607
+    ],
+    "input": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+    "artifacts": {
+      "narrator.json": "76f0437fa8f961622ffd295552d2bc9a87b3c4f4da7686ee3e9cead47491ef23",
+      "field-notes.json": "acf832c2b657534609ca29b1d1fc702fd2b837fd5e5ceb02db8041905ebbd21c",
+      "region.tsv": "ba188445e153f802ee40468b4e6afcd5ca51fb0209a294a7382657e34a6ba6a0",
+      "dark-application.log": "0560d413c2ee0dbd613cb00ddca97eac33fa3127ca4d9823f78e80d7cfbea99a"
+    },
+    "queued_results": [
+      "UIA queue FullNodeId(TreeIndex(0), #17446755292380086532) Some(\"Extracted 3 files · 7.6 MiB · Source archive unchanged\")",
+      "UIA queue FullNodeId(TreeIndex(0), #11155232373696953617) Some(\"Extracted 3 files · 7.6 MiB · Source archive unchanged\")"
+    ],
+    "raises": 25,
+    "queue_count": 25
+  }
+]
