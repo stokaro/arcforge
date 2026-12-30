@@ -574,6 +574,16 @@ also withholds a folder derived from a decrypted child archive. Only the
 running job with the matching ticket can supply the sheet's transfer rate
 and estimated time during the write phase.
 
+On macOS a planning pass counts entries after checking their proposed
+names. It reports every 256 entries at most once per 100 ms and flushes
+the last count for plans of at least 256 entries. A repeated naming pass
+or automatic recheck of the same selection cannot decrease that count.
+The worker checks cancellation after publishing and before proceeding.
+A new review can change the inputs and start a fresh count. Checking
+never reports a percentage. During writing, if any planned file lacks a
+recorded size, the worker still enforces the byte budget but reports
+an unknown total to the progress meter.
+
 On macOS the Activity writer reads history before it appends new reports
 or clears the log. The window reserves the first 1,000 keys for loaded
 reports. A late read cannot redirect a pending Copy or Show in Finder to

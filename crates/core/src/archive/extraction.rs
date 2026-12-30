@@ -184,6 +184,11 @@ pub struct ExtractionPlan {
     pub metadata_revision: String,
     pub entries: Vec<PlannedExtractionEntry>,
     pub total_bytes: u64,
+    /// Keep counting known bytes for the budget even when they cannot
+    /// serve as a denominator for the Mac progress sheet.
+    #[cfg(target_os = "macos")]
+    #[serde(skip)]
+    incomplete_byte_total: bool,
     pub total_files: u64,
     pub output_paths: u64,
     /// Selected entries the layout leaves out: folders in a flat extraction,
@@ -1519,7 +1524,7 @@ struct PathNode {
 struct Layout<'a> {
     // The Mac sheet counts the paths examined before the totals are known.
     #[cfg(target_os = "macos")]
-    checked: Option<&'a dyn Fn(usize)>,
+    checked: Option<&'a dyn Fn(usize, bool)>,
     flatten: bool,
     skip_empty_folders: bool,
     /// Resolves two entries with the same flat name: Skip keeps the first.
@@ -1963,6 +1968,8 @@ fn build_plan(
         metadata_revision: snapshot.metadata_revision.clone(),
         entries: Vec::new(),
         total_bytes: 0,
+        #[cfg(target_os = "macos")]
+        incomplete_byte_total: false,
         total_files: 0,
         output_paths: 0,
         skipped: Vec::new(),
@@ -2023,14 +2030,18 @@ fn build_plan(
     // The flat names of the entries so far.
     let mut flat = HashSet::new();
     #[cfg(target_os = "macos")]
+    const CHECK_BATCH: usize = 256;
+    #[cfg(target_os = "macos")]
+    let selected_count = order.len();
+    #[cfg(target_os = "macos")]
     let order = order.into_iter().enumerate().map(|(index, id)| {
         // Report only the entries already considered. The check at the
         // start of the loop honors a cancellation from the callback.
         if index != 0
-            && index.is_multiple_of(256)
+            && index.is_multiple_of(CHECK_BATCH)
             && let Some(checked) = layout.checked
         {
-            checked(index);
+            checked(index, false);
         }
         id
     });
@@ -2262,6 +2273,10 @@ fn build_plan(
         }
         if entry.kind == EntryKind::File {
             plan.total_files += 1;
+            #[cfg(target_os = "macos")]
+            if entry.recorded_size().is_none() {
+                plan.incomplete_byte_total = true;
+            }
         }
         plan.entries.push(PlannedExtractionEntry {
             entry_id: id,
@@ -2269,6 +2284,13 @@ fn build_plan(
             kind: entry.kind,
             size: entry.size,
         });
+    }
+    #[cfg(target_os = "macos")]
+    if selected_count >= CHECK_BATCH
+        && let Some(checked) = layout.checked
+    {
+        checked(selected_count, true);
+        check_job(started, limits, cancel)?;
     }
     match names {
         Names::Archive => {}
@@ -3867,6 +3889,14 @@ pub fn extract_archive_reviewed(
         options = next;
         ask = again;
     }
+    // The last preview counted this exact selection with these options.
+    // Validate it again before writing without restarting the counter.
+    #[cfg(target_os = "macos")]
+    let progress = &mut |sample: ExtractionProgress| {
+        if sample.phase != ExtractionPhase::Checking {
+            progress(sample);
+        }
+    };
     extract_selected(
         snapshot,
         &selected,
@@ -4908,10 +4938,10 @@ fn counted_plan(
 
     let last = Cell::new(None::<(usize, Instant)>);
     let publish = RefCell::new(progress);
-    let checked = |count| {
+    let checked = |count, finished: bool| {
         let now = Instant::now();
         if last.get().is_some_and(|(previous, at)| {
-            count <= previous || now.duration_since(at) < Duration::from_millis(100)
+            count <= previous || (!finished && now.duration_since(at) < Duration::from_millis(100))
         }) {
             return;
         }
@@ -8294,6 +8324,13 @@ fn publish_progress(
         completed_entries: report.completed_entries.len() as u64,
         total_entries: plan.entries.len() as u64,
         bytes_written: report.bytes_written,
+        #[cfg(target_os = "macos")]
+        total_bytes: if plan.incomplete_byte_total {
+            0
+        } else {
+            plan.total_bytes
+        },
+        #[cfg(not(target_os = "macos"))]
         total_bytes: plan.total_bytes,
         current_entry,
     });

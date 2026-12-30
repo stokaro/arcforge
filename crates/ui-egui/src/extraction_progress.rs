@@ -164,7 +164,12 @@ impl ArchiveWorkspace {
                 #[cfg(target_os = "macos")]
                 if sample.phase == ExtractionPhase::Checking && sample.completed_entries > 0 {
                     let checked = super::open_failure::group_digits(sample.completed_entries);
-                    return Some(format!("{checked} entries checked"));
+                    let noun = if sample.completed_entries == 1 {
+                        "entry"
+                    } else {
+                        "entries"
+                    };
+                    return Some(format!("{checked} {noun} checked"));
                 }
                 if sample.total_entries > 0 {
                     Some(format!(

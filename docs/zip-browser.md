@@ -3409,7 +3409,14 @@ number where there is one. It includes implicit folders, names under a
 renamed folder, skipped entries and macOS metadata. Long lists have 128
 rows per page. **Review Conflicts…** opens the undecided items. After
 choosing their actions, use **Review Outputs…** to see the revised names
-before extracting. A later collision can bring this review back.
+before extracting. When flattening folders or renaming files changes
+the requested path, the review shows the original archive path beside
+the proposed output. A later collision can bring this review back.
+
+For large selections, the Mac sheet shows how many entries it has
+checked so far. Cancel Extraction during this check returns to the
+draft without writing files. During extraction a percentage appears
+only when the app knows the total number of bytes to write.
 
 For an existing file the Mac review shows the size and date on disk and
 the incoming details when available. If another app changes a file after

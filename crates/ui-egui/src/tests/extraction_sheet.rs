@@ -3109,6 +3109,22 @@ fn native_extraction_progress_cancels_only_its_current_stage() {
     assert_eq!(view.fraction, Some(500));
     assert!(view.counts.unwrap().starts_with("5 of 10 entries"));
 
+    #[cfg(target_os = "macos")]
+    {
+        let ExtractionState::Running {
+            progress: Some(sample),
+            ..
+        } = &mut workspace.extraction.state
+        else {
+            panic!("writing stage has no sample");
+        };
+        sample.bytes_written = 13;
+        sample.total_bytes = 0;
+        let unknown = workspace.native_extraction_progress().unwrap();
+        assert_eq!(unknown.fraction, None);
+        assert!(unknown.counts.unwrap().starts_with("5 of 10 entries"));
+    }
+
     workspace.cancel_native_extraction_progress(writing.serial, &context);
     let stopping = workspace.native_extraction_progress().unwrap();
     assert_eq!(stopping.heading, "Canceling extraction…");

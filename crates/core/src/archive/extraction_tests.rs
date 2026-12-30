@@ -851,10 +851,55 @@ fn macos_checking_a_large_extraction_can_stop_on_a_measured_count_before_writing
         &mut |sample| counts.push(sample.completed_entries),
     )
     .unwrap();
-    assert!(counts.iter().any(|count| *count > 0));
+    assert_eq!(counts.last(), Some(&1025));
     assert!(counts.windows(2).all(|pair| pair[0] < pair[1]));
     assert_eq!(preview.creations.len(), entries.len() + 1);
     assert!(!fixture.output().exists());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_checking_mixed_sizes_keeps_the_budget_but_hides_the_partial_total() {
+    let fixture = Fixture::new(&[
+        Entry::file("attachment", b"four"),
+        Entry::file("body", b"long text"),
+    ]);
+    let report = fixture.extract(ExtractionSelection::All).unwrap();
+    let mut snapshot = fixture.snapshot();
+    let mut limits = ExtractionLimits::default();
+    let plan = |source: &ArchiveSnapshot, limits: &ExtractionLimits| {
+        plan_extraction(
+            source,
+            &ExtractionSelection::All,
+            limits,
+            &CancellationToken::new(),
+        )
+    };
+    let published = |plan: &ExtractionPlan| {
+        let mut sample = None;
+        publish_progress(
+            &mut |value| sample = Some(value),
+            plan,
+            &report,
+            ExtractionPhase::Extracting,
+            None,
+        );
+        let sample = sample.unwrap();
+        assert_eq!(sample.bytes_written, 13);
+        sample.total_bytes
+    };
+    assert_eq!(published(&plan(&snapshot, &limits).unwrap()), 13);
+    // Like a generated Outlook body, this file has no recorded length.
+    snapshot.entries[1].container.size = None;
+    snapshot.entries[1].size = 0;
+    let mixed = plan(&snapshot, &limits).unwrap();
+    assert_eq!(mixed.total_bytes, 4);
+    assert_eq!(published(&mixed), 0);
+    limits.stream.max_total_bytes = 3;
+    assert!(matches!(
+        plan(&snapshot, &limits),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
 }
 
 #[test]
