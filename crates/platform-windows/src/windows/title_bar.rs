@@ -15,7 +15,9 @@ use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient,
     ValidateRect,
 };
-use windows_sys::Win32::UI::Controls::MARGINS;
+use windows_sys::Win32::UI::Controls::{
+    MARGINS, STATE_SYSTEM_INVISIBLE, STATE_SYSTEM_OFFSCREEN, STATE_SYSTEM_UNAVAILABLE,
+};
 use windows_sys::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, GetDpiForWindow, GetSystemMetricsForDpi,
 };
@@ -26,14 +28,15 @@ use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWi
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GUI_INMOVESIZE, GUITHREADINFO, GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetGUIThreadInfo,
     GetMenu, GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId,
-    HTCAPTION, HTCLIENT, HTTOP, IsWindowVisible, IsZoomed, NCCALCSIZE_PARAMS, SM_CXPADDEDBORDER,
-    SM_CXSIZE, SM_CYSIZEFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WM_ENTERIDLE,
-    WM_ENTERMENULOOP, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_INITMENUPOPUP, WM_KEYDOWN, WM_KEYUP,
-    WM_KILLFOCUS, WM_LBUTTONDOWN, WM_MENUSELECT, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST,
-    WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_PAINT, WM_RBUTTONDOWN,
-    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_THEMECHANGED,
-    WM_UNINITMENUPOPUP, WS_MAXIMIZE,
+    HTCAPTION, HTCLIENT, HTCLOSE, HTMAXBUTTON, HTMINBUTTON, HTTOP, IsWindowVisible, IsZoomed,
+    NCCALCSIZE_PARAMS, SM_CXPADDEDBORDER, SM_CXSIZE, SM_CYSIZEFRAME, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowPlacement,
+    SetWindowPos, TITLEBARINFOEX, WINDOWPLACEMENT, WM_ENTERIDLE, WM_ENTERMENULOOP,
+    WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_GETTITLEBARINFOEX, WM_INITMENUPOPUP, WM_KEYDOWN,
+    WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_MENUSELECT, WM_NCCALCSIZE, WM_NCDESTROY,
+    WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_PAINT,
+    WM_RBUTTONDOWN, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    WM_THEMECHANGED, WM_UNINITMENUPOPUP, WS_MAXIMIZE,
 };
 
 use crate::OwnerWindow;
@@ -473,6 +476,34 @@ fn resize_frame_height(window: HWND) -> i32 {
     }
 }
 
+/// On an extended maximized frame the default hit test can report HTCLIENT
+/// over a visible button. Ask Windows for the individual screen rectangles.
+/// The group bounds include padding and its buttons can have different widths.
+fn maximized_button(window: HWND, screen: POINT) -> Option<LRESULT> {
+    let mut bar = TITLEBARINFOEX {
+        cbSize: size_of::<TITLEBARINFOEX>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: This synchronous request to the current window fills a local
+    // size-tagged structure. Unreported rectangles remain empty.
+    unsafe { SendMessageW(window, WM_GETTITLEBARINFOEX, 0, (&raw mut bar) as LPARAM) };
+    button_at(&bar, screen)
+}
+
+fn button_at(bar: &TITLEBARINFOEX, screen: POINT) -> Option<LRESULT> {
+    // TITLEBARINFOEX reserves index 1 and uses 4 for the Help button.
+    let unavailable = STATE_SYSTEM_INVISIBLE | STATE_SYSTEM_OFFSCREEN | STATE_SYSTEM_UNAVAILABLE;
+    [(2, HTMINBUTTON), (3, HTMAXBUTTON), (5, HTCLOSE)]
+        .into_iter()
+        .find_map(|(index, hit)| {
+            let rect = bar.rgrect[index];
+            (bar.rgstate[index] & unavailable == 0
+                && (rect.left..rect.right).contains(&screen.x)
+                && (rect.top..rect.bottom).contains(&screen.y))
+            .then_some(hit as LRESULT)
+        })
+}
+
 unsafe extern "system" fn window_message(
     window: HWND,
     message: u32,
@@ -490,7 +521,7 @@ unsafe extern "system" fn window_message(
     ) {
         let mut result = 0;
         // SAFETY: Forward original non-client messages and writable result
-        // storage to DWM. The compositor owns all caption hit testing.
+        // storage to DWM. Give the compositor first refusal on the native controls.
         if unsafe { DwmDefWindowProc(window, message, wparam, lparam, &raw mut result) } != 0 {
             return result;
         }
@@ -554,16 +585,17 @@ unsafe extern "system" fn window_message(
             return 0;
         }
         WM_NCHITTEST => {
-            let mut screen = POINT {
+            let screen = POINT {
                 x: i32::from(lparam as i16),
                 y: i32::from((lparam >> 16) as i16),
             };
+            let mut point = screen;
             let mut client = RECT::default();
             // SAFETY: Coordinates and bounds are local writable storage.
-            if unsafe { ScreenToClient(window, &raw mut screen) } != 0
+            if unsafe { ScreenToClient(window, &raw mut point) } != 0
                 && unsafe { GetClientRect(window, &raw mut client) } != 0
-                && (0..state.height.get()).contains(&screen.y)
-                && (0..client.right).contains(&screen.x)
+                && (0..state.height.get()).contains(&point.y)
+                && (0..client.right).contains(&point.x)
             {
                 // SAFETY: Query native hit testing before adding behavior to
                 // the part of the client occupied by the title band.
@@ -574,19 +606,23 @@ unsafe extern "system" fn window_message(
                 // The client extends into the top frame, so restore its
                 // DPI-scaled resize grip. Maximized windows have no grip.
                 // SAFETY: Query the state of the current window.
-                if unsafe { IsZoomed(window) } == 0 && screen.y < resize_frame_height(window) {
+                let maximized = unsafe { IsZoomed(window) } != 0;
+                if !maximized && point.y < resize_frame_height(window) {
                     return HTTOP as LRESULT;
                 }
-                if screen.x < client.right - state.buttons.get() {
+                if point.x < client.right - state.buttons.get() {
                     let in_search = state
                         .search
                         .get()
-                        .is_some_and(|[left, right]| (left..right).contains(&screen.x));
-                    return if screen.x >= state.menu_right.get() && !in_search {
+                        .is_some_and(|[left, right]| (left..right).contains(&point.x));
+                    return if point.x >= state.menu_right.get() && !in_search {
                         HTCAPTION
                     } else {
                         HTCLIENT
                     } as LRESULT;
+                }
+                if maximized && let Some(hit) = maximized_button(window, screen) {
+                    return hit;
                 }
                 return native;
             }
@@ -610,6 +646,46 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn caption_targets_use_the_system_edges_and_skip_unavailable_buttons() {
+        let mut bar = TITLEBARINFOEX::default();
+        let point = |x| POINT { x, y: -21 };
+        assert_eq!(button_at(&bar, point(-1)), None);
+        // Unequal widths at 150%, translated to a monitor above and left.
+        for (i, left, right) in [(2, -213, -142), (3, -142, -72), (5, -72, 0)] {
+            bar.rgrect[i] = RECT {
+                left,
+                right,
+                top: -43,
+                bottom: 0,
+            };
+        }
+        for (x, expected) in [
+            (-214, None),
+            (-213, Some(HTMINBUTTON)),
+            (-143, Some(HTMINBUTTON)),
+            (-142, Some(HTMAXBUTTON)),
+            (-73, Some(HTMAXBUTTON)),
+            (-72, Some(HTCLOSE)),
+            (-1, Some(HTCLOSE)),
+            (0, None),
+        ] {
+            assert_eq!(
+                button_at(&bar, point(x)),
+                expected.map(|hit| hit as LRESULT)
+            );
+        }
+        assert_eq!(button_at(&bar, POINT { x: -72, y: 0 }), None);
+        for state in [
+            STATE_SYSTEM_INVISIBLE,
+            STATE_SYSTEM_OFFSCREEN,
+            STATE_SYSTEM_UNAVAILABLE,
+        ] {
+            bar.rgstate[5] = state;
+            assert_eq!(button_at(&bar, point(-1)), None);
+        }
+    }
 
     #[test]
     fn only_a_frame_being_moved_on_its_thread_defers_fitting() {
