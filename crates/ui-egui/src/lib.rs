@@ -4999,6 +4999,8 @@ impl ArchiveWorkspace {
         let opening_file = opened_file.is_some();
         let opening_nested = self.end_nested_open(reply.ticket);
         let exporting_listing = self.exporting_listing.take().is_some();
+        #[cfg(target_os = "macos")]
+        let stopped_hash = self.testing.running == Some(true) && self.testing.hash_entry.is_some();
         let testing = self.testing.running.take().is_some();
         let recovering = self.recovery.running();
         let hash_entry = self.testing.hash_entry.take();
@@ -5501,6 +5503,12 @@ impl ArchiveWorkspace {
                 {
                     self.reveal_tested(&entries, &context);
                 }
+            }
+            // Stop can arrive after a successful read was queued but before
+            // the Inspector showed its digest. Discard only that read.
+            #[cfg(target_os = "macos")]
+            Ok(Completed::Tested(_)) if stopped_hash => {
+                self.entry_hash_failed(&ArchiveError::Cancelled);
             }
             Ok(Completed::Tested(report)) => {
                 if let Some(entry) = hash_entry {
@@ -14035,7 +14043,7 @@ impl ArchiveWorkspace {
             .rsplit_once('/')
             .map_or("Archive root", |(path, _)| path);
         let totals = jobs::FolderTotals::of(entry);
-        let rows = [
+        let mut rows = vec![
             ("Path", bounded_display(parent)),
             (
                 "Kind",
@@ -14062,6 +14070,12 @@ impl ArchiveWorkspace {
                     .map_or_else(|| "Not recorded".into(), |crc| format!("{crc:08x}")),
             ),
         ];
+        if let Some(preview) = &self.preview
+            && preview.preview.entry_id == entry.id
+            && let Some([width, height]) = preview.image_dimensions
+        {
+            rows.insert(2, ("Dimensions", format!("{width} × {height}")));
+        }
         ui.add_space(8.0);
         self.inspector_properties(ui, &rows, MACOS_COMPACT_PROPERTY_ROW_HEIGHT);
         ui.add_space(8.0);

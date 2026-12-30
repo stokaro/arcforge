@@ -874,6 +874,48 @@ fn inspector_sha256_stop_cancels_the_worker_and_leaves_no_digest() {
     assert!(workspace.workspace_idle());
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn inspector_sha256_stop_discards_success_waiting_in_the_reply_queue() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    let entry = workspace.hashable_selection().unwrap();
+    let (worker, requests, replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+
+    for stop in [true, false] {
+        workspace.start_entry_hash(entry, &context);
+        let request = requests.try_recv().expect("SHA-256 request");
+        let progress = Arc::default();
+        let report = crate::jobs::reporter(&request, &progress, &context);
+        let result = crate::jobs::complete(&request, &report, &Default::default());
+        assert!(matches!(&result, Ok(Completed::Tested(done)) if done.entries[0].sha256.is_some()));
+        replies
+            .send(Reply {
+                ticket: request.ticket,
+                result,
+            })
+            .unwrap();
+        // The worker has sent its result. The Inspector still offers Stop
+        // until the main thread consumes that reply.
+        assert!(workspace.toolbar_state().can_cancel);
+        if stop {
+            workspace.cancel();
+            assert!(request.cancel.is_cancelled());
+        }
+        workspace.poll();
+        assert!(workspace.workspace_idle());
+        if stop {
+            assert!(workspace.entry_hash(entry).is_none());
+            assert_eq!(workspace.status, "SHA-256 calculation canceled.");
+        } else {
+            assert!(workspace.entry_hash(entry).unwrap().sha256.is_some());
+        }
+    }
+}
+
 #[test]
 fn inspector_sha256_withholds_the_digest_until_source_validation_finishes() {
     use arcforge_core::archive::{CancellationToken, IntegrityMode, StreamLimits, test_archive};

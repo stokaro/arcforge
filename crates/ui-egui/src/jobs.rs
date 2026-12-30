@@ -1207,6 +1207,8 @@ pub(super) struct PreparedPreview {
     /// The Rendered view of an HTML or Markdown entry (#330).
     pub formatted: Option<Arc<arcforge_core::formatted::FormattedDocument>>,
     pub image: Option<Arc<egui::ColorImage>>,
+    #[cfg(target_os = "macos")]
+    pub image_dimensions: Option<[u32; 2]>,
     pub pdf: bool,
     #[cfg(target_os = "macos")]
     pub rich_text: bool,
@@ -1236,6 +1238,10 @@ impl PreparedPreview {
         };
         // Some image decoders may finish their bounded work before we discard the result.
         check_cancel(cancel)?;
+        #[cfg(target_os = "macos")]
+        let image_dimensions = image
+            .as_ref()
+            .and_then(|_| super::preview_image::recorded_dimensions(&preview.bytes, name, cancel));
         let text = preview.text();
         let text_rows = text
             .map(|text| PreviewText::new(text, cancel))
@@ -1266,6 +1272,8 @@ impl PreparedPreview {
             syntax_rows,
             formatted,
             image,
+            #[cfg(target_os = "macos")]
+            image_dimensions,
             pdf,
             #[cfg(target_os = "macos")]
             rich_text,

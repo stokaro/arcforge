@@ -1041,7 +1041,9 @@ CBR, CB7 and CBT comics are RAR, 7z and TAR archives and open as those.
 
 Select one saved file in the archive and open **Info** in the inspector.
 On Mac, **Information** shows its path, size, compression, attributes and
-recorded CRC32 above the checksum controls. The archive's own metadata
+recorded CRC32 above the checksum controls. When the image header is
+available, Dimensions shows the original first frame in pixels, even if
+the preview has been reduced. The archive's own metadata
 follows below. A staged replacement keeps the saved member's properties
 until the replacement has been saved.
 In the checksum menu, choose **SHA-256**, then **Compute**. Use **Copy SHA-256**
@@ -1052,7 +1054,9 @@ fails, the checksum stays available for another attempt.
 The operation reads the selected file's complete uncompressed contents using
 the same streaming check as the CLI. The status shows progress, and **Stop**
 requests cancellation. Damage, cancellation, and a source change leave no
-digest to copy. Save a staged replacement before hashing its new contents.
+digest to copy. On Mac this includes a result still waiting for the
+Inspector when you press Stop. Save a staged replacement before hashing
+its new contents.
 The **CRC32** choice continues to show the checksum recorded in the archive.
 
 ### Test an archive

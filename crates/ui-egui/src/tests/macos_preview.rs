@@ -50,6 +50,35 @@ fn draw_window(context: &egui::Context, workspace: &mut ArchiveWorkspace) {
 }
 
 #[test]
+fn information_uses_the_original_image_dimensions_when_the_preview_was_reduced() {
+    let fixture = Fixture::new(b"Lake.png");
+    let mut image = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(3072, 24)
+        .write_to(&mut image, image::ImageFormat::Png)
+        .unwrap();
+    fs::write(&fixture.path, stored_zip(b"Lake.png", &image.into_inner())).unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let raster = workspace.preview.as_ref().unwrap().image.as_ref().unwrap();
+    assert!(raster.resolution()[0] < 3072);
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(1), &context);
+    let size = egui::vec2(900.0, 580.0);
+    let _ = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    assert!(painted_text_rect(&output, "3072 × 24").is_some());
+    assert!(painted_text_rect(&output, "Recorded CRC32").is_some());
+    workspace.source_changed = true;
+    let changed = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    assert!(painted_text_rect(&changed, "3072 × 24").is_none());
+    assert!(painted_text_rect(&changed, "Recorded CRC32").is_none());
+}
+
+#[test]
 fn a_renderer_failure_preserves_the_original_bytes_and_selection() {
     let context = egui::Context::default();
     let (fixture, mut workspace, bytes) = open_picture(&context);
