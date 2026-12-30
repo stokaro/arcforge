@@ -1130,6 +1130,35 @@ appearance and frame sizes matched the first two runs.
   focus and selection. Both archives stayed unchanged. Python verified all
   3 GiB and the single completed extraction in the history.
 
+## E05 on macOS 27
+
+The [two Activity runs](../../docs/verification/macos-workspace.md#regression-cases)
+used separate disposable Apple silicon Macs running macOS 27.3 (26C62),
+Light, 1920 × 1080 at 1×. Both used the ad hoc Full direct debug build
+from `2f220bdce1cdf654674ee3c61256fe58c88f1733`. The 1092 × 666
+document and 720 × 512 Activity captures include native chrome. The
+destination is a synthetic folder in the guest.
+
+- [Activity](E05-activity.png) lists Survey.zip while Delivery.zip is
+  open. Guide.txt appeared after the first path review. The [conflict
+  sheet](E05-conflict.png) identifies Survey.zip and Projects above the
+  single row. Back left that row waiting for a decision in Activity.
+- In `--workspace-waiting`, Review reopened the same question. The
+  [new plan](E05-resolved.png) shows Guide 2.txt, the original Guide.txt
+  and their sizes. After Extract, [Delivery.zip](E05-returned.png) still
+  had Field notes.zip selected. All 24,001 files matched the members
+  of Survey.zip. The existing Guide.txt kept its original bytes.
+- In `--workspace-waiting-stop`, [Stop in Activity](E05-stopped.png)
+  canceled the job before the first write. The Result column shortens
+  the last word. The full accessibility value and the single history
+  record both reported that nothing was written. Only the original
+  Guide.txt remained. See E06 and E07 above for stopping during a write.
+
+Both source ZIPs stayed byte-identical in each run. The job history
+named the original archive and destination. The earlier build from
+`79de304b9` preserved the files but omitted Survey.zip from the review
+over Delivery.zip.
+
 ## F12 on macOS 27
 
 Run `--workspace-split-stop` with the [Mac keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)

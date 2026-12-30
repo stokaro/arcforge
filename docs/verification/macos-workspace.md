@@ -1318,6 +1318,23 @@ the native windows, motion preference and keyboard in both appearances.
   claiming an existing folder as a new file. The packaged E08 replay
   compares the copied report with Finder's actual selection of three
   images, then returns to Activity and verifies the report again.
+- E05 uses the [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
+  with `--workspace-waiting` and `--workspace-waiting-stop` in separate
+  disposable Mac sessions. Prepare the [fixtures](#reproduce-the-first-route)
+  in an empty run directory under `Archive fixtures`. Leave Survey.zip
+  and Projects absent. The driver creates both. It reviews 24,001 files,
+  introduces Guide.txt in Projects, starts extraction and continues in
+  the background during the destination check. If the check ends before
+  the driver detaches, the run fails.
+  Open Delivery.zip by path and select Field notes.zip. Review the
+  waiting Survey.zip job. Require the original archive and Projects
+  on the paths and conflict sheets. Go Back and check that the same
+  job is still waiting. In the first run choose Keep both and confirm
+  Guide 2.txt. Compare all extracted files with Python's zipfile
+  and the original Guide.txt with its preexisting bytes. In the second run use Stop
+  before writing. Both runs must keep the selection, preserve both ZIPs
+  and record exactly one outcome against the original archive and folder.
+  See the [review and result](../../screenshots/macos-workspace/README.md#e05-on-macos-27).
 - E01–E03 and E06–E07 use the optional `--workspace-progress` and
   `--workspace-progress-stop` modes. In a disposable Mac with more
   than 4 GiB free, run each in a fresh directory with the usual

@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-budgets|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-movement|--workspace-collection|--workspace-policies|--workspace-relocation|--workspace-forks|--workspace-updates|--workspace-trash|--workspace-preparing|--workspace-preferences|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-movement|--workspace-collection|--workspace-policies|--workspace-relocation|--workspace-forks|--workspace-updates|--workspace-trash|--workspace-preparing|--workspace-preferences|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-waiting|--workspace-waiting-stop|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-private-quit OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-photo OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-close|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
@@ -192,7 +192,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context", "--workspace-private-quit", "--workspace-photo",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
+           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
@@ -1796,6 +1796,258 @@ func loseDestination(_ folder: URL, reviewed: AXUIElement, denied: Bool) throws 
     }
 }
 
+func extractionPopup(_ title: String, on form: AXUIElement) throws -> AXUIElement {
+    try awaitState("Missing the \(title) pop-up") {
+        descendants(form).first { text($0, "AXRole") == "AXPopUpButton" && label($0) == title }
+    }
+}
+
+func extractionChoices(_ control: AXUIElement) throws -> [AXUIElement] {
+    AXUIElementSetMessagingTimeout(control, 1)
+    _ = AXUIElementPerformAction(control, "AXPress" as CFString)
+    return try awaitState("Missing the pop-up menu") {
+        let items = descendants(control).filter { text($0, "AXRole") == "AXMenuItem" }
+        return items.isEmpty ? nil : items
+    }
+}
+
+func chooseExtractionOption(_ title: String, from control: AXUIElement) throws {
+    let options = try extractionChoices(control)
+    guard let item = options.first(where: { label($0) == title }) else { throw Failure("No \(title) choice") }
+    _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+    _ = try awaitState("The menu did not accept \(title)") { text(control, "AXValue") == title ? true : nil }
+}
+
+// E05. Review an extraction after a different archive has taken its place.
+func checkWorkspaceWaiting() throws {
+    let root = fixtures.deletingLastPathComponent()
+    let projects = root.appendingPathComponent("Projects", isDirectory: true)
+    let source = root.appendingPathComponent("Survey.zip")
+    let delivery = fixtures.appendingPathComponent("Delivery.zip")
+    let other = try Data(contentsOf: delivery)
+    let manager = FileManager.default
+    let history = preferences.appendingPathComponent("activity.jsonl")
+    try manager.createDirectory(at: projects, withIntermediateDirectories: false)
+    try manager.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz keyboard and AppKit accessibility actions"
+    report["appearance"] = "light"
+    report["fixture"] = source.lastPathComponent
+    // Give the real destination check enough work to detach before it returns.
+    _ = try python("""
+    import sys, zipfile
+    with zipfile.ZipFile(sys.argv[1], 'x') as out:
+        out.writestr('Guide.txt', b'archive guide')
+        for n in range(24000):
+            out.writestr('Maps/Transects/Zone %03d/Point %05d.txt' % (n//100,n), str(n))
+    """, [source.path])
+    let original = try Data(contentsOf: source)
+    try start(source, showing: ["Guide.txt", "Maps"])
+    try sizeWorkflowDocument()
+    guard let win = archiveWindow() else { throw Failure("No Survey document") }
+    try step("E05 review the original job after switching archives") {
+        try key(Key.r, .maskCommand, name: "Command-R")
+        let short = try openProjectsPlan(in: projects)
+        let placement = try extractionPopup("Placement", on: short)
+        try chooseExtractionOption("Directly in “Projects”", from: placement)
+        _ = try awaitState("The direct destination was never confirmed") {
+            guard let form = sheet(withButton: ["More Options"]),
+                  formText(form).contains("Directly in “Projects”"),
+                  formText(form).contains(where: { $0.contains("Ask reviews existing items before writing.") })
+                else { return nil as Bool? }
+            return true
+        }
+        try pressFormButton("Show All…", on: short) { sheet(withButton: ["More Options"]) == nil }
+        let plan = try awaitState("Missing the reviewed extraction", timeout: 45) { sheet(withButton: ["Extract"]) }
+        guard let paths = formText(plan).first(where: { $0.hasPrefix("Destination\n") }) else { throw Failure("No path list") }
+        try require(paths.hasPrefix("Destination\n\(projects.path)\n") && paths.contains("Create · Guide.txt"), "Unexpected draft")
+        let old = Data("existing guide".utf8)
+        let guide = projects.appendingPathComponent("Guide.txt")
+        try old.write(to: guide, options: .withoutOverwriting)
+        func pressFast(_ title: String, on form: AXUIElement) throws {
+            guard let item = descendants(form).first(where: {
+                text($0, "AXRole") == "AXButton" && label($0) == title
+            }) else { throw Failure("Missing \(title)") }
+            keyLog.append("AXPress (\(title))")
+            try require(AXUIElementPerformAction(item, "AXPress" as CFString) == .success, "Could not press \(title)")
+        }
+        try pressFast("Extract", on: plan)
+        let progress = try awaitState("Did not reach background progress", timeout: 9, interval: 0.02) {
+            guard let form = sheets().first else { return nil as AXUIElement? }
+            let seen = buttons(form)
+            return seen.contains("Continue in Background") ? form : nil
+        }
+        try pressFast("Continue in Background", on: progress)
+        _ = try awaitState("The document did not resume") { sheets().isEmpty && archiveHasKeyboard() ? true : nil }
+        guard let item = menuItems(of: menuBarItem("File")).first(where: {
+            text($0, "AXTitle") == "Open by Path…"
+        }) else { throw Failure("Expected Open by Path") }
+        keyLog.append("AXPress (Open by Path)")
+        try require(AXUIElementPerformAction(item, "AXPress" as CFString) == .success, "Could not open by path")
+        _ = try awaitState("The document did not own Open by Path") {
+            sheet(withButton: ["Open"]) != nil && foreground() && focusIsTextField() ? true : nil
+        }
+        try paste(delivery.path, name: delivery.lastPathComponent)
+        _ = try awaitState("The path did not reach Open by Path") {
+            focused().flatMap { text($0, "AXValue") } == delivery.path ? true : nil
+        }
+        try key(Key.returnKey, name: "Return (Open)")
+        _ = try awaitState("Delivery did not replace Survey in the active window") {
+            text(win, "AXTitle") == delivery.lastPathComponent && active(win) && sheets().isEmpty ? true : nil
+        }
+        try key(Key.down, name: "Down to Field notes.zip")
+        _ = try awaitState("Missing the unrelated member") { selectedArchiveLabels() == ["Field notes.zip"] ? true : nil }
+        try key(Key.zero, [.maskAlternate, .maskCommand], name: "Option-Command-0")
+        let log = try awaitState("Activity omitted the waiting extraction") {
+            children(appElement, "AXWindows").first { text($0, "AXIdentifier") == "ArcForgeActivity" }
+        }
+        try key(Key.down, name: "Down to the waiting extraction")
+        func checkWaiting(_ activity: AXUIElement) throws {
+            _ = try awaitState("Activity omitted the waiting job", timeout: 30) {
+                let controls = descendants(activity)
+                guard let table = controls.first(where: { text($0, "AXRole") == "AXTable" }),
+                      let row = children(table, "AXSelectedRows").first else { return nil as Bool? }
+                let values = formText(row)
+                guard values.contains(source.lastPathComponent), values.contains("Waiting for you") else { return nil }
+                return controls.contains(where: {
+                    label($0) == "Review…" && ["true", "1"].contains(text($0, "AXEnabled") ?? "")
+                }) ? true : nil
+            }
+        }
+        try checkWaiting(log)
+        guard let activityFrame = bounds(log) else { throw Failure("No Activity frame") }
+        capture("E05-activity", frame: activityFrame)
+        try require(!manager.fileExists(atPath: history.path), "The job already ended")
+        let owner = "Extract from “Survey.zip”"
+        let heading = owner + "\nDestination\n\(projects.path)\n"
+        func review(_ log: AXUIElement, first: Bool) throws -> AXUIElement {
+            try pressFormButton("Review…", on: log) {
+                sheet(withButton: ["Cancel Extraction", "Review Conflicts…", "Review Outputs…"]) != nil
+            }
+            let form = try awaitState("The job did not open its own plan", timeout: 50) {
+                sheet(withButton: ["Review Conflicts…", "Review Outputs…"])
+            }
+            if first {
+                try require(buttons(form).contains("Review Conflicts…"), "The first review missed the path list")
+                let paths = formText(form)
+                try require(paths.contains(where: {
+                    $0.hasPrefix(heading) && $0.contains("Decide · Guide.txt")
+                }), "Wrong folder or entry in the new plan")
+                try pressFormButton("Review Conflicts…", on: form)
+            }
+            let question = try awaitState("Missing the Guide.txt conflict") {
+                guard let choices = sheet(withButton: ["Review Outputs…"]),
+                      let table = descendants(choices).first(where: { text($0, "AXRole") == "AXTable" }),
+                      children(table, "AXRows").count == 1, formText(table).contains("Guide.txt"),
+                      formText(choices).contains("0 of 1 chosen") else { return nil as AXUIElement? }
+                return choices
+            }
+            let labels = formText(question)
+            try require(labels.contains(where: { $0.hasPrefix(owner + "\n") }) && labels.contains(projects.path),
+                        "The conflict does not name the waiting archive and its folder")
+            if first { capture("E05-conflict") }
+            return question
+        }
+        func checkHistory(_ outcome: String) throws {
+            _ = try python("""
+            import json, pathlib, sys
+            jobs = [json.loads(row) for row in pathlib.Path(sys.argv[3]).read_text().splitlines()]
+            assert len(jobs) == 1 and jobs[0]["kind"] == "extract" and jobs[0]["outcome"] == sys.argv[4]
+            for key, path in zip(["source", "destination"], sys.argv[1:3]):
+                assert bytes.fromhex(jobs[0][key]["value"]).decode() == path
+            """, [source.path, projects.path, history.path, outcome])
+        }
+        let question = try review(log, first: true)
+        try pressFormButton("Back", on: question) { sheets().isEmpty }
+        _ = try awaitState("Back did not leave the document open") {
+            sheets().isEmpty && text(win, "AXTitle") == "Delivery.zip" ? true : nil
+        }
+        try require(try manager.contentsOfDirectory(atPath: projects.path).filter { $0 != ".DS_Store" } == ["Guide.txt"] &&
+                        Data(contentsOf: guide) == old, "Back wrote to Projects")
+        try require(!manager.fileExists(atPath: history.path), "Back ended the extraction")
+        if !active(log) {
+            try key(Key.zero, [.maskAlternate, .maskCommand], name: "Option-Command-0 again")
+        }
+        let again = try awaitState("Activity did not retain the waiting job") {
+            children(appElement, "AXWindows").first { text($0, "AXIdentifier") == "ArcForgeActivity" }
+        }
+        try checkWaiting(again)
+        if auditTool == "--workspace-waiting-stop" {
+            try pressFormButton("Stop", on: again) {
+                guard let table = descendants(again).first(where: { text($0, "AXRole") == "AXTable" }),
+                      let row = children(table, "AXRows").first else { return false }
+                let values = formText(row)
+                return values.contains("Survey.zip") && values.contains(where: {
+                    $0.contains("Extraction canceled") && $0.contains("nothing was written")
+                })
+            }
+            _ = try awaitState("Stop did not log a canceled extraction") {
+                guard let bytes = try? Data(contentsOf: history), !bytes.isEmpty else { return nil as Bool? }
+                return true
+            }
+            guard let stoppedFrame = bounds(again) else { throw Failure("No stopped Activity frame") }
+            capture("E05-stopped", frame: stoppedFrame)
+            try key(Key.w, .maskCommand, name: "Command-W in Activity")
+            _ = try awaitState("Stopping the job disturbed Delivery") {
+                active(win) && sheets().isEmpty && selectedArchiveLabels() == ["Field notes.zip"] &&
+                    text(win, "AXTitle") == "Delivery.zip" ? true : nil
+            }
+            try checkHistory("canceled")
+            try require(try manager.contentsOfDirectory(atPath: projects.path).filter { $0 != ".DS_Store" } == ["Guide.txt"] &&
+                        Data(contentsOf: guide) == old, "Stopping wrote to Projects")
+            return ["archive": "Survey.zip", "visible": "Delivery.zip", "stopped": true, "members": 0]
+        }
+        let repeated = try review(again, first: false)
+        try pickConflict("Guide.txt", "Keep both", count: "1 of 1 chosen")
+        try pressFormButton("Review Outputs…", on: repeated) { sheet(withButton: ["Review Outputs…"]) == nil }
+        let ready = try awaitState("The second name was never confirmed", timeout: 45) {
+            guard let form = sheet(withButton: ["Extract"]), formText(form).contains(where: {
+                $0.hasPrefix(heading) && $0.contains("Keep both · Guide 2.txt")
+            }) else { return nil as AXUIElement? }
+            return form
+        }
+        capture("E05-resolved")
+        try pressFormButton("Extract", on: ready) { sheet(withButton: ["Extract"]) == nil }
+        _ = try awaitState("The other archive did not remain active after resuming") {
+            active(win) && sheets().isEmpty && selectedArchiveLabels() == ["Field notes.zip"] &&
+                text(win, "AXTitle") == "Delivery.zip" ? true : nil
+        }
+        _ = try awaitState("The job did not finish", timeout: 180) {
+            guard let log = try? Data(contentsOf: history), !log.isEmpty else { return nil as Bool? }
+            return true
+        }
+        try checkHistory("completed")
+        let count = try python("""
+        import pathlib, sys, zipfile
+        folder = pathlib.Path(sys.argv[2])
+        assert not folder.is_symlink() and (folder/'Guide.txt').read_bytes() == b'existing guide'
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            names = archive.namelist()
+            assert len(set(names)) == len(names) == 24001 and names[0] == 'Guide.txt'
+            expected = {'Guide.txt','Guide 2.txt', *names[1:]}
+            dirs = {str(d) for name in expected for d in pathlib.Path(name).parents if str(d) != '.'}
+            paths = list(folder.rglob('*'))
+            assert all(not p.is_symlink() for p in paths)
+            assert {str(p.relative_to(folder)) for p in paths if p.name!='.DS_Store'} == expected | dirs
+            for name in names:
+                path = folder / ('Guide 2.txt' if name == 'Guide.txt' else name)
+                assert path.read_bytes() == archive.read(name), name
+            print(len(names))
+        """, [source.path, projects.path])
+        try require(count == "24001", "Incomplete output")
+        try require(active(win) && sheets().isEmpty && selectedArchiveLabels() == ["Field notes.zip"] &&
+                    text(win, "AXTitle") == "Delivery.zip", "Completion disturbed the other document")
+        capture("E05-returned")
+        return ["archive": "Survey.zip", "visible": "Delivery.zip", "kept": ["Guide.txt", "Guide 2.txt"],
+                "members": 24001, "selected": "Field notes.zip"]
+    }
+    let expected = ["E05-activity", "E05-conflict"] +
+        (auditTool == "--workspace-waiting-stop" ? ["E05-stopped"] : ["E05-resolved", "E05-returned"])
+    try require(frames == expected, "Missing a background review capture")
+    try require(try Data(contentsOf: delivery) == other && Data(contentsOf: source) == original, "Input changed")
+    report["untouched"] = true
+}
+
 // E01–E03 and E06–E07. Keep a real non-solid extraction running while the document
 // and Activity take turns in front. Keep the payload outside the captures.
 func checkWorkspaceProgress() throws {
@@ -2166,45 +2418,26 @@ func checkWorkspaceProtection() throws {
     report["fixture"] = source.lastPathComponent
     try start(source, showing: ["Transfer.zip", "Alias.zip"])
     try sizeWorkflowDocument()
-    func popup(_ title: String, on form: AXUIElement) throws -> AXUIElement {
-        try awaitState("Missing the \(title) pop-up") {
-            descendants(form).first { text($0, "AXRole") == "AXPopUpButton" && label($0) == title }
-        }
-    }
-    func openChoices(_ control: AXUIElement) throws -> [AXUIElement] {
-        AXUIElementSetMessagingTimeout(control, 1)
-        _ = AXUIElementPerformAction(control, "AXPress" as CFString)
-        return try awaitState("Missing the pop-up menu") {
-            let items = descendants(control).filter { text($0, "AXRole") == "AXMenuItem" }
-            return items.isEmpty ? nil : items
-        }
-    }
-    func choose(_ title: String, from control: AXUIElement) throws {
-        let options = try openChoices(control)
-        guard let item = options.first(where: { label($0) == title }) else { throw Failure("No \(title) choice") }
-        _ = AXUIElementPerformAction(item, "AXPress" as CFString)
-        _ = try awaitState("The menu did not accept \(title)") { text(control, "AXValue") == title ? true : nil }
-    }
     func direct() throws -> AXUIElement {
         try key(Key.r, .maskCommand, name: "Command-R")
         let form = try openProjectsPlan(in: projects)
-        let placement = try popup("Placement", on: form)
+        let placement = try extractionPopup("Placement", on: form)
         if text(placement, "AXValue") != "Directly in “Projects”" {
-            try choose("Directly in “Projects”", from: placement)
+            try chooseExtractionOption("Directly in “Projects”", from: placement)
         }
         try pressFormButton("More Options", on: form)
         return try awaitState("Missing the expanded sheet") { sheet(withButton: ["Fewer Options"]) }
     }
     let expanded = try direct()
     try step("D23 inspect the two policy menus and dismiss the file menu") {
-        let folders = try popup("If a folder exists", on: expanded)
-        let folderItems = try openChoices(folders)
+        let folders = try extractionPopup("If a folder exists", on: expanded)
+        let folderItems = try extractionChoices(folders)
         let folderNames = folderItems.compactMap(label)
         try require(folderNames == ["Merge", "Ask", "Keep both", "Skip"], "Unexpected folder choices: \(folderNames)")
         try key(Key.escape, name: "Escape (folder choices)")
-        let control = try popup("If a file exists", on: expanded)
+        let control = try extractionPopup("If a file exists", on: expanded)
         try require(text(control, "AXValue") == "Ask", "The first file rule must be Ask")
-        let items = try openChoices(control)
+        let items = try extractionChoices(control)
         let names = items.compactMap(label)
         try require(names == ["Ask", "Replace", "Replace if newer", "Keep both", "Skip"],
                     "Missing the file rule menu: \(names)")
@@ -2237,7 +2470,7 @@ func checkWorkspaceProtection() throws {
             sheet(withButton: ["Fewer Options"]) != nil && text(control, "AXValue") == "Ask"
                 && !descendants(control).contains(where: { text($0, "AXRole") == "AXMenuItem" }) ? true : nil
         }
-        try choose("Replace", from: control)
+        try chooseExtractionOption("Replace", from: control)
         return ["files":names, "folders":folderNames, "canceled":"Ask", "chosen":"Replace"]
     }
     try step("D21 protect the open archive and a second link to it") {
@@ -2280,7 +2513,7 @@ func checkWorkspaceProtection() throws {
     }
     try step("D23 a fresh extraction starts with Ask") {
         let form = try direct()
-        let control = try popup("If a file exists", on: form)
+        let control = try extractionPopup("If a file exists", on: form)
         try require(text(control, "AXValue") == "Ask", "Replace leaked into the next extraction")
         try pressFormButton("Cancel", on: form)
         return ["policy":"Ask"]
@@ -12809,7 +13042,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-private-quit", "--workspace-photo", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
+    "--workspace-context", "--workspace-private-quit", "--workspace-photo", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -12825,7 +13058,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-private-quit", "--workspace-photo", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
+            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
@@ -12906,6 +13139,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceProgress()
         } else if auditTool == "--workspace-plan" {
             try checkWorkspacePlan()
+        } else if ["--workspace-waiting", "--workspace-waiting-stop"].contains(auditTool) {
+            try checkWorkspaceWaiting()
         } else if auditTool == "--workspace-filter" {
             try checkWorkspaceFilter()
         } else if auditTool == "--workspace-context" {
