@@ -136,7 +136,10 @@ jobs:
           key: ${{ env.TARGET }}-field-notes
       - run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
       - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Review and confirm the three selected files on the isolated desktop
+        run: ./scripts/run_windows_native_desktop.ps1 -Check FieldNotes -Output "$env:RUNNER_TEMP/field-notes"
       - name: Keyboard including the system menu
+        if: always() && !cancelled()
         run: ./scripts/run_windows_native_desktop.ps1 -Check KeyboardWorkflow -Output "$env:RUNNER_TEMP/field-notes/keyboard"
       - name: Follow both searches and the Windows history lists in the packaged application
         if: always() && !cancelled() && env.ARCFORGE_FIELD_NOTES_EXE

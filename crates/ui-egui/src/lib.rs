@@ -13442,7 +13442,16 @@ impl ArchiveWorkspace {
                 rows.push(("Test", testing::verdict_text(verdict)));
             }
             let tabbed_overview = self.uses_inspector_tabs();
-            let card = tabbed_overview.then(|| InspectorCardLayout::measure(ui, &rows));
+            let card = tabbed_overview.then(|| {
+                // The Windows pane already insets its flat list. Reserving
+                // another pair of card margins can stack every property
+                // for a single long label such as Extended attributes.
+                if self.windows_workspace {
+                    InspectorCardLayout::measure_with_inset(ui, &rows, 0.)
+                } else {
+                    InspectorCardLayout::measure(ui, &rows)
+                }
+            });
             let mut property_height = MACOS_PROPERTY_ROW_HEIGHT;
             // The space, preview height and floor of a prepared File tab
             // preview.
@@ -16721,6 +16730,10 @@ struct InspectorInlineRow {
 
 impl InspectorCardLayout {
     fn measure<S: AsRef<str>>(ui: &egui::Ui, rows: &[(S, String)]) -> Self {
+        Self::measure_with_inset(ui, rows, PROPERTY_CARD_INSET)
+    }
+
+    fn measure_with_inset<S: AsRef<str>>(ui: &egui::Ui, rows: &[(S, String)], inset: f32) -> Self {
         let width = ui.available_width();
         let body = typography::regular(typography::INSPECTOR_BODY);
         let text_width = |text: &str, font: &egui::FontId| {
@@ -16735,11 +16748,11 @@ impl InspectorCardLayout {
         let value_budget = 7.0 * typography::INSPECTOR_BODY;
         let stacked = rows.iter().any(|(name, value)| {
             text_width(name.as_ref(), &body) + gap + text_width(value, &body).min(value_budget)
-                > width - 2.0 * PROPERTY_CARD_INSET
+                > width - 2.0 * inset
         });
         if !stacked {
             let line_height = ui.fonts_mut(|fonts| fonts.row_height(&body));
-            let content_width = width - 2.0 * PROPERTY_CARD_INSET;
+            let content_width = width - 2.0 * inset;
             let wrap = |text: &str, width: f32| {
                 ui.painter().layout(
                     text.into(),
@@ -16790,7 +16803,7 @@ impl InspectorCardLayout {
                 .collect();
             return Self {
                 width,
-                inset: PROPERTY_CARD_INSET,
+                inset,
                 stacked_rows: None,
                 inline_rows,
             };
