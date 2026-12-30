@@ -183,7 +183,7 @@ let environment = ProcessInfo.processInfo.environment
 func disposableWorkspaceReplay() -> Bool {
     guard environment["ARCFORGE_DISPOSABLE_MAC"] == "1", CommandLine.arguments.count == 4,
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
-           "--workspace-columns", "--workspace-toolbar", "--workspace-search", "--workspace-context", "--workspace-keychain"].contains(CommandLine.arguments[2])
+           "--workspace-columns", "--workspace-toolbar", "--workspace-search", "--workspace-context", "--workspace-navigation", "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
     var virtual: Int32 = 0
     var size = MemoryLayout<Int32>.size
@@ -5028,13 +5028,26 @@ func dismissSystemSharing() throws -> [String: Any] {
     let picker = try awaitState("Share did not present a picker below its toolbar button") {
         screenWindows().first { before[$0.key] == nil && pickerFrame($0.value) != nil }?.key
     }
-    pause(0.5)
-    guard foreground(), sheets().isEmpty, let frame = pickerFrame(screenWindows()[picker]) else {
-        throw Failure("The sharing picker went away or a sheet opened")
+    // The services can finish loading while AX or Vision reads the
+    // popover. Require the same anchored window throughout and repeat
+    // the service check if its bounds changed during that read.
+    func currentFrame() throws -> CGRect {
+        guard foreground(), sheets().isEmpty, let frame = pickerFrame(screenWindows()[picker]) else {
+            throw Failure("The sharing picker lost focus, closed or moved away from Share")
+        }
+        return frame
     }
-    let offered = try sharingServicesVisible(frame)
-    try require(foreground() && sheets().isEmpty && pickerFrame(screenWindows()[picker]) == frame,
-                "The sharing picker lost focus")
+    var stable: (CGRect, Bool)?
+    for _ in 0..<3 {
+        pause(0.5)
+        let frame = try currentFrame()
+        let offered = try sharingServicesVisible(frame)
+        if try currentFrame() == frame {
+            stable = (frame, offered)
+            break
+        }
+    }
+    guard let (frame, offered) = stable else { throw Failure("The sharing picker kept resizing") }
     capture("I25", frame: area.union(frame))
     try key(Key.escape, name: "Escape (dismiss Share)")
     _ = try awaitState("Dismissing Share changed the window, pane or selection") {
@@ -5189,6 +5202,133 @@ func checkWorkspaceContext() throws {
     report["untouched"] = true
 }
 
+func clickArchiveRow(_ name: String, disclosure: Bool = false) throws {
+    guard let win = archiveWindow(), active(win), sheets().isEmpty,
+          let row = archiveRows().first(where: { label($0) == name }),
+          let rect = bounds(row), let list = contentsList().flatMap(bounds) else {
+        throw Failure("No visible \(name) in the active archive")
+    }
+    let point = CGPoint(x: rect.minX + (disclosure ? 12 : 85), y: rect.midY)
+    try require(list.contains(point) && rect.contains(point), "Click would miss the visible row")
+    keyLog.append(disclosure ? "Disclosure (\(name))" : "Click \(name)")
+    try clickArchive(point)
+}
+
+// Start and end inside the same document. Rows in the outline also
+// appear in the Inspector and in Files, so measure only the AXRows.
+func checkWorkspaceNavigation() throws {
+    let source = try startFieldNotes(range: false)
+    let before = try Data(contentsOf: source)
+    guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("No document") }
+    report["input"] = "Quartz keyboard and pointer input"
+    report["window_points"] = [area.width, area.height]
+    let folder = "Illustrations", photo = "Blue hour.png"
+    func lead(_ name: String) -> Bool {
+        focusPlace() == "archive list" && focused().flatMap(label) == name && selectedArchiveLabels() == [name]
+    }
+    func enter(_ name: String, first: String) throws {
+        try clickArchiveRow(name)
+        _ = try awaitState("Could not select \(name)") { lead(name) ? true : nil }
+        try key(Key.down, .maskCommand, name: "Command-Down")
+        _ = try awaitState("Could not enter \(name)") { shown(first) && !shown("README.txt") ? true : nil }
+    }
+    func back() throws { try key(33, .maskCommand, name: "Command-[") }
+    func forward() throws { try key(30, .maskCommand, name: "Command-]") }
+    try step("B24 go back to the folder and forward to its selected child") {
+        try enter(folder, first: "Alpine lake.png")
+        try clickArchiveRow(photo)
+        _ = try awaitState("Could not select the child") { lead(photo) ? true : nil }
+        try back()
+        _ = try awaitState("Back did not restore the folder") { shown("README.txt") && lead(folder) ? true : nil }
+        capture("B24-back", frame: area)
+        try forward()
+        _ = try awaitState("Forward did not restore the child") { !shown("README.txt") && lead(photo) ? true : nil }
+        capture("B24-forward", frame: area)
+        try key(Key.up, .maskCommand, name: "Command-Up")
+        _ = try awaitState("Enclosing Folder did not return to the root") { shown("Survey") ? true : nil }
+        return ["back": folder, "forward": photo, "enclosing": "Field notes.zip"]
+    }
+    try step("B24 restore the same viewport and lead after visiting a parent") {
+        try enter("Survey", first: "00.txt")
+        try require(selectedArchiveLabels().isEmpty, "A new folder inherited a selection")
+        try key(Key.up, name: "Up from an empty selection")
+        _ = try awaitState("Up did not reach the last sample") { lead("79.txt") ? true : nil }
+        for _ in 0..<7 { try key(Key.up, name: "Up") }
+        let name = "72.txt"
+        func top() -> CGFloat? {
+            guard lead(name), let list = contentsList().flatMap(bounds),
+                  let row = archiveRows().first(where: { label($0) == name }),
+                  let rect = bounds(row), list.contains(CGPoint(x: rect.minX + 85, y: rect.midY)) else { return nil }
+            return rect.minY - list.minY
+        }
+        let y = try awaitState("No visible lead in Survey") { top() }
+        let visible = rowOrder()
+        try require(!visible.contains("00.txt") && visible.contains("79.txt"), "Expected the end of Survey")
+        capture("B24-survey", frame: area)
+        guard let list = contentsList().flatMap(bounds),
+              let root = descendants(win).first(where: {
+                  label($0) == source.lastPathComponent && (bounds($0)?.midY ?? 0) > list.maxY
+              }).flatMap(bounds), area.contains(root) else { throw Failure("Missing lower path bar") }
+        keyLog.append("Click the archive in the lower path bar")
+        try clickArchive(CGPoint(x: root.midX, y: root.midY))
+        _ = try awaitState("The path did not return to the root") { shown("README.txt") ? true : nil }
+        try back()
+        let restored = try awaitState("Back did not restore the Survey position") {
+            guard let actual = top(), abs(actual - y) <= 1, rowOrder() == visible else { return nil as CGFloat? }
+            return actual
+        }
+        capture("B24-restored", frame: area)
+        try key(Key.up, name: "Up")
+        _ = try awaitState("Up did not continue from the restored lead") { lead("71.txt") ? true : nil }
+        return ["lead": name, "before_y": y, "after_y": restored, "next": "71.txt"]
+    }
+    try step("B19 sort by hidden CRC-32, reverse and return to archive order") {
+        try key(Key.up, .maskCommand, name: "Command-Up")
+        _ = try awaitState("Could not return from Survey") { shown(folder) ? true : nil }
+        try enter(folder, first: "Alpine lake.png")
+        try clickArchiveRow(photo)
+        let original = ["Alpine lake.png", photo, "First light.png"]
+        // Recorded CRCs in the fixture, independent of the order on screen.
+        let ascending = ["First light.png", "Alpine lake.png", photo]
+        let descending = Array(ascending.reversed())
+        func verify(_ expected: [String]) throws {
+            _ = try awaitState("Wrong order, selection or column visibility after sorting") {
+                guard active(win), sheets().isEmpty, highlighted(menuBarItems()) == nil,
+                      lead(photo), rowOrder() == expected else { return nil as Bool? }
+                let headings = descendants(win, limit: 1500).filter { text($0, "AXRole") == "AXCell" }.compactMap(label)
+                return headings.contains("Name") && !headings.contains("CRC-32") ? true : nil
+            }
+        }
+        func sort(_ keyName: String, checked: [String], scene: String? = nil) throws {
+            try operation("View")
+            _ = try moveHighlight(to: "Sort By", key: Key.down, name: "Down") { menuItems(of: menuBarItem("View")) }
+            try key(Key.right, name: "Right (Sort By)")
+            _ = try awaitState("Missing Sort By submenu") { highlighted(sortByItems()) }
+            let entries = sortByItems()
+            let chosen = marks(entries).filter { $0.value == "\u{2713}" }.keys
+            try require(Set(chosen) == Set(checked), "Unexpected checked sort keys \(chosen)")
+            _ = try moveHighlight(to: keyName, key: Key.down, name: "Down") { sortByItems() }
+            if let scene, let view = menuBarItem("View"), let menu = children(view).first,
+               let parent = bounds(menu), let submenu = entries.first.flatMap({ element($0, "AXParent") }).flatMap(bounds) {
+                capture(scene, frame: parent.union(submenu))
+            }
+            try key(Key.returnKey, name: "Return (\(keyName))")
+        }
+        try verify(original)
+        try sort("CRC-32", checked: ["Archive Order"])
+        try verify(ascending)
+        capture("B19-ascending", frame: area)
+        try sort("Descending", checked: ["CRC-32", "Ascending"], scene: "B19-menu")
+        try verify(descending)
+        capture("B19-descending", frame: area)
+        try sort("Archive Order", checked: ["CRC-32", "Descending"])
+        try verify(original)
+        return ["ascending": ascending, "descending": descending, "original": original, "lead": photo]
+    }
+    try require(try Data(contentsOf: source) == before, "The ZIP changed")
+    report["untouched"] = true
+}
+
 // Use physical rows in the outline. The same names in Files or in the
 // Inspector must not count as matches or accept a click meant for a row.
 func checkWorkspaceSearch() throws {
@@ -5199,17 +5339,6 @@ func checkWorkspaceSearch() throws {
     report["window_points"] = [area.width, area.height]
     let folder = "Illustrations", photo = "Alpine lake.png"
     let results = [folder, photo, "Blue hour.png", "First light.png"]
-    func click(_ name: String, disclosure: Bool) throws {
-        guard active(win), sheets().isEmpty,
-              let row = archiveRows().first(where: { label($0) == name }),
-              let rect = bounds(row), let list = contentsList().flatMap(bounds) else {
-            throw Failure("No visible \(name) in the active archive")
-        }
-        let point = CGPoint(x: rect.minX + (disclosure ? 12 : 85), y: rect.midY)
-        try require(list.contains(point) && rect.contains(point), "Click would miss the visible row")
-        keyLog.append(disclosure ? "Disclosure (\(name))" : "Click \(name)")
-        try clickArchive(point)
-    }
     func query(_ value: String) throws {
         try key(Key.f, .maskCommand, name: "Command-F")
         _ = try awaitState("No archive search field") { focusPlace() == "toolbar search" ? true : nil }
@@ -5231,12 +5360,12 @@ func checkWorkspaceSearch() throws {
                     "Unexpected extraction scope. All \(String(describing: all)), Selected \(String(describing: selection))")
     }
     try step("B09 collapse a selected child and reopen its folder") {
-        try click(folder, disclosure: true)
+        try clickArchiveRow(folder, disclosure: true)
         _ = try awaitState("Collapsing did not clear the hidden child and focus the parent") {
             !shown(photo) && selectedArchiveLabels().isEmpty && focused().flatMap(label) == folder ? true : nil
         }
         capture("B09", frame: area)
-        try click(folder, disclosure: true)
+        try clickArchiveRow(folder, disclosure: true)
         _ = try awaitState("Expanding restored the hidden selection") {
             shown(photo) && selectedArchiveLabels().isEmpty && focused().flatMap(label) == folder ? true : nil
         }
@@ -5267,7 +5396,7 @@ func checkWorkspaceSearch() throws {
     try step("B25 select one image, review its extraction and return to the same results") {
         try query(".png")
         _ = try awaitState("Could not repeat the search") { rowOrder() == results ? true : nil }
-        try click(photo, disclosure: false)
+        try clickArchiveRow(photo, disclosure: false)
         _ = try awaitState("The result click changed the rows or selected another item") {
             rowOrder() == results && selectedArchiveLabels() == [photo] ? true : nil
         }
@@ -6296,7 +6425,7 @@ if auditTool == "--workspace-keychain" {
 }
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
-    "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-search", "--workspace-context",
+    "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-search", "--workspace-context", "--workspace-navigation",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
     "--workspace-names", "--workspace-tools", "--workspace-recovery", "--workspace-repair", "--workspace-folders"].contains(auditTool) {
@@ -6325,6 +6454,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceColumns()
         } else if auditTool == "--workspace-search" {
             try checkWorkspaceSearch()
+        } else if auditTool == "--workspace-navigation" {
+            try checkWorkspaceNavigation()
         } else if auditTool == "--workspace-context" {
             try checkWorkspaceContext()
         } else if auditTool == "--workspace-folders" {

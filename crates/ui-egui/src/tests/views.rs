@@ -4,6 +4,42 @@ use super::*;
 
 #[cfg(target_os = "macos")]
 #[test]
+fn macos_sort_by_hidden_crc_only_reorders_the_existing_rows() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"a.txt", b"xyz"), (b"b.txt", b"123")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::List, &context);
+    finish_job(&mut workspace);
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let mask = workspace.column_mask;
+    assert_eq!(mask & Column::Crc32.bit(), 0);
+    for (command, first) in [
+        (WorkspaceCommand::SortBy(Some(Column::Crc32)), 1),
+        (WorkspaceCommand::SortDescending(true), 0),
+        (WorkspaceCommand::SortDescending(false), 1),
+        (WorkspaceCommand::SortBy(None), 0),
+    ] {
+        let request = workspace.request;
+        workspace.dispatch_command(command, &context);
+        assert!(workspace.testing.hash_entry.is_none());
+        assert!(workspace.testing.running.is_none());
+        finish_job(&mut workspace);
+        assert_eq!(workspace.request, request + 1);
+        assert!(workspace.testing.hash_entry.is_none());
+        assert_eq!(workspace.rows[0].entry, Some(first));
+        assert_eq!(workspace.selected, Some(1));
+        assert_eq!(workspace.column_mask, mask);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn macos_back_and_forward_resume_an_interrupted_preview_on_cancel() {
     let context = egui::Context::default();
     let (_fixture, mut workspace) = selected_child(&context);
