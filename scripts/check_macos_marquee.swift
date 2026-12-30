@@ -260,6 +260,37 @@ final class Scene {
         return selected
     }
 
+    // M11 starts the reverse gesture near the bottom of the archive.
+    // The distance traveled on the way down depends on frame delivery.
+    // Scrolling only after the stability check keeps both tests independent.
+    func scrollToBottom(_ released: [Row]) throws -> [Row] {
+        step = "prepare-up"
+        let row = released[released.count / 2].frame
+        let point = CGPoint(x: row.midX, y: row.midY)
+        try checkWindow()
+        try post(.mouseMoved, point)
+        pause(0.2)
+        let count = try selectionCount()
+        for _ in 0..<20 {
+            try checkWindow()
+            try checkPointer(at: point)
+            guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                      wheel1: -400, wheel2: 0, wheel3: 0) else {
+                throw ProbeError("Could not scroll to the last row")
+            }
+            wheel.location = point
+            wheel.post(tap: .cghidEventTap)
+            pause(0.18)
+            if rows().last?.index == fixtureRows - 1 { break }
+        }
+        pause(0.5)
+        let bottom = try waitRows("Missing the end of the Outline before the upward drag") {
+            $0.count >= 12 && $0.last?.index == fixtureRows - 1
+        }
+        guard try selectionCount() == count else { throw ProbeError("Scrolling changed the selection") }
+        return bottom
+    }
+
     func drag(_ initial: [Row], down: Bool) throws -> [Row] {
         let name = down ? "down" : "up"
         step = name + "-in-list"
@@ -360,8 +391,18 @@ final class Scene {
 
 let env = ProcessInfo.processInfo.environment
 let args = CommandLine.arguments
-guard args.count == 3, env["GITHUB_ACTIONS"] == "true", env["RUNNER_ENVIRONMENT"] == "github-hosted" else {
-    fputs("This probe requires a GitHub-hosted desktop and APPLICATION OUTPUT arguments.\n", stderr)
+func disposableGuest() -> Bool {
+    guard env["ARCFORGE_DISPOSABLE_MAC"] == "1" else { return false }
+    var virtual: Int32 = 0
+    var size = MemoryLayout<Int32>.size
+    guard sysctlbyname("kern.hv_vmm_present", &virtual, &size, nil, 0) == 0, virtual == 1 else { return false }
+    var model = [CChar](repeating: 0, count: 128)
+    size = model.count
+    return sysctlbyname("hw.model", &model, &size, nil, 0) == 0 && model.starts(with: "VirtualMac".utf8CString.dropLast())
+}
+let hosted = env["GITHUB_ACTIONS"] == "true" && env["RUNNER_ENVIRONMENT"] == "github-hosted"
+guard args.count == 3, hosted || disposableGuest() else {
+    fputs("Use a hosted runner or a dedicated disposable Mac with APPLICATION OUTPUT arguments.\n", stderr)
     exit(2)
 }
 let output = URL(fileURLWithPath: args[2], isDirectory: true)
@@ -400,7 +441,8 @@ do {
         throw ProbeError("The initial archive was not unselected")
     }
     let down = try check.drag(initial, down: true)
-    _ = try check.drag(down, down: false)
+    let bottom = try check.scrollToBottom(down)
+    _ = try check.drag(bottom, down: false)
     report["status"] = "captured"
 } catch {
     report["status"] = "failed"

@@ -124,6 +124,8 @@ check_pointer() (
     and [.trace[].stage] == ["00-initial",
         "down-01-in-list", "down-02-outside-window", "down-03-released", "down-04-stable",
         "up-01-in-list", "up-02-outside-window", "up-03-released", "up-04-stable"]
+    and .trace[5].visible_rows_before_frame[-1] == 199
+    and .trace[5].visible_rows_after_frame == .trace[5].visible_rows_before_frame
     and (.trace as $events | all([4,8][]; . as $i | $events[$i] as $stable |
         ($stable.stable_seconds | type == "number" and . >= 2) and ($stable.samples | type == "number" and floor == . and . >= 3)
         and ($stable.count | type == "number" and floor == . and . > 0 and . <= 200)
@@ -1191,7 +1193,7 @@ check_batch() (
 failed=0
 check_result() {
   if [[ $1 != 0 ]]; then
-    printf '%s failed in %s with exit code %s\n' "$2" "$appearance" "$1" >&2
+    printf '%s failed in %s with exit code %s\n' "$2" "${3:-$appearance}" "$1" >&2
     failed=1
   fi
 }
@@ -1204,9 +1206,9 @@ for appearance in light dark; do
   check_workspace "$appearance" "$reduced"
   check_result "$?" "Keyboard replay"
   check_pointer "$appearance" "$reduced"
-  check_result "$?" "Outside release"
+  check_result "$?" "Outside release" "light (Reduce Motion=$reduced)"
   check_dividers "$appearance" "$reduced"
-  check_result "$?" "Divider drag"
+  check_result "$?" "Divider drag" "light (Reduce Motion=$reduced)"
   set -e
 done
 restore_motion

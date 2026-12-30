@@ -1887,6 +1887,26 @@ did not measure a full two seconds of stability or assert the text of
 the count. The current driver requires both. Other checks in those
 jobs failed, including the large PDF replay.
 
+The [revised replay](../../scripts/check_macos_marquee.swift) (Git blob
+`a54727c7b210c7948db0c7a43ca7edc65147d493`) scrolls to the bottom
+between gestures. These full-window captures use the same 200-row fixture
+and a direct Full debug build of `79de304b9698d216683ea2828520096484af196a`
+on a disposable Apple silicon Mac running macOS 27.3 (26C62), Light,
+1920 × 1080 at 1×, 1120 × 700 window, normal motion.
+
+- [Begin with entry 199 visible](M11-bottom.png). Rows 185 through 195
+  have blue backgrounds. Both counts read 11.
+- [Hold above the window](M11-bottom-held.png). The visible selection
+  starts at 133. The Inspector lists 63 items while the path bar shows
+  64. This discrepancy during motion remains open. It also occurred
+  with Reduce Motion on.
+- [Release outside](M11-bottom-release.png). Both counts read 66
+  and the rectangle is gone. The row positions, selected rows and
+  status count stayed fixed for six samples over 2.29 seconds.
+  With Reduce Motion on, five samples covered 2.01 seconds. The
+  downward releases held 82 and 83 items respectively for over
+  two seconds. Both ZIPs matched the input after exit.
+
 ## Mac divider drags and compact columns
 
 The [divider replay](../../scripts/check_macos_keyboard_workflow.swift)

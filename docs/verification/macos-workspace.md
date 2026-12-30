@@ -1625,14 +1625,34 @@ the native windows, motion preference and keyboard in both appearances.
   allowing one partly clipped row beyond the accessible row centers.
   The status line must include rows that scrolled away. Keep the pointer
   outside and sample the count, selected pixels and visible row indices
-  at least three times over at least two seconds. Compare the
+  at least three times over at least two seconds. After confirming
+  stability below the window, use the scroll wheel to reach the final
+  row, entry-199.txt. Keep the selection count and require the bottom
+  rows to stay in place during the next in-list capture. Start the
+  upward drag there. In the [earlier replay](https://github.com/stokaro/arcforge/actions/runs/52831473334/job/163542247252)
+  the upward drag started only 44 rows from the top. It reached
+  entry-001.txt, too close to the edge to measure release reliably.
+  Compare the
   [two directions](../../screenshots/macos-workspace/README.md#m10-and-m11-on-both-mac-architectures).
+  To run just these gestures on a fresh disposable Apple silicon guest,
+  compile `scripts/check_macos_marquee.swift` with `swiftc -warnings-as-errors`.
+  Prepare an empty directory containing only `marquee-demo.zip` from
+  `scripts/generate_ui_fixture.py` with `--long-outline 200`. Pass the
+  app executable and that directory to the driver. Set
+  `ARCFORGE_DISPOSABLE_MAC=1`, `ARCFORGE_PROBE_ROWS=200`,
+  `ARCFORGE_FIXTURE_SHA256` to the ZIP checksum and `PRODUCT_SOURCE`
+  to the build revision. Check the motion setting in `marquee.json`
+  and compare the ZIP with the input after exit.
   In a held drag the Inspector and rows draw before the rectangle updates
   the range for the next frame. The native path bar updates after layout.
   Keep the count and size of the drawn selection for that update. After
   mouse-up the committed range is authoritative. The
   [marquee test](../../crates/ui-egui/src/tests.rs) checks the count over
-  70 frames in each direction and immediately after release.
+  70 frames in each direction and immediately after release. Also
+  compare the two counts in the captured window. The
+  [moving frame](../../screenshots/macos-workspace/M11-bottom-held.png)
+  on macOS 27.3 still shows a difference of one despite the model test
+  passing. Both counts agree again [after release](../../screenshots/macos-workspace/M11-bottom-release.png).
   The keyboard trace samples the native path control
   and selection label during a reversal. Read the moving origin first
   and reverse as soon as it travels two points. Reaching the endpoint
