@@ -7,6 +7,7 @@ use arcforge_core::archive::{
     ArchiveEntry, ArchiveError, ArchiveSnapshot, CancellationToken, EntryId,
 };
 
+use super::appearance;
 use super::edits::EditHistory;
 
 /// A rename or move the user staged, as shown at the changed row.
@@ -342,13 +343,15 @@ impl super::ArchiveWorkspace {
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     if self.direct_mode {
-                        ui.strong("Direct Mode · Changes save immediately. Undo is unavailable.");
+                        ui.label(appearance::strong(
+                            ui,
+                            "Direct Mode · Changes save immediately. Undo is unavailable.",
+                        ));
                         return;
                     }
-                    ui.strong(super::counted(
-                        count as u64,
-                        "pending change",
-                        "pending changes",
+                    ui.label(appearance::strong(
+                        ui,
+                        super::counted(count as u64, "pending change", "pending changes"),
                     ));
                     if ui
                         .add_enabled(state.can_undo, egui::Button::new("Undo"))

@@ -188,6 +188,61 @@ fn a_new_workspace_follows_the_system_appearance_as_it_changes() {
     assert!(!context.global_style().visuals.dark_mode);
 }
 
+fn dark_contrast() -> SystemContrast {
+    use egui::Color32;
+    SystemContrast {
+        window: Color32::from_rgb(28, 29, 34),
+        window_text: Color32::from_rgb(250, 245, 239),
+        control: Color32::from_rgb(39, 43, 45),
+        control_text: Color32::from_rgb(222, 230, 242),
+        selection: Color32::from_rgb(146, 249, 219),
+        selected_text: Color32::from_rgb(35, 29, 42),
+        disabled_text: Color32::from_rgb(162, 162, 162),
+        hyperlink: Color32::from_rgb(255, 215, 187),
+        caption_text: Color32::from_rgb(15, 20, 25),
+        inactive_caption_text: Color32::from_rgb(40, 35, 29),
+    }
+}
+
+#[test]
+fn windows_extraction_and_direct_mode_keep_contrast_text() {
+    fn color(shape: &egui::Shape, label: &str) -> Option<egui::Color32> {
+        match shape {
+            egui::Shape::Text(text) if text.galley.job.text == label => {
+                Some(text.galley.job.sections[0].format.color)
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(|s| color(s, label)),
+            _ => None,
+        }
+    }
+
+    let fixture = Fixture::new(b"contrast-guide.txt");
+    let target = Folder::new();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.windows_workspace = true;
+    workspace.set_system_contrast(Some(dark_contrast()));
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    super::post_actions::desktop(&mut workspace, &fixture.directory);
+    workspace.direct_mode = true;
+    workspace.present_extraction(ExtractionScope::All, target.0.clone(), false);
+    workspace.extraction.expanded = true;
+    let output = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    for label in [
+        "Destination",
+        "After extraction",
+        "Output preview",
+        "Direct Mode · Changes save immediately. Undo is unavailable.",
+    ] {
+        assert_eq!(
+            output.shapes.iter().find_map(|s| color(&s.shape, label)),
+            Some(dark_contrast().window_text),
+            "{label}"
+        );
+    }
+}
+
 #[test]
 fn contrast_theme_recolors_the_workspace_and_restores_the_chosen_appearance() {
     use egui::{Color32, Shape};
@@ -210,18 +265,7 @@ fn contrast_theme_recolors_the_workspace_and_restores_the_chosen_appearance() {
     let standard = frame(&context, &mut workspace, Some(egui::Theme::Light));
     let standard_visuals = context.global_style().visuals.clone();
 
-    let contrast = SystemContrast {
-        window: Color32::from_rgb(28, 29, 34),
-        window_text: Color32::from_rgb(250, 245, 239),
-        control: Color32::from_rgb(39, 43, 45),
-        control_text: Color32::from_rgb(222, 230, 242),
-        selection: Color32::from_rgb(146, 249, 219),
-        selected_text: Color32::from_rgb(35, 29, 42),
-        disabled_text: Color32::from_rgb(162, 162, 162),
-        hyperlink: Color32::from_rgb(255, 215, 187),
-        caption_text: Color32::from_rgb(15, 20, 25),
-        inactive_caption_text: Color32::from_rgb(40, 35, 29),
-    };
+    let contrast = dark_contrast();
     workspace.set_system_contrast(Some(contrast));
     let contrasted = frame(&context, &mut workspace, Some(egui::Theme::Light));
     assert_eq!(workspace.appearance(), Appearance::Light);
