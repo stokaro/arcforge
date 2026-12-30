@@ -1,0 +1,302 @@
+{
+  "status": "passed",
+  "product": {
+    "application_sha256": "b4c86b020f4af381bc2a369f80c0e19bedb9023f433734f8f57fd471a27e595b",
+    "driver_commit": "b047ac1b0f992dd120cf4b50d6f55cba50b5ab03",
+    "product_commit": "b047ac1b0f992dd120cf4b50d6f55cba50b5ab03"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "dpi": 96,
+  "client_pixels": [
+    920,
+    610
+  ],
+  "frame_pixels": [
+    922,
+    611
+  ],
+  "steps": [
+    {
+      "step": "history",
+      "keys": [
+        "Tab until the archive list",
+        "Enter on Folder",
+        "Alt+Up",
+        "Alt+Left",
+        "Alt+Right"
+      ],
+      "observed": {
+        "moves": [
+          {
+            "keys": "Enter",
+            "rows": [
+              "Inside.txt"
+            ]
+          },
+          {
+            "keys": "Alt+Up",
+            "rows": [
+              "Folder",
+              "From Files.txt"
+            ]
+          },
+          {
+            "keys": "Alt+Left",
+            "rows": [
+              "Inside.txt"
+            ]
+          },
+          {
+            "keys": "Alt+Right",
+            "rows": [
+              "Folder",
+              "From Files.txt"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "step": "independent searches",
+      "keys": [
+        "Ctrl+F",
+        "from",
+        "Ctrl+Shift+F",
+        "inner",
+        "Ctrl+F",
+        "Ctrl+Shift+F",
+        "Ctrl+A",
+        "Backspace",
+        "Ctrl+F",
+        "Ctrl+A",
+        "Backspace",
+        "Escape"
+      ],
+      "observed": {
+        "before": [
+          "Desktop",
+          "Documents",
+          "ArcForge replay",
+          "Inner",
+          "Files pane.zip",
+          "Visual Studio 18",
+          "Downloads",
+          "ArcForge replay",
+          "Inner",
+          "Files pane.zip",
+          "Inner"
+        ],
+        "archive": {
+          "name": "Search archive",
+          "control_type": "Edit",
+          "automation_id": "",
+          "value": "from",
+          "selected": null,
+          "keyboard_focus": true
+        },
+        "disk": {
+          "name": "Search Files",
+          "control_type": "Edit",
+          "automation_id": "",
+          "value": "inner",
+          "selected": null,
+          "keyboard_focus": true
+        },
+        "filtered": [
+          "Desktop",
+          "Documents",
+          "ArcForge replay",
+          "Inner",
+          "Downloads",
+          "ArcForge replay",
+          "Inner",
+          "Inner"
+        ],
+        "rows": [
+          "From Files.txt"
+        ],
+        "returned_archive": {
+          "name": "Search archive",
+          "control_type": "Edit",
+          "automation_id": "",
+          "value": "from",
+          "selected": null,
+          "keyboard_focus": true
+        },
+        "returned_disk": {
+          "name": "Search Files",
+          "control_type": "Edit",
+          "automation_id": "",
+          "value": "inner",
+          "selected": null,
+          "keyboard_focus": true
+        },
+        "cleared": [
+          "Desktop",
+          "Documents",
+          "ArcForge replay",
+          "Inner",
+          "Files pane.zip",
+          "Visual Studio 18",
+          "Downloads",
+          "ArcForge replay",
+          "Inner",
+          "Files pane.zip",
+          "Inner"
+        ],
+        "restored": [
+          "Folder",
+          "From Files.txt"
+        ],
+        "source": "8B0B8EFA05F0B721D5019C16AE51103A75E4383DDBC00B4A9D69AA006A187051"
+      }
+    },
+    {
+      "step": "visit a folder from the native history list",
+      "keys": [
+        "Back",
+        "Shift+F10",
+        "Escape",
+        "Shift+F10",
+        "Down to Files pane.zip",
+        "Enter",
+        "Forward",
+        "Shift+F10",
+        "Down to Folder",
+        "Enter",
+        "Alt+Right"
+      ],
+      "observed": {
+        "back": [
+          "Folder",
+          "Files pane.zip"
+        ],
+        "after_escape": [
+          "Folder",
+          "From Files.txt"
+        ],
+        "forward": [
+          "Folder",
+          "Files pane.zip"
+        ],
+        "inside": [
+          "Inside.txt"
+        ],
+        "after_right": [
+          "Folder",
+          "From Files.txt"
+        ]
+      }
+    }
+  ],
+  "frames": [
+    {
+      "name": "13-history-enter.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    },
+    {
+      "name": "13-history-alt-up.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    },
+    {
+      "name": "13-history-alt-left.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    },
+    {
+      "name": "13-history-alt-right.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    },
+    {
+      "name": "13-files-query.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    },
+    {
+      "name": "13-archive-query.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    },
+    {
+      "name": "13-files-restored.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    },
+    {
+      "name": "13-both-restored.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    },
+    {
+      "name": "13-visits-Back.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    },
+    {
+      "name": "13-visits-first-root.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    },
+    {
+      "name": "13-visits-Forward.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    },
+    {
+      "name": "13-visits-folder.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    }
+  ],
+  "report_sha256": "fdf1c3c89394b2b6c969e8e32dcba3a0e2f9fa4211abf980f00e1b3adedbf201"
+}

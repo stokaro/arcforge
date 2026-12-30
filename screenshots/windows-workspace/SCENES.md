@@ -2,7 +2,7 @@
 
 [Task #1200](https://github.com/stokaro/arcforge/issues/1200) · [Design source](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/README.md) · [Builds and reproduction steps](README.md) · [Regression scenarios](../../docs/verification/windows-workspace.md#regression-scenarios)
 
-Each ID opens the design and its transitions at the original design commit. 189 rows link to related application images. The other two link to keyboard traces. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
+Each ID opens the design and its transitions at the original design commit. All 191 rows link to related application images. The last column describes the observed part of the task. A related image does not establish that the layout, every action or the platform matrix passes. The [175 automated scenes](README.md#complete-windows-gallery-replay) use different IDs.
 
 ## A · Opening
 
@@ -42,7 +42,7 @@ Each ID opens the design and its transitions at the original design commit. 189 
 | [B10](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b10-archive-search) | Archive search | [One of four matches selected](edits-arm64/search-selected.png) |
 | [B11](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b11-zero-matches) | Zero matches | [No hidden selection](edits-arm64/search-cleared-selection.png) |
 | [B12](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b12-browse-the-filesystem) | Browse the filesystem | [Files context menu](keyboard/13-files-item-menu.png) |
-| [B13](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b13-independent-search-in-files) | Independent search in Files | [Keyboard trace through Files search](pins/replay.json) |
+| [B13](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b13-independent-search-in-files) | Independent search in Files | [Independent queries in Files and the archive](search-history/13-files-query.png) |
 | [B14](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b14-manage-a-pin) | Manage a pin | [Pinned folders](pins/13-pinned-folders.png) |
 | [B15](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b15-overflow-and-keyboard-menus) | Overflow and keyboard menus | [File heading after a row menu](focus/13-heading-after-context.png) |
 | [B16](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b16-find-a-command) | Find a command | [Search with toolbar hidden](routes/hidden-synonym.png) |
@@ -53,7 +53,7 @@ Each ID opens the design and its transitions at the original design commit. 189 
 | [B21](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b21-disambiguate-recent-archives) | Disambiguate recent archives | [Both paths in the native recent menu](open-after/missing-recent.png) |
 | [B22](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b22-toolbar-with-text-labels-only) | Toolbar with text labels only | [Custom toolbar](routes/custom-open.png) |
 | [B23](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b23-toolbar-with-icons-only) | Toolbar with icons only | [The last selected row with labels off](revert/08-icons-only.png) |
-| [B24](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b24-folder-history-and-breadcrumbs) | Folder history and breadcrumbs | [Keyboard history trace](pins/replay.json) |
+| [B24](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B.md#b24-folder-history-and-breadcrumbs) | Folder history and breadcrumbs | [Back shows both visits](history-arm64/13-visits-first-root.png) · [Folder after Forward](history-x64/13-visits-folder.png) |
 
 ## C · Inspector and previews
 
