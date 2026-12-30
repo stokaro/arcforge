@@ -465,8 +465,8 @@ with zipfile.ZipFile(sys.argv[1]) as outer, zipfile.ZipFile(sys.argv[2]) as copy
             $front = [ArcForgeDesktop]::GetForegroundWindow()
             [ArcForgeDesktop]::Owner($front) -eq $window -and [ArcForgeDesktop]::Title($front) -eq 'Save ZIP As'
         }
-        $inputPath = Enter-DialogPath $process.Id $copy -RetryInput:($null -ne $ObserveSpeech)
-        $manifest.save_path_attempts = $inputPath.attempts
+        $null = Enter-DialogPath $process.Id $copy -PastePath:($null -ne $ObserveSpeech)
+        $manifest.save_path_input = if ($ObserveSpeech) { 'Ctrl+V' } else { 'typed' }
         Send-Chord $process.Id 'Enter'
         $null = Wait-For 'clean title after opening the saved archive' {
             [ArcForgeDesktop]::Title($window) -ceq 'Braies.zip - ArcForge' -and
@@ -501,6 +501,7 @@ print(json.dumps(expected, ensure_ascii=True))
         $savedHash = (Get-FileHash -LiteralPath $copy).Hash
         if ($theme -eq 'dark') {
             $manifest.keyboard_sha256 = $savedHash
+            if ($ObserveSpeech) { Copy-Item -LiteralPath $copy -Destination (Join-Path $Output 'Braies.zip') }
         } else {
             if ($savedHash -cne $manifest.keyboard_sha256) { throw 'The two Save As routes produced different ZIP files.' }
             $manifest.saved_members = $members | ConvertFrom-Json -AsHashtable

@@ -1475,7 +1475,7 @@ function Get-FileNameBox($focus = (Get-NativeFocus ([ArcForgeDesktop]::GetForegr
 }
 
 # Put the path in the dialog's File name or Folder box with the keyboard.
-function Enter-DialogPath([int]$AppId, [string]$Path, [switch]$RetryInput) {
+function Enter-DialogPath([int]$AppId, [string]$Path, [switch]$PastePath) {
     $trail = [Collections.Generic.List[object]]::new()
     # A newly shown picker already moves focus to File name. Do not Tab
     # past it between two different focus reads while the dialog settles.
@@ -1494,28 +1494,33 @@ function Enter-DialogPath([int]$AppId, [string]$Path, [switch]$RetryInput) {
         Start-Sleep -Milliseconds 120
     }
     if (-not $field) { throw "The dialog name box never took focus. Trail: $($trail | ConvertTo-Json -Compress)" }
-    $dialog = [ArcForgeDesktop]::GetForegroundWindow()
-    $attempts = 1
-    Send-Chord $AppId 'Ctrl+A'
-    [ArcForgeDesktop]::TypeText($AppId, $Path)
-    if ($RetryInput) {
-        # Narrator runs have lost a character in the middle of the path.
-        # Only retype in the same focused edit. Never repeat submission.
-        Start-Sleep -Milliseconds 900
-        $box = Get-FileNameBox
-        if ($box -and $box.name -ceq $field.name -and $box.Contains('value') -and
-            $box.value -cne $Path -and [ArcForgeDesktop]::GetForegroundWindow() -eq $dialog -and
-            [ArcForgeDesktop]::ProcessOf($dialog) -eq $AppId) {
-            $attempts++
+    if ($PastePath) {
+        # The Save As edit can gain focus before the shell finishes opening
+        # the folder. It can still clear the input during that interval.
+        $dialog = [ArcForgeDesktop]::GetForegroundWindow()
+        Start-Sleep -Seconds 2
+        Set-Clipboard -Value $Path
+        $null = Wait-For 'the fixture path on the clipboard' { (Get-Clipboard -Raw) -ceq $Path }
+        for ($attempt = 1; $attempt -le 2; $attempt++) {
+            $box = Get-FileNameBox
+            if (-not $box -or $box.name -cne $field.name -or
+                [ArcForgeDesktop]::GetForegroundWindow() -ne $dialog -or
+                [ArcForgeDesktop]::ProcessOf($dialog) -ne $AppId) { throw 'Save As lost focus.' }
             Send-Chord $AppId 'Ctrl+A'
-            [ArcForgeDesktop]::TypeText($AppId, $Path)
+            Send-Chord $AppId 'Ctrl+V'
+            Start-Sleep -Milliseconds 1200
+            $box = Get-FileNameBox
+            if ($box -and $box.Contains('value') -and $box.value -ceq $Path) { break }
         }
+    } else {
+        Send-Chord $AppId 'Ctrl+A'
+        [ArcForgeDesktop]::TypeText($AppId, $Path)
     }
     $typed = Wait-For 'the typed path in the dialog' {
         $box = Get-FileNameBox
         if ($box -and $box.Contains('value') -and $box.value -ceq $Path) { $box.value }
     } 6
-    [ordered]@{ focus_trail = $trail.ToArray(); field = $field.name; value = $typed; attempts = $attempts }
+    [ordered]@{ focus_trail = $trail.ToArray(); field = $field.name; value = $typed }
 }
 
 # Open popup items with the arrow keys until the label is highlighted.

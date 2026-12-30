@@ -138,8 +138,8 @@ try {
                 Start-Sleep -Milliseconds 6500
                 # Ask Narrator to read the owned report as well as the
                 # focused button. Its text carries the same output facts.
-                Send-Chord $AppId 'Insert+W'
-                Start-Sleep -Milliseconds 5000
+                Send-Chord $AppId 'Insert+B'
+                Start-Sleep -Seconds 18
             } else {
                 Start-Sleep -Milliseconds 1800
             }
