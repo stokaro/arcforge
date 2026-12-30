@@ -2018,7 +2018,10 @@ directory, with each (disk, offset) the set records turned into one
 checked offset, and then the directory rewritten with those offsets. A
 rewritten directory larger than a few MiB is written to a private file of
 the process session, removed with the document, so a directory of any
-size opens, as the directory of a ZIP of one file does. The open reports
+size opens, as the directory of a ZIP of one file does. On macOS this
+also applies to the automatic open immediately after writing a split ZIP.
+The new volumes remain in place if opening fails or the user stops it.
+The open reports
 the bytes of the directory as it rewrites them. ZIP64 sets and a
 directory that runs from one file into the next open the same way. Before an entry is listed, the last file's end records
 must say how many files the set has and where the directory starts, the

@@ -1807,12 +1807,24 @@ impl ProviderRegistry {
         cancel.check()?;
         let policy = FilenamePolicy::default();
         let limits = ArchiveLimits::user_started();
+        // The Mac opens the newly published .zip in place. A split ZIP
+        // still needs its central directory rewritten with joined offsets.
+        // Give that metadata the same private storage as a normal open.
+        #[cfg(target_os = "macos")]
+        let max_temp_bytes =
+            if super::source::split_zip::SetName::parse(path).is_some_and(|set| !set.numbered()) {
+                super::source::TraversalLimits::default().max_temp_bytes
+            } else {
+                0
+            };
+        #[cfg(not(target_os = "macos"))]
+        let max_temp_bytes = 0;
         let budget = super::source::TraversalBudget::new(
             super::source::TraversalLimits {
                 max_depth: 0,
                 max_read_bytes: limits.max_read_bytes,
                 max_metadata_bytes: limits.max_metadata_bytes,
-                max_temp_bytes: 0,
+                max_temp_bytes,
                 time_limit: limits.operation_timeout,
                 ..super::source::TraversalLimits::default()
             },
@@ -1823,6 +1835,11 @@ impl ProviderRegistry {
         request.progress = progress.clone();
         request.default_limits = true;
         request.in_place = true;
+        // No provider may use the directory allowance to copy the payload.
+        #[cfg(target_os = "macos")]
+        {
+            request.spool_limit = Some(0);
+        }
         super::source::open_host(self, path, &request)
     }
 

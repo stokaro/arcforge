@@ -1402,6 +1402,13 @@ Replacement invalidates the entire mount. Unmounting releases all views.
 
 ## Large files and checked offsets
 
+On macOS, opening a newly written split ZIP permits the same private
+central directory file as opening the saved set later. The split reader
+checks the directory size and offsets and charges its rewritten records
+to the traversal budget. The session owns this file for the lifetime of
+the snapshot. The payload copy limit remains zero. Opening a set for a
+preview retains its separate zero temporary disk limit.
+
 The following boundaries apply to the current ZIP reader and future providers:
 
 - Represent archive sizes and offsets with checked `u64`-based types. Distinguish physical archive offsets, uncompressed entry offsets, and in-memory slice offsets at interfaces where mixing them is possible. Do not make the host pointer width the file-size limit.

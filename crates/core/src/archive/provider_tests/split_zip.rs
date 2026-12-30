@@ -1172,6 +1172,41 @@ impl Drop for TailInFile {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn opening_a_published_split_zip_can_spool_just_its_directory() {
+    let folder = sets();
+    let paths = FIELD
+        .parts
+        .iter()
+        .map(|name| {
+            let target = folder.directory.join(name.replace("Field", "Published"));
+            fs::copy(folder.directory.join(name), &target).unwrap();
+            let bytes = fs::read(&target).unwrap();
+            (target, bytes)
+        })
+        .collect::<Vec<_>>();
+    let last = &paths.last().unwrap().0;
+    let _tail = TailInFile::set();
+    let directory = "Published.zip directory";
+    let snapshot = builtin_registry()
+        .open_written_set(
+            last,
+            &CancellationToken::new(),
+            None,
+            &OpenProgressSink::default(),
+        )
+        .unwrap();
+    assert_eq!(snapshot.entries.len(), FIELD.entries);
+    assert_eq!(session_files(directory), 1);
+    assert_eq!(test_all(&snapshot).unwrap().damaged, 0);
+    drop(snapshot);
+    assert_eq!(session_files(directory), 0);
+    for (path, bytes) in paths {
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
+}
+
 /// A rewritten directory written to a private file reads as one kept in
 /// memory: each set lists, previews, tests, extracts and reopens the same,
 /// the file is in the process session while the set is open and goes with
