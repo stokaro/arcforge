@@ -1,0 +1,278 @@
+{
+  "size_of": {
+    "DesktopApp": 30576,
+    "ArchiveWorkspace": 28288,
+    "originalChild": 30640,
+    "boxedChild": 72
+  },
+  "runs": {
+    "initial": {
+      "status": "failed",
+      "product": {
+        "application_sha256": "1241cb61a5710cec8a61f8ec31e1524c0caa44b5c996fe4be7d104768e876631",
+        "driver_commit": "815dd1d955bb0a3080a04ab8e59b5593c1afc013",
+        "product_commit": null
+      },
+      "desktop": {
+        "product": "Windows Server 2025 Datacenter",
+        "display_version": "24H2",
+        "build": "26100.34034",
+        "architecture": "X64",
+        "runner_image": "win25-vs2026",
+        "runner_image_version": "20261213.340.1",
+        "screen": [
+          1024,
+          768
+        ]
+      },
+      "steps": [
+        "Send a relative hard link and a second archive from another launch",
+        "Stage a rename only in the North window",
+        "Filter the South archive independently",
+        "Reopening the hard link raises the existing dirty document",
+        "Cancel closing a dirty document",
+        "A minimized dirty document comes back to ask before it closes",
+        "Reopening the archive of a minimized second window restores it"
+      ],
+      "stage": "Close a minimized clean window beside a minimized dirty one",
+      "sha256": "74ab47a0ab32755cab1f6146c878b9be5d0b70ed8689fb989ea74070122feab1",
+      "error": "Timed out waiting for the West archive window and its row.",
+      "captures": {
+        "before-01-first-document-staged.png": [
+          902,
+          701
+        ],
+        "before-02-second-document-filtered.png": [
+          1024,
+          720
+        ],
+        "before-02b-raised-by-second-launch.png": [
+          902,
+          701
+        ],
+        "before-03a-owned-close-question.png": [
+          352,
+          170
+        ],
+        "before-03b-minimized-close-question.png": [
+          352,
+          170
+        ]
+      }
+    },
+    "stackBoxAll-first": {
+      "status": "passed",
+      "product": {
+        "application_sha256": "276667cff644381359279800f1f999c8b006efd6defe6d72aff12839912d2a08",
+        "driver_commit": "7f90562e52c555878dcb6ffc91014e9eb15dbdc6",
+        "product_commit": "7f90562e52c555878dcb6ffc91014e9eb15dbdc6"
+      },
+      "desktop": {
+        "product": "Windows Server 2025 Datacenter",
+        "display_version": "24H2",
+        "build": "26100.34034",
+        "architecture": "X64",
+        "runner_image": "win25-vs2026",
+        "runner_image_version": "20261213.340.1",
+        "screen": [
+          1024,
+          768
+        ]
+      },
+      "steps": [
+        "Send a relative hard link and a second archive from another launch",
+        "Stage a rename only in the North window",
+        "Filter the South archive independently",
+        "Reopening the hard link raises the existing dirty document",
+        "Cancel closing a dirty document",
+        "A minimized dirty document comes back to ask before it closes",
+        "Reopening the archive of a minimized second window restores it",
+        "Close a minimized clean window beside a minimized dirty one",
+        "Undo and close the first archive without clearing the second",
+        "Track the File and Edit headings in the Windows title bar",
+        "Change a menu by key, then click another heading once and again",
+        "Open File with Alt+F",
+        "Move from File to Edit and back with arrows",
+        "Use F10 then Down to reopen File",
+        "Use Alt then Down to reopen File",
+        "Use F10 then Down to reopen File",
+        "Wrap through Help to Archive and choose Extract all",
+        "Expand and collapse the extraction form and cancel without writing",
+        "Close the last archive and exit cleanly"
+      ],
+      "stage": "Close the last archive and exit cleanly",
+      "sha256": "01e41dd2aad663dea682047a5ad13af02cad9873f934d8421c7fe108d6a97619",
+      "captures": {
+        "after-01-first-document-staged.png": [
+          902,
+          701
+        ],
+        "after-02-second-document-filtered.png": [
+          1024,
+          720
+        ],
+        "after-02b-raised-by-second-launch.png": [
+          902,
+          701
+        ],
+        "after-03-second-document-after-closing-first.png": [
+          1024,
+          720
+        ],
+        "after-03a-owned-close-question.png": [
+          352,
+          170
+        ],
+        "after-03b-minimized-close-question.png": [
+          352,
+          170
+        ],
+        "after-04-edit-hover.png": [
+          1024,
+          720
+        ],
+        "after-05-edit-by-key.png": [
+          1024,
+          720
+        ],
+        "after-06-extract.png": [
+          1024,
+          720
+        ],
+        "after-07-extract-options.png": [
+          1024,
+          720
+        ]
+      }
+    },
+    "stackBoxAll-second": {
+      "status": "passed",
+      "product": {
+        "application_sha256": "276667cff644381359279800f1f999c8b006efd6defe6d72aff12839912d2a08",
+        "driver_commit": "7f90562e52c555878dcb6ffc91014e9eb15dbdc6",
+        "product_commit": "7f90562e52c555878dcb6ffc91014e9eb15dbdc6"
+      },
+      "desktop": {
+        "product": "Windows Server 2025 Datacenter",
+        "display_version": "24H2",
+        "build": "26100.34034",
+        "architecture": "X64",
+        "runner_image": "win25-vs2026",
+        "runner_image_version": "20261213.340.1",
+        "screen": [
+          1024,
+          768
+        ]
+      },
+      "steps": [
+        "Send a relative hard link and a second archive from another launch",
+        "Stage a rename only in the North window",
+        "Filter the South archive independently",
+        "Reopening the hard link raises the existing dirty document",
+        "Cancel closing a dirty document",
+        "A minimized dirty document comes back to ask before it closes",
+        "Reopening the archive of a minimized second window restores it",
+        "Close a minimized clean window beside a minimized dirty one",
+        "Undo and close the first archive without clearing the second",
+        "Track the File and Edit headings in the Windows title bar",
+        "Change a menu by key, then click another heading once and again",
+        "Open File with Alt+F",
+        "Move from File to Edit and back with arrows",
+        "Use F10 then Down to reopen File",
+        "Use Alt then Down to reopen File",
+        "Use F10 then Down to reopen File",
+        "Wrap through Help to Archive and choose Extract all",
+        "Expand and collapse the extraction form and cancel without writing",
+        "Close the last archive and exit cleanly"
+      ],
+      "stage": "Close the last archive and exit cleanly",
+      "sha256": "01e41dd2aad663dea682047a5ad13af02cad9873f934d8421c7fe108d6a97619"
+    },
+    "stackOriginalAll-first": {
+      "status": "passed",
+      "product": {
+        "application_sha256": "58654ba734ed0da11cd3ce1a964acd161959f39f93df0f9cb4cf58822944f7e4",
+        "driver_commit": "7f90562e52c555878dcb6ffc91014e9eb15dbdc6",
+        "product_commit": "0ab181b58c653be5ce816057564e8b84b51fbb2e"
+      },
+      "desktop": {
+        "product": "Windows Server 2025 Datacenter",
+        "display_version": "24H2",
+        "build": "26100.34034",
+        "architecture": "X64",
+        "runner_image": "win25-vs2026",
+        "runner_image_version": "20261213.340.1",
+        "screen": [
+          1024,
+          768
+        ]
+      },
+      "steps": [
+        "Send a relative hard link and a second archive from another launch",
+        "Stage a rename only in the North window",
+        "Filter the South archive independently",
+        "Reopening the hard link raises the existing dirty document",
+        "Cancel closing a dirty document",
+        "A minimized dirty document comes back to ask before it closes",
+        "Reopening the archive of a minimized second window restores it",
+        "Close a minimized clean window beside a minimized dirty one",
+        "Undo and close the first archive without clearing the second",
+        "Track the File and Edit headings in the Windows title bar",
+        "Change a menu by key, then click another heading once and again",
+        "Open File with Alt+F",
+        "Move from File to Edit and back with arrows",
+        "Use F10 then Down to reopen File",
+        "Use Alt then Down to reopen File",
+        "Use F10 then Down to reopen File",
+        "Wrap through Help to Archive and choose Extract all",
+        "Expand and collapse the extraction form and cancel without writing",
+        "Close the last archive and exit cleanly"
+      ],
+      "stage": "Close the last archive and exit cleanly",
+      "sha256": "d797de5c1f1f781a18eca71ba727cf29e5fc629d47f1fe7df2872fd9113019cc"
+    },
+    "stackOriginalAll-second": {
+      "status": "passed",
+      "product": {
+        "application_sha256": "58654ba734ed0da11cd3ce1a964acd161959f39f93df0f9cb4cf58822944f7e4",
+        "driver_commit": "7f90562e52c555878dcb6ffc91014e9eb15dbdc6",
+        "product_commit": "0ab181b58c653be5ce816057564e8b84b51fbb2e"
+      },
+      "desktop": {
+        "product": "Windows Server 2025 Datacenter",
+        "display_version": "24H2",
+        "build": "26100.34034",
+        "architecture": "X64",
+        "runner_image": "win25-vs2026",
+        "runner_image_version": "20261213.340.1",
+        "screen": [
+          1024,
+          768
+        ]
+      },
+      "steps": [
+        "Send a relative hard link and a second archive from another launch",
+        "Stage a rename only in the North window",
+        "Filter the South archive independently",
+        "Reopening the hard link raises the existing dirty document",
+        "Cancel closing a dirty document",
+        "A minimized dirty document comes back to ask before it closes",
+        "Reopening the archive of a minimized second window restores it",
+        "Close a minimized clean window beside a minimized dirty one",
+        "Undo and close the first archive without clearing the second",
+        "Track the File and Edit headings in the Windows title bar",
+        "Change a menu by key, then click another heading once and again",
+        "Open File with Alt+F",
+        "Move from File to Edit and back with arrows",
+        "Use F10 then Down to reopen File",
+        "Use Alt then Down to reopen File",
+        "Use F10 then Down to reopen File",
+        "Wrap through Help to Archive and choose Extract all",
+        "Expand and collapse the extraction form and cancel without writing",
+        "Close the last archive and exit cleanly"
+      ],
+      "stage": "Close the last archive and exit cleanly",
+      "sha256": "d797de5c1f1f781a18eca71ba727cf29e5fc629d47f1fe7df2872fd9113019cc"
+    }
+  }
+}
