@@ -1886,6 +1886,12 @@ impl NativeShell {
                 shell.update_inspector_hex_copy(
                     workspace.native_hex_copy_control().map(overlay_bounds),
                 );
+                shell.update_inspector_metadata(
+                    workspace
+                        .native_metadata_control()
+                        .map(|(rect, expanded)| (overlay_bounds(rect), expanded)),
+                    workspace.native_encoding_control().map(overlay_bounds),
+                );
                 let startup_controls = workspace
                     .native_startup_controls()
                     .map(|place| place.map(overlay_bounds));
@@ -2954,6 +2960,8 @@ fn workspace_control(
         Shell::InspectorTabs => Workspace::InspectorTabs,
         Shell::InspectorPreview => Workspace::InspectorPreview,
         Shell::InspectorHexCopy => Workspace::InspectorHexCopy,
+        Shell::InspectorMetadata => Workspace::InspectorMetadata,
+        Shell::InspectorEncoding => Workspace::InspectorEncoding,
         Shell::OpenArchive => Workspace::OpenArchive,
         Shell::NewArchive => Workspace::NewArchive,
         Shell::ToolbarOverflow => Workspace::ToolbarOverflow,
@@ -2974,6 +2982,8 @@ fn shell_control(
         Workspace::InspectorTabs => Shell::InspectorTabs,
         Workspace::InspectorPreview => Shell::InspectorPreview,
         Workspace::InspectorHexCopy => Shell::InspectorHexCopy,
+        Workspace::InspectorMetadata => Shell::InspectorMetadata,
+        Workspace::InspectorEncoding => Shell::InspectorEncoding,
         Workspace::OpenArchive => Shell::OpenArchive,
         Workspace::NewArchive => Shell::NewArchive,
         Workspace::ToolbarOverflow => Shell::ToolbarOverflow,
@@ -3078,6 +3088,7 @@ fn workspace_command(
         Native::ViewFlatList => Workspace::ViewFlatList,
         Native::OpenPreviewWindow => Workspace::OpenPreviewWindow,
         Native::CopyInspectorHex => Workspace::CopyInspectorHex,
+        Native::ToggleInspectorMetadata => Workspace::ToggleInspectorMetadata,
         Native::BrowseImagesFullScreen => Workspace::BrowseImagesFullScreen,
         Native::SelectAllPreview => Workspace::SelectAllPreview,
         Native::CopyPreview => Workspace::CopyPreview,

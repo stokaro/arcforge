@@ -25,7 +25,9 @@ impl WorkspaceCommand {
             #[cfg(target_os = "macos")]
             Self::EjectArchiveByForce(_) | Self::StopFolderRead(..) => return None,
             #[cfg(target_os = "macos")]
-            Self::OpenRecentArchive(_) | Self::CopyInspectorHex => return None,
+            Self::OpenRecentArchive(_) | Self::CopyInspectorHex | Self::ToggleInspectorMetadata => {
+                return None;
+            }
             Self::NewArchiveWith(_)
             | Self::ExtractWith(_)
             | Self::OpenPresetSettings

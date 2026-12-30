@@ -1563,6 +1563,16 @@ define_class!(
             self.enqueue(Command::CopyInspectorHex);
         }
 
+        #[unsafe(method(toggleInspectorMetadata:))]
+        fn toggle_inspector_metadata(&self, _sender: &NSButton) {
+            self.enqueue(Command::ToggleInspectorMetadata);
+        }
+
+        #[unsafe(method(reviewInspectorEncoding:))]
+        fn review_inspector_encoding(&self, _sender: &NSButton) {
+            self.enqueue(Command::FilenameEncoding);
+        }
+
         // SAFETY: Installed only on the PDF preview window's button.
         #[unsafe(method(openPdfInQuickLook:))]
         fn open_pdf_in_quick_look(&self, sender: &NSButton) {
@@ -4596,6 +4606,8 @@ pub struct NativeShell {
     inspector_tabs: Retained<NSControl>,
     inspector_preview: Retained<NSButton>,
     inspector_hex_copy: Retained<NSButton>,
+    inspector_metadata: Retained<NSButton>,
+    inspector_encoding: Retained<NSButton>,
     pdf_quick_look: Retained<NSButton>,
     pdf_quick_look_accessory: Retained<NSTitlebarAccessoryViewController>,
     pdf_quick_look_window: RefCell<Option<Weak<NSWindow>>>,
@@ -4846,6 +4858,28 @@ impl NativeShell {
             let identifier = NSString::from_str("ArcForge.InspectorHexCopy");
             let _: () = msg_send![&*inspector_hex_copy, setAccessibilityIdentifier: &*identifier];
         }
+        let inspector_metadata = NSButton::new(mtm);
+        inspector_metadata.setButtonType(objc2_app_kit::NSButtonType::PushOnPushOff);
+        inspector_metadata.setBezelStyle(NSBezelStyle::Disclosure);
+        inspector_metadata.setTitle(&NSString::from_str(""));
+        inspector_metadata.setHidden(true);
+        let inspector_encoding = NSButton::new(mtm);
+        inspector_encoding.setTitle(&NSString::from_str("Filename Encoding…"));
+        inspector_encoding.setBezelStyle(NSBezelStyle::Push);
+        inspector_encoding.setHidden(true);
+        // SAFETY: Each selector accepts the button and the shell owns its target.
+        unsafe {
+            inspector_metadata.setTarget(Some(&*target));
+            inspector_metadata.setAction(Some(sel!(toggleInspectorMetadata:)));
+            let label = NSString::from_str("Filename and Archive Metadata");
+            let _: () = msg_send![&*inspector_metadata, setAccessibilityLabel: &*label];
+            let identifier = NSString::from_str("ArcForge.InspectorMetadata");
+            let _: () = msg_send![&*inspector_metadata, setAccessibilityIdentifier: &*identifier];
+            inspector_encoding.setTarget(Some(&*target));
+            inspector_encoding.setAction(Some(sel!(reviewInspectorEncoding:)));
+            let identifier = NSString::from_str("ArcForge.InspectorEncoding");
+            let _: () = msg_send![&*inspector_encoding, setAccessibilityIdentifier: &*identifier];
+        }
         let pdf_quick_look = NSButton::new(mtm);
         pdf_quick_look.setTitle(&NSString::from_str("Open in Quick Look"));
         pdf_quick_look.setBezelStyle(NSBezelStyle::Push);
@@ -4930,13 +4964,15 @@ impl NativeShell {
         // order: Files, the archive path, then the Inspector. No class is
         // changed, so AccessKit's subclass and key-value observing of the
         // first responder are left as they are.
-        let controls: [&NSView; 8] = [
+        let controls: [&NSView; 10] = [
             &files_search,
             &files_refresh,
             &archive_path,
             &inspector_tabs,
             &inspector_preview,
             &inspector_hex_copy,
+            &inspector_metadata,
+            &inspector_encoding,
             &startup_buttons[0],
             &startup_buttons[1],
         ];
@@ -5076,6 +5112,14 @@ impl NativeShell {
                     inspector_hex_copy.clone().into_super().into_super(),
                 ),
                 (
+                    WorkspaceControl::InspectorMetadata,
+                    inspector_metadata.clone().into_super().into_super(),
+                ),
+                (
+                    WorkspaceControl::InspectorEncoding,
+                    inspector_encoding.clone().into_super().into_super(),
+                ),
+                (
                     WorkspaceControl::OpenArchive,
                     startup_buttons[0].clone().into_super().into_super(),
                 ),
@@ -5101,6 +5145,8 @@ impl NativeShell {
             inspector_tabs,
             inspector_preview,
             inspector_hex_copy,
+            inspector_metadata,
+            inspector_encoding,
             pdf_quick_look,
             pdf_quick_look_accessory,
             pdf_quick_look_window: RefCell::new(None),
@@ -5591,6 +5637,19 @@ impl NativeShell {
         self.position_workspace_button(&self.inspector_hex_copy, bounds);
     }
 
+    pub fn update_inspector_metadata(
+        &self,
+        toggle: Option<([f64; 4], bool)>,
+        encoding: Option<[f64; 4]>,
+    ) {
+        self.position_workspace_button(&self.inspector_metadata, toggle.map(|(bounds, _)| bounds));
+        if let Some((_, expanded)) = toggle {
+            self.inspector_metadata
+                .setState(if expanded { NSControlStateValueOn } else { 0 });
+        }
+        self.position_workspace_button(&self.inspector_encoding, encoding);
+    }
+
     fn position_workspace_button(&self, button: &NSButton, bounds: Option<[f64; 4]>) {
         button.setHidden(bounds.is_none());
         if let Some([x, y, width, height]) = bounds {
@@ -5615,7 +5674,7 @@ impl NativeShell {
     /// Whether `view` is the workspace or one of its AppKit controls, so
     /// that the selection keeps its emphasized color while one is focused.
     fn is_workspace_view(&self, view: &NSView) -> bool {
-        let workspace: [&NSView; 9] = [
+        let workspace: [&NSView; 11] = [
             &self.render_view,
             &self.files_search,
             &self.files_refresh,
@@ -5623,6 +5682,8 @@ impl NativeShell {
             &self.inspector_tabs,
             &self.inspector_preview,
             &self.inspector_hex_copy,
+            &self.inspector_metadata,
+            &self.inspector_encoding,
             &self.startup_buttons[0],
             &self.startup_buttons[1],
         ];
@@ -6300,6 +6361,8 @@ impl NativeShell {
             WorkspaceControl::InspectorTabs => &self.inspector_tabs,
             WorkspaceControl::InspectorPreview => &self.inspector_preview,
             WorkspaceControl::InspectorHexCopy => &self.inspector_hex_copy,
+            WorkspaceControl::InspectorMetadata => &self.inspector_metadata,
+            WorkspaceControl::InspectorEncoding => &self.inspector_encoding,
             WorkspaceControl::OpenArchive => &self.startup_buttons[0],
             WorkspaceControl::NewArchive => &self.startup_buttons[1],
             WorkspaceControl::ToolbarOverflow => {
@@ -6897,7 +6960,7 @@ fn link_key_views(window: &NSWindow, workspace: &NSView, controls: &[&NSView]) {
 fn monitor_control_tabs(
     window: &NSWindow,
     target: &ShellTarget,
-    controls: [(WorkspaceControl, Retained<NSView>); 7],
+    controls: [(WorkspaceControl, Retained<NSView>); 9],
 ) -> Option<Retained<AnyObject>> {
     const TAB: u16 = 48;
     let window = window.retain();
@@ -6981,6 +7044,8 @@ impl Drop for NativeShell {
         self.inspector_tabs.removeFromSuperview();
         self.inspector_preview.removeFromSuperview();
         self.inspector_hex_copy.removeFromSuperview();
+        self.inspector_metadata.removeFromSuperview();
+        self.inspector_encoding.removeFromSuperview();
         self.remove_pdf_preview_control();
         for button in &self.startup_buttons {
             button.removeFromSuperview();

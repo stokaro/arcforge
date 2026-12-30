@@ -2479,6 +2479,14 @@ For spreadsheet imports, set `path`, `raw_name_hex` and `metadata_revision` to t
 
 ## Filename evidence and interpretation
 
+On macOS, select one file and expand **Filename and Archive Metadata** in
+Information. The saved path uses the source record’s current interpretation,
+even when the list shows a staged rename. The Inspector shows the original
+filename bytes when the provider supplies them. A ZIP with different local
+and central names shows the local header bytes separately. **Filename
+Encoding…** and Shift-Command-E open the same review. Inspecting the
+record leaves pending edits and the archive unchanged.
+
 The provider retains every original central-directory filename, flag word, extra field and comment, together with the complete fixed local header and its original filename and extra fields. It collects and rechecks the bounded local evidence before returning a listing; extraction does not discover new filename authority after destination creation. Hex values are exact bytes. The JSON fields are `raw_name_hex`, `flags`, `raw_extra_hex`, `raw_comment_hex`, `raw_local_name_hex`, `local_flags` and `raw_local_extra_hex`. Display names, candidates and provenance are separate; interpretation never changes original bytes or marks archive contents modified.
 
 The automatic rules below require matching original local/central name bytes, no invalid EFS declaration, and no candidate overflow. Explicit conflict rows take precedence.

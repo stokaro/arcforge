@@ -83,6 +83,8 @@ pub use moving::outbound::{
 };
 #[cfg(target_os = "macos")]
 mod macos_hex;
+#[cfg(target_os = "macos")]
+mod macos_name_evidence;
 mod native_path;
 mod native_stops;
 mod nested;
@@ -402,6 +404,8 @@ pub enum WorkspaceCommand {
     OpenPreviewWindow,
     #[cfg(target_os = "macos")]
     CopyInspectorHex,
+    #[cfg(target_os = "macos")]
+    ToggleInspectorMetadata,
     BrowseImagesFullScreen,
     SelectAllPreview,
     CopyPreview,
@@ -1213,6 +1217,8 @@ pub struct ArchiveWorkspace {
     #[cfg(target_os = "macos")]
     inspector_hex: macos_hex::InspectorHex,
     #[cfg(target_os = "macos")]
+    name_evidence: macos_name_evidence::Disclosure,
+    #[cfg(target_os = "macos")]
     quick_look_phase: quick_look::Phase,
     #[cfg(target_os = "macos")]
     embedded_quick_look: Option<EmbeddedQuickLook>,
@@ -1799,6 +1805,8 @@ impl ArchiveWorkspace {
             native_preview_control: None,
             #[cfg(target_os = "macos")]
             inspector_hex: Default::default(),
+            #[cfg(target_os = "macos")]
+            name_evidence: Default::default(),
             #[cfg(target_os = "macos")]
             quick_look_phase: quick_look::Phase::default(),
             #[cfg(target_os = "macos")]
@@ -3465,6 +3473,8 @@ impl ArchiveWorkspace {
             WorkspaceCommand::OpenPreviewWindow => self.open_preview_window(context),
             #[cfg(target_os = "macos")]
             WorkspaceCommand::CopyInspectorHex => self.copy_inspector_hex(context),
+            #[cfg(target_os = "macos")]
+            WorkspaceCommand::ToggleInspectorMetadata => self.toggle_name_evidence(context),
             WorkspaceCommand::BrowseImagesFullScreen if self.toolbar_state().can_browse_images => {
                 self.open_preview_window(context);
                 #[cfg(target_os = "macos")]
@@ -4232,6 +4242,7 @@ impl ArchiveWorkspace {
         #[cfg(target_os = "macos")]
         {
             self.inspector_hex.control = None;
+            self.name_evidence.clear_controls();
         }
         #[cfg(target_os = "macos")]
         {
@@ -14114,6 +14125,9 @@ impl ArchiveWorkspace {
         ui.add_space(12.0);
         horizontal_hairline(ui);
         ui.add_space(12.0);
+        if self.uses_native_inspector_tabs() {
+            self.show_name_evidence(ui, document, entry);
+        }
     }
 
     fn checksum_bar(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {

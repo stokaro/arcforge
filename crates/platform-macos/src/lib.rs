@@ -1025,6 +1025,8 @@ pub enum WorkspaceControl {
     InspectorTabs,
     InspectorPreview,
     InspectorHexCopy,
+    InspectorMetadata,
+    InspectorEncoding,
     OpenArchive,
     NewArchive,
     /// The button AppKit adds to a toolbar with hidden buttons. It is in the
@@ -1149,6 +1151,7 @@ pub enum Command {
     ViewFlatList,
     OpenPreviewWindow,
     CopyInspectorHex,
+    ToggleInspectorMetadata,
     BrowseImagesFullScreen,
     OpenPdfInQuickLook,
     SelectAllPreview,

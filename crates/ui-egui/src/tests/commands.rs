@@ -164,6 +164,8 @@ commands! {
     C::CopyPreview => C::CopyPreview, Some("Edit > Copy in the Preview window"), EVERY;
     #[cfg(target_os = "macos")]
     C::CopyInspectorHex => C::CopyInspectorHex, Some("Copy All Hex in the Inspector"), EVERY;
+    #[cfg(target_os = "macos")]
+    C::ToggleInspectorMetadata => C::ToggleInspectorMetadata, Some("disclosure in Information"), EVERY;
     C::ViewOutline => C::ViewOutline, IN_A_MENU, EVERY;
     C::ViewFlat => C::ViewFlat, IN_A_MENU, EVERY;
     C::ViewColumns => C::ViewColumns, IN_A_MENU, EVERY;

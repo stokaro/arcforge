@@ -25,6 +25,10 @@ pub enum NativeControl {
     ToolbarOverflow,
     #[cfg(target_os = "macos")]
     InspectorHexCopy,
+    #[cfg(target_os = "macos")]
+    InspectorMetadata,
+    #[cfg(target_os = "macos")]
+    InspectorEncoding,
 }
 
 impl NativeControl {
@@ -37,7 +41,10 @@ impl NativeControl {
     /// are too: without an archive, Tab has nowhere else to go.
     fn needs_keyboard_navigation(self) -> bool {
         #[cfg(target_os = "macos")]
-        if self == Self::InspectorHexCopy {
+        if matches!(
+            self,
+            Self::InspectorHexCopy | Self::InspectorMetadata | Self::InspectorEncoding
+        ) {
             return true;
         }
         matches!(

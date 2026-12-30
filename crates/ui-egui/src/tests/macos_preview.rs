@@ -79,6 +79,66 @@ fn information_uses_the_original_image_dimensions_when_the_preview_was_reduced()
 }
 
 #[test]
+fn information_exposes_the_saved_name_when_a_rename_is_staged() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let fixture = Fixture::new(b"News.txt");
+    let original = fs::read(&fixture.path).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.edit(
+        EditAction::Rename {
+            key: RowKey::Entry(0),
+            name: "Draft.txt".into(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(1), &context);
+    let size = egui::vec2(1092.0, 900.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    assert!(painted_text_rect(&output, "Draft.txt").is_some());
+    assert!(painted_text_rect(&output, "Filename and Archive Metadata").is_some());
+    assert!(painted_text_rect(&output, "Original filename bytes").is_none());
+    assert!(!workspace.native_metadata_control().unwrap().1);
+    assert!(workspace.native_encoding_control().is_none());
+    workspace.dispatch_command(WorkspaceCommand::ToggleInspectorMetadata, &context);
+    let output = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    let (toggle, expanded) = workspace.native_metadata_control().unwrap();
+    assert!(expanded);
+    let (bytes, clip) = painted_text_rect(&output, "4E 65 77 73 2E 74 78 74").expect("News.txt");
+    assert!(clip.expand(0.5).contains_rect(bytes));
+    assert!(painted_text_rect(&output, "News.txt").is_some());
+    assert!(painted_text_rect(&output, "Original filename bytes").is_some());
+    assert!(toggle.bottom() < bytes.top());
+    assert!(workspace.native_encoding_control().unwrap().top() > bytes.bottom());
+    assert_eq!(workspace.selected, Some(0));
+    assert_eq!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .entry(0)
+            .unwrap()
+            .name
+            .display,
+        "Draft.txt"
+    );
+    assert!(workspace.toolbar_state().dirty);
+    assert!(workspace.current.is_none());
+    workspace.source_changed = true;
+    let output = native_workspace_frame(&context, &mut workspace, size, 4, vec![]);
+    assert!(workspace.native_encoding_control().is_none());
+    assert!(workspace.native_metadata_control().is_none());
+    assert!(painted_text_rect(&output, "Original filename bytes").is_none());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
 fn opening_from_the_hex_inspector_keeps_the_same_verified_bytes_and_mode() {
     let context = egui::Context::default();
     let (_fixture, mut workspace, bytes) = open_picture(&context);
