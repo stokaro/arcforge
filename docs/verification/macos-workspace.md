@@ -857,6 +857,15 @@ the native windows, motion preference and keyboard in both appearances.
   Verify the original archive, the file list and a single terminal
   Activity entry in each run. See the
   [Full captures](../../screenshots/macos-workspace/README.md#e01e03-and-e06e07-on-macos-27).
+  For a third run, generate Survey.zip in a fresh directory using
+  `compresslevel=9` and `random.Random(i).randbytes(16384) * 64` above.
+  Run `--workspace-progress-switch`. Detach as soon as the control is
+  available. Open Delivery.zip by path and select Field notes.zip there.
+  In Activity require a live Survey.zip extraction with a measured rate
+  and a member from the original selection. Close Activity before the
+  job completes. Check the original output against all three members,
+  require one completed extraction for Survey.zip, then verify both ZIPs,
+  the active window and the selection in Delivery.zip.
 - E01–E05 use the [job meter](../../crates/ui-egui/src/extraction_progress.rs)
   and [Activity tests](../../crates/ui-egui/src/tests/activity.rs). Sample
   a steady transfer every half second with known, unknown and solid totals.

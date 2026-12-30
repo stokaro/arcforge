@@ -18,7 +18,7 @@
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-dividers|--workspace-records OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-flat|--workspace-plan|--workspace-split OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-split-stop OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-moved|--workspace-denied OUTPUT_DIR
@@ -187,7 +187,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-split-stop",
+           "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
@@ -1775,7 +1775,11 @@ func checkWorkspaceProgress() throws {
     let projects = root.appendingPathComponent("Projects", isDirectory: true)
     let manager = FileManager.default
     let selected = ["01.raw", "02.raw", "03.raw"]
+    let changeDocument = auditTool == "--workspace-progress-switch"
+    let delivery = fixtures.appendingPathComponent("Delivery.zip")
+    let deliveryBytes = changeDocument ? try Data(contentsOf: delivery) : nil
     let photo = "Blue hour.png"
+    let foregroundName = changeDocument ? "Field notes.zip" : photo
     try manager.createDirectory(at: projects, withIntermediateDirectories: false)
     try manager.createDirectory(at: preferences, withIntermediateDirectories: false)
     try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
@@ -1796,6 +1800,7 @@ func checkWorkspaceProgress() throws {
     let history = preferences.appendingPathComponent("activity.jsonl")
     let stopping = auditTool == "--workspace-progress-stop"
     try step(stopping ? "E06–E07 stop during the last member and verify the retained output" :
+             changeDocument ? "E03 follow Survey in Activity while reading Delivery" :
              "E01–E03 continue in the background, change the selection and close Activity") {
         try clickArchiveRow(selected[0])
         try key(Key.down, .maskShift, name: "Shift-Down")
@@ -1810,11 +1815,17 @@ func checkWorkspaceProgress() throws {
               selected.allSatisfy({ paths.contains("Create · " + $0) }),
               !paths.contains(photo) else { throw Failure("Unexpected paths after review") }
         if !stopping { capture("E01-review") }
+        let began = Date()
+        func record(_ phase: String) {
+            keyLog.append(String(format: "%@ %.2fs", phase, Date().timeIntervalSince(began)))
+        }
         try pressFormButton("Extract", on: plan)
-        let progress = try awaitState("Missing the measured speed", interval: 0.02) {
+        record("Extract")
+        let progress = try awaitState("Missing the extraction progress", interval: 0.02) {
             guard let form = sheets().first else { return nil as AXUIElement? }
             let values = formText(form)
             guard values.contains("Continue in Background") else { return nil }
+            if changeDocument { return form }
             guard let rate = values.first(where: { $0.contains("/s") }),
                   values.contains(where: { $0.contains("of 3 entries") }),
                   values.contains(where: { selected.contains($0) }) else { return nil }
@@ -1853,22 +1864,52 @@ func checkWorkspaceProgress() throws {
                 archiveHasKeyboard() && selectedArchiveLabels() == selected ? true : nil
             }
         } else {
-            capture("E01", frame: area)
+            if !changeDocument { capture("E01", frame: area) }
             guard let detach = descendants(progress).first(where: {
                 text($0, "AXRole") == "AXButton" && label($0) == "Continue in Background"
             }) else { throw Failure("Could not find Continue in Background") }
             keyLog.append("AXPress (Continue in Background)")
             try require(AXUIElementPerformAction(detach, "AXPress" as CFString) == .success, "Could not detach")
             _ = try awaitState("The document did not resume") { sheets().isEmpty && archiveHasKeyboard() ? true : nil }
-            try key(Key.down, name: "Down to Blue hour.png")
-            capture("E02", frame: area)
-            try require(focused().flatMap(label) == photo, "The selection did not move to Blue hour.png")
+            if changeDocument {
+                record("Resumed")
+                guard let item = menuItems(of: menuBarItem("File")).first(where: {
+                    text($0, "AXTitle") == "Open by Path…"
+                }) else { throw Failure("Expected Open by Path") }
+                keyLog.append("AXPress (Open by Path)")
+                try require(AXUIElementPerformAction(item, "AXPress" as CFString) == .success, "Could not open by path")
+                _ = try awaitState("The document did not own Open by Path") {
+                    sheet(withButton: ["Open"]) != nil && foreground() && focusIsTextField() ? true : nil
+                }
+                try paste(delivery.path, name: delivery.lastPathComponent)
+                _ = try awaitState("The path did not reach Open by Path") {
+                    focused().flatMap { text($0, "AXValue") } == delivery.path ? true : nil
+                }
+                record("Ready")
+                try key(Key.returnKey, name: "Return (Open)")
+                record("Requested")
+                _ = try awaitState("Delivery did not replace Survey in the active window") {
+                    text(win, "AXTitle") == delivery.lastPathComponent && active(win) && sheets().isEmpty ? true : nil
+                }
+                record("Opened")
+                try key(Key.down, name: "Down to Field notes.zip")
+                _ = try awaitState("Failed to select the unrelated member") {
+                    focused().flatMap(label) == foregroundName ? true : nil
+                }
+                capture("E03-delivery", frame: area)
+                record("Selected")
+            } else {
+                try key(Key.down, name: "Down to Blue hour.png")
+                capture("E02", frame: area)
+                try require(focused().flatMap(label) == photo, "The selection did not move to Blue hour.png")
+            }
             try key(Key.zero, [.maskAlternate, .maskCommand], name: "Option-Command-0")
             let log = try awaitState("Activity omitted the running extraction") {
                 children(appElement, "AXWindows").first { text($0, "AXIdentifier") == "ArcForgeActivity" }
             }
             try key(Key.down, name: "Down to the running extraction")
-            capture("E03", frame: bounds(log))
+            record("Activity")
+
             let status = try awaitState("Activity omitted the running job", timeout: 4, interval: 0.02) {
                 guard let table = focused(), text(table, "AXRole") == "AXTable",
                       let row = children(table, "AXSelectedRows").first else { return nil as String? }
@@ -1877,13 +1918,14 @@ func checkWorkspaceProgress() throws {
                 return values.first { line in line.contains("Extracting") && line.contains("/s") &&
                     selected.contains { line.contains($0) } }
             }
+            capture(changeDocument ? "E03-switched" : "E03", frame: bounds(log))
             keyLog.append(status)
             if manager.fileExists(atPath: history.path) {
                 try require(try Data(contentsOf: history).isEmpty, "The extraction already finished before closing Activity")
             }
             try key(Key.w, .maskCommand, name: "Command-W in Activity")
             _ = try awaitState("Closing Activity did not restore the selection") {
-                archiveHasKeyboard() && selectedArchiveLabels() == [photo] ? true : nil
+                archiveHasKeyboard() && selectedArchiveLabels() == [foregroundName] ? true : nil
             }
         }
         _ = try awaitState("The extraction was never logged", timeout: 100) {
@@ -1918,7 +1960,13 @@ func checkWorkspaceProgress() throws {
                 digest.update(block)
             print(digest.hexdigest())
         """, [source.path, projects.path, history.path, stopping ? "canceled" : "completed"])
-        try require(digest == after && selectedArchiveLabels() == (stopping ? selected : [photo]), "The source or selection changed")
+        if let deliveryBytes {
+            try require(try Data(contentsOf: delivery) == deliveryBytes && active(win) &&
+                        windowTitle() == delivery.lastPathComponent && archiveHasKeyboard(),
+                        "The background operation changed the other document")
+            capture("E03-returned", frame: area)
+        }
+        try require(digest == after && selectedArchiveLabels() == (stopping ? selected : [foregroundName]), "The source or selection changed")
         return ["selected": selectedArchiveLabels(), "verified": selected, "stopped": stopping]
     }
     report["untouched"] = true
@@ -7778,7 +7826,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-split-stop",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -7794,7 +7842,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-split-stop",
+            "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
@@ -7825,7 +7873,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceSplit()
         } else if auditTool == "--workspace-flat" {
             try checkWorkspaceFlat()
-        } else if ["--workspace-progress", "--workspace-progress-stop"].contains(auditTool) {
+        } else if ["--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch"].contains(auditTool) {
             try checkWorkspaceProgress()
         } else if auditTool == "--workspace-plan" {
             try checkWorkspacePlan()

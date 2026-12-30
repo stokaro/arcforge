@@ -770,6 +770,19 @@ Activity window is 720 × 512 points.
   in 03.raw matched the original. The archive and the original selection
   stayed intact. Each run recorded one extraction in Activity.
 
+The third run used `--workspace-progress-switch` and the level 9
+[Survey.zip variant](../../docs/verification/macos-workspace.md#regression-cases)
+on Full `13d07f83d3bb68c0ef3809938462e06b34697b4f`. The guest, scale,
+appearance and frame sizes matched the first two runs.
+
+- [Delivery.zip](E03-delivery.png) shows Field notes.zip selected while
+  the background job still writes 01.raw from Survey.zip.
+- [Activity](E03-switched.png) shows the original archive at 38% on
+  02.raw. Command-W closed Activity during the transfer.
+- [After completion](E03-returned.png) the same document kept its keyboard
+  focus and selection. Both archives stayed unchanged. Python verified all
+  3 GiB and the single completed extraction in the history.
+
 ## F12 on macOS 27
 
 Run `--workspace-split-stop` with the [Mac keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
