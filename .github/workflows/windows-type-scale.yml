@@ -86,6 +86,11 @@ jobs:
           key: ${{ env.TARGET }}-field-notes
       - run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
       - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Set an interactive desktop mode large enough for both DPI settings
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/measure" | Out-Null
+          ./scripts/probe_p1_parity_display.ps1 -Action Select -Report "$env:RUNNER_TEMP/measure/mode.json"
       - name: Native Win32 reference at the Windows Body size
         run: cargo xtask type-capture --target "$env:TARGET" --directory "$env:RUNNER_TEMP/measure/type-capture"
       - name: Exercise Windows selection, pane transitions, and native dialogs
@@ -97,6 +102,36 @@ jobs:
           } else {
             ./scripts/check_windows_marquee.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output $output
           }
+      - name: Drag both dividers through collapse and back with the mouse held
+        if: always() && !cancelled()
+        env:
+          SOURCE: ${{ github.sha }}
+        run: |
+          foreach ($variant in 'light','dark') {
+            $env:ARCFORGE_PROBE_APPEARANCE=$variant
+            $output="$env:RUNNER_TEMP/measure/held-$variant"
+            if ($env:TARGET -eq 'aarch64-pc-windows-msvc') {
+              ./scripts/run_windows_native_desktop.ps1 -Check HeldDivider -Output $output
+            } else {
+              ./scripts/check_windows_divider_reversal.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output $output
+            }
+          }
+      - name: Measure both text appearances at 150% and return to 100%
+        if: always() && !cancelled()
+        run: |
+          function Measure-Scale([int]$percent) {
+            $record="$env:RUNNER_TEMP/measure/scale-$percent.json"
+            powershell.exe -NoProfile -File ./scripts/probe_windows_motion_scale.ps1 -Report $record -Percent $percent
+            if ($LASTEXITCODE) {throw 'Could not change display scale'}
+            Get-Process -Name SystemSettings -ErrorAction SilentlyContinue|ForEach-Object {[void]$_.CloseMainWindow()}
+            $report=Get-Content -LiteralPath $record -Raw|ConvertFrom-Json
+            if ($report.after_dpi -ne ($percent*96/100)) {throw "Expected $percent%, got $($report.after_dpi) DPI."}
+          }
+          try {
+            Measure-Scale 150
+            cargo xtask type-capture --target "$env:TARGET" --directory "$env:RUNNER_TEMP/measure/type-150"
+            if ($LASTEXITCODE) {throw '150% native comparison failed.'}
+          } finally { Measure-Scale 100 }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:

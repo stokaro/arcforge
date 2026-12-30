@@ -147,6 +147,7 @@ impl Session {
                 let appearance = *appearance;
                 let dark = appearance == Appearance::Dark;
                 let label = workspace.capture_name_rect(LABEL_ROW);
+                let row = workspace.capture_row_rect(LABEL_ROW);
                 let scale = context.pixels_per_point();
                 let file_icons = [
                     ("text", "README.txt"),
@@ -164,7 +165,7 @@ impl Session {
                             || context.global_style().visuals.dark_mode != dark,
                         "the appearance",
                     ),
-                    (label.is_none(), "the Documents row"),
+                    (label.is_none() || row.is_none(), "the Documents row"),
                     (
                         file_icons.iter().any(|(_, icon)| icon.is_none()),
                         "the file-type icons",
@@ -182,7 +183,12 @@ impl Session {
                 if *settled < SETTLE_FRAMES {
                     return;
                 }
-                let mut metadata = metadata(appearance, label.expect("checked above"), context);
+                let mut metadata = metadata(
+                    appearance,
+                    label.expect("checked above"),
+                    row.expect("checked above").height(),
+                    context,
+                );
                 let pixel_rect = |rect: egui::Rect| {
                     [rect.left(), rect.top(), rect.right(), rect.bottom()].map(|v| v * scale)
                 };
@@ -264,7 +270,12 @@ fn key(appearance: Appearance) -> &'static str {
 
 /// What the screenshot shows: the label's rectangle in its pixels, the scale
 /// and the fonts and sizes in use.
-fn metadata(appearance: Appearance, label: egui::Rect, context: &egui::Context) -> Value {
+fn metadata(
+    appearance: Appearance,
+    label: egui::Rect,
+    row_height: f32,
+    context: &egui::Context,
+) -> Value {
     let scale = context.pixels_per_point();
     let metrics = arcforge_ui_egui::typography::METRICS;
     let fonts = arcforge_ui_egui::typography::selection();
@@ -288,7 +299,7 @@ fn metadata(appearance: Appearance, label: egui::Rect, context: &egui::Context) 
             "weight": fonts.regular.weight,
             "points": metrics.body,
         },
-        "row_points": metrics.list_row,
+        "row_points": row_height,
         "icon_points": metrics.list_icon,
         "os": std::env::consts::OS,
         "architecture": std::env::consts::ARCH,

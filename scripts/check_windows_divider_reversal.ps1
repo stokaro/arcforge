@@ -120,7 +120,7 @@ public sealed class ArcForgeDividers
         this.display = display;
         this.output = output;
         this.dpi = dpi;
-        dividerColor = dark ? unchecked((int)0xff3c3c3c) : unchecked((int)0xffbebebe);
+        dividerColor = dark ? unchecked((int)0xff3c3c3c) : unchecked((int)0xffe0e2e7);
     }
 
     void VerifyFrame()

@@ -163,9 +163,9 @@ pub const METRICS: Metrics = Metrics {
     indent: 13.0,
 };
 
-/// Windows: Segoe UI 9 pt, 12 px at 96 DPI, as Explorer's details view and
-/// the message font use. Explorer's compact rows are about 24 px with 16 px
-/// icons.
+/// Windows Body is 14 DIPs (10.5 pt). The archive list uses a 31 DIP
+/// row at normal width and grows with the font. Other compact lists use
+/// the base row height below.
 #[cfg(target_os = "windows")]
 pub const METRICS: Metrics = Metrics {
     body: 14.0,
@@ -222,14 +222,15 @@ pub(crate) const INSPECTOR_SECTION: f32 = if cfg!(target_os = "macos") {
 /// macOS keeps raw coverage for dark text on a light surface; applying a gamma
 /// below one made the partially covered edge pixels too opaque next to
 /// CoreText. Light text on a dark surface still needs egui's coverage lift.
-/// DirectWrite follows the same light/dark split, while GTK draws both alike.
+/// At the Windows Body size, boosting partial coverage made gray stems
+/// heavier than the native ClearType list, especially on dark surfaces.
 pub fn color_transfer(dark: bool) -> egui::epaint::FontColorTransferFunction {
     use egui::epaint::FontColorTransferFunction as Transfer;
     match (cfg!(target_os = "macos"), cfg!(windows), dark) {
         (true, _, false) => Transfer::Off,
-        (true, _, true) | (_, true, true) => Transfer::DARK_MODE_DEFAULT,
-        (_, true, false) => Transfer::LIGHT_MODE_DEFAULT,
-        (false, false, _) => Transfer::Off,
+        (true, _, true) => Transfer::DARK_MODE_DEFAULT,
+        (_, true, false) => Transfer::Gamma(1.2),
+        (false, _, _) => Transfer::Off,
     }
 }
 
