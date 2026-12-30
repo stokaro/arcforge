@@ -409,7 +409,7 @@ impl ArchiveWorkspace {
             ui.add_space(9.);
             ui.label(RichText::new("Location").color(quiet_color(ui)));
             let location = native_path::display(parent);
-            ui.add(egui::Label::new(bounded_display(&location)).truncate())
+            ui.add(egui::Label::new(native_path::bounded_label(&location)).truncate())
                 .on_hover_text(location);
             if self.help.desktop.is_some() {
                 ui.add_space(5.);
@@ -433,14 +433,14 @@ impl ArchiveWorkspace {
             horizontal_hairline(ui);
             ui.add_space(12.);
             ui.label(RichText::new("Archive test").font(typography::semibold(16.)));
-            let file_verified = self.selection_count() == 1
-                && self.selected_preview_entry(document).is_some_and(|entry| {
-                    matches!(
+            let verified_file = self.selected_preview_entry(document).filter(|entry| {
+                self.selection_count() == 1
+                    && matches!(
                         self.test_verdict(entry.id),
                         Some(arcforge_core::archive::EntryVerdict::Verified { .. })
                     )
-                });
-            let result = if file_verified {
+            });
+            let result = if verified_file.is_some() {
                 "This file is intact".to_owned()
             } else {
                 match entries {
@@ -452,7 +452,9 @@ impl ArchiveWorkspace {
                 check(ui);
                 ui.colored_label(positive(ui), result);
             });
-            if file_verified {
+            if let Some(entry) = verified_file
+                && entry.recorded_crc32().is_some()
+            {
                 ui.label(RichText::new("The size and CRC32 match.").color(quiet_color(ui)));
             }
             ui.add_space(5.);
@@ -491,10 +493,14 @@ fn test_status(ui: &mut Ui, status: &str) {
 }
 
 impl ArchiveWorkspace {
+    pub(super) fn path_in_windows_footer(&self, ctx: &egui::Context) -> bool {
+        self.windows_workspace && ctx.content_rect().width() >= 560. && !self.extraction_active()
+    }
+
     /// Reserve the path first. An active command, filter or unsaved change
     /// keeps its own progress, cancellation and status controls.
     pub(super) fn windows_footer(&mut self, ui: &mut Ui) -> bool {
-        if ui.available_width() < 420. || self.extraction_active() {
+        if !self.path_in_windows_footer(ui.ctx()) {
             return false;
         }
         let Some(document) = self.document.clone() else {
@@ -518,8 +524,11 @@ impl ArchiveWorkspace {
             || self.error.is_some()
             || document.edits.is_dirty()
             || self.source_changed
-            || self.archive_folders.can_cancel()
         {
+            return false;
+        }
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+        if self.archive_folders.can_cancel() {
             return false;
         }
         if self
@@ -771,15 +780,23 @@ impl ArchiveWorkspace {
             "Modified",
             &short_date(&super::columns::modified(entry)),
         );
-        if self
-            .preview
-            .as_ref()
-            .is_some_and(|p| p.preview.entry_id == entry.id && p.preview.crc32_verified)
+        if !self.source_changed
+            && self
+                .preview
+                .as_ref()
+                .is_some_and(|p| p.preview.entry_id == entry.id && p.preview.crc32_verified)
         {
             ui.add_space(6.);
             ui.horizontal(|ui| {
                 check(ui);
-                ui.colored_label(positive(ui), "CRC32 verified");
+                ui.colored_label(
+                    positive(ui),
+                    if entry.recorded_crc32().is_some() {
+                        "CRC32 verified"
+                    } else {
+                        "Data verified"
+                    },
+                );
             });
         }
         self.windows_test_summary(ui, document);

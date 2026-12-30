@@ -636,3 +636,56 @@ fn windows_short_dates_preserve_unknown_values() {
         assert_eq!(short_date(raw), raw);
     }
 }
+
+#[test]
+fn windows_inspector_discards_the_verification_badge_when_the_source_changes() {
+    let fixture = Fixture::new(b"guide.png");
+    let context = egui::Context::default();
+    let mut image = preview(0);
+    image.image = Some(Arc::new(egui::ColorImage::new(
+        [2, 1],
+        vec![egui::Color32::LIGHT_BLUE; 2],
+    )));
+    let mut workspace = ArchiveWorkspace {
+        windows_workspace: true,
+        show_inspector: true,
+        document: Some(fixture.document()),
+        selected: Some(0),
+        selected_entries: BTreeSet::from([0]),
+        preview: Some(image),
+        ..Default::default()
+    };
+    let output = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    assert!(painted_text_rect(&output, "CRC32 verified").is_some());
+    workspace.source_changed = true;
+    let output = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    assert!(painted_text_rect(&output, "CRC32 verified").is_none());
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn windows_keeps_one_archive_path_across_the_footer_breakpoint() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        windows_workspace: true,
+        show_sidebar: false,
+        show_inspector: false,
+        document: Some(fixture.document()),
+        ..Default::default()
+    };
+    for (index, width) in (0..).zip([500., 560., 1024.]) {
+        let output = native_workspace_frame(
+            &context,
+            &mut workspace,
+            egui::vec2(width, 660.),
+            index,
+            vec![],
+        );
+        assert_eq!(
+            painted_text_rects(&output, "fixture.zip").len(),
+            1,
+            "{width}"
+        );
+    }
+}

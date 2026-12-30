@@ -1133,8 +1133,9 @@ fn show_plan_paths(ui: &mut egui::Ui, paths: &[String], all: &mut bool) {
                 .on_hover_text(path);
             // Give a screen reader the entire absolute path and any decision,
             // including when it visits a row without visiting the parent first.
+            // UI Automation derives a text element's Name from its value.
             ui.ctx()
-                .accesskit_node_builder(item.id, |node| node.set_label(path.as_str()));
+                .accesskit_node_builder(item.id, |node| node.set_value(path.as_str()));
         }
     });
 }
@@ -1204,6 +1205,30 @@ mod tests {
         );
         assert_eq!(common_output_parent(&["A".into(), "B".into()]), None);
         assert_eq!(common_output_parent(&[]), None);
+    }
+
+    #[test]
+    fn short_output_exposes_full_paths_to_accessibility_clients() {
+        let paths = [
+            "C:/Data/Illustrations/Lake.png",
+            "C:/Data/Illustrations/First light.png · Needs a decision",
+        ]
+        .map(str::to_owned);
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let mut expanded = false;
+        let output = context.run_ui(egui::RawInput::default(), |ui| {
+            super::show_plan_paths(ui, &paths, &mut expanded)
+        });
+        let tree = output.platform_output.accesskit_update.unwrap();
+        for path in &paths {
+            assert!(
+                tree.nodes
+                    .iter()
+                    .any(|(_, node)| node.role() == egui::accesskit::Role::Label
+                        && node.value() == Some(path.as_str()))
+            );
+        }
     }
 
     #[test]

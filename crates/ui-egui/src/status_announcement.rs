@@ -47,8 +47,7 @@ pub(super) struct StatusAnnouncement {
     report: Option<ReportAnnouncement>,
     job: Option<Ticket>,
     error: bool,
-    error_revision: u64,
-    status_revision: u64,
+    revision: u64,
     search: Option<SearchAnnouncement>,
 }
 
@@ -89,7 +88,7 @@ impl StatusAnnouncement {
     // Narrator can resolve queued progress events after the job ends.
     // Give the result its own node so those events cannot read its text.
     pub(super) fn begin_report(&mut self, status: &str) {
-        self.status_revision = self.status_revision.wrapping_add(1);
+        self.revision = self.revision.wrapping_add(1);
         self.report = Some(ReportAnnouncement {
             status: status.to_owned(),
             focus_until: None,
@@ -105,17 +104,14 @@ impl StatusAnnouncement {
 
     pub(super) fn repeat_error(&mut self) {
         // Native adapters suppress an update with an unchanged label and priority.
-        self.error_revision = self.error_revision.wrapping_add(1);
+        self.revision = self.revision.wrapping_add(1);
     }
 
-    fn node_id(&self, ui: &egui::Ui, is_error: bool) -> egui::Id {
-        let revision = if is_error {
-            self.error_revision
-        } else {
-            self.status_revision
-        };
+    // A change in urgency updates the same live region. Only a repeated
+    // identical error or a new extraction report starts a different node.
+    fn node_id(&self, ui: &egui::Ui) -> egui::Id {
         ui.scope_id()
-            .with(("archive-status-announcement", is_error, revision))
+            .with(("archive-status-announcement", self.revision))
     }
 
     /// A `quiet` status is in the tree, but screen readers do not say it when
@@ -129,7 +125,7 @@ impl StatusAnnouncement {
         quiet: bool,
     ) {
         let now = ui.input(|input| input.time);
-        let id = self.node_id(ui, error.is_some());
+        let id = self.node_id(ui);
         if error.is_some() {
             self.search = None;
         }
@@ -263,7 +259,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    id = announcement.node_id(ui, error.is_some());
+                    id = announcement.node_id(ui);
                     announcement.show(ui, job, status, error, false);
                 },
             );

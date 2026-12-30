@@ -11551,7 +11551,7 @@ impl ArchiveWorkspace {
         }
         let document = self.document.clone();
         if !cfg!(target_os = "macos")
-            && (!self.windows_workspace || ui.ctx().content_rect().width() < 560.)
+            && !self.path_in_windows_footer(ui.ctx())
             && (!self.extraction.open || self.inline_extraction())
             && let Some(document) = &document
         {
@@ -13701,9 +13701,10 @@ impl ArchiveWorkspace {
                     return;
                 };
                 ui.monospace(format!("{crc32:08x}"));
-                let verified = self.preview.as_ref().is_some_and(|preview| {
-                    preview.preview.entry_id == entry.id && preview.preview.crc32_verified
-                });
+                let verified = !self.source_changed
+                    && self.preview.as_ref().is_some_and(|preview| {
+                        preview.preview.entry_id == entry.id && preview.preview.crc32_verified
+                    });
                 ui.label(
                     egui::RichText::new(if verified {
                         "Verified"
