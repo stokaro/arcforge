@@ -287,7 +287,7 @@ let modifierKeys: [(CGEventFlags, CGKeyCode)] = [
 ]
 
 /// Press or release the modifiers as key events of their own.
-func postModifiers(_ flags: CGEventFlags, down: Bool) {
+func postModifiers(_ flags: CGEventFlags, down: Bool, settle: Bool = true) {
     let held = modifierKeys.filter { flags.contains($0.0) }
     var state: CGEventFlags = down ? [] : CGEventFlags(held.map { $0.0 })
     for (flag, key) in down ? held : held.reversed() {
@@ -296,15 +296,17 @@ func postModifiers(_ flags: CGEventFlags, down: Bool) {
         event?.type = .flagsChanged
         event?.flags = state
         event?.post(tap: .cghidEventTap)
-        pause(0.02)
+        if settle { pause(0.02) }
     }
 }
 
 func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: String? = nil, toArcForge: Bool = true,
           measureMotion: Bool = false) throws {
     try require(!toArcForge || foreground(), "ArcForge lost foreground focus before keyboard input")
-    postModifiers(flags, down: true)
-    defer { postModifiers(flags, down: false) }
+    // Keep Quartz event order but avoid spending 40 ms of a 250 ms slide
+    // releasing Command and pressing it again before the reversal.
+    postModifiers(flags, down: true, settle: !measureMotion)
+    defer { postModifiers(flags, down: false, settle: !measureMotion) }
     for down in [true, false] {
         guard let event = CGEvent(keyboardEventSource: eventSource, virtualKey: code, keyDown: down) else {
             throw Failure("Could not construct a Quartz keyboard event")
@@ -2246,10 +2248,16 @@ func checkWorkspacePresets() throws {
         try require(try files.contentsOfDirectory(atPath: projects.path).isEmpty, "A draft wrote to Projects")
         try require(try Data(contentsOf: source) == original, "The original archive changed")
     }
+    func extractButton() -> CGRect? {
+        guard let tool = descendants(toolbar).first(where: {
+            label($0) == "Extract" && ["1","true"].contains(text($0, "AXEnabled") ?? "")
+                && !["1","true"].contains(text($0, "AXExpanded") ?? "")
+        }), let rect = bounds(tool), area.contains(rect) else { return nil }
+        return rect
+    }
     func openMenu() throws -> AXUIElement {
         try unchanged()
-        guard let tool = descendants(toolbar).first(where: { label($0) == "Extract" }),
-              let rect = bounds(tool), area.contains(rect) else { throw Failure("No Extract arrow") }
+        guard let rect = extractButton() else { throw Failure("No enabled Extract arrow") }
         try clickArchive(CGPoint(x: rect.maxX - 6, y: rect.midY))
         let menu = try awaitState("No toolbar menu") { contextMenu(at: CGPoint(x: rect.midX, y: rect.maxY)) }
         let enabled = children(menu).filter { ["1","true"].contains(text($0,"AXEnabled") ?? "") }.compactMap(label)
@@ -2274,7 +2282,7 @@ func checkWorkspacePresets() throws {
         try pressFormButton("Cancel", on: draft)
         try unchanged()
     }
-    func narrow(_ short: AXUIElement) throws {
+    func narrow(_ short: AXUIElement, named: Bool = false) throws {
         guard let scope = descendants(short).first(where: { text($0,"AXRole") == "AXPopUpButton" && label($0) == "Scope" })
         else { throw Failure("No scope in the compact sheet") }
         AXUIElementSetMessagingTimeout(scope, 1)
@@ -2286,14 +2294,33 @@ func checkWorkspacePresets() throws {
         _ = try awaitState("The short form did not follow the selected scope") {
             formText(short).contains("Extract 3 Selected Items") ? true : nil
         }
+        if named { return }
+        let values = formText(short)
+        try require(values.contains("Selected (3)") && values.contains(projects.path) && values.contains("Directly in “Projects”")
+                    && values.contains(where: {
+                        $0.contains("Review Copies") && $0.contains("Keep both") && $0.contains("Show results in Finder")
+                            && !$0.contains("Ask reviews")
+                    }), "Changing scope lost the destination or contradicted a preset policy")
+    }
+    func checkDefault(_ short: AXUIElement) throws {
+        let values = formText(short)
+        try require(values.contains("Extract Archive") && values.contains("All Entries (89)")
+                    && values.contains(projects.path) && values.contains("In a New Folder")
+                    && values.contains("Field notes-extracted") && values.contains(where: {
+                        $0.contains("Review Copies") && $0.contains("Show results in Finder")
+                    }), "Wrong preset destination or policy")
     }
     try step("D25 open the toolbar menu, dismiss it and bypass the default once") {
+        guard let button = extractButton() else { throw Failure("Missing Extract") }
         let menu = try openMenu()
         capture("D25", frame: area)
         try key(Key.escape, name: "Escape (Extract)")
         _ = try awaitState("The extraction menu stayed open") {
             guard let edge = bounds(menu), edge.width > 0 else { return true }
             return contextMenu(at: edge.origin) == nil ? true : nil
+        }
+        _ = try awaitState("Escape did not restore the Extract button") {
+            extractButton() == button && active(win) && sheets().isEmpty && selectedArchiveLabels() == selected ? true : nil
         }
         try select("No Preset")
         let chooser = try awaitState("Missing the system folder chooser") { sheet(withButton: ["Choose","Open"]) }
@@ -2304,11 +2331,7 @@ func checkWorkspacePresets() throws {
     try step("D26 use Review Copies for the entire archive and inspect the proposed paths") {
         try select(preset)
         let short = try awaitState("Missing the compact preset form") { sheet(withButton: ["More Options"]) }
-        let values = formText(short)
-        try require(values.contains("Extract Archive") && values.contains(projects.path) && values.contains("In a New Folder")
-                    && values.contains("Field notes-extracted") && values.contains(where: {
-                        $0.contains("Review Copies") && $0.contains("Show results in Finder")
-                    }), "Wrong preset destination or policy")
+        try checkDefault(short)
         capture("D26")
         try pressFormButton("Show All…", on: short, transition: { reviewPaths() != nil })
         let paths = try awaitState("Missing the archive plan") { reviewPaths() }
@@ -2321,12 +2344,6 @@ func checkWorkspacePresets() throws {
         let short = try awaitState("Missing the restored preset form") { sheet(withButton: ["More Options"]) }
         try narrow(short)
         capture("D12")
-        let values = formText(short)
-        try require(values.contains("Selected (3)") && values.contains(projects.path) && values.contains("Directly in “Projects”")
-                    && values.contains(where: {
-                        $0.contains("Review Copies") && $0.contains("Keep both") && $0.contains("Show results in Finder")
-                            && !$0.contains("Ask reviews")
-                    }), "Changing scope lost the destination or contradicted a preset policy")
         try pressFormButton("Show All…", on: short, transition: { reviewPaths() != nil })
         let review = try awaitState("Missing the selection plan") { reviewPaths() }
         let count = try checkPaths(review, all: false)
@@ -2346,7 +2363,7 @@ func checkWorkspacePresets() throws {
         }
         try replaceField("Pictures")
         _ = try awaitState("No edited folder name") { text(field, "AXValue") == "Pictures" ? true : nil }
-        try narrow(form)
+        try narrow(form, named: true)
         try require(text(field, "AXValue") == "Pictures" && formText(form).contains("In a New Folder")
                     && ["1","true"].contains(text(field,"AXEnabled") ?? ""),
                     "Narrowing scope discarded the typed folder and changed placement")
@@ -2374,8 +2391,7 @@ func checkWorkspacePresets() throws {
     try step("D12 require a new destination when the saved folder goes offline") {
         try select(preset)
         let short = try awaitState("Missing the restored preset form") { sheet(withButton: ["More Options"]) }
-        try require(formText(short).contains("Extract Archive") && formText(short).contains("In a New Folder"),
-                    "The last scope change replaced the default preset")
+        try checkDefault(short)
         let away = projects.deletingLastPathComponent().appendingPathComponent("Away")
         try files.moveItem(at: projects, to: away)
         try pressFormButton("Extract", on: short)
@@ -2390,8 +2406,9 @@ func checkWorkspacePresets() throws {
         try pressFormButton(choose, on: alert) { sheet(withButton: ["Choose", "Open"]) != nil }
         try key(Key.escape, name: "Escape (folder chooser)")
         let draft = try awaitState("Cancel did not return to the preset") { sheet(withButton: ["More Options"]) }
-        try require(formText(draft).contains("Extract Archive") && formText(draft).contains(projects.path),
-                    "Cancel redirected the preset")
+        try checkDefault(draft)
+        // Direct placement discloses the saved collision policy.
+        try narrow(draft)
         try pressFormButton("Cancel", on: draft)
         try require(!files.fileExists(atPath: projects.path), "Recreated a missing folder")
         try files.moveItem(at: away, to: projects)
@@ -7473,8 +7490,11 @@ func dismissSystemSharing() throws -> [String: Any] {
               frame.minY >= button.midY - 12, frame.minY <= button.maxY + 28 else { return nil }
         return frame
     }
+    report["share_button_frame"] = [button.minX, button.minY, button.width, button.height]
     let picker = try awaitState("Share did not present a picker below its toolbar button") {
-        screenWindows().first { before[$0.key] == nil && pickerFrame($0.value) != nil }?.key
+        let windows = screenWindows().filter { before[$0.key] == nil && $0.value["pid"] as? Int == Int(application.processIdentifier) }
+        report["share_window_frames"] = windows.values.compactMap { $0["bounds"] as? [String: Any] }
+        return windows.first { pickerFrame($0.value) != nil }?.key
     }
     // The services can finish loading while AX or Vision reads the
     // popover. Require the same anchored window throughout and repeat

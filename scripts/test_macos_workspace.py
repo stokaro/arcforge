@@ -16,6 +16,23 @@ from zipfile import BadZipFile, ZIP_STORED, ZipFile
 import macos_workspace as workspace
 
 
+class ReplayStatusTest(unittest.TestCase):
+    def test_every_replay_reports_its_status_before_the_next_command(self):
+        # The driver deliberately collects evidence after failures with
+        # errexit off. Even a successful echo would overwrite $?.
+        driver = Path(__file__).with_name("check_macos_full_integration.sh").read_text()
+        calls = driver[driver.index("for appearance in light dark; do"):].splitlines()
+        checked = set()
+        for index, line in enumerate(calls):
+            call = line.strip()
+            if call.startswith("check_result "):
+                continue
+            if call.startswith(("check_", "bash scripts/check_macos_workspace_operation.sh ")):
+                self.assertTrue(calls[index + 1].strip().startswith('check_result "$?" "'), call)
+                checked.add(call)
+        self.assertTrue({"check_flat", "check_empty_folder", "check_extraction_presets", "check_protection"} <= checked)
+
+
 class SplitSetTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("7zz"), "needs the independent 7-Zip reader")
     def test_an_ordinary_zip_and_an_unrelated_z01_are_not_a_volume_set(self):

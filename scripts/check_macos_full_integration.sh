@@ -907,10 +907,13 @@ check_result "$?" "Extract the reviewed files"
 check_metadata
 check_result "$?" "Review the download mark, permission changes and three choices for Mac metadata"
 check_flat
-check_empty_folder
-check_extraction_presets
-check_protection
 check_result "$?" "Review flattened paths and compare all three outputs with the original ZIP"
+check_empty_folder
+check_result "$?" "Confirm the empty folder selection before writing"
+check_extraction_presets
+check_result "$?" "Verify the default preset, changed scope and missing destination"
+check_protection
+check_result "$?" "Protect the source and its alias when resolving conflicts"
 bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" save light
 check_result "$?" "Save As after revalidating the staged rename"
 check_recovery
