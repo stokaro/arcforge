@@ -6,7 +6,9 @@ with proj.open('a') as f:
     f.write("""
 Microsoft::UI::Windowing::AppWindow::GetFromWindowId
 Microsoft::UI::Windowing::IAppWindow::get_TitleBar
-Microsoft::UI::Windowing::AppWindowTitleBar
+Microsoft::UI::Windowing::IAppWindowTitleBar::{get_Height, put_ExtendsContentIntoTitleBar}
+Microsoft::UI::Windowing::IAppWindowTitleBar2::{get_PreferredHeightOption, put_PreferredHeightOption}
+Microsoft::UI::Windowing::IAppWindowTitleBar3::{get_PreferredHeightOption, put_PreferredHeightOption}
 Microsoft::UI::Windowing::TitleBarHeightOption
 """)
 with (src/'winui.rs').open('a') as f:
@@ -25,8 +27,9 @@ pub(super) fn measure_title(hwnd: HWND) -> Result<()> {
     let app = AppWindow::GetFromWindowId(WindowId { value: hwnd as usize as u64 }).map_err(text)?;
     let bar = app.TitleBar().map_err(text)?;
     bar.SetExtendsContentIntoTitleBar(true).map_err(text)?;
-    bar.SetPreferredHeightOption(TitleBarHeightOption::Tall).map_err(text)?;
-    eprintln!("ArcForge caption SDK trial, preferred height {:?}, actual {:?}", bar.PreferredHeightOption().map(|x|x.0), bar.Height());
+    let extended = bar.cast::<IAppWindowTitleBar2>().map_err(text)?;
+    extended.SetPreferredHeightOption(TitleBarHeightOption::Tall).map_err(text)?;
+    eprintln!("ArcForge caption SDK trial, preferred height {:?}, actual {:?}", extended.PreferredHeightOption().map(|x|x.0), bar.Height());
     TRIAL_WINDOW.with(|slot| slot.replace(Some(app)));
     Ok(())
 }

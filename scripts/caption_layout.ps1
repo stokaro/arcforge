@@ -2,6 +2,11 @@ param([Parameter(Mandatory)][string]$Application,[Parameter(Mandatory)][string]$
 $ErrorActionPreference='Stop'
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or -not [Environment]::UserInteractive) {throw 'Expected an interactive hosted runner.'}
 . "$PSScriptRoot/windows_desktop_input.ps1"
+# Follow check_windows_archive_folder_ui.ps1 on this disposable VM only.
+# Dismiss the first-run overlay without selecting any privacy options.
+$session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, WWAHost -ErrorAction SilentlyContinue |
+    Where-Object { $_.SessionId -eq $session } | Stop-Process -Force -ErrorAction SilentlyContinue
 $Application = [IO.Path]::GetFullPath($Application)
 $Output=[IO.Path]::GetFullPath($Output)
 $null=New-Item -ItemType Directory -Path $Output
