@@ -512,6 +512,9 @@ else:
         $savedHash = (Get-FileHash -LiteralPath $copy).Hash
         if ($theme -eq 'dark') {
             $manifest.keyboard_sha256 = $savedHash
+            if ($ObserveSpeech) {
+                Copy-Item -LiteralPath $copy -Destination (Join-Path $Output $zipName)
+            }
             if ($env:ARCFORGE_LARGE_NOTES) {
                 $manifest.independent = $members | ConvertFrom-Json -AsHashtable
                 Copy-Item -LiteralPath $copy -Destination (Join-Path $Output 'Dolomites.zip')

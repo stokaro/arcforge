@@ -307,6 +307,7 @@ if ($ChildDesktop) {
                 & "$PSScriptRoot/check_windows_accessibility_tree.ps1" -Application $application -Output $Output *> $commandLog
             }
             'NarratorReading' {
+                if ($env:ARCFORGE_FIELD_NOTES_EXE) { $application = $env:ARCFORGE_FIELD_NOTES_EXE }
                 $reportFile = 'narrator.json'
                 $expectedStatus = 'passed'
                 & "$PSScriptRoot/check_windows_narrator_reading.ps1" -Application $application -Output $Output *> $commandLog

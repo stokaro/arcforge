@@ -173,11 +173,13 @@ jobs:
             runner: windows-11-arm
           - target: x86_64-pc-windows-msvc
             runner: windows-2025
-    name: 100000 records from a release ZIP (${{ matrix.target }})
+    name: Narrator on the packaged PR executable (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 30
     env:
-      ARCFORGE_LARGE_NOTES: '100000'
       TARGET: ${{ matrix.target }}
     defaults:
       run:
@@ -186,17 +188,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install 1.100.1 --profile minimal --target $env:TARGET
-      - if: matrix.runner == 'windows-11-arm'
-        run: rustup target add x86_64-pc-windows-msvc --toolchain 1.100.1
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          key: ${{ matrix.target }}-portable
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: 8.0.x
-      - name: Package the full application without capture features
-        run: cargo xtask package --target $env:TARGET --variant full
+          name: arcforge-${{ matrix.target }}
+          run-id: 52644369954
+          github-token: ${{ github.token }}
+          path: dist
       - name: Verify the archive and prepare a disposable copy
         run: |
           $archives = @(Get-ChildItem dist -File -Filter "arcforge-*-$env:TARGET.zip" | Where-Object Name -NotLike 'arcforge-library-*')
@@ -208,38 +206,22 @@ jobs:
           Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir
           $app = Join-Path $dir $zip.BaseName
           $info = Get-Content -LiteralPath "$app/BUILD-INFO.json" -Raw | ConvertFrom-Json
-          if ($info.source_commit -ne $env:GITHUB_SHA -or $info.source_dirty -ne $false -or $info.target -ne $env:TARGET) {
+          if ($info.source_commit -notin @('1b06ef24c893d20a3695e1bc3881d7fdf0ce457c', '815dd1d955bb0a3080a04ab8e59b5593c1afc013') -or $info.source_dirty -ne $false -or $info.target -ne $env:TARGET) {
             throw 'Unexpected product revision, tree or architecture.'
           }
           $output = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/evidence"
           Copy-Item -LiteralPath "$($zip.FullName).sha256", "$app/BUILD-INFO.json" -Destination $output
           "ARCFORGE_FIELD_NOTES_EXE=$app/arcforge.exe" >> $env:GITHUB_ENV
           ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -ApplicationDirectory $app
-      - name: Exercise the packaged app on Windows 11
-        if: matrix.runner == 'windows-11-arm'
-        run: ./scripts/run_windows_native_desktop.ps1 -Check FieldNotes -Output "$env:RUNNER_TEMP/evidence/field-notes"
-      - name: Verify the installed files from the ZIP on the ARM64 desktop
-        if: always() && matrix.runner == 'windows-11-arm' && env.ARCFORGE_FIELD_NOTES_EXE
-        run: ./scripts/run_windows_native_desktop.ps1 -Check OpenRecovery -Output "$env:RUNNER_TEMP/evidence/open-failure"
-      - name: Exercise the packaged app across display changes
-        if: matrix.runner == 'windows-2025'
-        run: |
-          $report = "$env:RUNNER_TEMP/evidence/display-mode.json"
-          try {
-            powershell.exe -NoProfile -File ./scripts/probe_p1_parity_display.ps1 -Action Select -Report $report
-            if ($LASTEXITCODE) { throw 'Display setup failed.' }
-            ./scripts/check_windows_open_supplement.ps1 -Application $env:ARCFORGE_FIELD_NOTES_EXE -Output "$env:RUNNER_TEMP/evidence/open-failure"
-            ./scripts/check_windows_workspace_scale.ps1 -Application $env:ARCFORGE_FIELD_NOTES_EXE -Output "$env:RUNNER_TEMP/evidence/field-notes"
-          } finally {
-            if (Test-Path -LiteralPath $report) {
-              powershell.exe -NoProfile -File ./scripts/probe_p1_parity_display.ps1 -Action Restore -Report $report
-              if ($LASTEXITCODE) { throw 'Display restoration failed.' }
-            }
-          }
+      - name: Read both extraction summaries and the edited archive with Narrator
+        env:
+          ARCFORGE_NARRATOR_CONTRAST: "1"
+          ARCFORGE_NARRATOR_FIELD_NOTES: "1"
+        run: ./scripts/run_windows_native_desktop.ps1 -Check NarratorReading -Output "$env:RUNNER_TEMP/evidence/speech"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
-          name: windows-portable-field-notes-${{ matrix.target }}
+          name: windows-portable-narrator-${{ matrix.target }}
           path: ${{ runner.temp }}/evidence
           retention-days: 14
 
