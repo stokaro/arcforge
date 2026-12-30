@@ -855,6 +855,25 @@ check_mail() (
   python3 -B scripts/macos_workspace.py mail "$REPLAY_FIXTURES"
 )
 
+check_collection() (
+  set -e
+  local run="$output/workspace-collection"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-collection "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Field notes.zip" and (.steps | length == 5 and all(.ok == true))
+    and .steps[0].detail == {"selection":["README.txt"],"same_window":true}
+    and .steps[1].detail == {"unrecognized":"Sample.dat","selection":["README.txt"]}
+    and .steps[2].detail == {"name":"Field  \"plan\".zip","member":"Field notes.zip","cancel_preserved_selection":true}
+    and .steps[3].detail == {"ignored":"Before.txt","copied":["Guide.txt","Itinerary.txt","Sketch.txt"]}
+    and .steps[4].detail == {"retained":["Guide.txt","Itinerary.txt"],"restarted_empty":true,"sources_unchanged":4}
+    and .frames == ["A05-return","A15","A18","A18-opened","A04","A04-create","A04-return"]
+  ' "$run/replay.json"
+)
+
 check_movement() (
   set -e
   local run="$output/workspace-movement"
@@ -1054,6 +1073,8 @@ check_protection
 check_result "$?" "Protect the source and its alias when resolving conflicts"
 bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" save light
 check_result "$?" "Save As after revalidating the staged rename"
+check_collection
+check_result "$?" "Cancel Open, keep literal paths and collect files copied in Finder"
 check_movement
 check_result "$?" "Move or copy archive members and reject a conflicting move as a unit"
 check_inside

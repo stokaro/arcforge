@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-budgets|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-movement|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-movement|--workspace-collection|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
@@ -187,7 +187,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
@@ -1216,7 +1216,7 @@ func step(_ name: String, recover: (() throws -> Void)? = nil, _ body: () throws
     entry["sheets"] = sheets().map { buttons($0) }
     steps.append(entry)
     if entry["ok"] as? Bool == false {
-        if !["--workspace-folders", "--workspace-installers"].contains(auditTool)
+        if !["--workspace-folders", "--workspace-installers", "--workspace-collection"].contains(auditTool)
             && !name.hasPrefix("J21 ") && !name.hasPrefix("K05 ") {
             capture("failure-\(steps.count)", frame: display)
         }
@@ -7370,6 +7370,180 @@ func checkWorkspaceMovement() throws {
     report["untouched"] = true
 }
 
+// A04, A05, A15 and A18. Use Finder's selection and Copy command. The fixtures
+// have distinct basenames and stay in two private folders throughout.
+func checkWorkspaceCollection() throws {
+    let source = try startFieldNotes(range: false)
+    let bytes = try Data(contentsOf: source)
+    try sizeWorkflowDocument()
+    guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("No document") }
+    let root = fixtures.appendingPathComponent("Collection", isDirectory: true)
+    let paths = ["Prints/Before.txt", "Prints/Guide.txt", "Plans/Itinerary.txt", "Plans/Sketch.txt"]
+    let files = paths.map { root.appendingPathComponent($0) }
+    for (i, file) in files.enumerated() {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(paths[i].utf8).write(to: file, options: .withoutOverwriting)
+    }
+    let names = files.map(\.lastPathComponent)
+    func copy(_ index: Int) throws {
+        let target = files[index]
+        let folder = target.deletingLastPathComponent()
+        NSWorkspace.shared.activateFileViewerSelecting([target])
+        _ = try awaitState("Finder did not select \(names[index])") {
+            finderBatchSelection(folder, outputs: [target])
+        }
+        let board = NSPasteboard.general, previous = board.changeCount
+        keyLog.append("Finder Command-C (\(names[index]))")
+        try require(NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder", "Finder lost focus")
+        try post(8, .maskCommand, toArcForge: false)
+        _ = try awaitState("Finder did not copy the selected file") {
+            guard board.changeCount != previous, let path = board.string(forType: .fileURL),
+                  let url = URL(string: path), url.isFileURL,
+                  url.resolvingSymlinksInPath().path == target.resolvingSymlinksInPath().path else { return nil as Bool? }
+            return true
+        }
+        _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+        _ = try awaitState("The empty window did not regain focus") { active(win) ? true : nil }
+    }
+    func collected(_ expected: [String]) -> Bool {
+        guard active(win), sheets().isEmpty, buttons(win).contains("Stop Collecting") else { return false }
+        let values = formText(win)
+        let count = expected.isEmpty ? "Nothing collected yet" :
+            expected.count == 1 ? "1 item" : "\(expected.count) items"
+        return values.contains(count) && Set(values).intersection(names) == Set(expected)
+    }
+    func begin() throws {
+        try operation("File")
+        _ = try moveHighlight(to: "Collect Copied Files", key: Key.down, name: "Down") {
+            menuItems(of: menuBarItem("File"))
+        }
+        try key(Key.returnKey, name: "Return (Collect Copied Files)")
+        _ = try awaitState("Expected an empty collection") { collected([]) ? true : nil }
+        pause(1.25)
+        try require(collected([]), "A file copied before Collect Mode was added")
+    }
+    func stop() throws {
+        try pressFormButton("Stop Collecting", on: win) {
+            active(win) && buttons(win).contains("Open Archive…") && !buttons(win).contains("Stop Collecting")
+        }
+    }
+    try step("A05 Escape returns from Open to the same selection") {
+        try clickArchiveRow("README.txt")
+        _ = try awaitState("Missing selection") { selectedArchiveLabels() == ["README.txt"] ? true : nil }
+        try key(Key.o, .maskCommand, name: "Command-O")
+        _ = try awaitState("Missing native Open panel") { sheet(withButton: ["Open"]) }
+        try key(Key.escape, name: "Escape (Open)")
+        _ = try awaitState("Cancel lost the original document or selection") {
+            active(win) && sheets().isEmpty && selectedArchiveLabels() == ["README.txt"] ? true : nil
+        }
+        capture("A05-return")
+        return ["selection":selectedArchiveLabels(), "same_window":true]
+    }
+    let sample = root.appendingPathComponent("Sample.dat")
+    let unknown = Data([0, 1, 2, 3, 0xfe, 0x80, 0x90])
+    try unknown.write(to: sample, options: .withoutOverwriting)
+    func pathDialog(_ target: URL) throws {
+        guard let item = menuItems(of: menuBarItem("File")).first(where: {
+            text($0, "AXTitle") == "Open by Path…"
+        }) else { throw Failure("Expected Open by Path") }
+        keyLog.append("AXPress (Open by Path)")
+        try require(AXUIElementPerformAction(item, "AXPress" as CFString) == .success, "Could not open by path")
+        _ = try awaitState("The path field has no focus") {
+            sheet(withButton: ["Open"]) != nil && foreground() && focusIsTextField() ? true : nil
+        }
+        try key(0, .maskCommand, name: "Command-A (path)")
+        try paste(target.path, name: target.lastPathComponent)
+        _ = try awaitState("The path field changed the literal name") {
+            focused().flatMap { text($0, "AXValue") } == target.path ? true : nil
+        }
+    }
+    func original() throws {
+        _ = try awaitState("The original selection or document changed") {
+            active(win) && sheets().isEmpty && selectedArchiveLabels() == ["README.txt"]
+                && windowTitle() == source.lastPathComponent ? true : nil
+        }
+        try require(try Data(contentsOf: source) == bytes, "The original ZIP changed")
+    }
+    try step("A15 dismiss an unrecognized file in the same window") {
+        try pathDialog(sample)
+        try key(Key.returnKey, name: "Return (Open)")
+        let question = try awaitState("No explanation for Sample.dat") { sheet(withButton: ["Show in Finder"]) }
+        let words = formText(question).joined(separator:" ")
+        try require(words.contains("Sample.dat") && words.contains("ArcForge found no archive format it knows in this file.")
+                    && !buttons(question).contains("Scan for Entries"), "The unknown format was misidentified")
+        capture("A15")
+        try key(Key.escape, name: "Escape (unknown format)")
+        try original()
+        try require(try Data(contentsOf: sample) == unknown, "Sample.dat changed")
+        return ["unrecognized":sample.lastPathComponent, "selection":selectedArchiveLabels()]
+    }
+    try step("A18 cancel a literal path and then open that precise archive") {
+        let quoted = root.appendingPathComponent("Field  \"plan\".zip")
+        let other = fixtures.appendingPathComponent("Delivery.zip")
+        let expected = try Data(contentsOf: other)
+        try expected.write(to: quoted, options: .withoutOverwriting)
+        try pathDialog(quoted)
+        capture("A18")
+        try key(Key.escape, name: "Escape (Open by Path)")
+        try original()
+        try pathDialog(quoted)
+        try key(Key.returnKey, name: "Return (Open)")
+        _ = try awaitState("The exact path did not open") {
+            active(win) && sheets().isEmpty && windowTitle() == quoted.lastPathComponent
+                && shown("Field notes.zip") && !shown("README.txt") ? true : nil
+        }
+        try require(try Data(contentsOf: quoted) == expected, "The ZIP at the literal path changed")
+        capture("A18-opened")
+        return ["name":quoted.lastPathComponent, "member":"Field notes.zip", "cancel_preserved_selection":true]
+    }
+    try step("A04 Copy files in Finder while Collect Mode is active") {
+        try key(Key.w, .maskCommand, name: "Command-W")
+        _ = try awaitState("Expected an empty document") {
+            active(win) && windowTitle() == "Untitled" && buttons(win).contains("Open Archive…") ? true : nil
+        }
+        try copy(0)
+        try begin()
+        for i in 1...3 {
+            try copy(i)
+            _ = try awaitState("Missing collected file \(names[i])") { collected(Array(names[1...i])) ? true : nil }
+        }
+        capture("A04")
+        return ["ignored":names[0], "copied":Array(names.dropFirst())]
+    }
+    try step("A04 Delete one row, cancel creation and stop collecting") {
+        guard let row = descendants(win).first(where: { label($0) == names[3] }),
+              let box = bounds(row), area.contains(box) else { throw Failure("Missing the row to remove") }
+        try clickArchive(CGPoint(x: box.midX, y: box.midY))
+        try key(Key.backspace, name: "Delete")
+        let kept = Array(names[1...2])
+        _ = try awaitState("Delete did not remove only Sketch.txt") { collected(kept) ? true : nil }
+        try pressFormButton("Create Archive…", on: win)
+        let total = "2 files, 35 B"
+        let form = try awaitState("The new archive draft did not finish reading the two expected files") {
+            (sheets() + children(appElement, "AXWindows")).first {
+                let names = buttons($0)
+                return names.contains("More Options") && names.contains(total)
+            }
+        }
+        try pressFormButton(total, on: form) {
+            Set(formText(form)).intersection(names) == Set(kept)
+        }
+        capture("A04-create")
+        try key(Key.escape, name: "Escape (New Archive)")
+        _ = try awaitState("Cancel lost the remaining collection") { collected(kept) ? true : nil }
+        capture("A04-return")
+        try stop()
+        try begin()
+        try stop()
+        for (i, file) in files.enumerated() {
+            try require(try Data(contentsOf: file) == Data(paths[i].utf8), "A source file changed")
+        }
+        try require(try Data(contentsOf: source) == bytes, "The original archive changed")
+        return ["retained":kept, "restarted_empty":true, "sources_unchanged":files.count]
+    }
+    report["untouched"] = true
+}
+
 func checkWorkspaceSave() throws {
     let source = try startFieldNotes(range: false)
     let original = try Data(contentsOf: source)
@@ -10771,7 +10945,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -10787,7 +10961,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
@@ -10834,6 +11008,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceInside()
         } else if auditTool == "--workspace-movement" {
             try checkWorkspaceMovement()
+        } else if auditTool == "--workspace-collection" {
+            try checkWorkspaceCollection()
         } else if auditTool == "--workspace-flat" {
             try checkWorkspaceFlat()
         } else if auditTool == "--workspace-creation" || auditTool == "--workspace-create-free" {
@@ -10904,7 +11080,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
                     text($0, "AXSelected") == "true" || label($0) == "Alpine lake.png"
                 }.prefix(10).map { describe($0) }
             }
-            if !["--workspace-folders", "--workspace-installers"].contains(auditTool)
+            if !["--workspace-folders", "--workspace-installers", "--workspace-collection"].contains(auditTool)
             && !stage.hasPrefix("J21 ") && !stage.hasPrefix("K05 ") { capture("workspace-failure") }
         }
     }

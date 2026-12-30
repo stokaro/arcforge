@@ -202,6 +202,18 @@ the native windows, motion preference and keyboard in both appearances.
   original bytes, Activity entries, a drop away from the tiles and the
   one-archive restriction on extraction presets. The older Finder
   captures show individual drops. The mixed batch uses scripted input.
+- A04, A05, A15 and A18 use `--workspace-collection` in a disposable
+  Mac session. [Select README.txt and cancel Open](../../screenshots/macos-workspace/README.md#collecting-and-opening-files-on-macos-27).
+  Open Sample.dat by path, dismiss the unknown format notice and check
+  the selection. This fixture has no alternate interpretation. Paste a
+  path with consecutive spaces and literal double quotes. Escape must
+  restore the same selection. Repeat with Return and identify the inner
+  ZIP in the new listing. Compare all three inputs. Close the document.
+  Copy Before.txt in Finder, turn on Collect Copied Files and wait past
+  the first clipboard check. Copy three more files from Prints and Plans.
+  Delete Sketch.txt from the collection. Inspect both inputs in the
+  creation draft and cancel. Stop, restart and verify an empty collection
+  with all four original files intact.
 - For A06 the [replacement tests](../../crates/ui-egui/src/tests/system_open.rs)
   hold a successful read through Cancel Operation. Check the original
   document identity, selection, preview and Recents after the late reply.

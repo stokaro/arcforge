@@ -1025,6 +1025,26 @@ Two names were taken. Use Free Name chose Alpine prints (2).zip.
 The 1092 × 666 point document captures include the native title bar and
 toolbar. The 743 × 384 point Finder capture shows the content area only.
 
+## Collecting and opening files on macOS 27
+
+The [opening and collection replay](../../docs/verification/macos-workspace.md)
+ran with `--workspace-collection` in the Full debug app signed ad hoc at
+`ff6bb4b690e7fd70096ae4aabf460c829e3e7477`. The disposable Apple silicon guest used
+macOS 27.3 (26C62), Light at 1×. All seven 1092 × 666 point captures
+include window chrome. Paths under ArcForge-A04 hold synthetic fixtures.
+
+- [A05](A05-return.png) shows README.txt still selected after Escape.
+  [A15](A15.png) reports an unknown format without offering ZIP repair.
+  Cancel returns to the same selection.
+- [A18](A18.png) shows the literal double quotes in the path. After
+  [Return](A18-opened.png), Field notes.zip is the one member of the
+  newly opened archive. The title also retains both spaces.
+- [A04](A04.png) shows three files copied from Finder after collection
+  began. Before.txt was already on the clipboard and stayed out. Delete
+  removed Sketch.txt from the list. [The draft](A04-create.png) and
+  [the window after Escape](A04-return.png) contain Guide.txt and
+  Itinerary.txt. Stopping clears the collection and keeps the originals.
+
 ## Opening files in the App Sandbox
 
 The package and [native replay](../../scripts/capture_macos_settings_activity.swift)
