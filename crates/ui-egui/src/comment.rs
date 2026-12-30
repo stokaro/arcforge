@@ -100,15 +100,28 @@ impl ArchiveWorkspace {
             .comment_draft
             .as_ref()
             .map_or_else(|| effective.to_owned(), |draft| draft.text.clone());
-        let editor = ui.add_enabled(
-            enabled,
-            egui::TextEdit::multiline(&mut text)
-                .text_color_opt(appearance::editor_color(ui))
-                .id_salt("archive_comment_editor")
-                .desired_rows(4)
-                .desired_width(f32::INFINITY)
-                .hint_text("No comment"),
-        );
+        let field = egui::TextEdit::multiline(&mut text)
+            .text_color_opt(appearance::editor_color(ui))
+            .id_salt("archive_comment_editor")
+            .desired_rows(4)
+            .desired_width(f32::INFINITY)
+            .hint_text("No comment");
+        #[cfg(not(target_os = "macos"))]
+        let editor = ui.add_enabled(enabled, field);
+        #[cfg(target_os = "macos")]
+        let editor = {
+            use super::appearance::ContrastScroll as _;
+            // A long comment scrolls inside its field. Keep the byte count
+            // and the two actions within reach, even at the ZIP limit.
+            let area = egui::ScrollArea::vertical()
+                .id_salt("comment_scroll")
+                .max_height(110.0)
+                .auto_shrink([false, true])
+                .show_contrasted(ui, |ui| ui.add_enabled(enabled, field));
+            let mut editor = area.inner;
+            editor.rect = editor.rect.intersect(area.inner_rect);
+            editor
+        };
         ui.ctx()
             .accesskit_node_builder(editor.id, |node| node.set_label("Comment"));
         appearance::editor_outline(ui, &editor);
@@ -142,6 +155,22 @@ impl ArchiveWorkspace {
         let length = text.len();
         let limit = document.snapshot.archive_comment_limit();
         let fits = limit.is_none_or(|limit| length <= limit);
+        #[cfg(target_os = "macos")]
+        {
+            use super::open_failure::group_digits;
+            let bytes = group_digits(length as u64);
+            let count = match limit {
+                Some(limit) => format!("{bytes} of {} bytes", group_digits(limit as u64)),
+                None if length == 1 => "1 byte".to_owned(),
+                None => format!("{bytes} bytes"),
+            };
+            if fits {
+                ui.small(count);
+            } else {
+                ui.colored_label(ui.visuals().error_fg_color, count);
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
         if let Some(limit) = limit.filter(|_| !fits) {
             ui.colored_label(
                 ui.visuals().error_fg_color,
@@ -150,7 +179,8 @@ impl ArchiveWorkspace {
         }
         let mut save = false;
         let mut cancel = false;
-        let buttons = ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let layout = egui::Layout::right_to_left(egui::Align::Center);
+        let actions = |ui: &mut egui::Ui| {
             save = ui
                 .add_enabled(enabled && fits, egui::Button::new("Save"))
                 .on_hover_text("Stage this comment. Saving the archive writes it.")
@@ -158,7 +188,15 @@ impl ArchiveWorkspace {
             cancel = ui
                 .add_enabled(enabled, egui::Button::new("Cancel"))
                 .clicked();
-        });
+        };
+        #[cfg(not(target_os = "macos"))]
+        let buttons = ui.with_layout(layout, actions);
+        #[cfg(target_os = "macos")]
+        let buttons = ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
+            layout,
+            actions,
+        );
         if revealed_at.is_none() {
             buttons.response.scroll_to_me_animation(
                 Some(egui::Align::Max),

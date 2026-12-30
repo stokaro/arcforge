@@ -1928,6 +1928,56 @@ fn opened_workspace(fixture: &Fixture, context: &egui::Context) -> ArchiveWorksp
     workspace
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_comment_counter_tracks_utf8_bytes_and_unknown_comments_stay_read_only() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let size = egui::vec2(1092.0, 666.0);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let bytes = fs::read(&fixture.path).unwrap();
+    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let mut frame = 1;
+    for (value, label) in [
+        ("Å".to_owned(), "2 of 65,535 bytes"),
+        ("a".repeat(65_533) + "Å", "65,535 of 65,535 bytes"),
+        ("a".repeat(65_534) + "Å", "65,536 of 65,535 bytes"),
+    ] {
+        workspace.comment_draft = Some(super::comment::CommentDraft::new(
+            workspace.generation,
+            value,
+        ));
+        native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+        let output = native_workspace_frame(&context, &mut workspace, size, frame + 1, vec![]);
+        let (counter, clip) = painted_text_rect(&output, label).expect(label);
+        assert!(clip.contains_rect(counter), "{label}");
+        let (cancel, clip) = painted_text_rect(&output, "Cancel").expect("visible Cancel");
+        assert!(clip.contains_rect(cancel) && cancel.top() >= counter.bottom());
+        assert!(workspace.has_unsaved_changes() && !workspace.has_staged_edits());
+        frame += 2;
+    }
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+    let mut legacy = bytes;
+    assert!(legacy.ends_with(&[0, 0]));
+    let end = legacy.len() - 2;
+    legacy[end..].copy_from_slice(&1_u16.to_le_bytes());
+    legacy.push(0xff);
+    fs::write(&fixture.path, &legacy).unwrap();
+    let mut other = opened_workspace(&fixture, &context);
+    let document = other.document.as_deref().unwrap();
+    assert!(super::comment::effective_comment(document).is_none());
+    let output = native_workspace_frame(&context, &mut other, size, frame + 2, vec![]);
+    assert!(
+        painted_text_rect(
+            &output,
+            "The comment's encoding is unknown, so it cannot be edited here."
+        )
+        .is_some()
+    );
+    assert!(!other.has_unsaved_changes());
+    assert_eq!(fs::read(&fixture.path).unwrap(), legacy);
+}
+
 #[test]
 fn an_archive_comment_is_one_undo_step_and_is_written_by_save() {
     let fixture = Fixture::new(b"unused.txt");
