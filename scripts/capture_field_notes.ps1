@@ -588,6 +588,11 @@ print(json.dumps(expected, ensure_ascii=True))
                 Send-Chord $process.Id 'Ctrl+T'
                 $null = Wait-For 'Verified Test result' { Find-NamesContaining $window 'intact' } 30
                 Save-Scene 'sample-test'
+                $null = Select-ArchiveRow $process.Id $firstRow
+                $null = Wait-For 'verified plain text' {
+                    (Test-Selected $window $firstRow) -and (Find-NamesContaining $window 'Text (UTF-8)') -and (Find-NamesContaining $window 'CRC32 verified')
+                } 30
+                Save-Scene 'sample-text'
                 continue
             }
             Save-Scene "$theme-open"

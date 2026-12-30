@@ -436,10 +436,17 @@ impl ArchiveWorkspace {
         ui.add_space(14.);
         // An unstaged draft must keep its Save and Cancel controls reachable
         // when the user returns to the archive after inspecting an entry.
-        egui::CollapsingHeader::new("Archive comment")
+        let comment = egui::CollapsingHeader::new("Archive comment")
             .id_salt(("archive-comment", &document.snapshot.id))
             .open(self.comment_draft.is_some().then_some(true))
             .show(ui, |ui| self.archive_comment_editor(ui, document));
+        if !comment.fully_open()
+            && let Some(draft) = &mut self.comment_draft
+        {
+            // The scroll area only accounts for the revealed portion of the
+            // editor. Scroll once more at full height, then leave it alone.
+            draft.reveal_after_expansion();
+        }
     }
 
     pub(super) fn windows_test_summary(&mut self, ui: &mut Ui, document: &PreparedDocument) {
@@ -524,12 +531,14 @@ impl ArchiveWorkspace {
         let width = (ui.available_width() * 0.49).min(600.);
         // The small font grows independently of the interaction minimum
         // when Windows' accessibility text size changes.
-        let height = ui
-            .spacing()
-            .interact_size
-            .y
-            .max(ui.text_style_height(&egui::TextStyle::Small) + 2. * ui.spacing().button_padding.y)
-            .max(ui.text_style_height(&egui::TextStyle::Body));
+        let standard = ui.spacing().interact_size.y;
+        let small = ui.text_style_height(&egui::TextStyle::Small);
+        let height = if small > standard {
+            (small + 2. * ui.spacing().button_padding.y)
+                .max(ui.text_style_height(&egui::TextStyle::Body))
+        } else {
+            standard
+        };
         let (_, bounds) = ui.allocate_space(vec2(width, height));
         let mut crumbs = ui.new_child(
             egui::UiBuilder::new()
@@ -567,7 +576,7 @@ impl ArchiveWorkspace {
                 .preview
                 .as_ref()
                 .filter(|p| p.preview.entry_id == entry.id)
-            && preview.image.is_some()
+            && (preview.image.is_some() || self.windows_plain_text(entry).is_some())
             && preview.image_note.is_none()
             && preview.preview.crc32_verified
             && self.status == super::preview_status(&preview.preview)
