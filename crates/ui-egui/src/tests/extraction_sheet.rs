@@ -3505,14 +3505,9 @@ fn short_extraction_goes_to_the_destination_check_without_a_metadata_question() 
 fn windows_plan(workspace: &mut ArchiveWorkspace) -> String {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
     loop {
-        // The text collector sees painted shapes only. Use the same tall
-        // viewport as the click test for the expanded, scrollable options.
-        // Leave the folded review at the standard desktop size.
-        let rendered = if workspace.extraction.expanded {
-            super::frame_at_size(workspace, egui::vec2(1340., 1050.))
-        } else {
-            frame(workspace)
-        };
+        // The text collector only sees painted shapes. Allow wrapped temporary
+        // paths in both forms. The short-window tests scroll the actual pane.
+        let rendered = super::frame_at_size(workspace, egui::vec2(1340., 1050.));
         if workspace.confirmed_selection().is_some() {
             return rendered;
         }
@@ -3991,7 +3986,8 @@ fn windows_folded_review_labels_the_measured_output_and_keeps_paths_reachable() 
         (b"images/b.txt", b"beta"),
         (b"other.txt", b"excluded"),
     ]);
-    let parent = folder(&fixture);
+    let parent = folder(&fixture).join("Field notes from the September research trip");
+    fs::create_dir(&parent).unwrap();
     let mut workspace = open(&fixture);
     workspace.windows_workspace = true;
     workspace.selected_entries.extend([0, 1]);
@@ -4007,6 +4003,11 @@ fn windows_folded_review_labels_the_measured_output_and_keeps_paths_reachable() 
     ] {
         assert!(screen.contains(text), "{text} missing in {screen}");
     }
+    check_short_review(
+        &mut workspace,
+        &["Show all", "a.txt", "b.txt", "More options"],
+    );
+    assert!(!workspace.extraction.expanded);
     assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
 }
 
@@ -4076,12 +4077,16 @@ fn windows_short_draft_scrolls_to_more_options_without_moving_cancel() {
     workspace.present_extraction(ExtractionScope::All, parent.clone(), false);
     workspace.extraction.expanded = true;
     windows_plan(&mut workspace);
+    check_short_review(&mut workspace, &["Show extracted files", "Output limits"]);
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
+}
+
+fn check_short_review(workspace: &mut ArchiveWorkspace, labels: &[&str]) {
     let context = egui::Context::default();
     configure_style(&context);
     let size = egui::vec2(1100., 680.);
     let mut cancel = None;
-    let mut post_action = false;
-    let mut limits = false;
+    let mut remaining = labels.to_vec();
     for frame_index in 0..36 {
         let events = if frame_index >= 3 {
             vec![
@@ -4097,26 +4102,20 @@ fn windows_short_draft_scrolls_to_more_options_without_moving_cancel() {
         } else {
             vec![]
         };
-        let frame = native_workspace_frame(&context, &mut workspace, size, frame_index, events);
+        let frame = native_workspace_frame(&context, workspace, size, frame_index, events);
         if frame_index < 2 {
             continue;
         }
-        let visible = |text| {
-            painted_text_rect(&frame, text).is_some_and(|(r, c)| c.expand(1.).contains_rect(r))
-        };
-        post_action |= visible("Show extracted files");
-        limits |= visible("Output limits");
+        remaining.retain(|text| {
+            !painted_text_rect(&frame, text).is_some_and(|(r, c)| c.expand(1.).contains_rect(r))
+        });
         let (button, clip) = painted_text_rect(&frame, "Cancel").unwrap();
         assert!(clip.expand(1.).contains_rect(button));
         assert_eq!(*cancel.get_or_insert(button), button);
-        if post_action && limits {
+        if remaining.is_empty() {
             break;
         }
     }
-    assert!(
-        post_action && limits,
-        "post action visible={post_action}, limits visible={limits}"
-    );
+    assert!(remaining.is_empty(), "unreachable labels: {remaining:?}");
     assert!(workspace.confirmed_selection().is_some());
-    assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
 }
