@@ -1,0 +1,177 @@
+{
+  "sourceReportSha256": "f9152d6000a99e46f0f7bb9ca92dc5a6cdc658819f01d1b5113943773c97b159",
+  "os": {
+    "caption": "Microsoft Windows Server 2025 Datacenter",
+    "version": "10.0.26100",
+    "build": "26100",
+    "ubr": 34034,
+    "architecture": "X64",
+    "process_architecture": "X64",
+    "desktop": true
+  },
+  "msi": {
+    "file": "arcforge-0.4.0-dev-x86_64-pc-windows-msvc.msi",
+    "sha256": "52d55544aa7d62f924b5dc4e39fb3216a8ab695cdd0ed076cd5d5e8f0d33761d",
+    "product_version": "0.4.0"
+  },
+  "screenshots": [
+    {
+      "file": "05-open-archive.png",
+      "size": "1024x720",
+      "method": "PrintWindow PW_RENDERFULLCONTENT, window with its native frame",
+      "description": "ArcForge opened a non-ASCII archive through its registered open command"
+    },
+    {
+      "file": "05b-second-archive.png",
+      "size": "1024x720",
+      "method": "PrintWindow PW_RENDERFULLCONTENT, window with its native frame",
+      "description": "The already running ArcForge opened a second archive through the registered ZIP handler"
+    },
+    {
+      "file": "05c-explorer-test.png",
+      "size": "1024x720",
+      "method": "PrintWindow PW_RENDERFULLCONTENT, window with its native frame",
+      "description": "File Explorer tested the selected archive in its existing ArcForge window"
+    },
+    {
+      "file": "05d-explorer-extract.png",
+      "size": "625x480",
+      "method": "PrintWindow PW_RENDERFULLCONTENT, window with its native frame",
+      "description": "File Explorer opened the ArcForge destination picker"
+    },
+    {
+      "file": "05e-explorer-compress.png",
+      "size": "646x373",
+      "method": "PrintWindow PW_RENDERFULLCONTENT, window with its native frame",
+      "description": "File Explorer opened New Archive with one selected file"
+    },
+    {
+      "file": "05f-explorer-folder.png",
+      "size": "800x600",
+      "method": "PrintWindow PW_RENDERFULLCONTENT, window with its native frame",
+      "description": "Explorer opened the selected ZIP as a read-only folder through the installed command"
+    }
+  ],
+  "checks": [
+    {
+      "name": "package-contents",
+      "status": "passed"
+    },
+    {
+      "name": "competing-default-handler",
+      "status": "passed"
+    },
+    {
+      "name": "portable-copy-registers-nothing",
+      "status": "passed"
+    },
+    {
+      "name": "failed-install-rollback",
+      "status": "passed"
+    },
+    {
+      "name": "per-user-install",
+      "status": "passed"
+    },
+    {
+      "name": "open-with-lists-arcforge",
+      "status": "passed"
+    },
+    {
+      "name": "a-later-default-is-kept",
+      "status": "passed"
+    },
+    {
+      "name": "cli-from-installed-location",
+      "status": "passed"
+    },
+    {
+      "name": "startup-failure-dialog",
+      "status": "passed"
+    },
+    {
+      "name": "first-launch-without-console",
+      "status": "passed"
+    },
+    {
+      "name": "open-archive-through-registration",
+      "status": "passed"
+    },
+    {
+      "name": "open-with-dialog",
+      "status": "passed"
+    },
+    {
+      "name": "per-user-uninstall",
+      "status": "passed"
+    },
+    {
+      "name": "explorer-preview-matches-regsvr32",
+      "status": "passed"
+    },
+    {
+      "name": "explorer-preview-on-and-off",
+      "status": "passed"
+    },
+    {
+      "name": "other-preview-handlers-kept",
+      "status": "passed"
+    },
+    {
+      "name": "explorer-previews-installed",
+      "status": "passed"
+    },
+    {
+      "name": "downgrade-refused",
+      "status": "passed"
+    },
+    {
+      "name": "failed-upgrade-rollback",
+      "status": "passed"
+    },
+    {
+      "name": "upgrade-while-running",
+      "status": "passed"
+    },
+    {
+      "name": "cli-path-opt-in",
+      "status": "passed"
+    },
+    {
+      "name": "path-entry-removed-on-uninstall",
+      "status": "passed"
+    },
+    {
+      "name": "upgrade-keeps-folder-and-path",
+      "status": "passed"
+    },
+    {
+      "name": "per-machine-upgrade-keeps-folder-and-path",
+      "status": "passed"
+    },
+    {
+      "name": "portable-registration-kept",
+      "status": "passed"
+    },
+    {
+      "name": "per-machine-install",
+      "status": "passed"
+    },
+    {
+      "name": "per-user-refused-beside-per-machine",
+      "status": "passed"
+    },
+    {
+      "name": "non-ascii-install-path",
+      "status": "passed"
+    },
+    {
+      "name": "standard-user-no-elevation",
+      "status": "passed"
+    },
+    {
+      "name": "machine-state-restored",
+      "status": "passed"
+    }
+  ]
+}
