@@ -4127,6 +4127,8 @@ struct DocumentMenus {
     launch_frame: NSRect,
     // The owner's frame and display during a full-screen preview.
     preview_return: Cell<Option<(NSRect, NSRect)>>,
+    // The document itself can move to another Space independently of a viewer.
+    document_return: Cell<Option<(NSRect, NSRect)>>,
     // A move or resize began at the intermediate Space transition frame.
     possible_launch_reset: Cell<bool>,
     late_return: Cell<Option<(NSRect, NSRect, std::time::Instant)>>,
@@ -4295,6 +4297,36 @@ define_class!(
     struct DocumentMenuObserver;
 
     impl DocumentMenuObserver {
+        // SAFETY: Only the owner's main-thread full-screen notifications.
+        #[unsafe(method(documentWillEnterFullScreen:))]
+        fn entering_document_space(&self, _notification: &NSNotification) {
+            let menus = self.ivars();
+            menus.late_return.set(None);
+            menus.document_return.set(menus.document.load().and_then(|window| {
+                let name = window.frameAutosaveName();
+                if !name.is_empty() {
+                    window.saveFrameUsingName(&name);
+                }
+                Some((window.frame(), window.screen()?.frame()))
+            }));
+            menus.trace_preview("document entering");
+        }
+
+        // SAFETY: Only the owner's main-thread full-screen notifications.
+        #[unsafe(method(documentDidExitFullScreen:))]
+        fn leaving_document_space(&self, _notification: &NSNotification) {
+            let menus = self.ivars();
+            menus.trace_preview("document leaving");
+            if let Some((frame, display)) = menus.document_return.take()
+                && frame != menus.launch_frame
+            {
+                // AppKit can reset to the launch frame after the exit animation.
+                // Correct only that exact reset on the original display.
+                menus.late_return.set(Some((frame, display, std::time::Instant::now())));
+                menus.check_late_return();
+            }
+        }
+
         // SAFETY: Only NSWindowDidBecomeKeyNotification is installed for this selector.
         #[unsafe(method(documentWindowBecameKey:))]
         fn became_key(&self, _notification: &NSNotification) {
@@ -4352,10 +4384,18 @@ impl DocumentMenuObserver {
         // SAFETY: NSObject's initializer preserves the allocated subclass.
         let observer: Retained<Self> = unsafe { msg_send![super(observer), init] };
         observer.observe_window(window);
-        // SAFETY: Both notifications have an NSNotification argument and
+        // SAFETY: These notifications have an NSNotification argument and
         // are delivered on the owning document's main thread.
         unsafe {
             for (name, action) in [
+                (
+                    objc2_app_kit::NSWindowWillEnterFullScreenNotification,
+                    sel!(documentWillEnterFullScreen:),
+                ),
+                (
+                    objc2_app_kit::NSWindowDidExitFullScreenNotification,
+                    sel!(documentDidExitFullScreen:),
+                ),
                 (
                     objc2_app_kit::NSWindowWillStartLiveResizeNotification,
                     sel!(documentWillResize:),
@@ -4940,6 +4980,7 @@ impl NativeShell {
             document: Weak::new(&window),
             launch_frame: window.frame(),
             preview_return: Cell::new(None),
+            document_return: Cell::new(None),
             possible_launch_reset: Cell::new(false),
             late_return: Cell::new(None),
             menu,

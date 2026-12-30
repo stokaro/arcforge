@@ -193,6 +193,51 @@ fn macos_back_and_forward_skip_canceled_moves_on_a_repeated_path() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn macos_document_returns_to_the_same_rows_after_a_taller_viewport_clamps_the_scroll() {
+    let fixture = Fixture::new(b"unused.txt");
+    let names = (0..80).map(|id| format!("{id:02}.txt")).collect::<Vec<_>>();
+    let entries = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"text".as_slice()))
+        .collect::<Vec<_>>();
+    fs::write(&fixture.path, stored_zip_entries(&entries)).unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(71), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.reveal_keyboard_row = Some(72);
+    let desktop = egui::vec2(1092.0, 666.0);
+    let full = egui::vec2(1920.0, 1080.0);
+    let draw = |workspace: &mut ArchiveWorkspace, size, frame| {
+        for tick in frame..frame + 3 {
+            native_workspace_frame(&context, workspace, size, tick, vec![]);
+        }
+    };
+    draw(&mut workspace, desktop, 0);
+    let visible = workspace.visible_rows.clone();
+    let offset = workspace.positions.offset;
+    assert!(visible.contains(&71) && offset > 0.0);
+    draw(&mut workspace, full, 3);
+    assert!(workspace.positions.offset < offset && workspace.visible_rows.contains(&71));
+    draw(&mut workspace, desktop, 6);
+    assert_eq!(workspace.keyboard_row_key(), Some(RowKey::Entry(71)));
+    assert_eq!(workspace.visible_rows, visible);
+    assert_eq!(workspace.positions.offset, offset);
+
+    // A deliberate change in the larger Space wins on the way back.
+    draw(&mut workspace, full, 9);
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.reveal_keyboard_row = Some(1);
+    draw(&mut workspace, full, 12);
+    draw(&mut workspace, desktop, 15);
+    assert!(workspace.visible_rows.contains(&1));
+    assert_eq!(workspace.positions.offset, 0.0);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn macos_back_and_forward_restore_each_visits_lead_and_visible_rows() {
     let fixture = Fixture::new(b"unused.txt");
     let names = (0..80)

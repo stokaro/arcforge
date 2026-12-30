@@ -33,9 +33,68 @@ struct Position {
 #[derive(Default)]
 pub(super) struct Positions {
     steps: VecDeque<Option<Position>>,
+    table: Option<TableScroll>,
     pub(super) offset: f32,
     pub(super) restore: Option<f32>,
     pub(super) grid: Option<(usize, usize)>,
+}
+
+// A taller window can force the last page up. Keep the requested offset
+// separate from the one the scroller can actually display in this Space.
+struct TableScroll {
+    height: f32,
+    content: f32,
+    requested: f32,
+    lead: Option<RowKey>,
+}
+
+impl Positions {
+    pub(super) fn reset_table(&mut self) {
+        self.table = None;
+    }
+
+    pub(super) fn table_offset(&mut self, height: f32, lead: &Option<RowKey>) -> Option<f32> {
+        if let Some(offset) = self.restore.take() {
+            self.reset_table();
+            return Some(offset);
+        }
+        let last = self.table.as_ref()?;
+        if &last.lead != lead {
+            self.reset_table();
+            return None;
+        }
+        (height < last.height && last.requested > self.offset)
+            .then(|| last.requested.min((last.content - height).max(0.0)))
+    }
+
+    pub(super) fn observe_table(
+        &mut self,
+        height: f32,
+        content: f32,
+        offset: f32,
+        lead: &Option<RowKey>,
+    ) {
+        let limit = (content - height).max(0.0);
+        // Scrolling away from the limit, following another row or replacing
+        // the contents supersedes the earlier position.
+        if let Some(last) = &mut self.table
+            && last.content == content
+            && &last.lead == lead
+        {
+            if offset != last.requested.min(limit) {
+                last.requested = offset;
+            }
+            last.height = height;
+        } else {
+            self.table = Some(TableScroll {
+                height,
+                content,
+                requested: offset,
+                lead: lead.clone(),
+            });
+        }
+        self.offset = offset;
+    }
 }
 
 impl ArchiveWorkspace {

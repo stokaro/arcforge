@@ -522,6 +522,14 @@ current rows and requests a fresh preview where appropriate. A changed
 layout can require revealing the lead instead of reusing the offset.
 Archive Test supplies its own destination selection.
 
+On macOS, entering full screen with a document records its frame and
+display separately from the image viewer. After exit, only a reset to
+the launch frame on the same display can trigger a correction. For list
+and outline rows, a taller viewport can clip the requested scroll offset
+at the last page. Shrinking the viewport recovers the offset. Scrolling
+away from that limit, changing the keyboard lead or replacing the rows
+supersedes it.
+
 A child Save writes to a caller-owned new file using the already verified private copy. Before publishing, the ZIP writer computes SHA-256 from the verified stage on the worker, within the save's read and time limits. The saved-child receipt binds that digest to the opened parent's identity, revision and entry ID. A changed parent prevents staging even when the new child copy is intact. A parent Save compares the digest while reading the replacement and refuses to publish if the child's bytes differ. The UI applies the worker result only to the requesting document generation. A successful handoff restores the enclosing document with one undoable replacement and stops any pending document transition so the user can decide whether to save the parent. Published child files live outside the disposable spool and remain at the chosen path across cancellation, failure, close and restart.
 
 What reading an AppleDouble member found (#553, [macOS metadata](apple-double.md)) is kept per document, not per generation: each snapshot builds its own index of names from its own entries, and shares the contents read with every snapshot that `with_origin_of` derives from it over the same provider session and with each clone, such as the snapshot that projects staged renames, since names do not change bytes. A clone never inherits an index: a staged rename to or from a `._` name changes which members are metadata, and Undo returns to the snapshot of the stored names. Building an index is a pass over every entry, so the desktop's worker builds it when it prepares a document, its staged names included, before the Kind column or the inspector asks on the interface thread. Only a result a later read would repeat is kept (metadata, not metadata, unreadable); a locked member is asked again once the password is given, and a canceled or failed pass, or one that finds the source changed, keeps nothing. A save or a reopen makes a new session and starts empty.

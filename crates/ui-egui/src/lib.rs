@@ -8949,6 +8949,8 @@ impl ArchiveWorkspace {
     /// from, they go on from the folder, which is not selected: Delete would
     /// otherwise act on everything in it.
     fn replace_rows(&mut self, rows: Vec<ViewRow>, mode: ViewMode) {
+        #[cfg(target_os = "macos")]
+        self.positions.reset_table();
         let document = self
             .document
             .clone()
@@ -12344,7 +12346,10 @@ impl ArchiveWorkspace {
                             "contents_rows",
                         );
                         #[cfg(target_os = "macos")]
-                        if let Some(offset) = self.positions.restore.take() {
+                        if let Some(offset) = self
+                            .positions
+                            .table_offset(ui.available_height(), &self.keyboard_row)
+                        {
                             scrolling = scrolling.vertical_scroll_offset(offset);
                         }
                         if let Some(index) = self
@@ -12912,7 +12917,12 @@ impl ArchiveWorkspace {
                         );
                         #[cfg(target_os = "macos")]
                         {
-                            self.positions.offset = scrolling.state.clamped_offset().y;
+                            self.positions.observe_table(
+                                scrolling.inner_rect.height(),
+                                scrolling.content_size.y,
+                                scrolling.state.clamped_offset().y,
+                                &self.keyboard_row,
+                            );
                         }
                         let list = scrolling.inner_rect;
                         self.set_marquee_lane_viewport(list.intersect(ui.clip_rect()));
