@@ -7958,10 +7958,25 @@ func checkWorkspaceSplit() throws {
         }
     }
     func enter(_ field: String, value: String) throws {
-        let node = try control("AXTextField", field)
-        guard let rect = bounds(node) else { throw Failure("No bounds for \(field)") }
-        try clickArchive(CGPoint(x: rect.midX, y: rect.midY))
-        try require(focusIsTextField(), "Could not edit \(field)")
+        // The sheet can move while the file panel closes. Its first reported
+        // Name position can land on More Options by the time the click arrives.
+        var previous: CGRect?
+        let point = try awaitState("Could not locate \(field) after the sheet settled") {
+            guard panel(["Open", "Choose"]) == nil, let form = panel(["Create", "Continue"]),
+                  let node = descendants(form).first(where: {
+                      text($0, "AXRole") == "AXTextField" && label($0) == field
+                  }), let frame = bounds(node), !frame.isEmpty else { previous = nil; return nil as CGPoint? }
+            defer { previous = frame }
+            var hit: AXUIElement?
+            guard previous == frame,
+                  AXUIElementCopyElementAtPosition(appElement, Float(frame.midX), Float(frame.midY), &hit) == .success,
+                  let hit, CFEqual(hit, node) else { return nil }
+            return CGPoint(x: frame.midX, y: frame.midY)
+        }
+        try clickArchive(point)
+        _ = try awaitState("Could not edit \(field)") {
+            focusIsTextField() && focused().flatMap(label) == field ? true : nil
+        }
         try key(Key.right, .maskCommand, name: "Command-Right")
         try key(Key.left, [.maskCommand, .maskShift], name: "Command-Shift-Left")
         try paste(value, name: value)

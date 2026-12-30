@@ -384,8 +384,10 @@ the native windows, motion preference and keyboard in both appearances.
   The replay leaves browser navigation unverified.
 - F07, F08, F11 and F23 use `--workspace-split` with Field notes.zip. Give
   the [driver](../../scripts/check_macos_keyboard_workflow.swift) a
-  fresh fixture parent for Projects. Add the generated Print.raw to a
-  new archive named Alpine prints.zip. Set Several parts to 64 KiB.
+  fresh fixture parent for Projects. Add the generated Print.raw. Wait
+  for the file panel to close, the field to stop moving and a hit at its
+  center to identify the intended field. Verify focus by name before
+  typing Alpine prints.zip or the custom part size of 64 KiB.
   Leave the opening file and the first numbered companion name occupied.
   Command-Return must propose (2). Escape must select the entire
   original name. Try again, add the (2) companion while the question
