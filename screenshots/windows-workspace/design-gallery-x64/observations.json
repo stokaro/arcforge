@@ -1,0 +1,2285 @@
+{
+  "binary_sha256": "563d749d6dd6422a3fb56fe1077edd9d3f54a1b15a10e2a8dab7b50eedb6dbfa",
+  "target": "x86_64-pc-windows-msvc",
+  "source_commit": "79271a2bde826313c38946fdc7d648d27a579419",
+  "source_dirty": false,
+  "status": "completed",
+  "manifest_sha256": "17c2c427144acd015bc77c22ed6d20e73990db84cc6a94dee9495d67bcf133b1",
+  "windows": [
+    {
+      "scene": "00-fresh-start",
+      "metadata_sha256": "0707c03f5d6f4d77fcfdab197a8fa6621df85c7f615016c525884ee2a645d165",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "dcd15b2cc6fe6251262ba9312ce9112a0cadece492afa3941177aaa9538da8c2",
+      "png": "00-fresh-start-native-window.png"
+    },
+    {
+      "scene": "01-text-preview",
+      "metadata_sha256": "d629508857c08de94a29a41d42669cd182c7f2c9316881cae42878a661bbcf11",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "c7b83c7c1534f38c7a88421fda993d371b3604780ef0362c0a4aa31c99ba1233",
+      "png": "01-text-preview-native-window.png"
+    },
+    {
+      "scene": "159-filtered-workspace",
+      "metadata_sha256": "278ebc22f32b44ef34e2644f44b54a130699d48620f63e1c3291785e4e57f284",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "9220fe990e5abbfbb99cbe85ab49e50a0189f2c4e7f6ce2a02bc0a3960b10b9d",
+      "png": "159-filtered-workspace-native-window.png"
+    },
+    {
+      "scene": "61-compact-toolbar",
+      "metadata_sha256": "0df2a3b8be95055a9de16fe14dd1ac5656a5707a5250726a76cdf52054634ddf",
+      "pixels": [
+        902,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "836b6ae804d5525176eedc7029f7e7f8af7b7384f39e331891fca08294dff561",
+      "png": "61-compact-toolbar-native-window.png"
+    },
+    {
+      "scene": "62-zoomed-workspace",
+      "metadata_sha256": "947a62ebb6babf20ceb6f1aea1fb8f596a3fa2ea435a6bccbde5a9d04a8d14e4",
+      "pixels": [
+        902,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "7897fc64350fe98e31a2762eecd6a656b16c9df94543c90759600de9764afd8c",
+      "png": "62-zoomed-workspace-native-window.png"
+    },
+    {
+      "scene": "63-restored-workspace",
+      "metadata_sha256": "8d80ddddf4125ec35850da7bbaca6b7444fa459b4950bebfbd7e8c1de9fbb27c",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "c7b83c7c1534f38c7a88421fda993d371b3604780ef0362c0a4aa31c99ba1233",
+      "png": "63-restored-workspace-native-window.png"
+    },
+    {
+      "scene": "11-entry-context-menu",
+      "metadata_sha256": "399cb3f9758552067e1e5908da434edbdedacde84083c5e860c2386307000b13",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "7560c0d23bbb12e84f315f307677bbb9df18f2508a32624cb7f7e66d9647229f",
+      "png": "11-entry-context-menu-native-window.png"
+    },
+    {
+      "scene": "12-rename-editor",
+      "metadata_sha256": "5e5f51c5e769ad98a5ea62d63cbe8b999fdbfae5f8862c9eaca6dfbc754c501a",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "669e6a3ef226bc50ac737e169fb3010a80449fd3005f0c862c830adfab7e9453",
+      "png": "12-rename-editor-native-window.png"
+    },
+    {
+      "scene": "13-staged-rename",
+      "metadata_sha256": "3603a855e348f85f19efd5c21254de7a02b126d38aa57d1bf9e63299c863bb23",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "18ac8ad6e8da5073a9fdd550de0b99d9bc3ec6763c964ac12c7c94aae2880026",
+      "png": "13-staged-rename-native-window.png"
+    },
+    {
+      "scene": "10-open-in-default-app",
+      "metadata_sha256": "06a276d189bf9e2d386af773016a737427f2bac5899a30d0471abc8ed0ceef4c",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "f6f1c0db1a850fd6cd769dc92f88c322f6fca595baff36a169ca05cd7eb4d796",
+      "png": "10-open-in-default-app-native-window.png"
+    },
+    {
+      "scene": "02-image-preview",
+      "metadata_sha256": "cb3d277ad1652ca562d8412d5cfad1ff47a52e21a59b76c4b504670a7843c972",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "7bbdd5f74da884a4fff0267a0591ee33da3eb4377be16aea40aff5fdf77eecc3",
+      "png": "02-image-preview-native-window.png"
+    },
+    {
+      "scene": "05-staged-delete",
+      "metadata_sha256": "51a349cc2bffddf1b661ded0c40b24ecb21cbf81192e24477f2569dc0842eb99",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "34517411f2c8afe25e0f56fcc2a904f834af4d790ad1f8bcbc9c250c9cef4d73",
+      "png": "05-staged-delete-native-window.png"
+    },
+    {
+      "scene": "06-discard-prompt",
+      "metadata_sha256": "9a28a59f9f1e69e81ac968d4794a3f30d0c0268d5c8ed305a95c722d3044a536",
+      "pixels": [
+        352,
+        170
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "56b9f36caa007f6fa0a84aed1c455a5b4b080c7f0bbc7d96b0f729da075e94a7",
+      "png": "06-discard-prompt-native-window.png"
+    },
+    {
+      "scene": "08-save-collision",
+      "metadata_sha256": "adc9be39c8b1dd510bb43923ea908d4c416928b574dc09f400e8a228fa15d270",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "f3307804cd6f277183e75be9d84f4fed2f6d67574703eb79b66c65b57e2a8b30",
+      "png": "08-save-collision-native-window.png"
+    },
+    {
+      "scene": "09-saved-copy",
+      "metadata_sha256": "d690d95b5cf4b5aa06e308dafa9b8a50d34d80438017459cbd530aeab22e8caa",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "54578f914a77c876c4ceb33b5fa8340bbd1f33aca88eb448c5de1fd6c02c2b60",
+      "png": "09-saved-copy-native-window.png"
+    },
+    {
+      "scene": "14-listing-save-panel",
+      "metadata_sha256": "9f07d554d5e05d59e3356cc0089d9d692cf0aeb1052b66dd8b4ace588362afc7",
+      "pixels": [
+        611,
+        473
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "da7ac13624425ad1f09a1e2af58cc4b1a89ef7c5fe55501b6761b191fc7966fd",
+      "png": "14-listing-save-panel-native-window.png"
+    },
+    {
+      "scene": "15-listing-exported",
+      "metadata_sha256": "7c7a861ec7416d72384b23c1620da8690ab2d3936dde385775ee95bbaab0cb79",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "d944ae9f1b161f461924f43bcef02786bf0c93223a7daa7141899c9177850014",
+      "png": "15-listing-exported-native-window.png"
+    },
+    {
+      "scene": "16-cp850-fallback",
+      "metadata_sha256": "827669fb9c552193dca96a6e3675c7c2ac56edc5dab2099580077c3e0f2159d4",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "f28a85c0b44426f3a136b375ac964ad632f64636581606822dbb7674cc131d3d",
+      "png": "16-cp850-fallback-native-window.png"
+    },
+    {
+      "scene": "17-filename-conflict",
+      "metadata_sha256": "9796844483960acec4f89b1dcf3a7ea557978fecfe1e2ee2e32a6f8553f674bd",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "b90266d158bcb3b31e15a8c27b2ace11c8248ab1ccd381f097e4cd80b76fc75b",
+      "png": "17-filename-conflict-native-window.png"
+    },
+    {
+      "scene": "18-filename-selected",
+      "metadata_sha256": "7478dcf08f2592ff2e8aebe0fe0166d19e2e05cbff6528297f511d16acf399eb",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "81aba57c1b0ff7c74d544d125625bec4fab972de7e3321ac5457589ec6a29454",
+      "png": "18-filename-selected-native-window.png"
+    },
+    {
+      "scene": "19-filename-group-preview",
+      "metadata_sha256": "e85b4d57f676fa5c29333c2bba44170a37494add091479b73672a1ad78f8f6ec",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "715b358525a1bf2d6aff91ae9272db239bec9c40a5a075f930712163dce9a490",
+      "png": "19-filename-group-preview-native-window.png"
+    },
+    {
+      "scene": "20-filename-cancelled",
+      "metadata_sha256": "0e502e7fee398a2fbf6056dd83b4f93b2859d84ac30c832099d7ebd0f4b67a4c",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "10c8c49e9f876829d196d3ff4543a2608911865b510701e64c296357bfb83cd9",
+      "png": "20-filename-cancelled-native-window.png"
+    },
+    {
+      "scene": "21-filename-remembered",
+      "metadata_sha256": "798d8b95935ccf5f1ef9277b24df1e018007870ce7d1819fb6ed5d5e22482f50",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "dbe63ca418b7f048a833ac399e4f937fd5f428224f1208d08b341e97958500ba",
+      "png": "21-filename-remembered-native-window.png"
+    },
+    {
+      "scene": "22-filename-reset",
+      "metadata_sha256": "36cf49ee221ce64d615f15b18947aa996e0f92a8e10360c103aa9fa2a791a736",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "c74ba6436a87153250b22b9d34439a8b564dbd528e9403f954b2da3f121ad519",
+      "png": "22-filename-reset-native-window.png"
+    },
+    {
+      "scene": "23-filename-restored",
+      "metadata_sha256": "71cc3b248962e7f4ec4030cd23e7c83044e6a1cb3edfed5ee9a484a8c171413a",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "bd0a12c73e7235aa495d01d672adabbff75dee79c0fd7ae64e47bf9c0339c9c1",
+      "png": "23-filename-restored-native-window.png"
+    },
+    {
+      "scene": "24-filename-conversion-preview",
+      "metadata_sha256": "bec4e1a0ff1a72e38a69379bebe52ad49d515fcefc33c1bc74f89da1c66ac2fa",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "b9a16317f664334a457439305cbb858945156c9c346e4310bdd09d6a924154f3",
+      "png": "24-filename-conversion-preview-native-window.png"
+    },
+    {
+      "scene": "25-filename-conversion-staged",
+      "metadata_sha256": "b8e182351289e95723a6cdaf03f3a45c15811c3a5e7ad0a75c41f713c858e403",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "8dabbbc40c4c783dfac3079492a1a83c327257b1ee4aefdf177397d9a0e7638c",
+      "png": "25-filename-conversion-staged-native-window.png"
+    },
+    {
+      "scene": "26-filename-conversion-save-panel",
+      "metadata_sha256": "5323941525feddd29f5c23f73b9f4ef0422fe8b962576649cf3aacc3d8deb184",
+      "pixels": [
+        611,
+        473
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "67754530ba9f5baad6144c3a19d405aecf464853468bf926266918b66e1e8f57",
+      "png": "26-filename-conversion-save-panel-native-window.png"
+    },
+    {
+      "scene": "27-filename-conversion-saved",
+      "metadata_sha256": "c5a5338c02088bc1feb3c49c3bd491a52485741a5f0c0c920b51f91d2f80dd53",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "8bc82fc89b967a57928a60634845ea55ec0f0a867ef1f5574c68119a36ee761e",
+      "png": "27-filename-conversion-saved-native-window.png"
+    },
+    {
+      "scene": "28-filename-collision",
+      "metadata_sha256": "f5e55660f7ab04b2a28e2917cb25293f7f8b789b6f77e9dc897ee529f5d5c742",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "ddb7d95ca9f87833636151216a73a2aaa3d78c981c1c9d5bb1c621b402a097a3",
+      "png": "28-filename-collision-native-window.png"
+    },
+    {
+      "scene": "29-saved-in-place",
+      "metadata_sha256": "f38794561cda2c19ac42b77fc23d8b49e449d2528d36b1d21d9a03ff25f8c6c0",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "7f3f5711fa964ad32b31f58bca82e83946a8f34b44e78d270c8e82fe00b3d57d",
+      "png": "29-saved-in-place-native-window.png"
+    },
+    {
+      "scene": "30-source-changed",
+      "metadata_sha256": "8c10f48126c16fcb4da191f59f8dace34fc0d4f0764f66817ecdef31b3d6a10d",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "6349e0ab4926ce8d77c97f913bf856a1cf03e5cc907bd82530d73042cc0dbe8d",
+      "png": "30-source-changed-native-window.png"
+    },
+    {
+      "scene": "31-archive-comment",
+      "metadata_sha256": "821a40bef9949c65c2197e0b564e4a72f1e009bc49a8c199fa278ce755825cf6",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "407d3f2d140c2dd3a1636e00622c74168b3947ffe074896e2036139cd9aef3a3",
+      "png": "31-archive-comment-native-window.png"
+    },
+    {
+      "scene": "32-move-drag",
+      "metadata_sha256": "32ebdf02c8c7a6f7b2a35e0a017ecfea4f994a294b6eaad8d50501194fa91f92",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "7fc5b3bca327ae7780da8216d449126cb37530a42daa3bdbcf0a88f254389107",
+      "png": "32-move-drag-native-window.png"
+    },
+    {
+      "scene": "33-moved-entries",
+      "metadata_sha256": "33cd0266093905a0818d1a26c9c77f27a36dc84c91eebbdcab7e8661350d33f4",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "637e5af82a088d2098323f420789e73b30b535daef470f89718b4790163bc433",
+      "png": "33-moved-entries-native-window.png"
+    },
+    {
+      "scene": "34-new-folder",
+      "metadata_sha256": "3aeb774a38bf7899339a70435834fb9568d50aadda3fc4a04a2b8887f0e61f9a",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "8786b6a5f19c4b428b9a74ceed7238c6c517f6ca499fa405acfcf02ce9fc5b5a",
+      "png": "34-new-folder-native-window.png"
+    },
+    {
+      "scene": "35-extract-options",
+      "metadata_sha256": "9df4e0d47c6ccc605a7ff46d7b8dfd65487f67bee46a3a45409fd1e29f47abd8",
+      "pixels": [
+        601,
+        488
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "cc1a9346609aa8bc10c9090071664483100b863cfbcb33e978b51f98d7fad6a9",
+      "png": "35-extract-options-native-window.png"
+    },
+    {
+      "scene": "36-extract-conflicts",
+      "metadata_sha256": "df2ff1929067611c85817e3696834777e584ece399dd12a4c8b36aea611936dd",
+      "pixels": [
+        678,
+        512
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "80642ddd34da1109d723f03863507c87fab72382b26fff4a1144833a139f97c7",
+      "png": "36-extract-conflicts-native-window.png"
+    },
+    {
+      "scene": "112-extract-progress",
+      "metadata_sha256": "c1a6af83bd94cd8e2f92a39e86182a868f50820c94c5dce5b1e754539fb86eb8",
+      "pixels": [
+        545,
+        321
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "8a2bc6a93056daf4d0c601d49e476656a1280990b13e85d973620b02f3e5a3cd",
+      "png": "112-extract-progress-native-window.png"
+    },
+    {
+      "scene": "113-extract-progress-canceled",
+      "metadata_sha256": "8b6d0bd809fe7ab49a7f25d36ddbb1669439402ebbe136fc59b991a3f234e9db",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "8d1632ad93a5aca472e6feeecc4b58dcd45e50323169a31163231002e0a185e8",
+      "png": "113-extract-progress-canceled-native-window.png"
+    },
+    {
+      "scene": "127-extract-writing-progress",
+      "metadata_sha256": "b83696fe738f4f5f1986b0fa3b199a618471a9ea14ceb2268dc7e30a71c2d4c0",
+      "pixels": [
+        545,
+        321
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "56334b28fc35cecdcbbec4fdaaec4d0cfcce7ffb1c19b30dd9e26794620bcc3c",
+      "png": "127-extract-writing-progress-native-window.png"
+    },
+    {
+      "scene": "120-two-operations",
+      "metadata_sha256": "0c35d22a57b7906e2797fc3ad441d05c54ed6e824a8cfda1fa93c1d296547617",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "84e64459a7c0c07934031d601652de943b058dd562558144cb9b236c6185866d",
+      "png": "120-two-operations-native-window.png"
+    },
+    {
+      "scene": "37-staged-copies",
+      "metadata_sha256": "4ae27f48b98aec3488a685cbb2b50abc78c94eda5f11232d62b93123af9c0f77",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "770de2ba36fedb68d576e1156dafe8d4d40c1f92133596ed0619dfde5ee28607",
+      "png": "37-staged-copies-native-window.png"
+    },
+    {
+      "scene": "38-staged-changes",
+      "metadata_sha256": "1cf83087c0b18e0406e95fece8c66874f66e16058bc25e9cec8ae711dd06162d",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "d8158be6c1d1f90aaa33b3e8421b69bff6b2385407512612ed38e29e00f79cde",
+      "png": "38-staged-changes-native-window.png"
+    },
+    {
+      "scene": "39-background-context-menu",
+      "metadata_sha256": "8e8cab754f1c1e1aeefa3964f4e67f176383e8643868bcf2c41134ce4212f884",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "d6f9b5b9a7943967ecc42f92d4432964c920335ac69ca439c8c317bdab6f9dfa",
+      "png": "39-background-context-menu-native-window.png"
+    },
+    {
+      "scene": "40-unselected-row-menu",
+      "metadata_sha256": "de1ca36fb4e107064cf8c57ff2d62ab13d7802b60273a4e02f1574690fa26df9",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "4b51e749bca610afca23d00176eea290627cab7cb7255183e3774f336062e83c",
+      "png": "40-unselected-row-menu-native-window.png"
+    },
+    {
+      "scene": "41-dark-staged-changes",
+      "metadata_sha256": "e811d7ffe9208a3a00659819bfaaa2fe98a8a0167be368e61422e959ef032646",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "24a8425db55ce2ae69db8335286f2407080701fb55155885060394690c3d84d9",
+      "png": "41-dark-staged-changes-native-window.png"
+    },
+    {
+      "scene": "42-dark-discard-prompt",
+      "metadata_sha256": "f137d87b5019399c3c932cfda465681222a412c65e6ef0301b2d217c27fde638",
+      "pixels": [
+        352,
+        170
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "a5c59448aaf06086e580411e927e40064aab186487c3fe3d499709aaff532e86",
+      "png": "42-dark-discard-prompt-native-window.png"
+    },
+    {
+      "scene": "43-dark-row-menu",
+      "metadata_sha256": "ce314f0950c0c794e7b4a97513aa67b8c8f092467aa000a9a6713927993ba9cf",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "f5e8b4163e2116d5a15da4adeddbf362d9319332a2276439a77e82628ba96664",
+      "png": "43-dark-row-menu-native-window.png"
+    },
+    {
+      "scene": "03-empty-window",
+      "metadata_sha256": "a1904e6958b12d8afca42fdad36c271a5ffcee1a18174de84268d9dc2649b7dc",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "bd80856e18b4070da444c00373fe09d23bc2762a53fedba292a8fba0ba91d197",
+      "png": "03-empty-window-native-window.png"
+    },
+    {
+      "scene": "82-open-as-alert",
+      "metadata_sha256": "cd5b9a714df21db67c7087bcac108c47fb8c07017ca163906d017cde8acaa3a3",
+      "pixels": [
+        459,
+        189
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "1d3d4663935673969919d4e19234da4d7b6ae8d131d0c3e6b493be2b3c0f5af6",
+      "png": "82-open-as-alert-native-window.png"
+    },
+    {
+      "scene": "169-pdf-alert",
+      "metadata_sha256": "785391b7e04e4fa85554d2d4be113f58781fafd75f77dc2bbaf2171c08abfb3a",
+      "pixels": [
+        456,
+        189
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "196282919a75030118d63958b60167f48c177bb3113d9c3a319aaad0d793e4f5",
+      "png": "169-pdf-alert-native-window.png"
+    },
+    {
+      "scene": "86-missing-volume-alert",
+      "metadata_sha256": "b13ce840aa4931c8a23724c87dbc5456181bdd29ea3aabdc3bd4ad3889528afe",
+      "pixels": [
+        453,
+        174
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "153f36bdcc22772c8da4825c3285b879aff901f1b289ac0edf04e14ed2ac9706",
+      "png": "86-missing-volume-alert-native-window.png"
+    },
+    {
+      "scene": "190-missing-base-wim",
+      "metadata_sha256": "798b834df065040332872fcdb1c1bdae4043882e0becb1e4504eb23d46de7d41",
+      "pixels": [
+        352,
+        194
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "b0f0060ec2993c510047f0a2eeae61b57c8042c4a452ea0520407b06c87263f8",
+      "png": "190-missing-base-wim-native-window.png"
+    },
+    {
+      "scene": "96-split-zip-missing",
+      "metadata_sha256": "c6c24dbbfbd20f6da9f103e562054baae44d8ea33a7cc77538eaee405ffe89b1",
+      "pixels": [
+        453,
+        189
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "e121716c05b7584bf2d6650eb445061b65de782240b5eb3a4bd1b60a7329098d",
+      "png": "96-split-zip-missing-native-window.png"
+    },
+    {
+      "scene": "97-split-zip-damaged",
+      "metadata_sha256": "08bca3faf6486704fcc8d21d6458cdddd0b6b2fe3b62c75324dfa5f072a30816",
+      "pixels": [
+        352,
+        204
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "a50602625d5e0138c7f56a154305385b04285971332b16f732941fb922bdfbfd",
+      "png": "97-split-zip-damaged-native-window.png"
+    },
+    {
+      "scene": "107-memory-open-alert",
+      "metadata_sha256": "bc0f7f50fb10dc31e8842d3cbcdab607c75a233e77d232cf0cc7f7cd44577708",
+      "pixels": [
+        457,
+        189
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "acd2f246ca240c9e8b1bfd81d1d0fbd8cf16381303c48b31db865017fece1be8",
+      "png": "107-memory-open-alert-native-window.png"
+    },
+    {
+      "scene": "128-memory-opened",
+      "metadata_sha256": "62ee2f1c5c73e3abf9b9d39f0e93189a4f52648e5a6078459731452d25b3f9e1",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "5126fdc5a6ba3e6ca4d5f91840b843c6dc27f4a4f81f4261cc9d71dcda2f48f3",
+      "png": "128-memory-opened-native-window.png"
+    },
+    {
+      "scene": "45-open-failure-alert",
+      "metadata_sha256": "3ab686c9578eba825cb8561012c76c7ace124784e6a514c4698986c5776728be",
+      "pixels": [
+        479,
+        189
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "7667d1fef3359dd9e2dd1d32b9b8a7f1a5f3ef06f130c2c2e71098a08e18451d",
+      "png": "45-open-failure-alert-native-window.png"
+    },
+    {
+      "scene": "65-scanned-archive-info",
+      "metadata_sha256": "6469234b2e87f66cfa0814dc20491f136f8d41cafbd3bf8f96e1422a99618ede",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "751f427b55f9088a8f2df658cdc5020e41f552728c0ae6c4d2b7c80e1f80ac66",
+      "png": "65-scanned-archive-info-native-window.png"
+    },
+    {
+      "scene": "108-memory-alert",
+      "metadata_sha256": "7ccf2a511e4a1ecfd0e1ab831107a5a403b145015dfd778633b70aff26558a7e",
+      "pixels": [
+        352,
+        230
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "d58be8803a2e51665a2e5802ad2ae149f5c7ce7b66bab8a99e1ddea7c4b90e9e",
+      "png": "108-memory-alert-native-window.png"
+    },
+    {
+      "scene": "129-memory-test-completed",
+      "metadata_sha256": "18a79bd2c9513a533bd475bfc51d021a6168c978d050a8303f799991eb002098",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "f2192c0b828f24f2da42e10cc24c6128497906680cda03295801e195afa93981",
+      "png": "129-memory-test-completed-native-window.png"
+    },
+    {
+      "scene": "156-memory-extract-cancel",
+      "metadata_sha256": "0dc4093131a5e4caef9bea114d315c354de2301ba70377a98f59d1898f8547e4",
+      "pixels": [
+        352,
+        230
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "d58be8803a2e51665a2e5802ad2ae149f5c7ce7b66bab8a99e1ddea7c4b90e9e",
+      "png": "156-memory-extract-cancel-native-window.png"
+    },
+    {
+      "scene": "157-memory-extract-alert",
+      "metadata_sha256": "71b92f84317c7a5542d39cf3f4a826c8e8d1f15360d88f4086b9e5d1f0b1b7d6",
+      "pixels": [
+        352,
+        230
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "d58be8803a2e51665a2e5802ad2ae149f5c7ce7b66bab8a99e1ddea7c4b90e9e",
+      "png": "157-memory-extract-alert-native-window.png"
+    },
+    {
+      "scene": "158-memory-extracted",
+      "metadata_sha256": "f5c8cc297551c30d55a06f37f41b11b87e86fcd94ad7b30057e6da2dee25f373",
+      "pixels": [
+        352,
+        209
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "40559fd9bb03690f0bb9df05f3c8f4b4eec627e424df4cb8ca014f54b416c891",
+      "png": "158-memory-extracted-native-window.png"
+    },
+    {
+      "scene": "46-test-damaged-alert",
+      "metadata_sha256": "19f288b56a683d7095a472cbf9ca98b62ff36be64bc9ba909a9a46abad6f9bc9",
+      "pixels": [
+        367,
+        174
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "90c3c89d43e370d9649506a579a7768561593a83ad7f6555073c304dbfa8b60d",
+      "png": "46-test-damaged-alert-native-window.png"
+    },
+    {
+      "scene": "47-before-add",
+      "metadata_sha256": "acb190a5b969de17657d34d323410b520da6f6f42a5bd6cf3b5c5274b2237423",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "87df10480f7e43e9737c102927d3428215a5ac050f40869f9b8ed1c5b256587d",
+      "png": "47-before-add-native-window.png"
+    },
+    {
+      "scene": "64-write-limits",
+      "metadata_sha256": "cd9838a7abde5e575867d09ced7881dce94d74ad23c4b48b064aa21e0fdfe999",
+      "pixels": [
+        365,
+        284
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "34f93418bdb949649c92f425ae941cb619afe92e8b9b8b789c0c77327c5b5928",
+      "png": "64-write-limits-native-window.png"
+    },
+    {
+      "scene": "48-add-review",
+      "metadata_sha256": "2f4cb2bc827ae6157fd56d24bcf833b5e0aae1950c2ab5393240a3151fe3db30",
+      "pixels": [
+        385,
+        284
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "47169a30c5616b151a8ece7134c507496a9d3f5e582cbf55c1c56be85f7fed16",
+      "png": "48-add-review-native-window.png"
+    },
+    {
+      "scene": "49-add-cancelled",
+      "metadata_sha256": "0d0a84c2befc17fd55d31870d46f3f4c49d531703ebd3d8868ad816d2cea18d8",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "17139996f69f5aac05e048d6e72d0e51366f3604adf6a68203f6dd3879e15f07",
+      "png": "49-add-cancelled-native-window.png"
+    },
+    {
+      "scene": "50-save-review",
+      "metadata_sha256": "9756b645018289027c72978d1068c2142ef61e36e325049085960c41dd7acb70",
+      "pixels": [
+        385,
+        284
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "93c25e08a1a549fef9d1e4b87d4935fec35028f287d374119bf064b057a7c87c",
+      "png": "50-save-review-native-window.png"
+    },
+    {
+      "scene": "51-save-review-expired",
+      "metadata_sha256": "90a4b4664dfbdbaafcf7c3f1df39e76ab69b0a02b79260d27114262246dac0f6",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "4178c7480f3350646db6208c1bcbd9a6f15f3e9cbcba6d531e331d0f8ce6de0e",
+      "png": "51-save-review-expired-native-window.png"
+    },
+    {
+      "scene": "52-add-picker",
+      "metadata_sha256": "268d5d5036e1681a1ed79a5a7693641c9bc03d31ec8f611931e14c11694824ba",
+      "pixels": [
+        611,
+        473
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "7864340b88f1be6d0f6054d8b65c235c701641a51d5c60c57730912c2c82b8c0",
+      "png": "52-add-picker-native-window.png"
+    },
+    {
+      "scene": "53-add-picked-review",
+      "metadata_sha256": "bb03949eff67376947a57c570cbe7eff9fb831e358f2dbcb083ac4cac42cf640",
+      "pixels": [
+        385,
+        284
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "47169a30c5616b151a8ece7134c507496a9d3f5e582cbf55c1c56be85f7fed16",
+      "png": "53-add-picked-review-native-window.png"
+    },
+    {
+      "scene": "54-add-staged",
+      "metadata_sha256": "29e02a9cc1e4c4cf1a266a66a2025193bdf73589de226ad6f6e73c5a503d1277",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "10153e3ff4cf00a80d9bd6cf1d13a7ac06768c9a29c52f60a26f5d330c12c60a",
+      "png": "54-add-staged-native-window.png"
+    },
+    {
+      "scene": "192-new-archive-simple",
+      "metadata_sha256": "efb6ba35433611a0b2faeee7b09bd4d26ae93e809fe95f4b1b5285ed76aa12ec",
+      "pixels": [
+        632,
+        366
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "ab7ff77baea09b565fb84cfdbf582cbef7e571cfd2fc070d569d9239f3bfb227",
+      "png": "192-new-archive-simple-native-window.png"
+    },
+    {
+      "scene": "172-new-archive-files",
+      "metadata_sha256": "555669158521f4e87bf749b9946f4bd33927e65067287069d098343d59287d26",
+      "pixels": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "cd207865a822a15ca2a4889d2f2990112a6082f59bf682fb834b1601a268275f",
+      "png": "172-new-archive-files-native-window.png"
+    },
+    {
+      "scene": "173-new-archive-purpose",
+      "metadata_sha256": "354dbf6724bde8680fa030b06a8e11ee8e9e6494293487b70c09df988c14425f",
+      "pixels": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "07ee6ea6eb4c62ab4e9f389e3b2ff41690124c07a83f75c1fcef4e9f4e3b520a",
+      "png": "173-new-archive-purpose-native-window.png"
+    },
+    {
+      "scene": "174-new-archive-compression",
+      "metadata_sha256": "fd5bf023d08bb3afebaccabb75288c75ad5a5a51a039ebfc3191ff77ecec2662",
+      "pixels": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "157e0ee134c4268ca681d07e5b05f16714ba95d084201641d66a3a6b68205908",
+      "png": "174-new-archive-compression-native-window.png"
+    },
+    {
+      "scene": "175-new-archive-protection",
+      "metadata_sha256": "558789aef859c1dee2727dfd358d5d73c07d7db818505fff7727c2ad7f8d4787",
+      "pixels": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "0d8f48a84ce5c2640e6f14d43442fa2f44cb09aadaed5c7666bae47fdd2e1477",
+      "png": "175-new-archive-protection-native-window.png"
+    },
+    {
+      "scene": "176-new-archive-parts",
+      "metadata_sha256": "a8390826e5a62e5f88adde0d18753aba14f5ad9f8ac59c6262dcdb35ad170c0f",
+      "pixels": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "96af70f9d40fe6a3fd4bc5b17d25c5981e9da94104952d1fec5680d8f088cb1e",
+      "png": "176-new-archive-parts-native-window.png"
+    },
+    {
+      "scene": "177-new-archive-save",
+      "metadata_sha256": "ad529168cd743ed4d7df73c573db60378acd54b94a7c5db7eb026fd74b6bc5ba",
+      "pixels": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "71fac07a99575633bcadea1c5846424736d9c4d943d810220bb99892a03e5b01",
+      "png": "177-new-archive-save-native-window.png"
+    },
+    {
+      "scene": "178-new-archive-name-taken",
+      "metadata_sha256": "9421c9ef9b3d5d6f07d19e05c796a3ec2f28bb73cb8aff98709d284349964542",
+      "pixels": [
+        420,
+        164
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "025a9abd8d0a85f833e856bd752fe5ddfe4a8e9f5ef1e12b83b45c1e12defcd0",
+      "png": "178-new-archive-name-taken-native-window.png"
+    },
+    {
+      "scene": "60-new-archive-created",
+      "metadata_sha256": "135f062c2373764f01d507cad2f258379d44bbf64081fb42ee91f60f2ca4044e",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "aa2290b82807dbdd0cf570381c563b9dc1e12451b476bda1d687dbc605b2a727",
+      "png": "60-new-archive-created-native-window.png"
+    },
+    {
+      "scene": "69-new-stream-created",
+      "metadata_sha256": "69c11de25438969931ec6b2e9c0a8ffefd84c375210577406af804d3a4316ebd",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "f15312ba6253b7b498d77863f4cafc85b3b2f159a54174cd6081958a59061034",
+      "png": "69-new-stream-created-native-window.png"
+    },
+    {
+      "scene": "179-new-archive-each",
+      "metadata_sha256": "6fd888223bb4ccb57ffc6e63964efcb1b0cc0f0eb4a4a0fc48f7ecafe16ef47e",
+      "pixels": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "1284830022141c6741867b2e74fe1e8d9b919f604eef1717c8f59507ebc040b2",
+      "png": "179-new-archive-each-native-window.png"
+    },
+    {
+      "scene": "70-rar-entry-details",
+      "metadata_sha256": "5ddda817e74afaad863931918f4d5a304488709ccc76c274b87c1e5521094d96",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "9558671ad1cec22ca59fcb1427a20e5a7ead0142a75f6cb2b261d868dbd2236d",
+      "png": "70-rar-entry-details-native-window.png"
+    },
+    {
+      "scene": "71-rar-archive-info",
+      "metadata_sha256": "cbc1f0f0863ea6e2a845ae4f70abc4a952fd8fd10af772436881120db1d69db2",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "05980dddd898a2bae4e08a28dd1a15d3d2d9d79bf097092e67b228e03391c782",
+      "png": "71-rar-archive-info-native-window.png"
+    },
+    {
+      "scene": "180-new-archive-recovery",
+      "metadata_sha256": "fa29540bba48cd8a96f37a904416db437458c47008b3ceb8cc2c83dfdc4f4e2b",
+      "pixels": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "2fef3d7e8fe7621fc1b62db73dc3131edf6ccaf33146e9122ab22c463fed9a3b",
+      "png": "180-new-archive-recovery-native-window.png"
+    },
+    {
+      "scene": "181-new-archive-advanced",
+      "metadata_sha256": "cabf1478fee88e22d2f3690ab90dd5426db9e332e782934a939f8f0785cf35d5",
+      "pixels": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "4787f0e07b6c4fcc811b46c6aa70f3c03df6ff0a0cf922f78826089fb5301e31",
+      "png": "181-new-archive-advanced-native-window.png"
+    },
+    {
+      "scene": "74-encrypted-open-alert",
+      "metadata_sha256": "fcb0fd59cb8419fb95e978c546aa83555937779f06299be00e6425ad46b7d44f",
+      "pixels": [
+        408,
+        256
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "92970fb0ef9183603ce9afbc04310846b2c2144e3418c064fa0cbefd9bf27ec2",
+      "png": "74-encrypted-open-alert-native-window.png"
+    },
+    {
+      "scene": "81-wrong-password-retry",
+      "metadata_sha256": "1e11239dc73665d217e0935aced375660064becff46be8183c7ef553e86ec060",
+      "pixels": [
+        408,
+        241
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "5ba45572768de0752b8d5eab0cdbb8ceefd0bae24a4d743eb0eb7677e5f95a26",
+      "png": "81-wrong-password-retry-native-window.png"
+    },
+    {
+      "scene": "75-rar-staged-edit",
+      "metadata_sha256": "47adc98e098b960a05c15619799d71184813c7ad085ed44bbaa27294bc26ed7f",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "87db1bf983d73f60a35c6fbd1e373c269f89defe185091a57cb1b72db6fbbb34",
+      "png": "75-rar-staged-edit-native-window.png"
+    },
+    {
+      "scene": "76-rar-save-review",
+      "metadata_sha256": "3028f8503fa5a3e1d6b7c403a0dbb0631fbcf2a92dcdff26498d2a4fbfc476ce",
+      "pixels": [
+        352,
+        224
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "05d7694cba508059aed3c5f7841124d560c73b746d87df6436e3a793dfc1634d",
+      "png": "76-rar-save-review-native-window.png"
+    },
+    {
+      "scene": "77-rar-save-canceled",
+      "metadata_sha256": "25fc03575ca4ce60c4c3dbf21da503797a3d7b7b4490b583df5e296337b7b348",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "6e5a10a3999f56d8fb6b003491febc1f92518aed4c9e05f47f3f74c5f45168cb",
+      "png": "77-rar-save-canceled-native-window.png"
+    },
+    {
+      "scene": "78-rar-saved-copy",
+      "metadata_sha256": "3b3c440109ecabdf8d2fe37f118ca6ef555cd6811ae689fb186af4d736ce8620",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "0c1db699e09a94d4b04fdd45f02a135e14b87c6ed4734bf2b8a8c61340596b1f",
+      "png": "78-rar-saved-copy-native-window.png"
+    },
+    {
+      "scene": "79-files-sidebar-archives",
+      "metadata_sha256": "ecb7f12f96e5fe5d8142018a1c67f89d2c2efc59431aeff4b2bc5dc483a32bf5",
+      "pixels": [
+        962,
+        681
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "b25c1cf1b7611be4ae910a85f518a2d51984c28735df469288758ade0f5b4885",
+      "png": "79-files-sidebar-archives-native-window.png"
+    },
+    {
+      "scene": "105-archive-search-status",
+      "metadata_sha256": "b87c98550dbe7fd89d6c7ff0d370c6a8227f17b4c77790985fa5783b0aa65fdd",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "e17ce3b93fccc3f5c50e016e2d634c2c4313e09cc6484f75aebc2f5497b3efc5",
+      "png": "105-archive-search-status-native-window.png"
+    },
+    {
+      "scene": "80-sfx-archive-info",
+      "metadata_sha256": "0476d108675f10ac496adf62387b2fa33dc2a2fd08e8693c7f951ca80cca0ff9",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "362acdefb8b5ebd9d2c34d69360aebb642f02c81b7ab69891881ca241c9ac8b3",
+      "png": "80-sfx-archive-info-native-window.png"
+    },
+    {
+      "scene": "83-changed-copy-question",
+      "metadata_sha256": "32569860e23ad81419102edf30d3c7dd3f4f8796f34f4587af181389c57ab225",
+      "pixels": [
+        352,
+        215
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "e66599d3d67c17ab51590b417c6913b18c7506d718d34311a5b18dcf3b161452",
+      "png": "83-changed-copy-question-native-window.png"
+    },
+    {
+      "scene": "84-recovery-alert",
+      "metadata_sha256": "4cf456346d910b9dd75a2e594da4aacd21f5b521147683938c0650b3a40c3297",
+      "pixels": [
+        352,
+        275
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "80182747376e113512b2bbb023c1aceb577144c8c1adcccbab05eca5025d48d7",
+      "png": "84-recovery-alert-native-window.png"
+    },
+    {
+      "scene": "85-volume-set-info",
+      "metadata_sha256": "f1eca74da36ee6807cefa450d88f6ebd7c67952fa418c51c24632d4839be6f34",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "0c9b940daa2403da6ce72774b71be4a4fdc6be08633845c525b115e5c52b5016",
+      "png": "85-volume-set-info-native-window.png"
+    },
+    {
+      "scene": "87-compressed-tar-entry",
+      "metadata_sha256": "ba7b51d645fbb67570f5d1f30f6c1ba70e9963e8ab6a2495dde739113b0ce5e4",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "057f9419b36d137444f02807f6e31fd22f6445804d7a4f382f0df35f13292a94",
+      "png": "87-compressed-tar-entry-native-window.png"
+    },
+    {
+      "scene": "88-compressed-tar-info",
+      "metadata_sha256": "a335a2338e2be634ab0a699c338595bc7676abd5e8946502ed6001cdf07ea2ad",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "6e0c58b87742f91e5bffc3a6ecbeb4f98295b30f8ed070dce809df953acafa56",
+      "png": "88-compressed-tar-info-native-window.png"
+    },
+    {
+      "scene": "100-macos-metadata-choice",
+      "metadata_sha256": "956736e80663d45f9fd01b3456201b42eccca1a2d18ecfbc1fcd94d86668d97e",
+      "pixels": [
+        412,
+        329
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "24e6fc8d80aca684c9f020878a5589c1f292a5923a9c96477fb5e045f8f8458e",
+      "png": "100-macos-metadata-choice-native-window.png"
+    },
+    {
+      "scene": "182-dark-new-archive-files",
+      "metadata_sha256": "1dddfdfb79829fde77313433063a2c83669ee89eb36bb8f8e13034ed03e6cf24",
+      "pixels": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "0c62fcd16af22a7534d062f298dda1957b5cac714f8705feb5075e3ac992eaa6",
+      "png": "182-dark-new-archive-files-native-window.png"
+    },
+    {
+      "scene": "183-dark-new-archive-purpose",
+      "metadata_sha256": "96ca77d1fb87acf69d617276ce2631e27ad86865305498d71b8f116b3a67e4f1",
+      "pixels": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "f132ab0f60110a1e036bff6e0cafd89b804bd2bda9a7d320b64eb2f98a83968c",
+      "png": "183-dark-new-archive-purpose-native-window.png"
+    },
+    {
+      "scene": "184-dark-new-archive-compression",
+      "metadata_sha256": "bf01c0c4a6c478e3ecb5b2881118426a828d47d5ebddc4133318188ac9f22e2e",
+      "pixels": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "7acce619de13f7aba05250fbd19a6d45f49ff2cfe1b6557364382b0d477bb003",
+      "png": "184-dark-new-archive-compression-native-window.png"
+    },
+    {
+      "scene": "185-dark-new-archive-protection",
+      "metadata_sha256": "3bc350fdfbf01f2da83be53831dc0db28a844981b8b9090dc9138e36016fb81a",
+      "pixels": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "a5a9acddfdf8fd6f31bbcbb57d03711e314735b7747b8f22cf68850d235ec5fe",
+      "png": "185-dark-new-archive-protection-native-window.png"
+    },
+    {
+      "scene": "186-dark-new-archive-parts",
+      "metadata_sha256": "2dc66cf7a81977fcd46b37afe753ca027295049ac2498cee77b4bd1b3d1721ac",
+      "pixels": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "9ed9d1672616c6327ca993c09bef6c3919145121095b9b546a787f6cc6d592b7",
+      "png": "186-dark-new-archive-parts-native-window.png"
+    },
+    {
+      "scene": "187-dark-new-archive-save",
+      "metadata_sha256": "56fb686d99befe1c6714ea70da4260746cebc6c75e246547bb01c24adf500e96",
+      "pixels": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "6fc75240cf0358617e2eb49bd59b802c52460ebbdfedfee279c9038abb5e8b86",
+      "png": "187-dark-new-archive-save-native-window.png"
+    },
+    {
+      "scene": "91-rebuild-volumes-check",
+      "metadata_sha256": "47b977a11e417118c18214bb7885ad95b9b6aabaa99365a6a9ec6a8862c0df5b",
+      "pixels": [
+        442,
+        189
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "7ffc7602c09738527440918074d0c09ff01f26f7ac916806a24d899ba02e9f9b",
+      "png": "91-rebuild-volumes-check-native-window.png"
+    },
+    {
+      "scene": "92-repair-result",
+      "metadata_sha256": "f3287a07a25fd4de1dac680f25258e5f4f8207007a6f8fd67ed839a15ffd576b",
+      "pixels": [
+        519,
+        174
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "abb0ef5636d02dddabbca92607555c947393b7f0bea2d5ee4c2b2a79dc7c2ca1",
+      "png": "92-repair-result-native-window.png"
+    },
+    {
+      "scene": "132-compound-stream",
+      "metadata_sha256": "9a31d08317192bde77c0d9179fd65c9b6a8bd74f3e0efb4f133b91dbc7e716ca",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "ddfdc71ae524161918d9d7db2a2de9862c961c02992a073d2ea4c394360d4e75",
+      "png": "132-compound-stream-native-window.png"
+    },
+    {
+      "scene": "133-installer-file",
+      "metadata_sha256": "08afaafea5c1a44f0622f2417c3f9af07cf9f4ef893578dc7bbd432c83b552d2",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "3f730bcb3eb1e1ae8851685a405b71d0d23c73bf9371d4b00ff063e1e8a1e601",
+      "png": "133-installer-file-native-window.png"
+    },
+    {
+      "scene": "134-installer-media",
+      "metadata_sha256": "39dc32a891d6fada5f4b8e866fece7dcf37d1eb4c036ca5e6838ca3554a01263",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "31bb39872c9a2a661380fff80dfcef433bded64893e3814f4e3fc48bc976a4a3",
+      "png": "134-installer-media-native-window.png"
+    },
+    {
+      "scene": "135-resource-bitmap",
+      "metadata_sha256": "745a402ff4ba069decccb2709870aa70f92c6c2ccd90d5bfba40c71eaea62c78",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "7d33b58b2a55430d39e4b4e7e55870bc98ec707f15891567c872e1a5745c9a6b",
+      "png": "135-resource-bitmap-native-window.png"
+    },
+    {
+      "scene": "136-nsis-file",
+      "metadata_sha256": "734c59c94da1df3bc85a11baa833dd5192dd9462b2ba51abea41d5984131b97e",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "0f016ba3cbdde1bcb6227b52725a8eb85ba3065a7a9035f1f75153f4e761ad3b",
+      "png": "136-nsis-file-native-window.png"
+    },
+    {
+      "scene": "137-inno-file",
+      "metadata_sha256": "8f940a27562177bde86ad13dccc4acd395b8c338f46a088d58a6a728912d962a",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "4dcb0516d889587c593aadb659122e02ecf58af044578134d9b07e02da90d362",
+      "png": "137-inno-file-native-window.png"
+    },
+    {
+      "scene": "138-apple-archive-file",
+      "metadata_sha256": "12ee85d1fffc5aae85a94d515956d35dff8a66c79af58e925cff88502c828536",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "be09e57c7987ca5807c9d5c153b6ba897df88eb8b03946944121e9ecf97baffc",
+      "png": "138-apple-archive-file-native-window.png"
+    },
+    {
+      "scene": "139-apple-package-file",
+      "metadata_sha256": "458944b718e786a8911654a335364cc9e36f2fdf5baf8fb0a48f0c4b3227164b",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "12d44bff74ef3af22abb8bfc3e800624e22ae30c208fcb83659a1b053f469e5d",
+      "png": "139-apple-package-file-native-window.png"
+    },
+    {
+      "scene": "140-uefi-section",
+      "metadata_sha256": "18fd3581ab461fb15eb0ed64053549e989026b0607a1d13f9153e593a3d3506c",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "4bb440830b7f9f05f7a9f2051a2b4f296ea49a7698e7888dc3a030ca8df64db6",
+      "png": "140-uefi-section-native-window.png"
+    },
+    {
+      "scene": "141-hex-address-range",
+      "metadata_sha256": "b6de4754abab4d6f73f9a3fd9953f183af3a6a96e92f15fb5190c9a3c8cf1ec2",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "d63b8861422a4598fbb3fd2f7b9440d05d778cd64c14f0f1f6de34b8f592055d",
+      "png": "141-hex-address-range-native-window.png"
+    },
+    {
+      "scene": "142-gpt-partition",
+      "metadata_sha256": "cd0eff3cd6a97931b2b0dc62ea687a6f7dcf3600a86a333f31b44c51fdf69c17",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "b6acd81bcb40b05a76d62d8d0005a349db65d44a7e771eec9a9343e9b73e980a",
+      "png": "142-gpt-partition-native-window.png"
+    },
+    {
+      "scene": "143-qcow-inside",
+      "metadata_sha256": "f180d04b1c30011a608cdcc8ec345f63a13e9e05f08e20744e298ec727346873",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "2f4c728a65c9a84258f4205e6340d87cb5c936127ec479cfce18ace2b2569d83",
+      "png": "143-qcow-inside-native-window.png"
+    },
+    {
+      "scene": "144-dmg-inside",
+      "metadata_sha256": "c9354aa3381974a14cfe018e55e910505abf4f2831159dc336793683250c09b9",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "b73bb211cf524cc5ae8e4047f04c7ba2367dcb4c36b6d57b60ec51e9d49d5412",
+      "png": "144-dmg-inside-native-window.png"
+    },
+    {
+      "scene": "145-exfat-file",
+      "metadata_sha256": "d9b63b040d42b9d7ca0c8c194da2ac0f34af326c974b019e2464faa4ce13f9e1",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "99c21558dcb73c90ead5ebb0357b36457d83edcd48204d548ee87dc781bf9f58",
+      "png": "145-exfat-file-native-window.png"
+    },
+    {
+      "scene": "146-ntfs-file",
+      "metadata_sha256": "b48c0bde74771f86049f4e99fded937fe8c3e2163e68db4f067081b0b3920053",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "31c9036020d6cda3395dc8ac88fb1b415ce476b0a226616e1e39c4dc74207f78",
+      "png": "146-ntfs-file-native-window.png"
+    },
+    {
+      "scene": "147-ext4-file",
+      "metadata_sha256": "e3559764550712217c9cf2fa864bc017d3a3e98949d81c1542dc7000769d3397",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "7cf73db0f73433de9d42494af25507ac2b04e532ca0a9294299ad3ed1d737320",
+      "png": "147-ext4-file-native-window.png"
+    },
+    {
+      "scene": "148-squash-file",
+      "metadata_sha256": "5002527177cfe1ac02da81107481a5ef8f3ab53e1ec6e089f14989a341fceff0",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "8c1b95ea117f1c220c78eb183805c54ed48f54cfd9fba47f6c8a30187e000e20",
+      "png": "148-squash-file-native-window.png"
+    },
+    {
+      "scene": "149-cram-file",
+      "metadata_sha256": "93b2de4a8e065e00143bb77d68af60bf132a9ac745012d50da24bc3a983b2926",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "c28375c7d85ada072bbb772cc6eb5ec2b12c05436df8cced335aea0eb79a2448",
+      "png": "149-cram-file-native-window.png"
+    },
+    {
+      "scene": "150-wim-image",
+      "metadata_sha256": "82673e0d6ead5db8966573708b7df1ef7661b80d572b203e884594becb0e0ae7",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "9374a67b708b1e4d73447f14cc5ff40ab6ad113fe7be36575e96c5839b9cabee",
+      "png": "150-wim-image-native-window.png"
+    },
+    {
+      "scene": "160-apfs-snapshots",
+      "metadata_sha256": "267cf42dc7a1fa548fc1934dee6756421d25d1e39357a6cd651afd79c0996717",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "ea0f5ef78c9e40c3f1880a12a8ba2321c86395cdcbd5bb7a4e85b89adad54653",
+      "png": "160-apfs-snapshots-native-window.png"
+    },
+    {
+      "scene": "162-extract-new-names",
+      "metadata_sha256": "ad511fb5ff26904c74a5062d14d255ccd0257806ba8b837ffaff5d0dc12ef7ca",
+      "pixels": [
+        825,
+        557
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "c17a5c64ebd0ff100a16c4acfb90d60dd625099b704a199829721bbb09126c75",
+      "png": "162-extract-new-names-native-window.png"
+    },
+    {
+      "scene": "161-mac-binhex",
+      "metadata_sha256": "b7eb12fc5fe1731a78a0cafc3944a29d73645a763ae24281f74425a94a63f900",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "06219e8c3c24aee3a2553bbf701710256ec4e208004e65f218ff89718efe33e5",
+      "png": "161-mac-binhex-native-window.png"
+    },
+    {
+      "scene": "163-extract-unread-report",
+      "metadata_sha256": "aaf94f227f95169e96b09cf059be6bdd40238aa7201321862f95e402b0992361",
+      "pixels": [
+        352,
+        269
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "e06fd0ed33022fde444485688a944ca22e78c8ea0d2c1a8f557775c3a1f967b1",
+      "png": "163-extract-unread-report-native-window.png"
+    },
+    {
+      "scene": "168-extract-damaged-report",
+      "metadata_sha256": "ab90c39449add6718aad5c1e514013a269a83d0309e29631d3286e73c33076b2",
+      "pixels": [
+        352,
+        284
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "c23adbcfd9848baa1f3c1ddcea1d7ca7ae4c67b2a4c9cfcd3fed3462bc455e2e",
+      "png": "168-extract-damaged-report-native-window.png"
+    },
+    {
+      "scene": "191-extract-guessed-name",
+      "metadata_sha256": "1c79ee72f77c1b4b35a85096052b8f7dec447d6958aef0baba0f34abd057a8b4",
+      "pixels": [
+        400,
+        239
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "e9ae75ff042f1f7c01a9d74d804acb9c58bddb88b96a6adbd6413109c50e8e66",
+      "png": "191-extract-guessed-name-native-window.png"
+    },
+    {
+      "scene": "164-app-archive-change",
+      "metadata_sha256": "be83eb116f503ee315cf9ce65b23500a772e4a811eed128fbae1a158d06d26bf",
+      "pixels": [
+        352,
+        194
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "be5791ac3d3b1d80da4ecf28f406b5ee6de05bcd06f55433079510b3716b902e",
+      "png": "164-app-archive-change-native-window.png"
+    },
+    {
+      "scene": "165-message-export-report",
+      "metadata_sha256": "ab813dd3f66cba1ed3cbf9c59689a951075c941d217798c899149937431d1b04",
+      "pixels": [
+        352,
+        200
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "57e3db2dc2a48b60024d62d0e7780951740003bcf90a96d3359906bce57bf7f7",
+      "png": "165-message-export-report-native-window.png"
+    },
+    {
+      "scene": "95-split-zip-info",
+      "metadata_sha256": "eb1be962fe2abc347f4a9f57cd0d13ed9568815d77f8a1bf81828b41f2da9ca1",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "fcbdfd21803f3d516760e30733e667a14c2a12a1e67d66247710018f22dcee83",
+      "png": "95-split-zip-info-native-window.png"
+    },
+    {
+      "scene": "98-appledouble-review",
+      "metadata_sha256": "7ba327946f482d4caa332a013683621f051b64fa3328092150a1b6a6cfd90230",
+      "pixels": [
+        520,
+        554
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "729bb0f838f4ee1549c49666a78d487c9d45c0977005ac63370f1f4b29b383d5",
+      "png": "98-appledouble-review-native-window.png"
+    },
+    {
+      "scene": "99-appledouble-report",
+      "metadata_sha256": "61a8420aa695a8ab021a3d74132c266f818cc2e9baaafb4d7dcdda41f8911b58",
+      "pixels": [
+        352,
+        254
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "623183be209dee0786704b319afbf21d807412379549da8325432e360d698269",
+      "png": "99-appledouble-report-native-window.png"
+    },
+    {
+      "scene": "101-macos-metadata-item",
+      "metadata_sha256": "9afacf40949e5ab9d6384b86d9a959cd4bd0f222db6b626007e8ea72f970577a",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "5adfea93a4d60baa6857613e7b8f8d2334a015734ae7404de29c66a4ca5d90fd",
+      "png": "101-macos-metadata-item-native-window.png"
+    },
+    {
+      "scene": "102-macos-metadata-narrow-dark",
+      "metadata_sha256": "dc95f979c5f69a07c6e6d68318540126693b59b53a8a5e9a03c8d5b848d3f105",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "c4e56f6585690f9a23b4d97a53ffc5d049888fd4b8bde1c51db67f76f4d98aa4",
+      "png": "102-macos-metadata-narrow-dark-native-window.png"
+    },
+    {
+      "scene": "103-appledouble-file",
+      "metadata_sha256": "2f1a2d3a715a9d9af567a98bde2e71ef33dd5ca926ed3104e767fc853e82a982",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "6cbbaea5c3e30009d8917628354496f24df568994bfa53d413ae6a902ceadf2c",
+      "png": "103-appledouble-file-native-window.png"
+    },
+    {
+      "scene": "104-appledouble-orphan",
+      "metadata_sha256": "a38bb364dc3fb5e87d34e2357019aab2d4b4c03c8b80add85ba17155410f5f7d",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "1f17d6ec66a6f008ed9d0d3e0a7caadf2782c5c885f7746e3d08eb94975a8216",
+      "png": "104-appledouble-orphan-native-window.png"
+    },
+    {
+      "scene": "106-list-preparation",
+      "metadata_sha256": "11ed26e2ae8cbc307009d38422d462c615c686746b05f5a64aee1c66e66026f6",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "ab02c995b0aa1fa6f6e26928370eebdf069033e2953e1f229f7c3f63674e86f1",
+      "png": "106-list-preparation-native-window.png"
+    },
+    {
+      "scene": "118-decoded-open-status",
+      "metadata_sha256": "32e9842210c867ba62e7238679a1717bf16e96bca451b869c48577988b7c488e",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "6af4ed9eca51ed777dde268d51ef78c76451ac824d7b167e3deb639c68ab8e8f",
+      "png": "118-decoded-open-status-native-window.png"
+    },
+    {
+      "scene": "121-editor-created",
+      "metadata_sha256": "2ab8be9a6f0ce10469d499f57b3f59f198c67e46ca65925b0b9b1f0bc188a72d",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "39ba9bc08d4d79fbb4c715f59d7ecc4a2baaf4176a95fe9cdd600772ce37d06a",
+      "png": "121-editor-created-native-window.png"
+    },
+    {
+      "scene": "109-editor-handoff",
+      "metadata_sha256": "4836195acd82fea36be006de2bdd76b687312b7c8427e3725807fc9c488a8f44",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "e38989f36667dcf75d3627941b75a70d4bda456857267cff2b29824a75432e29",
+      "png": "109-editor-handoff-native-window.png"
+    },
+    {
+      "scene": "110-editor-update",
+      "metadata_sha256": "8c2323e3eafd014ba84f94ba3403dae73ac0a4c075818ab814d4bf5ea1eb6322",
+      "pixels": [
+        428,
+        200
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "4844355562f6141ab3b2f248e475dca01205fa9c9a2b576118fe8a3cee3c214e",
+      "png": "110-editor-update-native-window.png"
+    },
+    {
+      "scene": "122-editor-add-review",
+      "metadata_sha256": "3d6133916b92267eb74ae0610037d7c46b734814d67276c32a45d7bbd282b790",
+      "pixels": [
+        385,
+        284
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "bece6b0563d2939f35baf08e5a80aa1a35885a4fd5caf12278ca969d5664b7bc",
+      "png": "122-editor-add-review-native-window.png"
+    },
+    {
+      "scene": "123-editor-edits",
+      "metadata_sha256": "cafd1797422068d6864b75a5f723f327dacf3f901a32479ff5831b92d7b378ca",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "146e1f64bfc3a0940b1f23adcbaa91054ce2b8f83eaa18953ca42ddfbfbe14c6",
+      "png": "123-editor-edits-native-window.png"
+    },
+    {
+      "scene": "124-editor-undo",
+      "metadata_sha256": "f8fc130b8c516a330f1121f86bd0eb37215ca7974100ce33e06b148594ad4323",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "d9102d49223cdd8a2a259f0eaae8e75043ea9d77b8ad2a88c654262aa4d7d4ce",
+      "png": "124-editor-undo-native-window.png"
+    },
+    {
+      "scene": "111-editor-saved-copy",
+      "metadata_sha256": "559f23bfbd2afa4e4b5b6c5d668ea3f77cd7a9441b28dedd990e7d8aa408a728",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "fec7d64d605eab866a02b443a3c11a10ed71628de06d432d01ab9f92f6d41f93",
+      "png": "111-editor-saved-copy-native-window.png"
+    },
+    {
+      "scene": "125-editor-extract-review",
+      "metadata_sha256": "0a17f1ca5e32b899fa4cc01a69439ec02e30fc7dc1b154345c14a91b0d3bbf10",
+      "pixels": [
+        513,
+        524
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "b0acb1f9e7a1766d896f8b537ca5a7512d98153be9c83cc119778c020a2402cd",
+      "png": "125-editor-extract-review-native-window.png"
+    },
+    {
+      "scene": "126-editor-extract-report",
+      "metadata_sha256": "e0ed57beb96ca69914919963eb3df43f6832e9f61f6e7e5ca809daa4469ddd71",
+      "pixels": [
+        352,
+        209
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "8965bb54beaf7eda3862a2562111434b48a56433e43efd09016f9690fcdfe40c",
+      "png": "126-editor-extract-report-native-window.png"
+    },
+    {
+      "scene": "115-nested-open-progress",
+      "metadata_sha256": "e4dda0eb51e7555fcb98c51c9c08f8e3cf3113ff1f543cd67d309c96e833eb68",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "c7a013220cb89f3cd75173d8a696da2804535501c3da6db9498c6b2ab95f2174",
+      "png": "115-nested-open-progress-native-window.png"
+    },
+    {
+      "scene": "116-nested-archive",
+      "metadata_sha256": "297b434d919630a04022f5faffc52fd1322f6a7b466155cd4e2c07e39fdf8f2e",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "689a4905e88e8437eb5d3ccd89358207e896681cb175cdf97c35dc2e96b63479",
+      "png": "116-nested-archive-native-window.png"
+    },
+    {
+      "scene": "117-nested-archive-return",
+      "metadata_sha256": "283f1dc309fed4bb48e8d52bd7cdbcf2733689675905f2927366c739f2c64bc7",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "56c16147f90ead746b9a4cb0c779ef34711aaad790ea4f2520ca9693e7a9cd1c",
+      "png": "117-nested-archive-return-native-window.png"
+    },
+    {
+      "scene": "130-nested-child-staged",
+      "metadata_sha256": "be23dde10a3742e7861af38b47e502761dbd9de2d594c43b6b07da84ff57de72",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "1646e4039d5ef96326a6e0ebf9a825e29a2cc68feda3b833f0d439171a1097e3",
+      "png": "130-nested-child-staged-native-window.png"
+    },
+    {
+      "scene": "131-nested-parent-saved",
+      "metadata_sha256": "c0586c9e7975928f0ab7417928ba84ffa2fc693e503eb78de22c38bbccab81b2",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "7944318208e4b33f5c2fafab1fb9b2a949bd88a64d3890fd6d87a0f0bd433374",
+      "png": "131-nested-parent-saved-native-window.png"
+    },
+    {
+      "scene": "166-sorted-formats",
+      "metadata_sha256": "6953cb79579f9ac671c8fdc81bcde4f5e8b05eb7cf11b467ef2607e1c40de634",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "fbcc6209b3f3430d80b39b5a982e37a866f89ddf7fc45c68a5f646b3ed182ecf",
+      "png": "166-sorted-formats-native-window.png"
+    },
+    {
+      "scene": "167-open-choice",
+      "metadata_sha256": "9c552967e1dea3745eca21b2e918cbb595732df159e32b39ef7a8661fb2b5b2b",
+      "pixels": [
+        404,
+        179
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "a902c031bae1e579a732a003468ed52833b1e41b004c6b773f17785019afdd95",
+      "png": "167-open-choice-native-window.png"
+    },
+    {
+      "scene": "170-macos-metadata-setting",
+      "metadata_sha256": "bba026f5c4676738ac77c179a07e4066068319803959cc1e9006586c9d4843c9",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "ba6d36198114ff52941d2ea081bd3ab3ceee378d1ba69dc524c2383622ae4c52",
+      "png": "170-macos-metadata-setting-native-window.png"
+    },
+    {
+      "scene": "171-macos-metadata-question",
+      "metadata_sha256": "c1be79d09e9897e78b869348ed0d31924378da68f2bb2ad3effd915b2cbfbd12",
+      "pixels": [
+        352,
+        164
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "7cbf2c57edb9b8ad70b01f1f8eac90dae6a168a2857996262208e157e7a459ca",
+      "png": "171-macos-metadata-question-native-window.png"
+    },
+    {
+      "scene": "188-damaged-picture",
+      "metadata_sha256": "67040a67a197983f1b88af1ca28494b10aa636c420e8dfa8b56cbf4b126f8ea2",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "3f6b4d4bfbcbbf342430b76bf2a98af7ead806dfa44817ec95b8aba17d53c94b",
+      "png": "188-damaged-picture-native-window.png"
+    },
+    {
+      "scene": "189-damaged-pdf",
+      "metadata_sha256": "12208dcffd07e2d500d7cc0c609068977f43ed6ad077c1f4fc6372b759abb4f0",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "c2a5c1b0563bc8345da8a9ec83edf3353cef4700e7426dd5b6ac255ec26391f1",
+      "png": "189-damaged-pdf-native-window.png"
+    },
+    {
+      "scene": "119-archive-conversion-review",
+      "metadata_sha256": "980ee5f69f7e9712ffbf465002d604754f30731e88c22d701b2bf167a1cb361b",
+      "pixels": [
+        467,
+        419
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "838c262573d6c81b51d996b28e3be8fc24366698e82e07dd31f40b9089744021",
+      "png": "119-archive-conversion-review-native-window.png"
+    },
+    {
+      "scene": "150-rendered-markdown",
+      "metadata_sha256": "bfd420dfb8cd7ed7a8dce0db96f5daa70e019d8e659905f3ad0f8934deaac8a7",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "972b97e65595bcfe26d4bad8257ecab93d8a205b990cc1cad0b72ee379203c3a",
+      "png": "150-rendered-markdown-native-window.png"
+    },
+    {
+      "scene": "151-direct-mode-alert",
+      "metadata_sha256": "632ebcec465e5e2e688767acc474d0707bdd3faaeae2c458fb42dec46c286662",
+      "pixels": [
+        352,
+        200
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "f16fab00d006e282d3cebceb8217daa4f2f8ae98845911d54f2bdc56acd45164",
+      "png": "151-direct-mode-alert-native-window.png"
+    },
+    {
+      "scene": "152-direct-mode-rename",
+      "metadata_sha256": "8dc85c6878b85ae05381fa4c2f42b8256092b24811e63e8064d31454dcdc647f",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "dfa1cae4a90cad64cf64d2822e566ede7f3e820a4eb75cb3eb5fb7247dd93285",
+      "png": "152-direct-mode-rename-native-window.png"
+    },
+    {
+      "scene": "153-collect-mode",
+      "metadata_sha256": "ba3b90bb6fadf41b0e04e3fb0581b2d63d5abd39bfcaeae5416c0a2dfc2cef30",
+      "pixels": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "b4289ffe95eba31bf921ab83478329897ac659bce7a8d51f5798cf6c28546098",
+      "png": "153-collect-mode-native-window.png"
+    },
+    {
+      "scene": "154-archive-from-collection",
+      "metadata_sha256": "ac1c002851b0ef57dd22e1f45fc86fd847714ba82a6b62f2518a8605cb051221",
+      "pixels": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "ownership_verified": true,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "sha256": "2c65928e8c72bd354a516cf5afe04e5d65632e1594c66902cb1416320cc5cd52",
+      "png": "154-archive-from-collection-native-window.png"
+    }
+  ]
+}
