@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-budgets|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-movement|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
@@ -187,7 +187,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
@@ -7235,6 +7235,141 @@ func checkWorkspaceInside() throws {
     report["untouched"] = true
 }
 
+// G23 and H19. Send the actual press, drag and release through the
+// window. The displayed rows must agree with the pending edit and Undo.
+func checkWorkspaceMovement() throws {
+    let source = fixtures.appendingPathComponent("Projects/Movement.zip")
+    let first = "Alpine lake.png", second = "Blue hour.png", notes = "Notes.txt"
+    let folder = "Illustrations", photos = "Photos"
+    _ = try python("""
+    import sys, zipfile
+    with zipfile.ZipFile(sys.argv[1]) as archive, zipfile.ZipFile(sys.argv[2], 'x') as out:
+        for name in ['Alpine lake.png','Blue hour.png','First light.png']:
+            path = 'Illustrations/' + name
+            out.writestr(path, archive.read(path))
+        out.writestr('Journal.txt', b'Journal')
+        out.writestr('Notes.txt', b'Field notes')
+        out.writestr('Photos/Alpine lake.png', archive.read('Illustrations/First light.png'))
+    """, [fixtures.appendingPathComponent("Field notes.zip").path, source.path])
+    let original = try Data(contentsOf: source)
+    try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz keyboard and pointer input with AppKit accessibility checks"
+    report["appearance"] = "light"
+    report["fixture"] = source.lastPathComponent
+    try start(source, showing: [folder, notes, photos])
+    try sizeWorkflowDocument()
+    guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("No document") }
+    func drag(_ name: String, to destination: String, copy: Bool = false, hold: Bool = false) throws {
+        func point(_ name: String) throws -> CGPoint {
+            guard active(win), sheets().isEmpty, let list = contentsList().flatMap(bounds),
+                  let row = archiveRows().first(where: { label($0) == name }), let rect = bounds(row) else {
+                throw Failure("Missing drag row \(name)")
+            }
+            let point = CGPoint(x: rect.minX + 64, y: rect.midY)
+            try require(rect.contains(point) && list.contains(point) && area.contains(point), "Offscreen drag")
+            return point
+        }
+        let start = try point(name), end = try point(destination)
+        func mouse(_ type: CGEventType, _ at: CGPoint) throws -> CGEvent {
+            guard let event = CGEvent(mouseEventSource: eventSource, mouseType: type,
+                                      mouseCursorPosition: at, mouseButton: .left) else {
+                throw Failure("Missing mouse event for row drag")
+            }
+            event.setIntegerValueField(.mouseEventClickState, value: 1)
+            if copy && type == .leftMouseUp { event.flags = .maskAlternate }
+            return event
+        }
+        keyLog.append("Drag \(name) to \(destination)" + (copy ? ", Option at release" : ""))
+        let release = try mouse(.leftMouseUp, end)
+        try mouse(.mouseMoved, start).post(tap: .cghidEventTap)
+        pause(0.12)
+        try mouse(.leftMouseDown, start).post(tap: .cghidEventTap)
+        defer { release.post(tap: .cghidEventTap) }
+        pause(0.12)
+        for i in 1...12 {
+            let at = CGPoint(x: start.x, y: start.y + (end.y - start.y) * CGFloat(i) / 12)
+            try mouse(.leftMouseDragged, at).post(tap: .cghidEventTap)
+            pause(0.02)
+        }
+        if hold {
+            _ = try awaitState("Illustrations did not open under the held pointer", interval: 0.1) {
+                shown(first) && shown(second) ? true : nil
+            }
+            capture("G23")
+        }
+    }
+    func captureResult(_ id: String) throws {
+        let blank = CGPoint(x: area.midX, y: area.maxY - 72)
+        guard let event = CGEvent(mouseEventSource: eventSource, mouseType: .mouseMoved,
+                                  mouseCursorPosition: blank, mouseButton: .left) else {
+            throw Failure("Could not move away from the destination")
+        }
+        event.post(tap: .cghidEventTap)
+        pause(0.35)
+        capture(id)
+    }
+    let base = [folder, first, second, "First light.png", "Journal.txt", notes, photos]
+    let moved = [folder, first, second, "First light.png", notes + ", Moved from the top level", "Journal.txt", photos]
+    func intact() throws { try require(try Data(contentsOf: source) == original, "Movement.zip changed") }
+    func undo() throws {
+        try key(6, .maskCommand, name: "Command-Z")
+        _ = try awaitState("Undo did not put Notes back at the root") { rowOrder() == base ? true : nil }
+        try intact()
+    }
+    try step("G23 spring open Illustrations, move Notes and undo once") {
+        try require(!shown(first), "Expected a collapsed folder")
+        try drag(notes, to: folder, hold: true)
+        _ = try awaitState("The drop did not move Notes into Illustrations") {
+            rowOrder() == moved ? true : nil
+        }
+        try intact()
+        try captureResult("G23-moved")
+        try undo()
+        return ["moved":notes, "folder":folder, "undone":1]
+    }
+    try step("G23 copy at release and then use Cut and Paste") {
+        try drag(notes, to: folder, copy: true)
+        let copy = notes + ", Copy of " + notes + ", written when you save"
+        var copied = base
+        copied.insert(copy, at: 4)
+        _ = try awaitState("Option at release did not copy Notes") { rowOrder() == copied ? true : nil }
+        try captureResult("G23-copy")
+        try undo()
+        try clickArchiveRow(notes)
+        _ = try awaitState("Notes was not selected") { selectedArchiveLabels() == [notes] ? true : nil }
+        try key(7, .maskCommand, name: "Command-X")
+        try clickArchiveRow(folder)
+        _ = try awaitState("Illustrations was not selected") { selectedArchiveLabels() == [folder] ? true : nil }
+        try key(Key.v, .maskCommand, name: "Command-V")
+        _ = try awaitState("Paste did not move Notes") { rowOrder() == moved ? true : nil }
+        try intact()
+        try undo()
+        return ["option_copy":true, "cut_paste":true, "undone":2]
+    }
+    try step("H19 refuse the entire conflicting move and keep both selected") {
+        let selection = [first, second]
+        try clickArchiveRow(first)
+        _ = try awaitState("Alpine lake was not selected") { selectedArchiveLabels() == [first] ? true : nil }
+        try key(Key.down, .maskShift, name: "Shift-Down")
+        _ = try awaitState("Both images were not selected") { selectedArchiveLabels() == selection ? true : nil }
+        try drag(second, to: photos)
+        let panel = try awaitState("A conflicting move did not present an alert") { sheet(withButton: ["OK"]) }
+        let message = formText(panel).joined(separator:" ")
+        try require(message.contains("Photos/Alpine lake.png") && message.contains("Nothing was moved.")
+                    && buttons(panel) == ["OK"], "The move conflict did not name the existing member")
+        capture("H19")
+        try key(Key.returnKey, name: "Return (OK)")
+        _ = try awaitState("The conflict changed the selection or the folder") {
+            active(win) && sheets().isEmpty && selectedArchiveLabels() == selection && rowOrder() == base ? true : nil
+        }
+        try captureResult("H19-return")
+        try intact()
+        return ["selected":selection, "occupied":"Photos/Alpine lake.png", "parent_unchanged":true]
+    }
+    report["untouched"] = true
+}
+
 func checkWorkspaceSave() throws {
     let source = try startFieldNotes(range: false)
     let original = try Data(contentsOf: source)
@@ -10636,7 +10771,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -10652,7 +10787,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
@@ -10697,6 +10832,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceComment()
         } else if auditTool == "--workspace-inside" {
             try checkWorkspaceInside()
+        } else if auditTool == "--workspace-movement" {
+            try checkWorkspaceMovement()
         } else if auditTool == "--workspace-flat" {
             try checkWorkspaceFlat()
         } else if auditTool == "--workspace-creation" || auditTool == "--workspace-create-free" {

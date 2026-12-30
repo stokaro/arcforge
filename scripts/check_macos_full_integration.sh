@@ -855,6 +855,24 @@ check_mail() (
   python3 -B scripts/macos_workspace.py mail "$REPLAY_FIXTURES"
 )
 
+check_movement() (
+  set -e
+  local run="$output/workspace-movement"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-movement "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Movement.zip" and (.steps | length == 3 and all(.ok == true))
+    and .steps[0].detail == {"moved":"Notes.txt","folder":"Illustrations","undone":1}
+    and .steps[1].detail == {"option_copy":true,"cut_paste":true,"undone":2}
+    and .steps[2].detail == {"selected":["Alpine lake.png","Blue hour.png"],"occupied":"Photos/Alpine lake.png","parent_unchanged":true}
+    and .steps[2].keys == ["Click Alpine lake.png","Shift-Down","Drag Blue hour.png to Photos","Return (OK)"]
+    and .frames == ["G23","G23-moved","G23-copy","H19","H19-return"]
+  ' "$run/replay.json"
+)
+
 check_inside() (
   set -e
   local run="$output/workspace-inside"
@@ -1036,6 +1054,8 @@ check_protection
 check_result "$?" "Protect the source and its alias when resolving conflicts"
 bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" save light
 check_result "$?" "Save As after revalidating the staged rename"
+check_movement
+check_result "$?" "Move or copy archive members and reject a conflicting move as a unit"
 check_inside
 check_result "$?" "Inspect a protected child, go back and reopen it in the same window"
 check_additions

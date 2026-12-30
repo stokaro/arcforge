@@ -1025,6 +1025,22 @@ Two names were taken. Use Free Name chose Alpine prints (2).zip.
 The 1092 × 666 point document captures include the native title bar and
 toolbar. The 743 × 384 point Finder capture shows the content area only.
 
+## Moving and copying on macOS 27
+
+Run the [movement check](../../docs/verification/macos-workspace.md)
+with `--workspace-movement` and the synthetic Movement.zip. The Full
+debug app signed ad hoc at `ff6bb4b690e7fd70096ae4aabf460c829e3e7477`
+ran on a disposable Apple silicon guest with macOS 27.3 (26C62),
+Light at 1×. All five 1092 × 666 point captures include native chrome.
+
+- [G23](G23.png) shows Illustrations open under a held drag. After
+  [release](G23-moved.png), Notes.txt has moved into that folder.
+  [Option at release](G23-copy.png) keeps both rows. The Inspector
+  explains when Save will write the copy.
+- [H19](H19.png) identifies the name already in Photos. After
+  [OK](H19-return.png), both images are still selected in Illustrations
+  and neither has moved.
+
 ## Protected child on macOS 27
 
 Run the [protected child check](../../docs/verification/macos-workspace.md)

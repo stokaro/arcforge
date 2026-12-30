@@ -397,6 +397,15 @@ the native windows, motion preference and keyboard in both appearances.
   Cancel and reopen a reviewed replacement. Test Archive must verify
   all 89 entries. Python checks the revised ZIP and the other writer's
   original independently.
+- G23 and H19 also run in the packaged app with `--workspace-movement`.
+  [Hold Notes.txt over Illustrations](../../screenshots/macos-workspace/README.md#moving-and-copying-on-macos-27)
+  until the collapsed folder opens. Release to move. Repeat with
+  Option only at release to copy. Use Cut and Paste for a third edit.
+  Undo each edit once and check the row order and bytes. Drag two
+  images to Photos with Alpine lake.png already there. Start the
+  drag on Blue hour.png, which would fit on its own. Dismiss the
+  native warning and verify the original order, both selected names
+  and the original archive bytes.
 - G23 and H19 use the [drag target tests](../../crates/ui-egui/src/tests/drag_targets.rs).
   Hold the listing of a folder that opened under the pointer. Press
   Escape before or after release, both with and without Option held.
