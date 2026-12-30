@@ -658,6 +658,15 @@ the native windows, motion preference and keyboard in both appearances.
   a trip through the destination picker and a preset set to move the
   original to the Trash. Selecting every record by hand must still
   preserve the archive.
+- D10 uses `--workspace-flat` with a separate Prints.zip. In the native
+  sheet choose Projects, expand More Options, leave out the archive's
+  folders and name the new folder Prints. Show All must pair North/View.png
+  with View.png and South/View.png with View (1).png. Keep the question
+  mark in What's new?.txt. The review and metadata choice must leave
+  Projects empty. Python compares each result with the original ZIP
+  member and checks the entire directory. The [sheet tests](../../crates/ui-egui/src/tests/extraction_sheet/macos_workspace.rs)
+  also go back, change the destination, restore the folder hierarchy and
+  cancel. Neither destination may contain new files.
 - D09 exercises two different policies followed by a late directory. The
   [extraction regression](../../crates/ui-egui/src/tests/extraction_sheet.rs)
   inspects the actual conflict list, output bytes and untouched source.

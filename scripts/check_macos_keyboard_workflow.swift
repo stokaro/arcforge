@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-records OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-flat OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-moved|--workspace-denied OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
@@ -185,7 +185,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-keychain"].contains(CommandLine.arguments[2])
+           "--workspace-flat", "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
     var virtual: Int32 = 0
     var size = MemoryLayout<Int32>.size
@@ -1753,6 +1753,87 @@ func loseDestination(_ folder: URL, reviewed: AXUIElement, denied: Bool) throws 
     _ = try awaitState("The document lost the selected range after the refused write") {
         sheets().isEmpty && selectedArchiveLabels() == ["Alpine lake.png", "Blue hour.png", "First light.png"] ? true : nil
     }
+}
+
+// D10. One disposable archive and a separate, initially empty destination.
+// Compare the final directory and bytes independently of ArcForge.
+func checkWorkspaceFlat() throws {
+    let source = output.appendingPathComponent("Prints.zip")
+    let projects = output.appendingPathComponent("Projects", isDirectory: true)
+    let files = FileManager.default
+    try files.createDirectory(at: projects, withIntermediateDirectories: false)
+    try files.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    _ = try python("""
+    import sys, zipfile
+    with zipfile.ZipFile(sys.argv[1], "x") as z:
+        z.writestr("North/View.png", b"north")
+        z.writestr("South/View.png", b"south")
+        z.writestr("What's new?.txt", b"update")
+    """, [source.path])
+    let original = try Data(contentsOf: source)
+    report["input"] = "Quartz keyboard and AppKit accessibility actions"
+    report["appearance"] = "light"
+    report["fixture"] = source.lastPathComponent
+    try start(source, showing: ["North", "South", "What's new?.txt"])
+    _ = try sizeWorkspace(compact: false)
+    let option = "Leave out the archive’s folders"
+    try step("D10 inspect both source paths and keep the question mark") {
+        try key(Key.r, .maskCommand, name: "Command-R")
+        let short = try openProjectsPlan(in: projects)
+        try pressFormButton("More Options", on: short)
+        let expanded = try awaitState("Missing the expanded extraction sheet") { sheet(withButton: ["Fewer Options"]) }
+        guard let check = descendants(expanded).first(where: {
+            text($0, "AXRole") == "AXCheckBox" && label($0) == option
+        }), text(check, "AXValue") == "0" else { throw Failure("Expected an unchecked folder option") }
+        keyLog.append("AXPress (\(option))")
+        try require(AXUIElementPerformAction(check, "AXPress" as CFString) == .success, "Cannot flatten the layout")
+        _ = try awaitState("Missing duplicate name policy") {
+            text(check, "AXValue") == "1" && formText(expanded).contains("If names repeat") ? true : nil
+        }
+        guard let field = descendants(expanded).first(where: {
+            text($0, "AXRole") == "AXTextField" && label($0) == "Folder name"
+        }).flatMap(bounds) else { throw Failure("Missing the new folder name") }
+        try clickArchive(CGPoint(x: field.midX, y: field.midY))
+        _ = try awaitState("The folder field did not take focus") {
+            focusIsTextField() && focused().flatMap(label) == "Folder name" ? true : nil
+        }
+        try replaceField("Prints")
+        try pressFormButton("Show All…", on: expanded)
+        let panel = try awaitState("Missing the flattened paths") { sheet(withButton: ["Continue…"]) }
+        let expected = ["Create · View.png  (entry 1)\n    From archive · North/View.png",
+                        "Create · View (1).png  (entry 2)\n    From archive · South/View.png",
+                        "Create · What's new?.txt  (entry 3)"]
+        guard let rows = formText(panel).first(where: { $0.hasPrefix("Destination\n") }),
+              rows.contains("/Projects/Prints\n"), expected.allSatisfy(rows.contains) else {
+            throw Failure("Wrong name or physical entry in the output review")
+        }
+        try require(try files.contentsOfDirectory(atPath: projects.path).isEmpty, "Review wrote to Projects")
+        capture("D10")
+        try pressFormButton("Continue…", on: panel)
+        let metadata = try awaitState("Missing the metadata choice") { sheet(withButton: ["Review Metadata…"]) }
+        try require(try files.contentsOfDirectory(atPath: projects.path).isEmpty, "Metadata choice wrote to Projects")
+        try pressFormButton("Extract", on: metadata)
+        let done = try awaitState("Missing the finished report") { sheet(withButton: ["Done"]) }
+        try require(formText(done).contains("Extraction complete"), "Extraction was incomplete")
+        try pressFormButton("Done", on: done)
+        _ = try python("""
+        from pathlib import Path
+        import sys, zipfile
+        root = Path(sys.argv[2])
+        prints = root / "Prints"
+        mapping = {"North/View.png":"View.png", "South/View.png":"View (1).png", "What's new?.txt":"What's new?.txt"}
+        assert list(root.iterdir()) == [prints] and not prints.is_symlink()
+        assert {p.name for p in prints.iterdir()} == set(mapping.values())
+        with zipfile.ZipFile(sys.argv[1]) as z:
+            for member, leaf in mapping.items():
+                target = prints / leaf
+                assert not target.is_symlink() and target.read_bytes() == z.read(member)
+        """, [source.path, projects.path])
+        return ["north":"View.png", "south":"View (1).png", "other":"What's new?.txt", "verified":true]
+    }
+    try require(try Data(contentsOf: source) == original, "The original archive changed")
+    report["untouched"] = true
 }
 
 func checkWorkspaceExtraction(cancel: Bool) throws {
@@ -5140,10 +5221,9 @@ func clickArchive(_ point: CGPoint, flags: CGEventFlags = []) throws {
     pause(0.35)
 }
 
-func openProjectsPlan() throws -> AXUIElement {
+func openProjectsPlan(in projects: URL = fixtures.appendingPathComponent("Projects", isDirectory: true)) throws -> AXUIElement {
     _ = try awaitState("Missing the folder panel") { sheet(withButton: ["Choose", "Open"]) }
     pause(0.4)
-    let projects = fixtures.appendingPathComponent("Projects", isDirectory: true)
     _ = try goTo(projects.path, name: "Projects", then: "open Projects")
     let picker = try awaitState("Missing the test destination") {
         guard let panel = sheet(withButton: ["Choose", "Open"]), descendants(panel).contains(where: {
@@ -6900,7 +6980,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
     "--workspace-names", "--workspace-tools", "--workspace-recovery", "--workspace-repair", "--workspace-folders"].contains(auditTool) {
@@ -6931,6 +7011,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceSearch()
         } else if auditTool == "--workspace-navigation" {
             try checkWorkspaceNavigation()
+        } else if auditTool == "--workspace-flat" {
+            try checkWorkspaceFlat()
         } else if auditTool == "--workspace-filter" {
             try checkWorkspaceFilter()
         } else if auditTool == "--workspace-context" {

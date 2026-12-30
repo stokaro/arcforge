@@ -264,6 +264,20 @@ check_filter_selection() (
   ' "$run/replay.json"
 )
 
+check_flat() (
+  set -e
+  local run="$output/workspace-flat"
+  isolate_recovery
+  mkdir "$run"
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-flat "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and (.steps | length == 1) and .steps[0].ok == true
+    and .steps[0].detail == {"north":"View.png", "south":"View (1).png", "other":"What\u0027s new?.txt", "verified":true}
+    and .frames == ["D10"]
+  ' "$run/replay.json"
+)
+
 check_navigation() (
   set -e
   local run="$output/workspace-navigation"
@@ -709,6 +723,8 @@ bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" canc
 check_result "$?" "Cancel at the late conflict"
 bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" extract light
 check_result "$?" "Extract the reviewed files"
+check_flat
+check_result "$?" "Review flattened paths and compare all three outputs with the original ZIP"
 bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" save light
 check_result "$?" "Save As after revalidating the staged rename"
 check_recovery
