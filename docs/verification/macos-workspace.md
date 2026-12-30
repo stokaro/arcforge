@@ -326,6 +326,15 @@ the native windows, motion preference and keyboard in both appearances.
   Discard it. Compare both originals, the first alternate name and the
   earlier recovered ZIP. The [core tests](../../crates/core/src/archive/provider_tests/interrupted_saves.rs)
   also disconnect a drive and return a missing volume after the offer.
+  The [file grant test](../../crates/core/src/archive/provider_tests/interrupted_saves/file_grants.rs)
+  limits access to individual files in the original folder. For both
+  Save and Save As it requires a recovered ZIP and complete removal of
+  the old session after interrupted verification. The
+  [offer test](../../crates/core/src/archive/temporary/save/offer.rs)
+  checks the separate file identity, permissions, contents and download
+  mark when the system provided a replacement directory. An incomplete
+  copy, a short write and a change of bytes at the same length must all
+  fail verification before the original stage can be removed.
 - C21–C26 run the [document replay](../../scripts/check_macos_workspace_documents.sh).
   Compare the red PDF page, formatted Note.rtf and a Stored PDF with a
   120 MiB middle page. Each original is separate from the ZIP. Inspect

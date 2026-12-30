@@ -94,7 +94,18 @@ impl StageRef {
                     &mut offer.published
                 };
                 let expected = parts.get_mut(name).ok_or_else(changed)?;
-                placed.push(place(source, name, expected, output, wanted)?);
+                // A file-only grant stages in a separate replacement directory.
+                // Giving its inode another name can make the sandbox refuse
+                // later opens or unlinks of the stage. Use the same checked
+                // copy as a recovery across volumes in this case.
+                placed.push(place(
+                    source,
+                    name,
+                    expected,
+                    output,
+                    wanted,
+                    self.home.is_none(),
+                )?);
             }
             offer.check(self, parent, dir, &names)?;
             if placed.iter().any(|file| !file.present(output)) {
@@ -143,57 +154,189 @@ fn place(
     expected: &mut InputStamp,
     output: &Dir,
     wanted: &OsStr,
+    allow_link: bool,
 ) -> io::Result<Placed> {
     let mut held = open_regular(source, name)?;
     checked(&held, *expected)?;
     let id = file_identity(&held)?;
     for attempt in 0..100 {
         let candidate = candidate_name(wanted, attempt, Naming::Recovered);
-        match source.hard_link(name, output, &candidate) {
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Ok(()) => {
-                // A link itself updates ctime. Verify that both names still
-                // address this open file and keep its new stamp for cleanup.
-                let linked = holds(output, &candidate, &id).ok_or_else(changed)?;
-                let after = stamp(&linked)?;
-                if after != *expected || after.written != expected.written {
-                    return Err(changed());
+        if allow_link {
+            match source.hard_link(name, output, &candidate) {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Ok(()) => {
+                    // A link itself updates ctime. Verify that both names still
+                    // address this open file and keep its new stamp for cleanup.
+                    let linked = holds(output, &candidate, &id).ok_or_else(changed)?;
+                    let after = stamp(&linked)?;
+                    if after != *expected || after.written != expected.written {
+                        return Err(changed());
+                    }
+                    *expected = after;
+                    return Ok(Placed {
+                        name: candidate,
+                        identity: id,
+                        stamp: after,
+                    });
                 }
-                *expected = after;
-                return Ok(Placed {
-                    name: candidate,
-                    identity: id,
-                    stamp: after,
-                });
+                Err(_) => {}
             }
-            Err(_) => {}
         }
+        use cap_std::fs::OpenOptionsExt as _;
+        use std::io::Read as _;
+        let length = held.metadata()?.len();
         let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
+        options.read(true).write(true).create_new(true).mode(0o600);
         let mut file = match output.open_with(&candidate, &options) {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             result => result?.into_std(),
         };
+        let copied = crate::archive::provider::copy_download_mark(
+            &held,
+            Path::new(name),
+            &file,
+            Path::new(&candidate),
+        )
+        .and_then(|_| io::copy(&mut (&mut held).take(length), &mut file))
+        .and_then(|bytes| {
+            crate::durable::sync_all(&file)?;
+            verify_copy(&mut held, *expected, &mut file, bytes)
+        });
+        // FAT can assign its final file number on the first write.
+        // Check the open destination's current identity even on failure.
         let identity = file_identity(&file)?;
-        let copied = io::copy(&mut held, &mut file)
-            .and_then(|_| crate::durable::sync_all(&file))
-            .and_then(|_| checked(&held, *expected));
-        if let Err(error) = copied {
+        let receipt = copied.inspect_err(|_| {
             if holds(output, &candidate, &identity).is_some() {
                 let _ = output.remove_file(&candidate);
             }
-            return Err(error);
-        }
+        })?;
         return Ok(Placed {
             name: candidate,
             identity,
-            stamp: stamp(&file)?,
+            stamp: receipt,
         });
     }
     Err(io::Error::new(
         io::ErrorKind::AlreadyExists,
         "every free name for the archive is taken",
     ))
+}
+
+/// A free destination is visible while we write it. Read it back before
+/// accepting its stamp as evidence that the checked stage can be removed.
+fn verify_copy(
+    source: &mut File,
+    expected: InputStamp,
+    output: &mut File,
+    bytes: u64,
+) -> io::Result<InputStamp> {
+    use std::io::{Read as _, Seek as _};
+    checked(source, expected)?;
+    let receipt = stamp(output)?;
+    if source.metadata()?.len() != bytes || output.metadata()?.len() != bytes {
+        return Err(changed());
+    }
+    source.rewind()?;
+    output.rewind()?;
+    let mut original = vec![0_u8; 64 * 1024];
+    let mut copy = vec![0_u8; original.len()];
+    let mut remaining = bytes;
+    while remaining != 0 {
+        let chunk = remaining.min(original.len() as u64) as usize;
+        source.read_exact(&mut original[..chunk])?;
+        output.read_exact(&mut copy[..chunk])?;
+        if original[..chunk] != copy[..chunk] {
+            return Err(changed());
+        }
+        remaining -= chunk as u64;
+    }
+    checked(source, expected)?;
+    checked(output, receipt)?;
+    Ok(receipt)
+}
+
+#[test]
+fn a_short_or_modified_recovered_file_cannot_authorize_stage_cleanup() {
+    let path = std::env::temp_dir().join(format!("arcforge-grant-check-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    let source = path.join("stage");
+    let output = path.join("copy");
+    std::fs::write(&source, b"reviewed").unwrap();
+    let mut held = File::open(&source).unwrap();
+    let expected = stamp(&held).unwrap();
+    let mut accepted = Vec::new();
+    for (bytes, count) in [
+        (b"review".as_slice(), 8),
+        (b"reviewED", 8),
+        (b"reviewed", 4),
+        (b"reviewed", 8),
+    ] {
+        std::fs::write(&output, bytes).unwrap();
+        let mut file = File::open(&output).unwrap();
+        accepted.push(verify_copy(&mut held, expected, &mut file, count).is_ok());
+    }
+    assert_eq!(std::fs::read(&source).unwrap(), b"reviewed");
+    std::fs::remove_dir_all(path).unwrap();
+    assert_eq!(accepted, [false, false, false, true]);
+}
+
+#[test]
+fn a_file_grant_recovery_is_independent_of_the_private_stage() {
+    let path = std::env::temp_dir().join(format!("arcforge-grant-offer-{}", std::process::id()));
+    std::fs::create_dir(&path).unwrap();
+    let root = Dir::open_ambient_dir(&path, ambient_authority()).unwrap();
+    root.create_dir_all("private/stage").unwrap();
+    root.create_dir("output").unwrap();
+    let source = root.open_dir("private/stage").unwrap();
+    let output = root.open_dir("output").unwrap();
+    let name = OsString::from("archive.zip");
+    source.write(&name, b"reviewed").unwrap();
+    let mark = "com.apple.quarantine";
+    let value = b"0081;00000000;ArcForge test;";
+    rustix::fs::setxattr(
+        path.join("private/stage").join(&name),
+        mark,
+        value,
+        rustix::fs::XattrFlags::empty(),
+    )
+    .unwrap();
+    let held = open_regular(&source, &name).unwrap();
+    let identity = file_identity(&held).unwrap();
+    let mut offer = SaveOffer::default();
+    offer.staged.insert(name.clone(), stamp(&held).unwrap());
+    let stage = StageRef {
+        folder: path.clone(),
+        home: Some(path.join("private")),
+        name: "stage".into(),
+        identity: dir_identity(&source).unwrap(),
+        files: vec![StagedFile {
+            staged: name.clone(),
+            published: name.clone(),
+            identity: identity.clone(),
+        }],
+        offer: Some(Box::new(offer)),
+    };
+    let (recovered, _) = stage
+        .recover_offer(
+            &root,
+            &source,
+            4,
+            (&output, &path.join("output")),
+            OsStr::new("archive"),
+            &[(&source, &name, true, &name)],
+        )
+        .unwrap();
+    assert_eq!(std::fs::read(&recovered).unwrap(), b"reviewed");
+    let mut buffer = [0; 64];
+    let length = rustix::fs::getxattr(&recovered, mark, &mut buffer[..]).unwrap();
+    assert_eq!(&buffer[..length], value);
+    let rescued = std::fs::File::open(&recovered).unwrap();
+    let recovered_id = file_identity(&rescued).unwrap();
+    use std::os::unix::fs::PermissionsExt as _;
+    let mode = rescued.metadata().unwrap().permissions().mode();
+    std::fs::remove_dir_all(path).unwrap();
+    assert_eq!(mode & 0o077, 0);
+    assert_ne!(recovered_id, identity);
 }
 
 #[test]

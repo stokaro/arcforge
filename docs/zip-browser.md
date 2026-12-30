@@ -523,6 +523,12 @@ launch. Discard removes only the offered stage. If a volume changes
 after the alert appears or a drive disconnects, ArcForge keeps the
 recovery record. Reconnect the drive and review the offer again.
 
+If macOS granted access to a file alone, the verified stage can be in
+a separate replacement directory. Recover copies its data into a new
+file with owner-only permissions and carries the download mark where
+supported. Allow enough space for that copy. ArcForge reads the copy
+back and compares it with the original before removing the stage.
+
 ArcForge keeps archives inside the recovery root out of its recent archives, and it keeps no thumbnails on disk. The system and the other app may still record a decrypted copy: macOS Quick Look and the Recent Items list, the app's own recent documents, Windows Recent Items and jump lists, and Linux `recently-used.xbel`. The copy keeps its entry's name inside the private folder so the app can recognize its type. On Linux `/tmp` may be a tmpfs that a restart clears, and recovery then finds nothing. On Windows an elevated ArcForge creates folders owned by the Administrators group; the owner check accepts the user or the process's default owner, so an unelevated session leaves those folders alone. Another process of the same user can still race the path-based steps, as with extraction.
 
 Open, indexing, search, reinterpretation, and preview use one worker with bounded request/result channels and at most one latest pending request. Each result carries a document generation and request identity; the UI applies it only if both are current. Superseded/cancelled work cannot replace a newer view or preview. Preview and filename/search preparation run off the UI thread. While an archive opens, the empty window shows **Opening archive…** with what the worker is doing under it, and the status bar repeats it beside **Stop**: reading the directory (bytes of the directory, or how far into the file a RAR or a scan has come), checking and then verifying the entry headers (entries of the count the archive records), reading the names, and preparing the list. Reports come at most every 100 ms. **Stop**, or **Cancel Operation** in the menu, cancels the open at the next check in any of those steps, including while rars reads RAR headers; the window keeps the archive it had, or none, and opening writes no temporary file. Extract All/Selected uses the same worker, progress, and core validation as the CLI. Extraction and Save As keep their operation ticket through the terminal result.
