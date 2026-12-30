@@ -24,6 +24,40 @@ $report = [ordered]@{
     status = 'failed'
 }
 
+# Separate time to first painted change from the original UIA poll.
+# The list rectangle is read from UIA. Only read the text of the top
+# two rows, away from the mouse and the viewport scroll bar.
+Add-Type -ReferencedAssemblies @($script:DesktopReferences | Sort-Object -Unique) -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+public static class FirstRecords
+{
+    public static byte[] Read(int x, int y)
+    {
+        const int width = 156, height = 41;
+        using var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        using var g = Graphics.FromImage(bitmap);
+        g.CopyFromScreen(new Point(x, y), Point.Empty, new Size(width, height));
+        var data = bitmap.LockBits(new Rectangle(0,0,width,height), ImageLockMode.ReadOnly, bitmap.PixelFormat);
+        try {
+            var bytes = new byte[width*height*4];
+            Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
+            return bytes;
+        } finally { bitmap.UnlockBits(data); }
+    }
+
+    public static int Changed(byte[] a, byte[] b)
+    {
+        int count = 0;
+        for (int i=0; i<a.Length; i+=4)
+            if (Math.Abs(a[i+1]-b[i+1])>32) count++;
+        return count;
+    }
+}
+'@
+
 function Measure-ArchiveWindow([string]$Name, [string]$Binary, [string]$Revision) {
     $portable = (New-Item -ItemType Directory -Path (Join-Path $fixture $Name)).FullName
     @{ appearance = 'light'; window = @{ width = 940; height = 660 } } |
@@ -84,6 +118,48 @@ function Measure-ArchiveWindow([string]$Name, [string]$Binary, [string]$Revision
             [ArcForgeDesktop]::MovePointer(4, 4)
             $sample["wheel_${key}_pixels"] = [ArcForgeDesktop]::Capture($window, $app.Id, (Join-Path $Output "$Name-$key.png"))
         }
+        $sample.first_record_bounds = @($bounds.Left,$bounds.Top,$bounds.Width,$bounds.Height)
+        [ArcForgeDesktop]::MovePointer($x, $y)
+        Start-Sleep -Milliseconds 500
+        $left = [int]$bounds.Left + 8
+        $top = [int]$bounds.Top + 2
+        $sample.motion = [Collections.Generic.List[object]]::new()
+        $initial = [FirstRecords]::Read($left,$top)
+        for ($round=1; $round -le 10; $round++) {
+            foreach ($ticks in @(-8,8)) {
+                $before = [FirstRecords]::Read($left,$top)
+                $timer.Restart()
+                [ArcForgeDesktop]::WheelAt($window,$x,$y,$ticks)
+                $delivery = $timer.ElapsedMilliseconds
+                $first = $null
+                $observed = -1
+                $changed = 0
+                $lastChange = $delivery
+                $last = $before
+                do {
+                    $pixels = [FirstRecords]::Read($left,$top)
+                    $time = $timer.ElapsedMilliseconds
+                    if ([FirstRecords]::Changed($last,$pixels) -ge 20) {
+                        $lastChange = $time
+                        $changed += 1
+                        if ($null -eq $first) { $first = $time }
+                    }
+                    $last = $pixels
+                    if ($observed -lt 0 -and $ticks -gt 0 -and [FirstRecords]::Changed($initial,$pixels) -lt 20) { $observed=$time }
+                    Start-Sleep -Milliseconds 6
+                } while ($time -lt 900)
+                $rows = @(Get-Rows $window | ForEach-Object { $_.Current.Name } |
+                    Where-Object { $_ -match '^Note [0-9]{6}\.txt' })
+                $sample.motion.Add([ordered]@{
+                    round=$round; ticks=$ticks; delivery=$delivery; first=$first
+                    last=$lastChange; frames=$changed; original=$observed
+                    endpoint_delta=[FirstRecords]::Changed($initial,$last)
+                    first_row=$rows[0]; elapsed=$timer.ElapsedMilliseconds
+                })
+                if (($rows -contains 'Note 000000.txt') -ne ($ticks -gt 0)) { throw 'Unexpected first visible record' }
+            }
+        }
+        [ArcForgeDesktop]::MovePointer(4,4)
         if ($Name -eq 'candidate') {
             foreach ($step in @(@('End', 'Note 099999.txt'), @('Home', 'Note 000000.txt'))) {
                 $timer.Restart()
