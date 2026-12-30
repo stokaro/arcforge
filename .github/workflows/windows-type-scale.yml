@@ -98,6 +98,9 @@ jobs:
           }
           '@ | Add-Content -LiteralPath apps/arcforge/src/document_windows.rs
           cargo test --locked --target $env:TARGET --all-features -p arcforge --bin arcforge record_child_bytes_for_document_replay -- --nocapture
+      - name: Follow both searches and the Windows history lists in the packaged application
+        if: always() && !cancelled() && env.ARCFORGE_FIELD_NOTES_EXE
+        run: ./scripts/run_windows_native_desktop.ps1 -Check KeyboardWorkflow -Output "$env:RUNNER_TEMP/evidence/keyboard"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
@@ -133,6 +136,9 @@ jobs:
       - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Keyboard including the system menu
         run: ./scripts/run_windows_native_desktop.ps1 -Check KeyboardWorkflow -Output "$env:RUNNER_TEMP/field-notes/keyboard"
+      - name: Follow both searches and the Windows history lists in the packaged application
+        if: always() && !cancelled() && env.ARCFORGE_FIELD_NOTES_EXE
+        run: ./scripts/run_windows_native_desktop.ps1 -Check KeyboardWorkflow -Output "$env:RUNNER_TEMP/evidence/keyboard"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
@@ -171,7 +177,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: arcforge-${{ matrix.target }}
-          run-id: 52644369954
+          run-id: 52661288921
           github-token: ${{ github.token }}
           path: dist
       - name: Verify the archive and prepare a disposable copy
@@ -185,7 +191,7 @@ jobs:
           Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir
           $app = Join-Path $dir $zip.BaseName
           $info = Get-Content -LiteralPath "$app/BUILD-INFO.json" -Raw | ConvertFrom-Json
-          if ($info.source_commit -notin @('1b06ef24c893d20a3695e1bc3881d7fdf0ce457c', '815dd1d955bb0a3080a04ab8e59b5593c1afc013') -or $info.source_dirty -ne $false -or $info.target -ne $env:TARGET) {
+          if ($info.source_commit -notin @('04bcda0c90c5e7dc3d155f4cb639cefeceaa0d0e', '90f62442369e64cbeffb13988e20b72bb3f6ac96') -or $info.source_dirty -ne $false -or $info.target -ne $env:TARGET) {
             throw 'Unexpected product revision, tree or architecture.'
           }
           $output = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/evidence"
@@ -200,6 +206,9 @@ jobs:
           ARCFORGE_NARRATOR_CONTRAST: "1"
           ARCFORGE_NARRATOR_FIELD_NOTES: "1"
         run: ./scripts/run_windows_native_desktop.ps1 -Check NarratorReading -Output "$env:RUNNER_TEMP/evidence/speech"
+      - name: Follow both searches and the Windows history lists in the packaged application
+        if: always() && !cancelled() && env.ARCFORGE_FIELD_NOTES_EXE
+        run: ./scripts/run_windows_native_desktop.ps1 -Check KeyboardWorkflow -Output "$env:RUNNER_TEMP/evidence/keyboard"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
