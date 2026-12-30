@@ -23,6 +23,15 @@ ROOT = Path(__file__).resolve().parent.parent
 PROJECT = ROOT / "crates/store-macos/test-store/StoreSession.xcodeproj"
 
 
+def check_restore(folder: Path) -> None:
+    """Check all restore messages, including failures the test store cannot supply."""
+    binary = folder / "check-restore"
+    subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-warnings-as-errors",
+                    str(ROOT / "crates/store-macos/swift/EntitlementRead.swift"),
+                    str(ROOT / "scripts/check_macos_restore.swift"), "-o", str(binary)], check=True)
+    subprocess.run([str(binary)], check=True)
+
+
 def build_control(folder: Path) -> None:
     """Build the independent StoreKit client outside both product bundles."""
     app = folder / "StoreControl.app"
@@ -61,6 +70,7 @@ def main() -> int:
         commands = folder / "commands"
         commands.mkdir()
         if purchases:
+            check_restore(folder)
             build_control(commands)
         # Only the XCTest host reads this file. No product binary sees an
         # environment switch or a settings file that could grant a level.

@@ -58,10 +58,22 @@ Accept a verified non-consumable only when its product identifier matches
 and StoreKit has not revoked it. Neither the previous level nor the test
 store's history establishes a current entitlement.
 
+Each refresh reports its own verification result. A failed verification
+keeps independently verified grants and offers another check. A complete
+scan with no grants can report an empty account. If a previously owned paid
+level is missing, a lower level or a running trial cannot turn that loss
+into a successful restore. The message rules live in
+[`EntitlementRead.swift`](swift/EntitlementRead.swift). The
+[standalone checks](../../scripts/check_macos_restore.swift) cover all
+108 combinations of prior and current ownership, trial and scan status.
+
 The packaged test checks an Ultimate purchase across relaunch and restore,
 then an empty account. It checks the test store independently for a second
 charge. If restore loses the purchase, the XCTest host also checks its own
 view of current entitlements before reporting the failure.
+It also buys Pro during a running trial and checks that the original
+deadline stays visible until expiration, then checks the Pro actions in
+the same window. These checks use Xcode's local store.
 
 ## The network
 

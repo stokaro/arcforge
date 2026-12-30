@@ -6,7 +6,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const SOURCES: [&str; 2] = ["Store.swift", "StoreWindow.swift"];
+const SOURCES: [&str; 3] = ["Store.swift", "StoreWindow.swift", "EntitlementRead.swift"];
 const HEADER: &str = "arcforge_store.h";
 const MODULE: &str = "ArcForgeStore";
 /// Every interface that is used without a check exists there.

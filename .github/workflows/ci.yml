@@ -1489,6 +1489,7 @@ jobs:
           output="$RUNNER_TEMP/arcforge-mas-purchases"
           python3 -B scripts/check_macos_store_purchases.py --app "$ARCFORGE_MAS_CI_APP" --output "$output"
           jq -e --arg sha "$PACKAGE_COMMIT" --arg os "${{ matrix.os }}" '.package_source_commit == $sha
+            and .comparison_before_trial == true and .pro_after_trial == true
             and .return_after_try_free_starts_the_trial and .trial_ended_while_running and .refund_arrived_while_running and .pro_kept_without_network
             and .purchase_and_approval_from_elsewhere and .pro_refund_kept_upgrade
             and .declined_upgrade_kept_pro and .duplicate_request_blocked and .same_window_retry_bought_pro

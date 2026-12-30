@@ -4999,10 +4999,12 @@ func captureAppStorePurchases() throws {
     // entitlement. A successful sync must not create another transaction.
     _ = try awaitState("Restore Purchases did not finish", timeout: 45) {
         said("Your purchases are restored.") || said("The App Store did not confirm")
-            || said("The App Store has no purchase") ? true : nil
+            || said("The App Store has no purchase") || said("macOS could not verify")
+            || said("ArcForge could not check") ? true : nil
     }
     try store("only com.stokaro.arcforge.ultimate")
     try store("delivered com.stokaro.arcforge.ultimate")
+    try require(!said("macOS could not verify") && !said("ArcForge could not check"), "Restore did not verify every purchase")
     try shows("Your purchases are restored.")
     try require(ownsBothCards(), "Restore did not retain both owned cards")
     try shoot("04-ultimate-restored", window: levels()!)
@@ -5019,6 +5021,7 @@ func captureAppStorePurchases() throws {
     try shows(emptyAccount, timeout: 45)
     try require(!said("Bought") && button("Start 14-day Trial") != nil, "Restore changed an empty account")
     try store("only")
+    try shoot("04-empty-account", window: levels()!)
     report["restored_empty_account"] = true
     quit()
     try store("clear")
@@ -5123,8 +5126,13 @@ func captureAppStorePurchases() throws {
     try pressButton(lead, in: alert)
     try shows("RAR archives open with ArcForge Pro")
     try shoot("00-window-for-the-rar", window: levels()!)
-    // The button of the alert said "Try Free", so Return starts the trial and buys
-    // nothing.
+    // L02 opens the comparison. A second explicit gesture in L03 starts
+    // the trial. Verify the empty ledger between these actions.
+    try require(button("Start 14-day Trial") != nil && !said("The trial runs until"),
+                "Opening the comparison started the trial")
+    try store("only")
+    try store("grants")
+    report["comparison_before_trial"] = true
     try require(lead.hasPrefix("Try Free"), "The trial was not offered: \(lead)")
     try press(Key.enter)
     try shows("The trial runs until")
@@ -5170,6 +5178,47 @@ func captureAppStorePurchases() throws {
     try press(Key.w, .maskCommand)
     try checkToolbar("trial-ended")
     try require(toolbars["trial-ended"]!.count < toolbars["trial-after-start"]!.count, "The toolbar kept the commands of the trial: \(toolbars)")
+
+    // L13. Buying Pro while the trial is active must leave its original
+    // expiration date alone. Observe the same levels window across expiry.
+    quit()
+    try store("clear")
+    try store("only")
+    try store("grants")
+    let remaining = 75
+    let seeded = DispatchTime.now().uptimeNanoseconds
+    try store("buy \(trial) \(14 * 24 * 60 * 60 - remaining)")
+    try store("grants \(trial)")
+    try restart()
+    try shows("The trial runs until")
+    try ready("Buy ArcForge Pro")
+    guard let running = levels(),
+          let deadline = texts(running).first(where: { $0.contains("The trial runs until") && $0.contains("Until then") })
+    else { throw Failure("No trial deadline before buying Pro") }
+    try choose("Buy ArcForge Pro")
+    try shows("After that you keep ArcForge Pro")
+    try require(said(deadline) && said("Bought"), "Pro shortened or restarted the trial")
+    try store("only \(pro) \(trial)")
+    try store("grants \(pro) \(trial)")
+    try require(levels().map { CFEqual($0, running) } == true && said(deadline)
+                && said("After that you keep ArcForge Pro") && said("Bought"),
+                "The trial expired or changed before the first capture")
+    try shoot("09-pro-during-trial", window: running)
+    _ = try awaitState("The trial did not expire to Pro in the same window", timeout: 100) {
+        guard let current = levels(), CFEqual(current, running), !said("The trial runs until"), said("Bought"),
+              button("Start 14-day Trial") == nil, button("Buy ArcForge Pro") == nil,
+              button("Buy ArcForge Ultimate") == nil, let action = button(upgradeButton),
+              text(action, "AXEnabled") == "1" else { return nil as Bool? }
+        return true
+    }
+    // The test store records the purchase date after receiving the buy
+    // request. Allow two seconds for rounding to whole seconds and clock skew.
+    let elapsed = Double(DispatchTime.now().uptimeNanoseconds - seeded) / 1e9
+    try require(elapsed >= Double(remaining - 2), "Trial ended early at \(elapsed) s")
+    report["trial_expired_after_seconds"] = elapsed
+    try store("only \(pro) \(trial)")
+    try shoot("10-pro-after-trial", window: running)
+    report["pro_after_trial"] = true
 
     // Ask to Buy can be declined without an update to the purchasing Mac.
     // Exercise this before either refund order. Xcode can keep an earlier

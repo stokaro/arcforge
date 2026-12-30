@@ -27,22 +27,6 @@ private struct Facts: Encodable {
     let trialOffered: Bool
 }
 
-enum Level: Int32, Comparable {
-    case free, pro, ultimate
-
-    static func < (one: Level, other: Level) -> Bool { one.rawValue < other.rawValue }
-}
-
-/// What the window says below its buttons.
-struct Notice: Equatable {
-    let text: String
-    var isProblem = false
-
-    static let alreadyRequested = Notice(
-        text: "You already requested this purchase. To try again, close and reopen this window."
-    )
-}
-
 @MainActor
 final class Store: ObservableObject {
     static var shared: Store?
@@ -87,7 +71,7 @@ final class Store: ObservableObject {
     private var follows: Task<Void, Never>?
     // Current entitlements are an async sequence. A refund may arrive while
     // we are iterating. Publish snapshots in request order, including restores.
-    private var pendingRefresh: Task<Void, Never>?
+    private var pendingRefresh: Task<EntitlementRead, Never>?
     private var trialTimer: Task<Void, Never>?
 
     init(offer: Offer) {
@@ -118,7 +102,8 @@ final class Store: ObservableObject {
         await transaction.finish()
     }
 
-    func loadPrices() async {
+    @discardableResult
+    func loadPrices() async -> EntitlementRead {
         if products.isEmpty { prices = .loading }
         do {
             let found = try await Product.products(for: offer.all)
@@ -132,7 +117,7 @@ final class Store: ObservableObject {
             products.removeAll()
         }
         prices = products.isEmpty ? .unavailable : .known(products.mapValues(\.displayPrice))
-        await refresh()
+        return await refresh()
     }
 
     func price(_ id: String) -> String? {
@@ -140,23 +125,31 @@ final class Store: ObservableObject {
     }
 
     /// Say what is owned now, and take over what it gives.
-    func refresh() async {
+    @discardableResult
+    func refresh() async -> EntitlementRead {
         let previous = pendingRefresh
         let request = Task {
-            await previous?.value
-            await readEntitlements()
+            _ = await previous?.value
+            return await readEntitlements()
         }
         pendingRefresh = request
-        await request.value
+        return await request.value
     }
 
-    private func readEntitlements() async {
+    private func readEntitlements() async -> EntitlementRead {
+        var read = EntitlementRead.complete
         var purchases: [Facts.Purchase] = []
         // A global currentEntitlements scan came back empty after sync in
         // the macOS 15 test store. Ask for the current grants for our four
         // IDs directly. This also works before the price list arrives.
         for id in offer.all {
             func collect(_ result: VerificationResult<StoreKit.Transaction>) {
+                // A failed check is not evidence of an empty account.
+                // Keep collecting independently verified purchases.
+                if case .unverified = result {
+                    read = .unverified
+                    return
+                }
                 guard case .verified(let transaction) = result,
                       transaction.productID == id, transaction.productType == .nonConsumable,
                       transaction.revocationDate == nil else { return }
@@ -181,7 +174,7 @@ final class Store: ObservableObject {
         let facts = Facts(purchases: purchases, trialOffered: priced && products[offer.trial] != nil)
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
-        guard let data = try? encoder.encode(facts) else { return }
+        guard let data = try? encoder.encode(facts) else { return .unavailable }
         var state = arcforge_store_state()
         String(decoding: data, as: UTF8.self).withCString { arcforge_store_changed($0, &state) }
         let current = Level(rawValue: state.level) ?? .free
@@ -200,6 +193,7 @@ final class Store: ObservableObject {
             trialEnds = end
             waitForTheEndOfTheTrial()
         }
+        return read
     }
 
     /// The trial also ends while ArcForge runs, and while the Mac sleeps.
@@ -281,23 +275,15 @@ final class Store: ObservableObject {
     /// Account, so this happens only for the button.
     func restore() async {
         guard working == nil else { return }
-        let hadPurchase = owned > .free || trialEnds != nil
+        let previous = RestoreAccess(owned: owned, trial: trialEnds != nil)
         working = ""
         notice = nil
         defer { working = nil }
         do {
             try await AppStore.sync()
-            await loadPrices()
-            if owned > .free || trialEnds != nil {
-                notice = Notice(text: "Your purchases are restored.")
-            } else if hadPurchase {
-                // A different Apple Account or a revocation can remove a
-                // previous entitlement. Never turn its old value into a grant.
-                notice = Notice(text: "The App Store did not confirm your previous purchase. "
-                    + "Check the Apple Account signed in to the App Store and try again.", isProblem: true)
-            } else {
-                notice = Notice(text: "The App Store has no purchase of ArcForge for this Apple Account.")
-            }
+            let read = await loadPrices()
+            let current = RestoreAccess(owned: owned, trial: trialEnds != nil)
+            notice = read.restoreNotice(previous: previous, current: current)
         } catch StoreKitError.userCancelled {
         } catch {
             notice = Notice(text: explanation(of: error), isProblem: true)
