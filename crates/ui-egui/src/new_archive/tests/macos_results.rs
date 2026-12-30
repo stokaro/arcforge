@@ -56,6 +56,43 @@ fn check_selection(window: &mut Window, desktop: &Shows, expected: &[PathBuf]) {
 }
 
 #[test]
+fn mac_parts_and_save_identify_the_opening_file_and_follow_the_current_split() {
+    let mut window = parts(false, Arc::new(Shows::default()));
+    window.text(Step::Save, key::NAME, "Alpine prints.zip");
+    let verify = |window: &mut Window, opening: &str, companion: &str| {
+        let parts = window.row(Step::Parts, key::PART_SIZE).detail;
+        let summary = window.row(Step::Save, key::SUMMARY).label;
+        for text in [parts, summary] {
+            assert!(text.contains(&format!("Open “{opening}”")), "{text}");
+            assert!(
+                text.contains(companion) && text.contains("2 parts"),
+                "{text}"
+            );
+        }
+    };
+    verify(&mut window, "Alpine prints.zip", "Alpine prints.z01");
+    window.choose(Step::Parts, key::CUT, "Numbered files (.zip.001)");
+    verify(
+        &mut window,
+        "Alpine prints.zip.001",
+        "Alpine prints.zip.002",
+    );
+    window.text(Step::Save, key::NAME, "Hill.zip");
+    verify(&mut window, "Hill.zip.001", "Hill.zip.002");
+    let summary = window.row(Step::Save, key::SUMMARY).label;
+    assert!(
+        !summary.contains("Alpine") && !summary.contains(".z01"),
+        "{summary}"
+    );
+    window.choose(Step::Parts, key::PARTS, "One file");
+    let summary = window.row(Step::Save, key::SUMMARY).label;
+    assert!(
+        !summary.contains("Open “") && !summary.contains(".001"),
+        "{summary}"
+    );
+}
+
+#[test]
 fn a_split_zip_rechecks_the_whole_stem_before_publishing_and_opens_without_a_selection() {
     let mut window = parts(false, Arc::new(Shows::default()));
     window.text(Step::Save, key::NAME, "Alpine prints.zip");

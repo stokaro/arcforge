@@ -1061,6 +1061,12 @@ impl Action {
         })
     }
 
+    // A window can accept undo: even with no editor or archive changes.
+    // Only let the text responder override document history while editing.
+    fn allows_native_edit(self, editing: bool) -> bool {
+        self.edit_selector().is_some() && (editing || !matches!(self, Self::Undo | Self::Redo))
+    }
+
     fn edit_selector(self) -> Option<Sel> {
         match self {
             Self::Cut => Some(sel!(cut:)),
@@ -2690,9 +2696,7 @@ impl ShellTarget {
             )
         };
         item.setTag(action as isize);
-        item.setEnabled(
-            action.edit_selector().is_some() || action.enabled(&self.ivars().state.borrow()),
-        );
+        item.setEnabled(action.enabled(&self.ivars().state.borrow()));
         // SAFETY: The retained ShellTarget implements this item's exact action.
         unsafe { item.setTarget(Some(self)) };
         if self.ivars().register_items.get() {
@@ -5976,6 +5980,8 @@ impl NativeShell {
             && NSApplication::sharedApplication(self.target.mtm())
                 .keyWindow()
                 .is_some_and(|key| key.sheetParent().is_none());
+        // A sheet or a separate panel handles its own text commands.
+        let native_editing = !self.window.isKeyWindow() || self.is_editing_text();
         for (action, item) in items {
             // Keep native text editing available in an Open sheet even while
             // the archive workspace itself cannot change its selection.
@@ -5992,7 +5998,7 @@ impl NativeShell {
                     .is_some_and(filename_review::FilenameReviewSheet::is_visible);
             let closes_extraction_form = extraction_form_active && matches!(action, Action::Close);
             let closes_panel = panel_is_key && matches!(action, Action::Close);
-            let edits_text = action.edit_selector().is_some();
+            let edits_text = action.allows_native_edit(native_editing);
             item.setEnabled(
                 !customizing
                     && (!open_path_active || edits_text)
@@ -7257,6 +7263,28 @@ mod tests {
     use objc2_foundation::NSUnderlyingErrorKey;
 
     use super::*;
+
+    #[test]
+    fn history_menu_follows_the_document_except_in_a_text_editor() {
+        for can_undo in [false, true] {
+            for can_redo in [false, true] {
+                let state = State {
+                    can_undo,
+                    can_redo,
+                    ..State::default()
+                };
+                for (action, enabled) in [(Action::Undo, can_undo), (Action::Redo, can_redo)] {
+                    assert_eq!(
+                        action.enabled(&state) || action.allows_native_edit(false),
+                        enabled
+                    );
+                    assert!(action.allows_native_edit(true));
+                }
+            }
+        }
+        assert!(Action::Copy.allows_native_edit(false));
+        assert!(!Action::Delete.allows_native_edit(true));
+    }
 
     #[test]
     fn share_reference_cannot_follow_a_replacement_after_the_worker_returns() {

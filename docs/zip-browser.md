@@ -1567,6 +1567,13 @@ the original name with its text selected. The old files stay in place.
 For other multipart formats the question can also offer to move the
 earlier parts to the Trash.
 
+On macOS, the Parts and Save pages for a single split ZIP show the
+estimated count, example part names and the file to open. Keep all the
+parts together. Open the last file (`.zip`) for native ZIP volumes or
+the first file (`.zip.001`) for numbered pieces. After the new archive
+opens, Edit disables Undo and Redo until there is an edit. Text fields
+keep their own undo history.
+
 Files that cannot be packed are listed under **Left Out**, and the button
 says **Create Anyway** then. The ZIP write limits can refuse the files as a
 whole; the page Files says so and offers **Remove Limits**. The other

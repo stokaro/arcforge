@@ -1235,6 +1235,21 @@ impl NewArchive {
             (Some(first), Some(second), _) => format!(": {first} and {second}"),
             _ => String::new(),
         };
+        #[cfg(target_os = "macos")]
+        if matches!(options.format, CreateFormat::Zip)
+            && let Some(volumes) = options.volumes()
+        {
+            let index = match volumes.kind {
+                VolumeKind::Native => estimate.volumes,
+                VolumeKind::Numbered => 1,
+            };
+            if let Some(opening) = part(index) {
+                return format!(
+                    "{}{names}. Open “{opening}”. Keep all parts together.",
+                    estimate.label()
+                );
+            }
+        }
         format!(
             "{}{names}. All of them are needed to open the archive.",
             estimate.label()
@@ -1495,6 +1510,14 @@ impl NewArchive {
         });
         if let Some(size) = draft.part_size() {
             text.push_str(&format!(" In parts of {}.", size_name(draft, size)));
+            #[cfg(target_os = "macos")]
+            if draft.kind == ArchiveKind::Zip && !draft.each() && !self.needs_plan() {
+                let parts = self.parts_sentence();
+                if !parts.is_empty() {
+                    text.push(' ');
+                    text.push_str(&parts);
+                }
+            }
         }
         if let Some(share) = draft.recovery() {
             text.push_str(&format!(" {share}% recovery data."));
