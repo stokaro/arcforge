@@ -13443,6 +13443,15 @@ impl ArchiveWorkspace {
             // The room the split kept for the metadata section, and the
             // tab's height it was a share of.
             let mut section_room: Option<(f32, f32)> = None;
+            // The compact tab already separates the heading, preview and
+            // property rows. Budget the actual gaps used below, leaving
+            // room for the disclosure even with eleven RAR properties.
+            let compact_tab = self.windows_workspace && windows_preview.is_none() && has_preview;
+            let (before_preview, before_card, before_details) = if compact_tab {
+                (2., 4., 2.)
+            } else {
+                (12., 22., 10.)
+            };
             // The File tab of an AppleDouble file shows its metadata in
             // place of a preview; the Hex tab keeps its bytes (#554).
             if windows_preview.is_none()
@@ -13450,7 +13459,7 @@ impl ArchiveWorkspace {
                 && self.selected_preview_entry(document).is_some()
                 && !apple_double_view::replaces_preview(document, entry)
             {
-                ui.add_space(12.0);
+                ui.add_space(before_preview);
                 let prepared = self
                     .preview
                     .as_ref()
@@ -13462,8 +13471,8 @@ impl ArchiveWorkspace {
                 if prepared {
                     // Leave room for the card, its margins and the closed
                     // metadata header. Expanded details can extend the scroll area.
-                    let reserve = 22.0
-                        + 10.0
+                    let reserve = before_card
+                        + before_details
                         + 3.0 * ui.spacing().item_spacing.y
                         + ui.spacing().interact_size.y;
                     let floor = file_preview_floor(ui);
@@ -13494,7 +13503,7 @@ impl ArchiveWorkspace {
                 }
             }
             if windows_preview.is_none() {
-                ui.add_space(22.);
+                ui.add_space(before_card);
             }
             if let Some(_preview) = windows_preview {
                 let _details = self.windows_preview_properties(ui, document, entry, &rows);
@@ -13521,7 +13530,7 @@ impl ArchiveWorkspace {
                         .request_discard("the macOS metadata section changed height");
                 }
             }
-            ui.add_space(10.0);
+            ui.add_space(before_details);
             let issue = matches!(
                 entry.name.state,
                 NameState::Invalid | NameState::Conflict | NameState::Provisional

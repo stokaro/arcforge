@@ -1314,6 +1314,7 @@ fn windows_gallery_cancels_both_password_prompts_without_retiring_the_clean_rar(
     }));
     let mut frame = 0;
     for scene in [
+        Scene::RarEntry,
         Scene::EncryptedOpenPassword,
         Scene::WrongPasswordRetry,
         Scene::RarStagedEdit,
@@ -1323,7 +1324,11 @@ fn windows_gallery_cancels_both_password_prompts_without_retiring_the_clean_rar(
             native_workspace_frame(
                 &context,
                 &mut workspace,
-                egui::vec2(1280., 800.),
+                if scene == Scene::RarEntry {
+                    egui::vec2(960., 640.)
+                } else {
+                    egui::vec2(1280., 800.)
+                },
                 frame,
                 vec![],
             );
@@ -1338,6 +1343,17 @@ fn windows_gallery_cancels_both_password_prompts_without_retiring_the_clean_rar(
             assert!(std::time::Instant::now() < deadline, "{}", scene.name());
             std::thread::sleep(std::time::Duration::from_millis(2));
         };
+        if scene == Scene::RarEntry {
+            let ReadyScene::Rar(entry) = ready else {
+                panic!("expected the selected CSV")
+            };
+            let layout = entry.inspector_layout.expect("measured preview");
+            assert!(
+                layout.preview_height >= layout.preview_floor && layout.disclosure_in_view,
+                "{layout:?}"
+            );
+            continue;
+        }
         if scene == Scene::RarStagedEdit {
             assert!(matches!(ready, ReadyScene::RarEdit(_)));
             assert!(workspace.capture_password_scene.is_none());
