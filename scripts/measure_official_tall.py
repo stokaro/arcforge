@@ -8,7 +8,6 @@ Microsoft::UI::Windowing::AppWindow::GetFromWindowId
 Microsoft::UI::Windowing::IAppWindow::get_TitleBar
 Microsoft::UI::Windowing::IAppWindowTitleBar::{get_Height, put_ExtendsContentIntoTitleBar}
 Microsoft::UI::Windowing::IAppWindowTitleBar2::{get_PreferredHeightOption, put_PreferredHeightOption}
-Microsoft::UI::Windowing::IAppWindowTitleBar3::{get_PreferredHeightOption, put_PreferredHeightOption}
 Microsoft::UI::Windowing::TitleBarHeightOption
 """)
 with (src/'winui.rs').open('a') as f:
