@@ -103,6 +103,7 @@ fn macos_show_all_keeps_the_explicit_choice_over_an_opposing_preset() {
                 Preset::Extract(ExtractPreset {
                     destination: Some(DestinationPolicy::Folder(parent.clone())),
                     placement: Some(Placement::ExistingDirectory),
+                    preserve_metadata: Some(false),
                     leave_out_download_mark: Some(true),
                     ..ExtractPreset::default()
                 }),
