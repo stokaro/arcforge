@@ -3,6 +3,11 @@ $ErrorActionPreference='Stop'
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or -not [Environment]::UserInteractive) {throw 'Expected a disposable interactive desktop.'}
 . "$PSScriptRoot/windows_desktop_input.ps1"
 $Output = (New-Item -ItemType Directory -Path $Output).FullName
+# Follow check_windows_archive_folder_ui.ps1 on this disposable VM only.
+# Dismiss the first-run overlay without selecting any privacy options.
+$session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, WWAHost -ErrorAction SilentlyContinue |
+    Where-Object { $_.SessionId -eq $session } | Stop-Process -Force -ErrorAction SilentlyContinue
 $sample = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'Illustrations')).FullName
 $note = Join-Path $sample 'Notes.txt'
 "Field notes / Dolomites`r`n`r`nThe lake was still before dawn."|Set-Content -LiteralPath $note
@@ -39,6 +44,7 @@ function Measure-App([string]$id,[string[]]$allowed,[scriptblock]$open){
         } while ([DateTime]::UtcNow -lt $stop)
         if(!$proc -or $proc.ProcessName -notin $allowed){throw "No foreground $id window"}
         Start-Sleep -Seconds 3
+        [void][ArcForgeDesktop]::SetForegroundWindow($hwnd)
         if ($id -eq 'Explorer' -and [ArcForgeDesktop]::ClassOf($hwnd) -ne 'CabinetWClass'){throw 'Not a folder window'}
         for ($i=0;$i -lt 3;$i++) {
             [ArcForgeDesktop]::FitFrame($hwnd,1536,921)
@@ -63,8 +69,14 @@ try {
     Start-Sleep -Seconds 1
     Measure-App 'Explorer' @('explorer') {Start-Process explorer.exe -ArgumentList $sample}
     Measure-App 'Notepad' @('Notepad') {Start-Process notepad.exe -ArgumentList $note}
-    Measure-App 'Paint' @('mspaint','Paint') {Start-Process mspaint.exe}
-    Measure-App 'Settings' @('SystemSettings','ApplicationFrameHost') {Start-Process 'ms-settings:colors'}
+    Measure-App 'Paint' @('mspaint','Paint') {
+        if (Get-Command mspaint.exe -ErrorAction SilentlyContinue) {Start-Process mspaint.exe} else {
+            $appId=(& powershell.exe -NoProfile -Command "(Get-StartApps -Name 'Paint' | Select-Object -First 1).AppID")
+            if (!$appId) {throw 'No installed Paint package.'}
+            Start-Process explorer.exe -ArgumentList "shell:AppsFolder\$appId"
+        }
+    }
+    Measure-App 'Settings' @('SystemSettings','ApplicationFrameHost') {Start-Process 'ms-settings:colors';Start-Sleep -Seconds 2;Get-Process SystemSettings -ErrorAction SilentlyContinue | ForEach-Object {[void][ArcForgeDesktop]::SetForegroundWindow($_.MainWindowHandle)}}
     Measure-App 'Gallery' @('WinUIGallery','WinUI-Gallery','WinUIGallery.Desktop') {
         $appId=(& powershell.exe -NoProfile -Command "(Get-StartApps -Name 'WinUI *Gallery*' | Select-Object -First 1).AppID")
         if (!$appId) {throw 'Gallery not installed.'}

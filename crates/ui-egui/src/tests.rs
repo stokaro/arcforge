@@ -7238,6 +7238,10 @@ fn modifier_and_range_selection_include_synthetic_folders_without_checkboxes() {
 }
 
 fn frame(workspace: &mut ArchiveWorkspace) -> String {
+    frame_at_size(workspace, egui::vec2(1100.0, 680.0))
+}
+
+fn frame_at_size(workspace: &mut ArchiveWorkspace, size: egui::Vec2) -> String {
     fn collect(shape: &egui::epaint::Shape, text: &mut String) {
         match shape {
             egui::epaint::Shape::Text(value) => {
@@ -7262,10 +7266,7 @@ fn frame(workspace: &mut ArchiveWorkspace) -> String {
     for frame_index in 0..3 {
         let mut output = context.run_ui(
             egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1100.0, 680.0),
-                )),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
                 time: Some(f64::from(frame_index) * 0.1),
                 ..Default::default()
             },
