@@ -62,7 +62,7 @@ impl StatusAnnouncement {
 
     pub(super) fn live_change_pending(&self, context: &egui::Context) -> bool {
         let age = self.live_change_at.map(|at| at.elapsed());
-        let Some(delay) = age.and_then(|t| Duration::from_millis(650).checked_sub(t)) else {
+        let Some(delay) = age.and_then(|t| Duration::from_millis(250).checked_sub(t)) else {
             eprintln!("report probe: presenting after {age:?}");
             return false;
         };
