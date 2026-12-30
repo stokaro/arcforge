@@ -372,6 +372,24 @@ check_search() (
   ' "$run/replay.json"
 )
 
+check_checksum() (
+  set -e
+  local run="$output/workspace-checksum"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-checksum "$run"
+  python3 -B scripts/macos_workspace.py before "$REPLAY_FIXTURES"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and [.steps[].detail] == [
+      {"member":"Alpine lake.png","dimensions":"960 × 640","recorded_crc":"692b4356"},
+      {"verified_digits":64}
+    ]
+    and .frames == ["C01-recorded", "C01-menu", "C01", "C02-result", "C03"]
+  ' "$run/replay.json"
+)
+
 check_records() (
   set -e
   local run="$output/workspace-records"
@@ -764,6 +782,8 @@ check_filter_selection
 check_result "$?" "Preview and apply filter matches, undo deletions and correct an invalid saved filter draft"
 check_records
 check_result "$?" "Hide a private record and inspect one duplicate by index"
+check_checksum
+check_result "$?" "Compare recorded properties and both clipboard values with the selected ZIP member"
 check_transfer
 check_result "$?" "Cut between documents and undo the source removal"
 check_nested

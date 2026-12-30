@@ -747,6 +747,27 @@ The 1092 × 666 point captures include the native document frame.
   document. Projects stayed empty, the original 7z bytes matched and
   no late review took the keyboard.
 
+## C01 to C03 on macOS 27
+
+Run `--workspace-checksum` with the [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
+and [standard fixtures](../../docs/verification/macos-workspace.md#reproduce-the-first-route)
+in a fresh disposable guest. The images here used the locally built
+debug app from `642c1b12a20d6bc4156ff3d87049e9f81146ff77` on macOS
+27.3 (26C62), Apple silicon, Light, 1920 × 1080 at 1×. The document
+frame includes native chrome at 1092 × 666 points.
+
+- [Information](C01-recorded.png) shows the original 960 × 640 image
+  and recorded CRC32. Compare the eight digits copied from this view
+  with the ZIP record. Open the [native menu](C01-menu.png) and choose
+  [SHA-256](C01.png) with the keyboard. Copy remains disabled.
+- [Compute](C02-result.png) returns a complete digest. The CRC in the
+  card still comes from the original record. The earlier CRC copy notice
+  is still visible until its timer expires or another copy replaces it.
+- [Copy SHA-256](C03.png) replaces the notice. The clipboard matched the
+  independent SHA-256 of Illustrations/Alpine lake.png, without spaces
+  or line breaks. The selection stayed on that member and the ZIP bytes
+  were unchanged.
+
 ## E01–E03 and E06–E07 on macOS 27
 
 Run `--workspace-progress` and `--workspace-progress-stop` with the

@@ -16,7 +16,7 @@
 //
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-dividers|--workspace-records OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-flat|--workspace-plan|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
@@ -185,7 +185,7 @@ let environment = ProcessInfo.processInfo.environment
 func disposableWorkspaceReplay() -> Bool {
     guard environment["ARCFORGE_DISPOSABLE_MAC"] == "1", CommandLine.arguments.count == 4,
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
-           "--workspace-columns", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
+           "--workspace-columns", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
            "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
@@ -3522,6 +3522,100 @@ func checkWorkspaceDividers() throws {
         _ = try awaitState("Up did not continue from the same lead") { isSelected("71.txt") ? true : nil }
         try require(Data(contentsOf: source) == before, "The source ZIP changed")
         return ["lead": name, "before_y": y, "after_y": after, "next": "71.txt"]
+    }
+    report["untouched"] = true
+}
+
+// C01–C03. Compare the saved member with an independent ZIP reader.
+func checkWorkspaceChecksum() throws {
+    let source = try startFieldNotes(range: false)
+    let before = try Data(contentsOf: source)
+    let name = "Alpine lake.png"
+    try sizeWorkflowDocument()
+    guard let win = archiveWindow(), let area = bounds(win),
+          let digest = try zipEntries(source)["Illustrations/" + name], digest.count == 64 else {
+        throw Failure("No document or saved member")
+    }
+    let stored = try python("""
+    import struct, sys, zipfile
+    with zipfile.ZipFile(sys.argv[1]) as archive:
+        info = archive.getinfo(sys.argv[2])
+        data = archive.read(info)
+        assert data[12:16] == b"IHDR"
+        width, height = struct.unpack(">II", data[16:24])
+        print(f"{info.CRC:08x}|{width} × {height}")
+    """, [source.path, "Illustrations/" + name]).components(separatedBy: "|")
+    guard stored.count == 2, stored[0].count == 8 else { throw Failure("No CRC or PNG dimensions") }
+    func control(_ role: String, _ title: String, enabled: Bool = true) -> AXUIElement? {
+        descendants(win).first { node in
+            text(node, "AXRole") == role && label(node) == title &&
+                ["1", "true"].contains(text(node, "AXEnabled") ?? "") == enabled
+        }
+    }
+    func press(_ node: AXUIElement, _ name: String) throws {
+        keyLog.append("AXPress (" + name + ")")
+        try require(AXUIElementPerformAction(node, "AXPress" as CFString) == .success, "Could not press " + name)
+    }
+    try step("C01 select SHA-256 for a saved member") {
+        _ = try chooseInspectorPage("Information")
+        let picker = try awaitState("Expected recorded CRC32") {
+            guard let item = control("AXPopUpButton", "Checksum algorithm"), text(item, "AXValue") == "CRC32" else {
+                return nil as AXUIElement?
+            }
+            return item
+        }
+        capture("C01-recorded", frame: area)
+        let board = NSPasteboard.general
+        board.clearContents()
+        guard let copy = control("AXButton", "Copy CRC32") else { throw Failure("No CRC32 copy button") }
+        try press(copy, "Copy CRC32")
+        _ = try awaitState("The recorded CRC did not reach the pasteboard and the status bar") {
+            board.string(forType: .string) == stored[0] &&
+                children(win).contains { label($0) == "CRC32 copied" } ? true : nil
+        }
+        try press(picker, "Checksum algorithm")
+        pause(0.35)
+        capture("C01-menu", frame: area)
+        guard let rect = bounds(picker) else { throw Failure("No picker frame") }
+        let menu = try awaitState("Missing the checksum menu") {
+            contextMenu(at: CGPoint(x: rect.minX, y: rect.maxY))
+        }
+        let items = children(menu)
+        try require(items.compactMap { text($0, "AXTitle") } == ["CRC32", "SHA-256"], "Unexpected algorithms")
+        _ = try moveHighlight(to: "SHA-256", key: Key.down, name: "Down to SHA-256") { children(menu) }
+        try key(Key.returnKey, name: "Return (SHA-256)")
+        _ = try awaitState("No SHA-256 computation control") {
+            guard text(picker, "AXValue") == "SHA-256", control("AXButton", "Compute") != nil,
+                  control("AXButton", "Copy SHA-256", enabled: false) != nil else { return nil as Bool? }
+            return true
+        }
+        let values = formText(win)
+        let fields = ["Recorded CRC32", stored[0], "Dimensions", stored[1],
+                      "Reads the complete saved file."]
+        try require(fields.allSatisfy(values.contains), "Missing values in Information: " +
+                    fields.filter { !values.contains($0) }.joined(separator: ", "))
+        capture("C01", frame: area)
+        return ["member": name, "dimensions": stored[1], "recorded_crc": stored[0]]
+    }
+    try step("C02 and C03 compute and copy the full SHA-256") {
+        guard let compute = control("AXButton", "Compute") else { throw Failure("No Compute button") }
+        try press(compute, "Compute")
+        let copy = try awaitState("No verified checksum") { control("AXButton", "Copy SHA-256") }
+        capture("C02-result", frame: area)
+        let board = NSPasteboard.general
+        board.clearContents()
+        try press(copy, "Copy SHA-256")
+        _ = try awaitState("The clipboard did not receive exactly 64 hexadecimal digits") {
+            board.string(forType: .string) == digest ? true : nil
+        }
+        keyLog.append("Verified 64 digits")
+        _ = try awaitState("No confirmed SHA-256 copy notice", timeout: 3) {
+            children(win).contains { label($0) == "SHA-256 copied" } ? true : nil
+        }
+        capture("C03", frame: area)
+        try require(selectedArchiveLabels() == [name] && Data(contentsOf: source) == before,
+                    "The selection or original ZIP changed")
+        return ["verified_digits": digest.count]
     }
     report["untouched"] = true
 }
@@ -7825,7 +7919,7 @@ if auditTool == "--workspace-keychain" {
 }
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
-    "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-dividers", "--workspace-search",
+    "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
     "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
@@ -7841,7 +7935,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         }
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
-        if ["--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
+        if ["--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
             "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
@@ -7862,6 +7956,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceToolbar()
         } else if auditTool == "--workspace-dividers" {
             try checkWorkspaceDividers()
+        } else if auditTool == "--workspace-checksum" {
+            try checkWorkspaceChecksum()
         } else if auditTool == "--workspace-columns" {
             try checkWorkspaceColumns()
         } else if auditTool == "--workspace-search" {

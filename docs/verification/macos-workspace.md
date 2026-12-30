@@ -712,6 +712,21 @@ the native windows, motion preference and keyboard in both appearances.
   A frame alone does not establish which renderer ran. When a selection
   has macOS metadata, the [AppleDouble test](../../crates/ui-egui/src/tests/apple_double.rs)
   requires both the item count and the single-item hint with either row active.
+- C01–C03 run `--workspace-checksum` in the
+  [packaged replay](../../scripts/check_macos_full_integration.sh).
+  Select Alpine lake.png in Field notes.zip. Open Information and
+  compare the recorded CRC and dimensions with Python's ZIP reader and
+  the PNG header. Require both menu choices, a disabled Copy SHA-256
+  before Compute and all 64 hexadecimal digits afterward. Read back the
+  pasteboard for each algorithm and require its own confirmation. Check
+  the selection and archive again. The
+  [clipboard test](../../crates/ui-egui/src/tests/help.rs) exercises
+  rejection and retry. The [hash tests](../../crates/ui-egui/src/tests/testing.rs)
+  cover corruption, source validation, Stop and a reply already queued
+  when the user stops the calculation. The
+  [image test](../../crates/ui-egui/src/tests/macos_preview.rs) uses a
+  reduced raster and the original dimensions. See the
+  [Mac captures](../../screenshots/macos-workspace/README.md#c01-to-c03-on-macos-27).
 - C16 and C27 distinguish a changed source from a failed renderer. The
   [Mac preview tests](../../crates/ui-egui/src/tests/macos_preview.rs)
   replace a ZIP under a hidden viewer. A background poll must release the
