@@ -657,6 +657,29 @@ The last pair includes the document title bar and toolbar. The screenshots
 use synthetic archives. The run compared all source archives before and
 after the 121 recorded steps.
 
+## B01, B03, B08 and B13 to B15 on macOS 27
+
+Use [Field notes.zip](../../docs/verification/macos-workspace.md#reproduce-the-first-route)
+with the [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift).
+These are separate runs of the ad hoc Full direct package from
+`601cea8e5a67ef2cb5a511dcf6d32dfde7a2f269` on Apple silicon in a
+disposable macOS 27.3 (26C62) guest, Light, 1920 × 1080 at 1×.
+The document captures include the native title bar and measure 1092 × 666
+points. The menu captures show the system menus at their original size.
+
+| Replay | Observed behavior |
+| --- | --- |
+| `--workspace-files` at `c66e7ddfb` | [Projects](B13.png) offered Refresh Folder. Finder revealed the folder and then the original ZIP. [The open ZIP](B14.png) offered Show Archive Info, which [cleared the selection](B14-info.png). |
+| Pending changes and unpinning | Rename and Move to Trash each asked [whether to save](B14-save.png). Cancel kept the deletion staged. One Undo restored the member. [Unpin Folder](B13-unpinned.png) removed the pin. Both ZIPs still matched their input bytes. |
+| `--workspace-context` at `9079b9de6` | [View](B03.png) marked Outline while Icons was highlighted. Escape kept the selected image. After clicking the space below the rows, [the Inspector](B01.png) showed the archive. Command-R offered Extract Archive. Cancel returned to the list without a selection. |
+| `--workspace-columns` at `9079b9de6` | [View > Columns](B08.png) kept Name checked and disabled. A manual resize from 170 to 148 points survived relaunch. Auto Size Columns restored 170 points with Alpine lake.png still selected. |
+| `--workspace-help` at `9079b9de6` | The [Archive menu](B15-archive.png) showed Shift-Command-R for Extract Selected. The [Help search](K05.png) found that command. Escape left the selection and queries unchanged. Return on the [single result](K05-selected.png) opened a destination panel, which the check canceled. |
+
+The pointer rested over the Files rows when the menus and the save
+question opened. No path hint covered the menu, archive list or panel.
+The [keyboard tests](../../crates/ui-egui/src/tests/keyboard.rs) verify
+the refresh target independently of automatic directory updates.
+
 ## B18, J14 and J24 on macOS 27
 
 Run the [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)

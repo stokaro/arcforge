@@ -532,6 +532,7 @@ the native windows, motion preference and keyboard in both appearances.
   icon rectangle changes from 16 to 32 points and back, the font height
   stays fixed and the full row must remain above the footer.
 - B01 and B03 share `--workspace-context` with B16, B17 and B21.
+  See the [Full captures for B01, B03, B08 and B13–B15](../../screenshots/macos-workspace/README.md#b01-b03-b08-and-b13-to-b15-on-macos-27).
   Highlight Icons in View and verify that Outline alone has a checkmark
   among the layouts. Escape must keep the original rows and selection.
   After the blank-space menu, require Archive info, list focus and no
