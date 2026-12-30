@@ -183,7 +183,7 @@ let environment = ProcessInfo.processInfo.environment
 func disposableWorkspaceReplay() -> Bool {
     guard environment["ARCFORGE_DISPOSABLE_MAC"] == "1", CommandLine.arguments.count == 4,
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
-           "--workspace-columns", "--workspace-toolbar", "--workspace-keychain"].contains(CommandLine.arguments[2])
+           "--workspace-columns", "--workspace-toolbar", "--workspace-search", "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
     var virtual: Int32 = 0
     var size = MemoryLayout<Int32>.size
@@ -5047,6 +5047,137 @@ func dismissSystemSharing() throws -> [String: Any] {
     return ["dismissed": true, "system_services": offered, "selected": names, "inspector": "Overview"]
 }
 
+// Use physical rows in the outline. The same names in Files or in the
+// Inspector must not count as matches or accept a click meant for a row.
+func checkWorkspaceSearch() throws {
+    let source = try startFieldNotes(range: false)
+    let before = try Data(contentsOf: source)
+    guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("No document") }
+    report["input"] = "Quartz keyboard and pointer input with AppKit accessibility actions"
+    report["window_points"] = [area.width, area.height]
+    let folder = "Illustrations", photo = "Alpine lake.png"
+    let results = [folder, photo, "Blue hour.png", "First light.png"]
+    func click(_ name: String, disclosure: Bool) throws {
+        guard active(win), sheets().isEmpty,
+              let row = archiveRows().first(where: { label($0) == name }),
+              let rect = bounds(row), let list = contentsList().flatMap(bounds) else {
+            throw Failure("No visible \(name) in the active archive")
+        }
+        let point = CGPoint(x: rect.minX + (disclosure ? 12 : 85), y: rect.midY)
+        try require(list.contains(point) && rect.contains(point), "Click would miss the visible row")
+        let events = try [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp].map { kind in
+            guard let event = CGEvent(mouseEventSource: eventSource, mouseType: kind,
+                                      mouseCursorPosition: point, mouseButton: .left) else {
+                throw Failure("No pointer event")
+            }
+            event.setIntegerValueField(.mouseEventClickState, value: 1)
+            return event
+        }
+        keyLog.append(disclosure ? "Disclosure (\(name))" : "Click \(name)")
+        for event in events { event.post(tap: .cghidEventTap); pause(0.08) }
+        pause(0.3)
+    }
+    func query(_ value: String) throws {
+        try key(Key.f, .maskCommand, name: "Command-F")
+        _ = try awaitState("No archive search field") { focusPlace() == "toolbar search" ? true : nil }
+        try key(0, .maskCommand, name: "Command-A (query)")
+        try type(value, name: "archive query")
+        try require(textFromFocus() == value, "The archive query did not match \(value)")
+    }
+    func checkScope(_ selected: Bool) throws {
+        try operation("Archive")
+        let items = menuItems(of: menuBarItem("Archive"))
+        func available(_ title: String) -> Bool? {
+            guard let item = items.first(where: { text($0, "AXTitle") == title }),
+                  let state = text(item, "AXEnabled") else { return nil }
+            return ["true", "1"].contains(state)
+        }
+        let all = available("Extract All…"), selection = available("Extract Selected…")
+        try closeMenus()
+        try require(all == true && selection == selected,
+                    "Unexpected extraction scope. All \(String(describing: all)), Selected \(String(describing: selection))")
+    }
+    try step("B09 collapse a selected child and reopen its folder") {
+        try click(folder, disclosure: true)
+        _ = try awaitState("Collapsing did not clear the hidden child and focus the parent") {
+            !shown(photo) && selectedArchiveLabels().isEmpty && focused().flatMap(label) == folder ? true : nil
+        }
+        capture("B09", frame: area)
+        try click(folder, disclosure: true)
+        _ = try awaitState("Expanding restored the hidden selection") {
+            shown(photo) && selectedArchiveLabels().isEmpty && focused().flatMap(label) == folder ? true : nil
+        }
+        return ["focus": folder, "selected": selectedArchiveLabels()]
+    }
+    try step("B10 find images and preserve their folder without selecting a match") {
+        try query(".png")
+        _ = try awaitState("Expected just the three images and their parent") {
+            rowOrder() == results && selectedArchiveLabels().isEmpty ? true : nil
+        }
+        capture("B10", frame: area)
+        return ["rows": rowOrder(), "query": textFromFocus() ?? "", "selected": selectedArchiveLabels()]
+    }
+    try step("B11 empty results cannot invoke Extract Selected") {
+        try query("summit")
+        _ = try awaitState("The unmatched search did not clear the rows") {
+            textFromFocus() == "summit" && rowOrder().isEmpty && selectedArchiveLabels().isEmpty ? true : nil
+        }
+        capture("B11", frame: area)
+        try checkScope(false)
+        try require(textFromFocus() == "summit", "The menu changed the empty query")
+        try key(Key.escape, name: "Escape (archive query)")
+        _ = try awaitState("Escape did not restore the unfiltered list") {
+            focusPlace() == "archive list" && shown("README.txt") && selectedArchiveLabels().isEmpty ? true : nil
+        }
+        return ["extract_all": true, "extract_selected": false, "restored": focusPlace()]
+    }
+    try step("B25 select one image, review its extraction and return to the same results") {
+        try query(".png")
+        _ = try awaitState("Could not repeat the search") { rowOrder() == results ? true : nil }
+        try click(photo, disclosure: false)
+        _ = try awaitState("The result click changed the rows or selected another item") {
+            rowOrder() == results && selectedArchiveLabels() == [photo] ? true : nil
+        }
+        capture("B25", frame: area)
+        try checkScope(true)
+        try key(Key.r, [.maskCommand, .maskShift], name: "Shift-Command-R")
+        _ = try awaitState("No destination panel") { sheet(withButton: ["Choose", "Open"]) }
+        pause(0.4)
+        let projects = fixtures.appendingPathComponent("Projects", isDirectory: true)
+        _ = try goTo(projects.path, name: "Projects", then: "open Projects")
+        let picker = try awaitState("Missing the test destination") {
+            guard let panel = sheet(withButton: ["Choose", "Open"]), descendants(panel).contains(where: {
+                text($0, "AXRole") == "AXPopUpButton" && [label($0), text($0, "AXValue")].contains("Projects")
+            }) else { return nil as AXUIElement? }
+            return panel
+        }
+        try pressFormButton(buttons(picker).contains("Choose") ? "Choose" : "Open", on: picker)
+        let short = try awaitState("No single-item plan") { sheet(withButton: ["More Options"]) }
+        let values = formText(short)
+        try require(values.contains("Extract 1 Selected Item") && values.contains("Directly in “Projects”"),
+                    "Wrong selection or output in the extraction plan")
+        capture("B25-plan", frame: area)
+        try pressFormButton("Show All…", on: short)
+        let expected = "Decide · Illustrations/Alpine lake.png  (entry 1)"
+        let paths = try showExtractionPaths([expected], button: "Review Conflicts…", scene: "B25-path")
+        let entries = formText(paths).first { $0.hasPrefix("Destination\n") }?
+            .components(separatedBy: "\n").filter { $0.contains("  (entry ") }
+        try require(entries == [expected], "Expected exactly the first physical entry in the plan")
+        try pressFormButton("Back", on: paths)
+        let restored = try awaitState("Back did not restore the plan") { sheet(withButton: ["More Options"]) }
+        try pressFormButton("Cancel", on: restored)
+        _ = try awaitState("Cancel did not restore the selected search result") {
+            active(win) && sheets().isEmpty && rowOrder() == results && selectedArchiveLabels() == [photo] ? true : nil
+        }
+        try key(Key.f, .maskCommand, name: "Command-F (return)")
+        try require(textFromFocus() == ".png", "The review changed the query")
+        return ["selected": selectedArchiveLabels(), "rows": rowOrder(), "query": textFromFocus() ?? "",
+                "reviewed": expected]
+    }
+    try require(try Data(contentsOf: source) == before, "Search modified the ZIP")
+    report["untouched"] = true
+}
+
 // B12. Keep the two search fields populated while refreshing only a
 // disposable pinned directory. No part of the home directory is expanded.
 func checkSidebarSearch(_ project: URL) throws -> [String: Any] {
@@ -6055,7 +6186,7 @@ if auditTool == "--workspace-keychain" {
 }
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
-    "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns",
+    "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-search",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
     "--workspace-names", "--workspace-tools", "--workspace-recovery", "--workspace-repair", "--workspace-folders"].contains(auditTool) {
@@ -6082,6 +6213,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceToolbar()
         } else if auditTool == "--workspace-columns" {
             try checkWorkspaceColumns()
+        } else if auditTool == "--workspace-search" {
+            try checkWorkspaceSearch()
         } else if auditTool == "--workspace-folders" {
             try checkWorkspaceFolders()
         } else if auditTool == "--workspace-repair" {

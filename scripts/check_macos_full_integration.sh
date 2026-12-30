@@ -214,6 +214,28 @@ check_opening() (
   ' "$run/replay.json"
 )
 
+check_search() (
+  set -e
+  local run="$output/workspace-search"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-search "$run"
+  python3 -B scripts/macos_workspace.py before "$REPLAY_FIXTURES"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    ["Illustrations", "Alpine lake.png", "Blue hour.png", "First light.png"] as $rows
+    | .source_commit == $sha and .status == "passed" and .failures == [] and .untouched and all(.steps[]; .ok == true)
+    and [.steps[].detail] == [
+      {"focus":"Illustrations", "selected":[]},
+      {"rows":$rows, "query":".png", "selected":[]},
+      {"extract_all":true, "extract_selected":false, "restored":"archive list"},
+      {"rows":$rows, "query":".png", "selected":["Alpine lake.png"],
+       "reviewed":"Decide · Illustrations/Alpine lake.png  (entry 1)"}
+    ]
+    and (["B09", "B10", "B11", "B25", "B25-plan", "B25-path"] - .frames == [])
+  ' "$run/replay.json"
+)
+
 check_records() (
   set -e
   local run="$output/workspace-records"
@@ -585,6 +607,8 @@ check_batch
 check_result "$?" "New Archive batch and Finder selection"
 check_documents
 check_result "$?" "Matching archive names and a moved recent"
+check_search
+check_result "$?" "Collapse a branch, clear an empty search and review a single result"
 check_records
 check_result "$?" "Hide a private record and inspect one duplicate by index"
 check_transfer

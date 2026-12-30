@@ -477,6 +477,21 @@ the native windows, motion preference and keyboard in both appearances.
   resolving to the wrong file. A [Foundation test](../../crates/platform-macos/src/macos.rs)
   renames the original file after the worker finishes, recreates the old
   path and reads the original bytes through the picker’s reference.
+- B09–B11 and B25 use `--workspace-search` in the
+  [packaged replay](../../scripts/check_macos_keyboard_workflow.swift).
+  With Alpine lake.png selected, click the disclosure triangle twice.
+  Focus stays on Illustrations and the selection stays empty. Type
+  `.png` one key at a time. Expect Illustrations and its three images.
+  The input exposed a race in which the toolbar replaced `.p` with
+  `.` before the search action ran. The [AppKit test](../../crates/platform-macos/tests/form_window/menus.rs)
+  also exercises a second edit ahead of a delayed frame. The native
+  field owns the text until editing ends.
+  Search for `summit`. Verify Extract All remains available while
+  Extract Selected is unavailable. Escape returns to the list. Repeat
+  the image search, click Alpine lake.png and review the proposed
+  output in Projects. Require only entry 1, the original path and the
+  collision. Go back and cancel. Check all four rows, the query, the
+  selected image and the source and destination bytes.
 - B12 runs in both appearances after D01. The [packaged replay](../../scripts/check_macos_keyboard_workflow.swift)
   opens only the private Projects favorite. Type `alpine` in Find, then
   Option-Command-F and `maps` in Search Files. Letters.zip disappears
