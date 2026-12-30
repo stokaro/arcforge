@@ -202,8 +202,12 @@ declines the upgrade.
 Xcode 27.2 can report the same request as failed in StoreKitTest and as
 an active, verified purchase in StoreKit 2. The host waits up to ten
 seconds for the exact request to disappear or lose its confirmation flag.
-macOS 15 can leave that record in the deferred state after decline. The
-host removes only a failed or deferred test record with the flag cleared.
+macOS 15 can leave that record in the deferred state after decline.
+For a failed record the host also polls StoreKit 2 for up to two
+seconds before deleting it. If a transaction appears it must be verified
+and match both the product and the request identifier. The host checks
+the test ledger again after the asynchronous read. It removes only a
+failed or deferred test record with the flag cleared.
 It refuses to remove a purchase. The host checks that the account is
 empty after reset, then checks for Pro as the only purchase before both
 launches. Each check requires the test ledger and two consecutive reads

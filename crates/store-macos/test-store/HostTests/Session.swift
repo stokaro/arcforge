@@ -263,6 +263,7 @@ final class Session: XCTestCase {
                 // Only act on the same product and request. Never remove a
                 // still-pending or purchased transaction to make this pass.
                 var observed = "unknown"
+                var failedReads = 0
                 for _ in 0..<100 {
                     guard let record = session.allTransactions().first(where: {
                         $0.identifier == request.identifier && $0.productIdentifier == words[1]
@@ -271,10 +272,38 @@ final class Session: XCTestCase {
                     // with its confirmation flag cleared. macOS 27 reports
                     // .failed but can also emit a synthetic verified update.
                     // The app is closed for this step on both systems.
-                    if !record.pendingAskToBuyConfirmation,
-                       record.state == .failed || record.state == .deferred {
+                    if !record.pendingAskToBuyConfirmation && record.state == .failed {
+                        // On Xcode 27 a synthetic StoreKit 2 delivery can
+                        // follow the failed ledger entry. Deleting the
+                        // entry first can leave that late delivery active.
+                        // Give it up to two seconds to appear while the
+                        // test client is closed. Check the same ledger
+                        // record again after every suspension.
+                        let latest = await Transaction.latest(for: words[1])
+                        if let latest {
+                            guard case .verified(let transaction) = latest,
+                                  transaction.productID == words[1],
+                                  transaction.id == UInt64(request.identifier) else {
+                                throw NSError(domain: "StoreSession", code: 10, userInfo: [
+                                    NSLocalizedDescriptionKey: "Unexpected history during decline of \(words[1])"
+                                ])
+                            }
+                        }
+                        if latest != nil || failedReads >= 20 {
+                            guard let terminal = session.allTransactions().first(where: {
+                                $0.identifier == request.identifier && $0.productIdentifier == words[1]
+                            }), terminal.state == .failed, !terminal.pendingAskToBuyConfirmation else {
+                                continue
+                            }
+                            try session.deleteTransaction(identifier: terminal.identifier)
+                            return
+                        }
+                        failedReads += 1
+                    } else if !record.pendingAskToBuyConfirmation && record.state == .deferred {
                         try session.deleteTransaction(identifier: record.identifier)
                         return
+                    } else {
+                        failedReads = 0
                     }
                     observed = "state=\(record.state.rawValue), pending=\(record.pendingAskToBuyConfirmation)"
                     try await Task.sleep(nanoseconds: 100_000_000)
