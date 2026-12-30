@@ -20,6 +20,10 @@ use super::pages::nothing_overlaps_in;
 pub(crate) const TESTS: &[Test] = &[
     ("a_short_form_starts_on_its_name", short_form),
     (
+        "the_short_form_keeps_the_focused_name_visible_after_adding_files",
+        visible_name,
+    ),
+    (
         "a_dismissed_name_question_selects_the_whole_draft",
         name_after_cancel,
     ),
@@ -475,6 +479,41 @@ fn name_after_cancel(_: MainThreadMarker) {
         assert_eq!(driven.editor().selectedRange(), NSRange::new(2, 0));
         assert!(driven.events().is_empty());
     }
+}
+
+fn visible_name(_: MainThreadMarker) {
+    let mut form = on(0);
+    let mut files = form.pages[0].rows.clone();
+    form.pages = vec![form.pages.remove(4)];
+    form.assistant.as_mut().unwrap().brief = Some(arcforge_form::Brief {
+        shown: true,
+        focus: NAME,
+        more: "More Options".into(),
+        fewer: "Fewer Options".into(),
+        ..Default::default()
+    });
+    let driven = Driven::new(form.clone());
+    driven.window.setContentSize(driven.window.contentMinSize());
+    driven.window.layoutIfNeeded();
+    driven.editor().setSelectedRange(NSRange::new(1, 3));
+    // The chosen files appear above the name after the panel returns.
+    files.append(&mut form.pages[0].rows);
+    form.pages[0].rows = files;
+    driven.update(form);
+    driven.window.layoutIfNeeded();
+    let field = driven.view::<NSTextField>(&name(NAME));
+    assert_eq!(driven.editor().selectedRange(), NSRange::new(1, 3));
+    // AppKit can expose the whole clip view in field coordinates.
+    let visible = field.visibleRect();
+    let size = field.bounds().size;
+    assert!(
+        visible.origin.x <= 0.0
+            && visible.origin.y <= 0.0
+            && visible.origin.x + visible.size.width >= size.width
+            && visible.origin.y + visible.size.height >= size.height,
+        "the name is clipped: {visible:?} for {size:?}"
+    );
+    assert!(driven.events().is_empty());
 }
 
 fn short_form(_: MainThreadMarker) {

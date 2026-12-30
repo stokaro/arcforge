@@ -393,6 +393,11 @@ the native windows, motion preference and keyboard in both appearances.
   for the file panel to close, the field to stop moving and a hit at its
   center to identify the intended field. Verify focus by name before
   typing Alpine prints.zip or the custom part size of 64 KiB.
+  In the [macOS 26 replay](https://github.com/stokaro/arcforge/actions/runs/52797738805/job/163427060059)
+  the Name field still had keyboard focus below the visible part of
+  the sheet after adding Print.raw. The [compact assistant test](../../crates/platform-macos/tests/form_window/assistant.rs)
+  inserts the file rows above a focused name at minimum size. Require
+  the entire field in the viewport and preserve the selected substring.
   Leave the opening file and the first numbered companion name occupied.
   Command-Return must propose (2). Escape must select the entire
   original name. Try again, add the (2) companion while the question

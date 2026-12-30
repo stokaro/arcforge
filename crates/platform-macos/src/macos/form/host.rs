@@ -790,6 +790,7 @@ impl FormHost {
         };
         self.window().setInitialFirstResponder(Some(&view));
         if self.window().makeFirstResponder(Some(field)) {
+            view.scrollRectToVisible(view.bounds());
             // SAFETY: NSTextField accepts nil as the sender of selectText:.
             unsafe { field.selectText(None) };
         }
@@ -959,7 +960,17 @@ impl FormHost {
         );
         root.scroll.reflectScrolledClipView(&clip);
         if same_place && let Some(focus) = focus {
+            // A file panel can insert the chosen files above the name.
+            // Restoring the old scroll position alone can leave the entire
+            // field editor below the fold. Keep its selection intact.
+            let name = form
+                .brief()
+                .filter(|brief| focus.identifier == format!("row.{}", brief.focus))
+                .and_then(|_| shown.enabled_stop(&focus.identifier));
             shown.restore_focus(self.window(), focus, self.is_answered());
+            if let Some(name) = name {
+                name.scrollRectToVisible(name.bounds());
+            }
         }
     }
 
