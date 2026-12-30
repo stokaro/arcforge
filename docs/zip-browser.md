@@ -3380,6 +3380,12 @@ In the desktop, Extract All/Selected opens a native folder panel to choose a fol
 
 For Directly in, the sheet offers **If a file exists** (Ask, Replace, Replace if newer, Keep both, Skip) and **If a folder exists** (Merge, Ask, Keep both, Skip). Ask is the core's Stop: when the extraction stops at existing items, the sheet checks the folder again and lists every item that needs a choice, with what is there now, a choice per row and Apply to all buttons. A row offers only choices that can resolve it: a folder in the way of a file, a file in the way of a folder, and the source archive can only be skipped or kept with a new name. An item whose name the folder cannot hold is in the same list, with its new name as the choice that is set, so Extract writes it under that name unless the user picks Skip ([names](#names-the-destination-cannot-use)). This list also opens for a new folder. Extract stays unavailable until every row has a choice, and nothing is written before that. If another item appears in the meantime, the extraction stops again and the list shows only the new items; the earlier choices are kept. Back returns to the options and drops the choices, because changed options can change the outputs. Cancel, Escape and the close button end the list without writing. Extract in the list waits while another task of the window runs, such as a save, and never cancels it; if an edit, Undo or another filename interpretation changed the archive meanwhile, the sheet returns to the options. **Leave out the archive's folders** and **Leave out empty folders** set the layout options. In a new folder, the flat layout adds **If names repeat** (Ask, Keep both, Skip the later file) for two files with the same name. The sheet remembers these options while ArcForge runs, except Replace and Replace if newer: they apply to the extraction they were chosen for, and the next one starts at Ask, so a later extraction into another folder never replaces files without a list.
 
+On macOS, if the layout would leave out every selected folder and
+there are no files, the sheet explains which option to change and
+disables extraction and path review. A file with zero bytes still counts.
+When the sheet cannot tell from its summary, the worker checks the final
+plan after resolving metadata and before creating the destination folder.
+
 In the extraction options, **If a file exists**, **If a folder exists**, and
 **If names repeat** open system menus on macOS and Windows. The menu marks the
 current choice, and keyboard focus returns to its control after a selection or
@@ -3671,6 +3677,11 @@ output. Both ordinary ZIPs and recovered listings use this check. [#253](https:/
 A destination that cannot store the mark (FAT or exFAT, or a share without extended attributes or streams) does not stop the extraction. The report then has `download_mark: "not_stored"` and a warning, the CLI prints it on a `Warning:` line, and the desktop shows it in the extraction report and the status bar. Otherwise `download_mark` is `kept` for a marked source and `absent` for an unmarked one. On macOS any other failure to set the attribute fails the extraction, with the output written so far retained as for other failures.
 
 Opening an entry in the default app uses the same extraction, so the temporary copy of a marked archive's file is marked too. If the temporary directory cannot store the mark, ArcForge does not hand the file over and asks you to extract it instead. An archive in the archive still opens in the window.
+
+On macOS, a completed extraction with `not_stored` opens a warning.
+When ArcForge has kept a record of the individual outputs, **Show in
+Finder** checks those files again before revealing them. If a file
+has been replaced, the action stops without revealing the replacement.
 
 For archives you trust, **Settings > Extracting > Leave out the download
 mark** sets a preference. A preset can choose its own value. The CLI

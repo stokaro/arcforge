@@ -558,6 +558,9 @@ fn in_own_container(file: &File) -> bool {
 }
 
 /// The extraction report's warning when the destination cannot store the mark.
+#[cfg(target_os = "macos")]
+pub(in crate::archive) const EXTRACTED_MARK_NOT_KEPT: &str = "this volume cannot store the download mark. macOS may skip some checks when opening these files";
+#[cfg(not(target_os = "macos"))]
 pub(in crate::archive) const EXTRACTED_MARK_NOT_KEPT: &str = "the destination cannot store the downloaded-from-the-internet mark, so the extracted files have none; Gatekeeper or SmartScreen will not check them";
 
 pub(super) const MARK_NOT_KEPT: &str = "the destination cannot store the downloaded-from-the-internet mark, so the saved archive has none; files extracted from it will not be checked by Gatekeeper or SmartScreen";

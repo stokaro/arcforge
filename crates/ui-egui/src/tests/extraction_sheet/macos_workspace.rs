@@ -6,6 +6,211 @@ use super::*;
 use std::process::Command;
 
 #[test]
+fn macos_the_effective_folder_plan_cannot_create_a_wrapper_just_for_metadata() {
+    let member = mac_metadata::finder_member();
+    let context = egui::Context::default();
+    for choice in [
+        AppleDoubleChoice::Apply,
+        AppleDoubleChoice::Skip,
+        AppleDoubleChoice::Keep,
+    ] {
+        let fixture = archive(&[(b"Exports/", b""), (b"._Exports", &member)]);
+        let source = fs::read(&fixture.path).unwrap();
+        let parent = folder(&fixture);
+        let mut workspace = open(&fixture);
+        workspace.apple_double_policy = AppleDoublePolicy::Always(choice);
+        workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
+        workspace.extraction.placement = Placement::NewDirectory;
+        workspace.extraction.name_input = "Review".into();
+        workspace.extraction.destination = parent.join("Review");
+        workspace.extraction.placement_chosen = true;
+        workspace.extraction_defaults.skip_empty_folders = true;
+        extract(&mut workspace, &context);
+        if choice == AppleDoubleChoice::Keep {
+            assert_eq!(names(&parent), ["Review"]);
+            assert_eq!(names(&parent.join("Review")), ["._Exports"]);
+            assert_eq!(fs::read(parent.join("Review/._Exports")).unwrap(), member);
+        } else {
+            assert!(names(&parent).is_empty(), "{choice:?} created a wrapper");
+            let ExtractionState::Finished(Err(error)) = &workspace.extraction.state else {
+                panic!("expected an empty layout error: {}", workspace.status);
+            };
+            assert!(
+                error
+                    .to_string()
+                    .contains("leaves out every selected folder"),
+                "{error}"
+            );
+        }
+        assert_eq!(fs::read(&fixture.path).unwrap(), source);
+    }
+}
+
+#[test]
+fn macos_a_directory_record_in_a_list_includes_its_children_in_the_layout_and_limits() {
+    use ExtractionFormAction as A;
+    let fixture = archive(&[
+        (b"Exports/", b""),
+        (b"Exports/Zero.txt", b""),
+        (b"Notes/", b""),
+        (b"Notes/Today.txt", b"note"),
+    ]);
+    let parent = folder(&fixture);
+    let context = egui::Context::default();
+    for mode in [ViewMode::List, ViewMode::FlatList] {
+        let mut workspace = open(&fixture);
+        workspace.set_view(mode, &context);
+        finish_job(&mut workspace);
+        workspace.set_native_extraction_form_attached(true);
+        workspace.mark_row(&RowKey::Entry(0), true);
+        workspace.review_extraction_parent(ExtractionScope::Selected, parent.clone(), false);
+        let serial = workspace.native_extraction_form().unwrap().serial;
+        for action in [
+            A::Options(true),
+            A::ShowLimits(true),
+            A::SkipEmptyFolders(true),
+            A::Flatten(true),
+        ] {
+            workspace.answer_native_extraction_form(serial, action, &context);
+            assert!(workspace.native_extraction_form().unwrap().can_continue);
+        }
+        workspace.mark_row(&RowKey::Entry(2), true);
+        let form = workspace.native_extraction_form().unwrap();
+        assert!(
+            form.limits.contains("Recorded size: 4 B"),
+            "{}",
+            form.limits
+        );
+        workspace.mark_row(&RowKey::Entry(3), true);
+        let form = workspace.native_extraction_form().unwrap();
+        assert!(
+            form.limits.contains("Recorded size: 4 B"),
+            "{}",
+            form.limits
+        );
+    }
+    assert!(names(&parent).is_empty());
+}
+
+#[test]
+fn macos_the_worker_keeps_an_empty_layout_from_creating_a_wrapper_above_the_summary_limit() {
+    let folders: Vec<_> = (0..=ArchiveWorkspace::MAX_SELECTION_SUMMARY)
+        .map(|index| format!("Group-{index}/"))
+        .collect();
+    let mut entries: Vec<(&[u8], &[u8])> = folders
+        .iter()
+        .map(|name| (name.as_bytes(), &b""[..]))
+        .collect();
+    entries.push((b"Keep.txt", b"unselected"));
+    let fixture = archive(&entries);
+    let source = fs::read(&fixture.path).unwrap();
+    let parent = folder(&fixture);
+    let context = egui::Context::default();
+    for flatten in [true, false] {
+        let mut workspace = open(&fixture);
+        workspace.selected_folders.extend(folders.iter().cloned());
+        workspace.review_extraction_parent(ExtractionScope::Selected, parent.clone(), false);
+        workspace.extraction.placement = Placement::NewDirectory;
+        workspace.extraction.placement_chosen = true;
+        workspace.extraction_defaults.flatten = flatten;
+        workspace.extraction_defaults.skip_empty_folders = !flatten;
+        extract(&mut workspace, &context);
+        let ExtractionState::Finished(Err(error)) = &workspace.extraction.state else {
+            panic!("expected an empty layout error: {}", workspace.status);
+        };
+        assert!(
+            error
+                .to_string()
+                .contains("leaves out every selected folder"),
+            "{error}"
+        );
+        assert!(names(&parent).is_empty());
+    }
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
+}
+
+#[test]
+fn macos_skipping_the_only_empty_folder_never_creates_a_wrapper() {
+    use ExtractionFormAction as A;
+    let fixture = archive(&[(b"Exports/", b""), (b"Notes.txt", b"")]);
+    let source = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let parent = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.set_native_extraction_form_attached(true);
+    workspace.mark_row(&RowKey::Folder("Exports/".into()), true);
+    workspace.review_extraction_parent(ExtractionScope::Selected, parent.clone(), false);
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    let change = |workspace: &mut ArchiveWorkspace, action| {
+        workspace.answer_native_extraction_form(serial, action, &context);
+        workspace
+            .native_extraction_form()
+            .expect("editing the same extraction")
+    };
+    change(&mut workspace, A::Options(true));
+    change(&mut workspace, A::NewFolder(true));
+    change(&mut workspace, A::FolderName("Review".into()));
+    let excluded = change(&mut workspace, A::SkipEmptyFolders(true));
+    assert!(!excluded.can_continue && excluded.note.contains("Leave out empty folders"));
+    assert!(!excluded.all);
+    // Stale command events must be harmless in either presentation.
+    for expanded in [false, true] {
+        let form = change(&mut workspace, A::Options(expanded));
+        assert!(form.note.contains("Nothing to extract"), "{}", form.note);
+        assert!(!form.can_continue);
+        for action in [A::ShowAll, A::Continue] {
+            change(&mut workspace, action);
+            assert!(workspace.extraction.request.is_none());
+            assert!(workspace.extraction.job.is_none());
+            assert!(names(&parent).is_empty());
+        }
+    }
+    // A file of zero bytes is still an output.
+    assert!(change(&mut workspace, A::ScopeAll(true)).can_continue);
+    assert!(!change(&mut workspace, A::ScopeAll(false)).can_continue);
+    assert!(change(&mut workspace, A::SkipEmptyFolders(false)).can_continue);
+    let flat = change(&mut workspace, A::Flatten(true));
+    assert!(!flat.can_continue && flat.note.contains("Nothing to extract"));
+    let included = change(&mut workspace, A::Flatten(false));
+    assert!(included.can_continue && !included.all);
+    assert_eq!(included.folder_name, "Review");
+    change(&mut workspace, A::NewFolder(false));
+    change(&mut workspace, A::Options(false));
+    workspace.answer_native_extraction_form(serial, A::Continue, &context);
+    finish_job(&mut workspace);
+    assert!(report(&workspace).is_complete());
+    assert_eq!(report(&workspace).files_written, 0);
+    assert_eq!(report(&workspace).directories_created, 1);
+    assert_eq!(names(&parent), ["Exports"]);
+    assert!(names(&parent.join("Exports")).is_empty());
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
+}
+
+#[test]
+fn macos_empty_folder_checks_keep_zero_byte_members_and_inferred_parents_distinct() {
+    use ExtractionFormAction as A;
+    let fixture = archive(&[(b"Reports/Exports/", b""), (b"Other/Zero.txt", b"")]);
+    let mut workspace = open(&fixture);
+    let context = egui::Context::default();
+    workspace.set_native_extraction_form_attached(true);
+    workspace.mark_row(&RowKey::Folder("Reports/".into()), true);
+    workspace.review_extraction_parent(ExtractionScope::Selected, folder(&fixture), false);
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    workspace.answer_native_extraction_form(serial, A::Options(true), &context);
+    workspace.answer_native_extraction_form(serial, A::SkipEmptyFolders(true), &context);
+    assert!(!workspace.native_extraction_form().unwrap().can_continue);
+    workspace.mark_row(&RowKey::Folder("Other/".into()), true);
+    assert!(workspace.native_extraction_form().unwrap().can_continue);
+    let fixture = archive(&[(b"Exports/", b"")]);
+    let mut workspace = open(&fixture);
+    workspace.set_native_extraction_form_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::All, folder(&fixture), false);
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    workspace.answer_native_extraction_form(serial, A::SkipEmptyFolders(true), &context);
+    assert!(!workspace.native_extraction_form().unwrap().can_continue);
+}
+
+#[test]
 fn macos_limits_measure_only_the_current_parent_without_changing_the_draft() {
     use ExtractionFormAction as A;
     let fixture = archive(&[(b"one.txt", b"one"), (b"two.txt", b"second")]);

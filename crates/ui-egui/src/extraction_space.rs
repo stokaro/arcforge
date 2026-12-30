@@ -90,9 +90,17 @@ impl ArchiveWorkspace {
         match self.extraction.scope {
             ExtractionScope::All => doc.totals.known_size(),
             ExtractionScope::Selected if self.selection_count() <= Self::MAX_SELECTION_SUMMARY => {
-                doc.selected_bytes(
+                let mut folders: Vec<_> =
+                    self.selected_folders.iter().map(String::as_str).collect();
+                for &id in &self.selected_entries {
+                    if doc.entry(id)?.is_directory {
+                        folders.push(doc.extraction_folder(id)?);
+                    }
+                }
+                folders.sort_unstable();
+                doc.selected_bytes_in(
                     &self.selected_entries,
-                    &self.selected_folders,
+                    folders.into_iter(),
                     &Default::default(),
                 )
             }

@@ -148,6 +148,42 @@ impl ArchiveWorkspace {
         })
     }
 
+    /// An empty folder is a valid selection. The layout may remove
+    /// that folder without removing a single zero-byte file.
+    #[cfg(target_os = "macos")]
+    pub(super) fn empty_extraction_layout(&self) -> Option<&'static str> {
+        let options = &self.extraction_defaults;
+        let reason = if options.flatten {
+            "Nothing to extract. Keep the archive’s folders to include empty folders."
+        } else if options.skip_empty_folders {
+            "Nothing to extract. Turn off “Leave out empty folders” to include them."
+        } else {
+            return None;
+        };
+        let document = self.document.as_ref()?;
+        let form = &self.extraction;
+        let only_folders = if form.filters.active() {
+            form.filters.only_folders(self)
+        } else if form.scope == ExtractionScope::All {
+            document.only_folders()
+        } else {
+            let empty = |path: &str| {
+                document
+                    .folders
+                    .binary_search(path)
+                    .is_ok_and(|index| document.folder_totals[index].entries == 0)
+            };
+            let count = self.archive_selection_count();
+            (1..=Self::MAX_SELECTION_SUMMARY).contains(&count)
+                && self
+                    .selected_entries
+                    .iter()
+                    .all(|id| document.extraction_folder(*id).is_some_and(empty))
+                && self.selected_folders.iter().all(|path| empty(path))
+        };
+        only_folders.then_some(reason)
+    }
+
     pub fn set_native_extraction_form_attached(&mut self, attached: bool) {
         self.native_extraction_form_attached = attached;
     }
@@ -238,6 +274,17 @@ impl ArchiveWorkspace {
                 notes.clear();
             }
             notes.insert(0, note);
+        }
+        #[cfg(target_os = "macos")]
+        if !form.filters.editing()
+            && form.after.draft.is_none()
+            && let Some(reason) = self.empty_extraction_layout()
+        {
+            notes.clear();
+            notes.push(reason);
+            if !keep_download_mark {
+                notes.push("This extraction leaves out the download mark.");
+            }
         }
         let can_continue = self.can_run_extraction() && form.input_error(selected).is_none();
         #[cfg(target_os = "macos")]

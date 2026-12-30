@@ -280,6 +280,18 @@ impl PreparedDocument {
         folders: &BTreeSet<String>,
         staged: &BTreeSet<String>,
     ) -> Option<u64> {
+        self.selected_bytes_in(entries, folders.iter().map(String::as_str), staged)
+    }
+
+    /// The caller orders directory paths so their subtrees cannot overlap
+    /// any later root. Borrow even long paths while the sheet is visible.
+    #[cfg(target_os = "macos")]
+    pub(super) fn selected_bytes_in<'a>(
+        &self,
+        entries: &BTreeSet<EntryId>,
+        folders: impl ExactSizeIterator<Item = &'a str>,
+        staged: &BTreeSet<String>,
+    ) -> Option<u64> {
         // A selected folder always ends with '/'. In lexical order its
         // entire subtree follows it, before the next disjoint selection.
         let mut roots: Vec<&str> = Vec::with_capacity(folders.len());
@@ -732,6 +744,32 @@ impl PreparedDocument {
         files.copied.retain(|path, _| kept(path));
         files.added.retain(|path, _| kept(path));
         files
+    }
+
+    /// Lists can select a directory record by ID. Extraction expands
+    /// that record in the same way as a folder selected in the outline.
+    #[cfg(target_os = "macos")]
+    pub(super) fn extraction_folder(&self, id: EntryId) -> Option<&str> {
+        let entry = self.entry(id)?;
+        if !entry.is_directory {
+            return None;
+        }
+        let name = &entry.name.display;
+        let normalized;
+        let path = if name.ends_with('/') && !name.ends_with("//") {
+            name
+        } else {
+            normalized = format!("{}/", name.trim_end_matches('/'));
+            &normalized
+        };
+        let index = self.folders.binary_search(path).ok()?;
+        Some(&self.folders[index])
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn only_folders(&self) -> bool {
+        let totals = &self.properties.archive;
+        totals.records > 0 && totals.records == totals.directories
     }
 
     pub fn entry(&self, id: EntryId) -> Option<&ArchiveEntry> {
@@ -4063,6 +4101,8 @@ impl ExtractionJob<'_> {
             ..
         } = *self;
         let options = &ExtractionOptions {
+            #[cfg(target_os = "macos")]
+            require_layout_output: options.flatten || options.skip_empty_folders,
             selected_by_rule: self.takes_by_rule(),
             ..options.clone()
         };

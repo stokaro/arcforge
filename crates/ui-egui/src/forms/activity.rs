@@ -439,6 +439,43 @@ impl ArchiveWorkspace {
         entry: std::sync::Arc<ActivityEntry>,
         context: &egui::Context,
     ) {
+        if entry.kind == ActivityKind::Extract
+            && let Some(outputs) = &entry.retained
+        {
+            self.show_retained_output(entry.destination.clone(), outputs.clone(), context);
+        } else {
+            self.show_output(context, move |desktop| {
+                revealed(&entry)
+                    .ok_or_else(|| "The file is unavailable.".to_owned())
+                    .and_then(|path| desktop.reveal(path))
+            });
+        }
+    }
+
+    /// The report and its Activity entry must reveal the same files,
+    /// even if the user opens a different archive before Finder responds.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn show_retained_output(
+        &mut self,
+        folder: Option<std::path::PathBuf>,
+        outputs: arcforge_core::archive::RetainedOutputs,
+        context: &egui::Context,
+    ) {
+        self.show_output(context, move |desktop| {
+            let files = folder
+                .as_deref()
+                .and_then(|folder| outputs.files(folder))
+                .ok_or_else(|| "The extracted files have changed or are unavailable.".to_owned())?;
+            desktop.reveal_files(&files)
+        });
+    }
+
+    #[cfg(target_os = "macos")]
+    fn show_output(
+        &mut self,
+        context: &egui::Context,
+        reveal: impl FnOnce(&dyn crate::Desktop) -> Result<(), String> + Send + 'static,
+    ) {
         let Some(desktop) = self.help.desktop.clone() else {
             return;
         };
@@ -447,22 +484,7 @@ impl ArchiveWorkspace {
         let spawned = std::thread::Builder::new()
             .name("arcforge-show-activity".into())
             .spawn(move || {
-                let result = if entry.kind == ActivityKind::Extract
-                    && let Some(outputs) = &entry.retained
-                {
-                    entry
-                        .destination
-                        .as_deref()
-                        .and_then(|folder| outputs.files(folder))
-                        .ok_or_else(|| {
-                            "The extracted files have changed or are unavailable.".to_owned()
-                        })
-                        .and_then(|files| desktop.reveal_files(&files))
-                } else {
-                    revealed(&entry)
-                        .ok_or_else(|| "The file is unavailable.".to_owned())
-                        .and_then(|path| desktop.reveal(path))
-                };
+                let result = reveal(desktop.as_ref());
                 if let Err(error) = result {
                     let _ = sender.send(format!("The output could not be shown: {error}"));
                     context.request_repaint();

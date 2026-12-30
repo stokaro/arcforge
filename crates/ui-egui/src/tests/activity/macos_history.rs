@@ -37,6 +37,109 @@ fn finder_selection(workspace: &mut ArchiveWorkspace, context: &egui::Context) -
         .unwrap()
 }
 
+#[test]
+fn the_download_mark_warning_reveals_only_the_files_kept_by_that_job() {
+    use arcforge_core::archive::{DownloadMarkOutcome, GuessedName};
+    const WARNING: &str = "this volume cannot store the download mark";
+    for (guessed, replaced, tracked) in [
+        (false, false, true),
+        (true, false, true),
+        (false, true, true),
+        (false, false, false),
+    ] {
+        let fixture = Fixture::new(b"note.txt");
+        let archive = fs::read(&fixture.path).unwrap();
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        let jobs = hold_jobs(&mut workspace);
+        let folder = fixture.directory.join("out");
+        let path = folder.join("note.txt");
+        workspace.review_extraction_parent(ExtractionScope::All, fixture.directory.clone(), false);
+        workspace.extraction.placement = Placement::NewDirectory;
+        workspace.extraction.name_input = "out".into();
+        workspace.extraction.destination = folder.clone();
+        start_default_extraction(&mut workspace, &context);
+        let request = jobs.try_recv().unwrap();
+        let progress: crate::jobs::ReportProgress = Arc::new(|_| {});
+        let Ok(Completed::Extraction(mut report)) = crate::jobs::execute(&request, &progress)
+        else {
+            panic!("expected a completed extraction");
+        };
+        assert!(report.is_complete());
+        assert_eq!(fs::read(&path).unwrap(), b"Fixture preview\n");
+        // Inject just the destination's inability to store the attribute.
+        // Leave the worker's real file identity and output paths intact.
+        report.download_mark = DownloadMarkOutcome::NotStored;
+        report.warnings.push(WARNING.into());
+        if !tracked {
+            report.retained = None;
+        }
+        if guessed {
+            report.guessed_names.push(GuessedName {
+                entry_id: 0,
+                path: "note.txt".into(),
+                encoding: None,
+                two_names: false,
+            });
+        }
+        jobs.send(Reply {
+            ticket: request.ticket,
+            result: Ok(Completed::Extraction(report)),
+        });
+        finish_job(&mut workspace);
+        let (send, receive) = std::sync::mpsc::channel();
+        workspace.set_desktop(Arc::new(Finder(send)));
+        let index = 1 + usize::from(guessed);
+        let answer = if tracked {
+            NativeAlertAnswer::Action(index)
+        } else {
+            NativeAlertAnswer::Cancel
+        };
+        let asked = script_alerts(&mut workspace, &[answer]);
+        if replaced {
+            fs::rename(&path, folder.join("Original.txt")).unwrap();
+            fs::write(&path, b"another file").unwrap();
+        }
+        workspace.service_native_picker(&NoNativeParent, &context);
+        let alerts = asked.lock().unwrap();
+        assert_eq!(alerts.len(), 1);
+        let alert = &alerts[0];
+        assert_eq!(alert.kind, crate::lifecycle::AlertKind::Warning);
+        assert!(alert.question.contains("warning"), "{}", alert.question);
+        assert!(alert.detail.contains("cannot store the download mark"));
+        assert_eq!(alert.actions[0].label, "Copy Destination");
+        if guessed {
+            assert_eq!(alert.actions[1].label, "Choose Encoding…");
+        }
+        assert_eq!(alert.actions.len(), index + usize::from(tracked));
+        if tracked {
+            assert_eq!(alert.actions[index].label, "Show in Finder");
+        }
+        assert!(!workspace.extraction.open);
+        assert_eq!(logged(&workspace)[0].warnings, [WARNING]);
+        if replaced {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !workspace.status.contains("extracted files have changed") {
+                workspace.poll_help();
+                assert!(std::time::Instant::now() < until, "{}", workspace.status);
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            assert!(receive.try_recv().is_err());
+            assert_eq!(fs::read(&path).unwrap(), b"another file");
+        } else if tracked {
+            let shown = receive
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+            assert_eq!(shown.as_slice(), std::slice::from_ref(&path));
+            assert_eq!(finder_selection(&mut workspace, &context), shown);
+            assert_eq!(fs::read(&path).unwrap(), b"Fixture preview\n");
+        } else {
+            assert!(receive.try_recv().is_err());
+        }
+        assert_eq!(fs::read(&fixture.path).unwrap(), archive);
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum LastWrite {
     Complete,

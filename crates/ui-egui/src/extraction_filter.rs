@@ -79,6 +79,7 @@ struct Input {
 }
 
 struct Matches {
+    only_folders: bool,
     ids: Vec<EntryId>,
     recorded_size: Option<u64>,
     undecided: usize,
@@ -119,11 +120,13 @@ impl Input {
         };
         let (ids, undecided) = jobs::filter_entries(doc, selection, rules, cancel)?;
         let mut size = Some(0u64);
+        let mut only_folders = !ids.is_empty();
         let mut sample = Vec::new();
         for &id in &ids {
             jobs::check_cancel(cancel)?;
             let entry = doc.entry(id).ok_or(ArchiveError::EntryNotFound(id))?;
             if !entry.is_directory {
+                only_folders = false;
                 size = size.and_then(|total| total.checked_add(entry.recorded_size()?));
             }
             if sample.len() < 3 {
@@ -148,6 +151,7 @@ impl Input {
             sample.push(format!("and {} more", ids.len() - sample.len()));
         }
         Ok(Matches {
+            only_folders,
             ids,
             recorded_size: size,
             undecided,
@@ -202,6 +206,11 @@ impl Filters {
 
     pub fn ids(&self, workspace: &ArchiveWorkspace) -> Option<&[EntryId]> {
         self.reviewed(workspace).map(|(ids, _)| ids)
+    }
+
+    pub fn only_folders(&self, workspace: &ArchiveWorkspace) -> bool {
+        self.result(workspace)
+            .is_some_and(|result| result.as_ref().is_ok_and(|found| found.only_folders))
     }
 
     pub fn recorded_size(&self, workspace: &ArchiveWorkspace) -> Option<u64> {

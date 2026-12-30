@@ -33,6 +33,10 @@ pub(super) fn heading(report: &ExtractionReport) -> &'static str {
         ExtractionStatus::Completed if report.left_out() > 0 => "Some files were not extracted",
         ExtractionStatus::Completed if report.contents_in_doubt => "Some files may be damaged",
         ExtractionStatus::Completed if !report.is_whole() => "Some files may be missing",
+        #[cfg(target_os = "macos")]
+        ExtractionStatus::Completed if report.download_mark == DownloadMarkOutcome::NotStored => {
+            "Extraction finished with a warning"
+        }
         ExtractionStatus::Completed => "Extraction complete",
         ExtractionStatus::Cancelled => "Extraction canceled",
         ExtractionStatus::Failed => "Extraction failed",
@@ -246,6 +250,14 @@ impl ArchiveWorkspace {
             )
     }
 
+    #[cfg(target_os = "macos")]
+    fn can_show_unmarked_output(&self, report: &ExtractionReport) -> bool {
+        report.status == ExtractionStatus::Completed
+            && report.download_mark == DownloadMarkOutcome::NotStored
+            && report.retained.is_some()
+            && self.help.desktop.is_some()
+    }
+
     fn extraction_report_alert(&self) -> Option<NativeAlert> {
         let target = native_path::display(&self.extraction.target());
         let mut alert = NativeAlert {
@@ -266,6 +278,12 @@ impl ArchiveWorkspace {
                 alert.question = heading(report).into();
                 alert.kind = match report.status {
                     ExtractionStatus::Completed if !report.is_complete() => AlertKind::Warning,
+                    #[cfg(target_os = "macos")]
+                    ExtractionStatus::Completed
+                        if report.download_mark == DownloadMarkOutcome::NotStored =>
+                    {
+                        AlertKind::Warning
+                    }
                     ExtractionStatus::Completed => AlertKind::Information,
                     ExtractionStatus::Cancelled => AlertKind::Warning,
                     ExtractionStatus::Failed => AlertKind::Error,
@@ -281,6 +299,10 @@ impl ArchiveWorkspace {
                 alert.actions.push(report_action("Copy Destination", 'C'));
                 if !report.guessed_names.is_empty() {
                     alert.actions.push(report_action("Choose Encoding…", 'E'));
+                }
+                #[cfg(target_os = "macos")]
+                if self.can_show_unmarked_output(report) {
+                    alert.actions.push(report_action("Show in Finder", 'F'));
                 }
             }
             ExtractionState::Finished(Err(error)) => {
@@ -383,7 +405,20 @@ impl ArchiveWorkspace {
             (ExtractionState::Finished(Ok(_)), NativeAlertAnswer::Action(0)) => {
                 context.copy_text(destination_text(&self.extraction.target()));
             }
-            (ExtractionState::Finished(Ok(_)), NativeAlertAnswer::Action(1)) => {
+            #[cfg(target_os = "macos")]
+            (ExtractionState::Finished(Ok(report)), NativeAlertAnswer::Action(index))
+                if self.can_show_unmarked_output(report)
+                    && index == 1 + usize::from(!report.guessed_names.is_empty()) =>
+            {
+                if let Some(outputs) = report.retained.clone() {
+                    let folder = self.extraction.target();
+                    self.close_extraction_sheet();
+                    self.show_retained_output(Some(folder), outputs, context);
+                }
+            }
+            (ExtractionState::Finished(Ok(report)), NativeAlertAnswer::Action(1))
+                if !cfg!(target_os = "macos") || !report.guessed_names.is_empty() =>
+            {
                 self.close_extraction_sheet();
                 self.begin_filename_review(
                     ReviewPurpose::Interpretation,

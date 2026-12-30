@@ -8409,6 +8409,7 @@ impl ArchiveWorkspace {
         if matches!(self.extraction.state, ExtractionState::Editing)
             && (self.extraction.after.draft.is_some()
                 || self.extraction.filters.editing()
+                || self.empty_extraction_layout().is_some()
                 || (self.extraction.filters.active()
                     && (!self.has(EditionFeature::Automation)
                         || self

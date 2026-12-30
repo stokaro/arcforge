@@ -519,6 +519,10 @@ pub struct ExtractionOptions {
     /// A larger result falls back to the destination folder as a whole.
     #[cfg(target_os = "macos")]
     pub remember_files: bool,
+    /// The Mac extraction sheet refuses a layout that would omit every
+    /// requested folder. Check the effective plan after resolving metadata.
+    #[cfg(target_os = "macos")]
+    pub require_layout_output: bool,
     /// Restore the exact permissions, whatever the umask is, and check and
     /// count them and the times on every output. Incompatible with
     /// [`OutputAccess::Private`] and [`Self::new_times`].
@@ -583,6 +587,8 @@ impl Default for ExtractionOptions {
             list_outputs: false,
             #[cfg(target_os = "macos")]
             remember_files: false,
+            #[cfg(target_os = "macos")]
+            require_layout_output: false,
             preserve_metadata: false,
             access: OutputAccess::Usual,
             new_times: false,
@@ -2701,6 +2707,20 @@ fn settle_names<'o>(
     (options, promised): (&'o ExtractionOptions, bool),
     check: impl Fn() -> Result<(), ArchiveError>,
 ) -> Result<Cow<'o, ExtractionOptions>, ArchiveError> {
+    #[cfg(target_os = "macos")]
+    if options.require_layout_output
+        && plan.outputs.is_empty()
+        && !plan.skipped.is_empty()
+        && plan
+            .skipped
+            .iter()
+            .all(|skip| skip.reason == SkipReason::Layout)
+    {
+        return Err(ArchiveError::Unsupported(
+            "the layout leaves out every selected folder. Keep empty folders to extract them"
+                .into(),
+        ));
+    }
     let mut settled = Cow::Borrowed(options);
     let mut unknown = unknown_choices(plan, options.choices.iter().collect())?;
     if options.placement == Placement::ExistingDirectory {
