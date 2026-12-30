@@ -1083,12 +1083,14 @@ impl ArchiveWorkspace {
                             }
                             Some(Ok(plan)) => {
                                 allowed = plan.has_output();
+                                // A selection count can include filtered or skipped
+                                // entries. Always report the actual number to write
+                                // when it differs from the primary action.
+                                let files = counted(plan.files as u64, "file", "files");
                                 if !measured || !grouped {
-                                    ui.label(format!(
-                                        "{} · {}",
-                                        counted(plan.files as u64, "file", "files"),
-                                        format_bytes(plan.bytes)
-                                    ));
+                                    ui.label(format!("{} · {}", files, format_bytes(plan.bytes)));
+                                } else if title != format!("Extract {files}") {
+                                    ui.label(files);
                                 }
                                 if plan.folders != 0 {
                                     ui.label(counted(plan.folders as u64, "folder", "folders"));

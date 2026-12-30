@@ -54,7 +54,16 @@ impl ArchiveWorkspace {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 if controls {
                     Frame::NONE
-                        .inner_margin(Margin::symmetric(10, margin))
+                        .inner_margin(if self.windows_workspace {
+                            Margin {
+                                left: 9,
+                                right: 5,
+                                top: 9,
+                                bottom: 7,
+                            }
+                        } else {
+                            Margin::symmetric(10, margin)
+                        })
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.x =
                                 if self.windows_workspace { 4.0 } else { 3.0 };
@@ -213,6 +222,10 @@ impl ArchiveWorkspace {
                 }
             } else {
                 self.show_toolbar_item(ui, state, item, mode);
+            }
+            if layout == DesktopToolbar::default() && item == Item::Extract && space >= 4. {
+                ui.add_space(4.);
+                space -= 4.;
             }
             if layout == DesktopToolbar::default()
                 && matches!(item, Item::Files | Item::Test)
@@ -587,7 +600,7 @@ impl Tool {
         let dark = ui.visuals().dark_mode;
         let contrast = appearance::system_contrast(ui.ctx());
         let label = self.label(ui, mode != ToolbarLabels::Icons);
-        let icon_size = 17.0;
+        let icon_size = if cfg!(windows) { 16. } else { 17. };
         let content_width = self.content_width(mode, label.as_deref());
         let selected = self.selected == Some(true);
         let response = ui
@@ -612,7 +625,7 @@ impl Tool {
                         if dark {
                             Color32::from_white_alpha(20)
                         } else {
-                            Color32::from_black_alpha(12)
+                            Color32::from_rgb(235, 237, 241)
                         }
                     } else {
                         selection_color().gamma_multiply(0.18)
@@ -622,7 +635,7 @@ impl Tool {
                 let button = Button::new("")
                     .min_size(vec2(
                         (content_width + 16.0).ceil().max(34.0),
-                        button_height(ui, if cfg!(windows) { 32.0 } else { 34.0 }),
+                        button_height(ui, if cfg!(windows) { 31.0 } else { 34.0 }),
                     ))
                     .corner_radius(5)
                     .frame_when_inactive(selected);
@@ -660,7 +673,7 @@ impl Tool {
         } else if enabled {
             ui.visuals().text_color()
         } else if cfg!(windows) {
-            ui.visuals().text_color().gamma_multiply(0.52)
+            ui.visuals().text_color().gamma_multiply(0.43)
         } else {
             ui.visuals().weak_text_color()
         };
@@ -731,7 +744,7 @@ fn command_icon(painter: &egui::Painter, rect: Rect, icon: LineIcon, color: Colo
         return paint_icon(painter, rect, icon, color);
     }
     let pt = |x: f32, y: f32| rect.min + vec2(x, y) * (rect.width() / 16.);
-    let stroke = egui::Stroke::new(1.2, color);
+    let stroke = egui::Stroke::new(1.0, color);
     let line = |v: &[(f32, f32)]| {
         painter.add(egui::Shape::line(
             v.iter().map(|&(x, y)| pt(x, y)).collect(),
@@ -848,7 +861,7 @@ fn split_extract(
 ) -> (Response, Response) {
     let width = split_width(ui, &scope.label);
     let system = appearance::system_contrast(ui.ctx());
-    let fill = system.map_or(Color32::from_rgb(0, 103, 192), |c| c.selection);
+    let fill = system.map_or(Color32::from_rgb(0, 102, 193), |c| c.selection);
     let text = system.map_or(Color32::WHITE, |c| c.selected_text);
     let make = |ui: &mut Ui, w, enabled, name: &str, left| {
         let corner = egui::CornerRadius {
@@ -868,7 +881,7 @@ fn split_extract(
             }
         };
         let button = Button::new("")
-            .min_size(vec2(w, button_height(ui, 32.0)))
+            .min_size(vec2(w, button_height(ui, 31.0)))
             .corner_radius(corner)
             .fill(fill);
         let button = if system.is_none() && enabled {
@@ -927,7 +940,7 @@ fn split_extract(
                     center + vec2(0., 2.),
                     center + vec2(4., -2.),
                 ],
-                egui::Stroke::new(1.4, fg),
+                egui::Stroke::new(1.1, fg),
             ));
             ui.ctx().accesskit_node_builder(response.id, |node| {
                 node.set_has_popup(egui::accesskit::HasPopup::Menu)

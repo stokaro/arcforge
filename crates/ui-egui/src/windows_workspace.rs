@@ -16,7 +16,7 @@ pub(super) fn accent(ui: &Ui) -> Color32 {
     if ui.visuals().dark_mode {
         Color32::from_rgb(96, 205, 255)
     } else {
-        Color32::from_rgb(0, 103, 192)
+        Color32::from_rgb(0, 102, 193)
     }
 }
 
@@ -265,7 +265,7 @@ pub(super) fn properties(ui: &mut Ui, rows: &[(&str, String)]) -> Rect {
 }
 
 pub(super) fn property(ui: &mut Ui, label: &str, value: &str) {
-    let height = (ui.text_style_height(&egui::TextStyle::Small) + 4.).max(23.);
+    let height = (ui.text_style_height(&egui::TextStyle::Small) + 3.).max(23.);
     ui.allocate_ui_with_layout(
         vec2(ui.available_width(), height),
         Layout::left_to_right(Align::Center),
@@ -887,7 +887,7 @@ impl ArchiveWorkspace {
                     .color(quiet_color(ui)),
             );
             ui.add_space(6.);
-            let height = (ui.available_height() - 151.)
+            let height = (ui.available_height() - 164.)
                 .clamp(TEXT_PREVIEW_FLOOR, ui.available_width() * 1.25);
             preview = Frame::NONE
                 .inner_margin(12)
