@@ -5461,7 +5461,7 @@ impl NativeShell {
     }
 
     /// Keep the system viewer action in the separate preview's AppKit title bar.
-    pub fn update_pdf_preview_control(&self, enabled: Option<bool>) {
+    pub fn update_pdf_preview_control(&self, enabled: Option<bool>, reload: bool) {
         let window = self
             .target
             .ivars()
@@ -5478,6 +5478,14 @@ impl NativeShell {
             self.remove_pdf_preview_control();
             window.addTitlebarAccessoryViewController(&self.pdf_quick_look_accessory);
             *self.pdf_quick_look_window.borrow_mut() = Some(Weak::new(&*window));
+        }
+        let title = if reload {
+            "Reload Quick Look"
+        } else {
+            "Open in Quick Look"
+        };
+        if self.pdf_quick_look.title().to_string() != title {
+            self.pdf_quick_look.setTitle(&NSString::from_str(title));
         }
         self.pdf_quick_look.setEnabled(enabled);
     }

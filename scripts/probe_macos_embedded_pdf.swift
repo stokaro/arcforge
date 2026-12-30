@@ -189,6 +189,7 @@ func replay() throws {
     app.executableURL = application.map { URL(fileURLWithPath: $0) } ?? root.appendingPathComponent("arcforge")
     app.arguments = [archive.path]
     app.environment = ProcessInfo.processInfo.environment.merging(["TMPDIR": scratch.path + "/"]) { _, new in new }
+    if large { app.environment?["ARCFORGE_TRACE_PREVIEW_FRAMES"] = "1" }
     app.standardOutput = stream
     app.standardError = stream
     try app.run()
@@ -310,12 +311,52 @@ func replay() throws {
     // A cold paged preview can still show the system spinner after the
     // private copy is verified. Measure through the first painted page.
     let startRendering = Date()
-    let _: Bool = try wait("document rendered inside the ArcForge preview", seconds: large ? 60 : 30) {
-        guard let bitmap = capture(id, to: output.appendingPathComponent(renderedFrame)),
-              showsDocument(bitmap) else { return nil }
-        return true
+    func checkPage(_ frame: String) throws {
+        let _: Bool = try wait("document rendered inside the ArcForge preview", seconds: large ? 60 : 30) {
+            guard let bitmap = capture(id, to: output.appendingPathComponent(frame)),
+                  showsDocument(bitmap) else { return nil }
+            return true
+        }
     }
-    print("First rendered page after verifying the copy in \(Date().timeIntervalSince(startRendering)) s")
+    var stalled = false
+    func viewerEvents() -> [String] {
+        let trace = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+        return trace.components(separatedBy: .newlines).compactMap { line in
+            let prefix = "ArcForge embedded Quick Look "
+            return line.hasPrefix(prefix) ? String(line.dropFirst(prefix.count)) : nil
+        }
+    }
+    do {
+        try checkPage(renderedFrame)
+        print("First rendered page after verifying the copy in \(Date().timeIntervalSince(startRendering)) s")
+    } catch {
+        guard large else { throw error }
+        stalled = true
+        print("The initial page did not render in time. Checking manual recovery separately.")
+    }
+    if large {
+        let attributes = try FileManager.default.attributesOfItem(atPath: path.path)
+        guard let number = attributes[.systemFileNumber] as? NSNumber else { throw ReplayFailure("no PDF identity") }
+        let reload = try wait("enabled Reload Quick Look in the PDF tab") { () -> AXUIElement? in
+            guard let window = focused(desktop), let name = title(window), windowID(pid: pid, title: name) == id
+            else { return nil }
+            return elements(window, named: "Reload Quick Look", role: kAXButtonRole)
+                .first { (attr($0, kAXEnabledAttribute) as? NSNumber)?.boolValue == true }
+        }
+        guard viewerEvents() == ["attached"] else { throw ReplayFailure("unexpected initial viewer lifetime") }
+        guard AXUIElementPerformAction(reload, kAXPressAction as CFString) == .success
+        else { throw ReplayFailure("could not reload the embedded preview") }
+        let _: Bool = try wait("replacement Quick Look view") {
+            viewerEvents() == ["attached", "detached", "attached"] ? true : nil
+        }
+        try checkPage("05-reloaded-pdf.png")
+        let current = try FileManager.default.attributesOfItem(atPath: path.path)
+        guard files(in: scratch, named: scratchName) == [path],
+              (current[.systemFileNumber] as? NSNumber) == number,
+              (current[.posixPermissions] as? NSNumber)?.intValue == 0o400,
+              try Data(contentsOf: path) == original else { throw ReplayFailure("reload replaced the PDF") }
+        print("Reload Quick Look painted the page with the same verified file.")
+    }
     for pass in 1...3 {
         let hex = try wait("Hex representation") {
             focused(desktop).flatMap { elements($0, named: "Hex").compactMap(center).first }
@@ -324,6 +365,7 @@ func replay() throws {
         let _: Bool = try wait("Hex in the same window on pass \(pass)") {
             guard let owner = focused(desktop), let name = title(owner), windowID(pid: pid, title: name) == id,
                   elements(owner, named: "Use Built-In Viewer").isEmpty,
+                  !large || !elements(owner, named: "Open in Quick Look", role: kAXButtonRole).isEmpty,
                   let bitmap = capture(id, to: output.appendingPathComponent("02-hex.png")),
                   !showsDocument(bitmap) else { return nil }
             return true
@@ -360,8 +402,12 @@ func replay() throws {
     }
     print("Resized the same preview from \(normalSize) to \(resized) points.")
     try closePreview(id, archiveWindowID: archiveWindowID)
+    if large && viewerEvents() != ["attached", "detached", "attached", "detached"] {
+        throw ReplayFailure("Hex replaced the viewer or closing left it attached")
+    }
     guard try Data(contentsOf: archive) == sourceArchive else { throw ReplayFailure("the source archive changed") }
     print("Verified read-only original \(member) bytes, embedded rendering, Hex round trip, resize, cleanup, and restored archive focus.")
+    if stalled { throw ReplayFailure("manual reload succeeded but the initial PDF timed out") }
 
     if changeViewerSetting {
         let viewerLabel = "Use system viewer for previews"

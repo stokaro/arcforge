@@ -219,15 +219,31 @@ fn keeps_same_named_preview_controls_with_their_owners(mtm: MainThreadMarker) {
     for (preview, shell) in previews.iter().zip(&shells) {
         preview.setTitle(&NSString::from_str("Report.pdf — Preview"));
         shell.preview_window_registration()(Owner(preview).window_handle().unwrap());
-        shell.update_pdf_preview_control(Some(true));
+        shell.update_pdf_preview_control(Some(true), false);
     }
     for (preview, menu) in previews.iter().zip(&menus) {
         assert_eq!(preview.titlebarAccessoryViewControllers().count(), 1);
         assert!(std::ptr::eq(&*became_key(preview), &**menu));
     }
 
+    let buttons = previews.each_ref().map(|preview| {
+        preview
+            .titlebarAccessoryViewControllers()
+            .objectAtIndex(0)
+            .view()
+            .subviews()
+            .objectAtIndex(0)
+            .downcast::<objc2_app_kit::NSButton>()
+            .unwrap()
+    });
+    shells[0].update_pdf_preview_control(Some(true), true);
+    assert_eq!(buttons[0].title().to_string(), "Reload Quick Look");
+    assert_eq!(buttons[1].title().to_string(), "Open in Quick Look");
+    shells[0].update_pdf_preview_control(Some(false), false);
+    assert!(!buttons[0].isEnabled());
+    assert_eq!(buttons[0].title().to_string(), "Open in Quick Look");
     shells[0].clear_preview_window();
-    shells[0].update_pdf_preview_control(None);
+    shells[0].update_pdf_preview_control(None, false);
     assert_eq!(previews[0].titlebarAccessoryViewControllers().count(), 0);
     assert_eq!(previews[1].titlebarAccessoryViewControllers().count(), 1);
     became_key(&roots[1]);

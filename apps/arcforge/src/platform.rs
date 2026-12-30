@@ -1844,7 +1844,10 @@ impl NativeShell {
                 if workspace.preview_window_title().is_none() {
                     shell.clear_preview_window();
                 }
-                shell.update_pdf_preview_control(workspace.native_pdf_preview_control());
+                shell.update_pdf_preview_control(
+                    workspace.native_pdf_preview_control(),
+                    workspace.showing_prepared_pdf(),
+                );
                 if let Some(preview) = workspace.native_quick_look() {
                     let file = preview.file;
                     let anchor = preview.anchor.map(overlay_bounds);

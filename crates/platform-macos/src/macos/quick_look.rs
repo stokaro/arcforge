@@ -200,6 +200,9 @@ impl EmbeddedQuickLook {
             view
         };
         parent.addSubview(&view);
+        if std::env::var_os("ARCFORGE_TRACE_PREVIEW_FRAMES").is_some() {
+            eprintln!("ArcForge embedded Quick Look attached");
+        }
         let key_monitor = monitor_preview_keys(&view, browse_images);
         Some(Self {
             view,
@@ -263,6 +266,9 @@ impl Drop for EmbeddedQuickLook {
         // owner still holds the item and its file throughout this call.
         let _: () = unsafe { msg_send![&*self.view, close] };
         self.view.removeFromSuperview();
+        if std::env::var_os("ARCFORGE_TRACE_PREVIEW_FRAMES").is_some() {
+            eprintln!("ArcForge embedded Quick Look detached");
+        }
     }
 }
 

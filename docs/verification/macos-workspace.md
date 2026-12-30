@@ -385,7 +385,11 @@ the native windows, motion preference and keyboard in both appearances.
   Compare the red PDF page, formatted Note.rtf and a Stored PDF with a
   120 MiB middle page. Each original is separate from the ZIP. Inspect
   the read-only verified copy, the three Hex round trips, resize, release
-  and focus on return. Only the next-launch test reuses preferences.
+  and focus on return. On the large PDF, check Reload Quick Look with the
+  same preview window, private file identity, permissions and bytes. If
+  the initial page has not appeared after 60 seconds, keep the last frame
+  and try Reload. A successful manual recovery still fails the first-page
+  check. Only the next-launch test reuses preferences.
   Confirm the built-in renderer in that process without a temporary
   document. Each directory has a separate exit code.
 - M08 and M16 run [VoiceOver](../../scripts/check_macos_voiceover_row.swift)

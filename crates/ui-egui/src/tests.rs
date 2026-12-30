@@ -4915,12 +4915,18 @@ fn a_large_pdf_keeps_the_same_window_and_verified_file_when_switching_to_hex() {
     workspace.native_toolbar_attached = true;
     let shown = std::rc::Rc::new(std::cell::RefCell::new(None));
     let native_surface = std::rc::Rc::clone(&shown);
+    let releases = std::rc::Rc::new(std::cell::Cell::new(0));
+    let released = std::rc::Rc::clone(&releases);
     workspace.set_embedded_quick_look(
         |_, _| true,
         move |request| {
             let file = match request {
                 EmbeddedQuickLookRequest::Show { file, .. } => Some(Arc::clone(file)),
-                EmbeddedQuickLookRequest::Hide | EmbeddedQuickLookRequest::Release => None,
+                EmbeddedQuickLookRequest::Hide => None,
+                EmbeddedQuickLookRequest::Release => {
+                    released.set(released.get() + 1);
+                    None
+                }
             };
             let visible = file.is_some();
             *native_surface.borrow_mut() = file;
@@ -4988,10 +4994,27 @@ fn a_large_pdf_keeps_the_same_window_and_verified_file_when_switching_to_hex() {
     assert_eq!(fs::read(&path).unwrap(), payload);
     assert!(workspace.native_quick_look().is_none());
 
+    // A verified document does not guarantee that Quick Look painted a page.
+    // An explicit retry should replace only the stuck native surface.
+    let prepared = workspace.request;
+    assert!(workspace.showing_prepared_pdf());
+    let before = releases.get();
+    workspace.open_pdf_in_quick_look(&context);
+    assert!(
+        shown.borrow().is_none(),
+        "the old renderer is still attached"
+    );
+    assert_eq!(releases.get(), before + 1);
+    assert_eq!(workspace.request, prepared);
+    paint(&mut workspace);
+    assert!(Arc::ptr_eq(shown.borrow().as_ref().unwrap(), &file));
+    assert_eq!(workspace.preview_window, window);
+
     workspace.preview_show_image = false;
     workspace.preview_hex = true;
     paint(&mut workspace);
     assert!(shown.borrow().is_none(), "Hex has the full content area");
+    assert!(!workspace.showing_prepared_pdf());
     assert_eq!(workspace.preview_window, window);
 
     let page = workspace.range_preview.as_ref().unwrap();
@@ -5009,6 +5032,7 @@ fn a_large_pdf_keeps_the_same_window_and_verified_file_when_switching_to_hex() {
         "switching back should reuse the verified file"
     );
     paint(&mut workspace);
+    assert_eq!(releases.get(), before + 1);
     assert!(
         shown
             .borrow()

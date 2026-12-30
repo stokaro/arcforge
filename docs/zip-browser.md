@@ -2567,7 +2567,11 @@ the verified original on demand. The window shows progress and **Stop** while
 the archive worker streams the copy. The PDF opens beside the Text and Hex
 tabs in that window. Switching to Text or Hex gives back the current byte page
 and stops unfinished preparation. A finished PDF can be reopened from its tab
-using the same verified file. Closing the preview releases that file.
+using the same verified file. On macOS, if Quick Look keeps spinning after
+**Data verified**, choose **Reload Quick Look** while the PDF tab is active.
+That replaces the viewer in the same window and reuses the read-only file.
+Returning from Text or Hex keeps the current viewer. Closing the preview
+releases the file.
 
 Choose **View > Browse Images in Full Screen** with a single image selected to open ArcForge's image viewer on any desktop. The built-in preview uses **Left Arrow** and **Right Arrow**, or the previous and next buttons, to follow the order of the current list. It skips non-image filenames and entries hidden by search or collapsed folders. A file named as an image still has to pass the same content and integrity checks as any preview. If it cannot be decoded, the window offers the available raw representation and the image navigation remains available. The archive follows the last image you chose. **Zoom In**, **Zoom Out**, **Fit**, and dragging the zoomed image control the bounded raster. Each image starts fitted to the window. **Escape** exits full screen before closing the viewer.
 

@@ -7353,6 +7353,15 @@ impl ArchiveWorkspace {
     }
 
     #[cfg(target_os = "macos")]
+    pub fn showing_prepared_pdf(&self) -> bool {
+        self.preview_show_image
+            && matches!(
+                self.quick_look_phase,
+                quick_look::Phase::Ready { pdf: true, .. }
+            )
+    }
+
+    #[cfg(target_os = "macos")]
     pub fn open_pdf_in_quick_look(&mut self, context: &egui::Context) {
         if let Some((_, entry)) = self.preview_window
             && let Some(document) = self.document.clone()
@@ -7383,6 +7392,11 @@ impl ArchiveWorkspace {
             self.quick_look_phase,
             quick_look::Phase::Ready { pdf: true, .. }
         ) {
+            // Quick Look can stall after the worker verified the entire PDF.
+            // Reload starts a fresh view. Returning from a byte tab reuses it.
+            if self.preview_show_image {
+                self.release_embedded_quick_look();
+            }
             self.preview_show_image = true;
             context.request_repaint();
             return;
