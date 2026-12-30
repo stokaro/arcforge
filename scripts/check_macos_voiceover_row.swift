@@ -33,7 +33,8 @@ func run(_ executable: String, _ arguments: [String], timeout: TimeInterval = 10
     process.arguments = arguments
     let pipe = Pipe()
     process.standardOutput = pipe
-    process.standardError = pipe
+    // Keep diagnostics out of numeric preference readbacks.
+    process.standardError = executable == "/usr/bin/defaults" ? FileHandle.nullDevice : pipe
     do { try process.run() } catch { return (-1, String(describing: error)) }
     let deadline = Date().addingTimeInterval(timeout)
     while process.isRunning && Date() < deadline { pause(0.1) }
@@ -583,6 +584,25 @@ func announcesWorkspace(_ phrase: String) -> Bool {
         || line.contains("archive contents")
 }
 
+// The hosted workflow saves the original preference and restores it on exit.
+// Check the launch value separately from the value after VoiceOver and the
+// destination panel. Only reapply a known setting in this hosted scene.
+func workspaceKeyboardOff(beforePreview: Bool) -> Bool {
+    func read(_ phase: String) -> Int? {
+        let (status, text) = run("/usr/bin/defaults", ["read", "-g", "AppleKeyboardUIMode"])
+        report[phase + "_status"] = status
+        guard status == 0, let value = Int(text), (0...3).contains(value) else { return nil }
+        report[phase] = value
+        return value
+    }
+    guard let mode = read(beforePreview ? "keyboard_after_panel" : "keyboard_at_launch") else { return false }
+    if mode == 0 { return true }
+    guard beforePreview, report["keyboard_at_launch"] as? Int == 0 else { return false }
+    let restored = run("/usr/bin/defaults", ["write", "-g", "AppleKeyboardUIMode", "-int", "0"])
+    report["keyboard_write_status"] = restored.0
+    return restored.0 == 0 && read("keyboard_readback") == 0
+}
+
 func readWorkspaceRange(_ app: AXUIElement) {
     let names = ["Alpine lake.png", "Blue hour.png", "First light.png"]
     report["source_commit"] = environment["GITHUB_SHA"]
@@ -640,7 +660,9 @@ func readWorkspaceRange(_ app: AXUIElement) {
     var status: Int32 = -1
     var announced = false
     let routeAfter = Date().addingTimeInterval(4)
+    let summarizeAfter = Date().addingTimeInterval(8)
     var routed = false
+    var requestedSummary = false
     let ready = waitFor {
         if !active() { NSRunningApplication(processIdentifier: application.processIdentifier)?.activate() }
         if status != 0 {
@@ -656,11 +678,17 @@ func readWorkspaceRange(_ app: AXUIElement) {
         if !announced && !routed && Date() >= routeAfter {
             routed = true
             send(118, [.maskControl, .maskAlternate, .maskShift], extra: .maskSecondaryFn)
+        } else if !announced && routed && !requestedSummary && Date() >= summarizeAfter {
+            // Routing to a cursor that is already on the focused row can
+            // be silent. Ask for the current window without moving focus.
+            requestedSummary = true
+            send(120, [.maskControl, .maskAlternate], extra: .maskSecondaryFn)
         }
         return announced
     }
     note("VoiceOver readiness", ["status": status, "announced_workspace": announced,
-          "routed_to_focus": routed, "active": active(), "archive_focus": focusIsIn(app, "Archive contents"),
+          "routed_to_focus": routed, "requested_window_summary": requestedSummary,
+          "active": active(), "archive_focus": focusIsIn(app, "Archive contents"),
           "range_intact": selection(app) == names])
     guard ready else {
         problems.append(status == 0 ? "VoiceOver did not reach the focused archive during startup."
@@ -778,8 +806,10 @@ func readWorkspaceRange(_ app: AXUIElement) {
 
     // M09. With Keyboard navigation off, Tab skips the Inspector button.
     // Move the reader itself to that button, then use its activation key.
-    let mode = run("/usr/bin/defaults", ["read", "-g", "AppleKeyboardUIMode"])
-    guard mode == (0, "0") else { problems.append("Keyboard navigation must be off for the reader."); return }
+    guard workspaceKeyboardOff(beforePreview: true) else {
+        problems.append("Keyboard navigation must be off for the reader after closing the panel.")
+        return
+    }
     report["keyboard_navigation"] = false
     func focusedWindow() -> AXUIElement? {
         guard let value = attribute(app, "AXFocusedWindow"), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
@@ -866,6 +896,10 @@ func readWorkspaceRange(_ app: AXUIElement) {
 
 
 main: do {
+    if environment["ARCFORGE_VOICEOVER_SCENE"] == "workspace", !workspaceKeyboardOff(beforePreview: false) {
+        problems.append("Keyboard navigation must be off before launching ArcForge.")
+        break main
+    }
     try application.run()
     let app = AXUIElementCreateApplication(application.processIdentifier)
     AXUIElementSetMessagingTimeout(app, 0.8)
