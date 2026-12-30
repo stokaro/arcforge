@@ -930,12 +930,20 @@ func readWorkspaceRange(_ app: AXUIElement) {
         problems.append("No stable workspace for the Files check.")
         return
     }
-    func sameDocument() -> Bool {
-        guard currentDocument(), selection(app) == [selected],
-              let windows = attribute(app, "AXWindows") as? [AXUIElement],
-              windows.count == originalWindows.count else { return false }
-        return originalWindows.allSatisfy { original in windows.contains { CFEqual(original, $0) } }
+    // Keep diagnostics from the same observation as the verdict. Never
+    // include an unrelated window title, file name or spoken phrase.
+    func documentChecks() -> [String: Bool] {
+        let windows = attribute(app, "AXWindows") as? [AXUIElement]
+        let sameWindows = windows.map { current in
+            current.count == originalWindows.count && originalWindows.allSatisfy { original in
+                current.contains { CFEqual(original, $0) }
+            }
+        } ?? false
+        return ["frontmost": active(), "owner_focused": focusedWindow().map { CFEqual($0, window) } == true,
+                "no_sheet": sheets().isEmpty, "same_selection": selection(app) == [selected],
+                "same_windows": sameWindows]
     }
+    func sameDocument() -> Bool { documentChecks().values.allSatisfy { $0 } }
     func filesRow(_ title: String) -> AXUIElement? {
         guard let list = outline(app, "Files") else { return nil }
         return tree(list).first { string($0, "AXRole") == "AXRow" && rowName($0) == title }
@@ -945,39 +953,65 @@ func readWorkspaceRange(_ app: AXUIElement) {
             [row["name"], row["AXDisclosing"], row["AXSelected"]].compactMap { $0 }.joined(separator: "|")
         }
     }
-    func visit(_ title: String, listeningFor name: String) -> Bool {
-        // The Preview window can disappear before Files has returned to the
-        // accessibility tree. Wait for a row that actually has a hit target.
+    func visit(_ title: String, listeningFor name: String, expanded: Bool) -> Bool {
+        // After Preview closes or a folder opens, wait for the same rows
+        // and hit target across a full second before moving the pointer.
+        // After that move, take one reading and fail on any change.
         var target: CGRect?
+        var before: [String] = []
+        var since: TimeInterval?
+        var checks: [String: Bool] = [:]
         guard waitFor(timeout: 8, {
-            guard sameDocument(), let list = outline(app, "Files").flatMap(frame),
-                  let row = filesRow(title).flatMap(frame) else { return false }
+            checks = documentChecks()
+            guard checks.values.allSatisfy({ $0 }), let list = outline(app, "Files").flatMap(frame),
+                  let row = filesRow(title).flatMap(frame), let folder = filesRow("Travel plans"),
+                  string(folder, "AXDisclosing") == (expanded ? "true" : "false"),
+                  (filesRow("Postcards.zip") != nil) == expanded else {
+                since = nil
+                return false
+            }
             let visible = row.intersection(list)
-            guard visible.width > 1, visible.height > 1 else { return false }
-            target = visible
-            return true
+            let rows = filesState()
+            guard visible.width > 1, visible.height > 1, !rows.isEmpty else {
+                since = nil
+                return false
+            }
+            let now = ProcessInfo.processInfo.systemUptime
+            guard let started = since, target == visible, before == rows else {
+                since = now
+                target = visible
+                before = rows
+                return false
+            }
+            return now - started >= 1
         }), let visible = target else {
-            note(title, ["document": sameDocument(), "visible": false])
+            checks["stable_before_pointer"] = false
+            note(title, checks)
             return false
         }
-        let before = filesState()
         let center = CGPoint(x: visible.midX, y: visible.midY)
         CGWarpMouseCursorPosition(center)
         CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: center, mouseButton: .left)?
             .post(tap: .cghidEventTap)
         pause(1)
         _ = spoken.take()
-        guard sameDocument(), before == filesState() else {
-            note(title, ["document": sameDocument(), "stable_after_pointer": false])
+        checks = documentChecks()
+        checks["same_files"] = before == filesState()
+        guard checks.values.allSatisfy({ $0 }) else {
+            checks["stable_after_pointer"] = false
+            note(title, checks)
             return false
         }
         send(96, [.maskControl, .maskAlternate, .maskShift], extra: .maskSecondaryFn)
         pause(5)
         let heard = spoken.take().map { $0.phrase }.joined(separator: " ").lowercased()
         let identified = heard.contains(name)
-        let stable = sameDocument() && before == filesState()
-        // Do not retain the contents of the sidebar or unrelated speech.
-        note(title, ["spoken": identified, "unchanged": stable])
+        checks = documentChecks()
+        checks["same_files"] = before == filesState()
+        let stable = checks.values.allSatisfy { $0 }
+        checks["unchanged"] = stable
+        checks["spoken"] = identified
+        note(title, checks)
         return identified && stable
     }
     var disclosure: String?
@@ -989,7 +1023,7 @@ func readWorkspaceRange(_ app: AXUIElement) {
     note("Files after Preview", ["document": sameDocument(), "folder": restored,
                                 "collapsed": disclosure == "false", "child": filesRow("Postcards.zip") != nil])
     guard restored, disclosure == "false",
-          filesRow("Postcards.zip") == nil, visit("Travel plans", listeningFor: "travel plans"),
+          filesRow("Postcards.zip") == nil, visit("Travel plans", listeningFor: "travel plans", expanded: false),
           filesRow("Postcards.zip") == nil else {
         problems.append("VoiceOver did not read the pinned folder without opening it.")
         return
@@ -997,7 +1031,7 @@ func readWorkspaceRange(_ app: AXUIElement) {
     report["folder_spoken"] = true
     send(42, [.maskControl, .maskAlternate]) // VO-Backslash
     guard waitFor({ sameDocument() && filesRow("Postcards.zip") != nil }),
-          visit("Postcards.zip", listeningFor: "postcards") else {
+          visit("Postcards.zip", listeningFor: "postcards", expanded: true) else {
         problems.append("VoiceOver did not read the file without changing the workspace.")
         return
     }

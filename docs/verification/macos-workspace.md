@@ -745,6 +745,15 @@ the native windows, motion preference and keyboard in both appearances.
   its spoken name with the folder still closed. Use VO-Backslash to
   open it. Read Postcards.zip without activating it. Check the window
   set, archive selection and accessible Files rows across each move.
+  Before either move require a stable hit target and Files rows for
+  one second, with the original archive still focused and the expected
+  disclosure state. The [Intel run](https://github.com/stokaro/arcforge/actions/runs/52831506179/job/163542141274)
+  failed the combined document check after moving the pointer to the
+  folder, before asking VoiceOver to read it. Record the foreground
+  app, focused owner, sheet, window set, archive selection and Files
+  comparison as individual booleans. Keep the first failure after
+  pointer movement. Never save the sidebar contents or other window
+  titles.
   The [Files tests](../../crates/ui-egui/src/tests/keyboard.rs) also
   compare the painted selection and the target folder for commands.
 - For C07 the VoiceOver run uses a separate copy of Field notes.zip.
