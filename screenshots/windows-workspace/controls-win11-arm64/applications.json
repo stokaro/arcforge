@@ -1,0 +1,1702 @@
+{
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.10251",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261213.244.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "apps": {
+    "Settings": {
+      "status": "captured",
+      "process": "ApplicationFrameHost",
+      "version": "10.0.26100.9818 (WinBuild.160101.0800)",
+      "dpi": 144,
+      "bounds": [
+        37,
+        28,
+        1573,
+        949
+      ],
+      "dimensions": [
+        1536,
+        921
+      ],
+      "controls": [
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1327,
+          "y": 1,
+          "w": 69,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1396,
+          "y": 1,
+          "w": 69,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1465,
+          "y": 1,
+          "w": 69,
+          "h": 48
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 381,
+          "y": 13,
+          "w": 774,
+          "h": 49
+        },
+        {
+          "type": "Button",
+          "label": "Back",
+          "x": 8,
+          "y": 10,
+          "w": 60,
+          "h": 54
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 11,
+          "y": 75,
+          "w": 434,
+          "h": 113
+        },
+        {
+          "type": "ListItem",
+          "label": "Home",
+          "x": 27,
+          "y": 216,
+          "w": 419,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 276,
+          "w": 419,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 336,
+          "w": 419,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 397,
+          "w": 419,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 457,
+          "w": 419,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 517,
+          "w": 419,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 577,
+          "w": 419,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 637,
+          "w": 419,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 697,
+          "w": 419,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 757,
+          "w": 419,
+          "h": 53
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 816,
+          "w": 419,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 876,
+          "w": 419,
+          "h": 30
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 488,
+          "y": 78,
+          "w": 200,
+          "h": 65
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 690,
+          "y": 83,
+          "w": 139,
+          "h": 56
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1321,
+          "y": 230,
+          "w": 107,
+          "h": 60
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1435,
+          "y": 236,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1435,
+          "y": 345,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1435,
+          "y": 454,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "StatusBar",
+          "label": "",
+          "x": 580,
+          "y": 693,
+          "w": 624,
+          "h": 51
+        },
+        {
+          "type": "ComboBox",
+          "label": "",
+          "x": 1228,
+          "y": 662,
+          "w": 207,
+          "h": 60
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 1252,
+          "y": 677,
+          "w": 120,
+          "h": 28
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1435,
+          "y": 668,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "ComboBox",
+          "label": "",
+          "x": 1270,
+          "y": 794,
+          "w": 207,
+          "h": 60
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 1294,
+          "y": 809,
+          "w": 120,
+          "h": 28
+        },
+        {
+          "type": "ComboBox",
+          "label": "",
+          "x": 1270,
+          "y": 902,
+          "w": 207,
+          "h": 16
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 1294,
+          "y": 917,
+          "w": 120,
+          "h": 1
+        }
+      ]
+    },
+    "Colors": {
+      "status": "captured",
+      "process": "ApplicationFrameHost",
+      "version": "10.0.26100.9818 (WinBuild.160101.0800)",
+      "dpi": 144,
+      "bounds": [
+        37,
+        28,
+        1573,
+        949
+      ],
+      "dimensions": [
+        1536,
+        921
+      ],
+      "controls": [
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1327,
+          "y": 1,
+          "w": 69,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1396,
+          "y": 1,
+          "w": 69,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1465,
+          "y": 1,
+          "w": 69,
+          "h": 48
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 381,
+          "y": 13,
+          "w": 774,
+          "h": 49
+        },
+        {
+          "type": "Button",
+          "label": "Back",
+          "x": 8,
+          "y": 10,
+          "w": 60,
+          "h": 54
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 11,
+          "y": 75,
+          "w": 434,
+          "h": 113
+        },
+        {
+          "type": "ListItem",
+          "label": "Home",
+          "x": 27,
+          "y": 216,
+          "w": 419,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 276,
+          "w": 419,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 336,
+          "w": 419,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 397,
+          "w": 419,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 457,
+          "w": 419,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 517,
+          "w": 419,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 577,
+          "w": 419,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 637,
+          "w": 419,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 697,
+          "w": 419,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 757,
+          "w": 419,
+          "h": 53
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 816,
+          "w": 419,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 27,
+          "y": 876,
+          "w": 419,
+          "h": 30
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 488,
+          "y": 78,
+          "w": 351,
+          "h": 65
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 841,
+          "y": 83,
+          "w": 123,
+          "h": 56
+        },
+        {
+          "type": "ComboBox",
+          "label": "",
+          "x": 1270,
+          "y": 421,
+          "w": 207,
+          "h": 60
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 1294,
+          "y": 436,
+          "w": 120,
+          "h": 28
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1364,
+          "y": 532,
+          "w": 107,
+          "h": 60
+        },
+        {
+          "type": "ComboBox",
+          "label": "",
+          "x": 1228,
+          "y": 641,
+          "w": 207,
+          "h": 60
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 1252,
+          "y": 656,
+          "w": 120,
+          "h": 28
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1435,
+          "y": 648,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 580,
+          "y": 775,
+          "w": 75,
+          "h": 75
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 660,
+          "y": 775,
+          "w": 75,
+          "h": 75
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 740,
+          "y": 775,
+          "w": 75,
+          "h": 75
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 820,
+          "y": 775,
+          "w": 75,
+          "h": 75
+        }
+      ]
+    },
+    "Explorer": {
+      "status": "captured",
+      "process": "explorer",
+      "version": "10.0.26100.10068 (WinBuild.160101.0800)",
+      "dpi": 144,
+      "bounds": [
+        37,
+        28,
+        1573,
+        949
+      ],
+      "dimensions": [
+        1536,
+        921
+      ],
+      "controls": [
+        {
+          "type": "StatusBar",
+          "label": "",
+          "x": 2,
+          "y": 880,
+          "w": 1532,
+          "h": 39
+        },
+        {
+          "type": "RadioButton",
+          "label": "",
+          "x": 1449,
+          "y": 880,
+          "w": 39,
+          "h": 39
+        },
+        {
+          "type": "RadioButton",
+          "label": "",
+          "x": 1488,
+          "y": 880,
+          "w": 39,
+          "h": 39
+        },
+        {
+          "type": "SplitButton",
+          "label": "",
+          "x": 242,
+          "y": 204,
+          "w": 459,
+          "h": 41
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 676,
+          "y": 204,
+          "w": 23,
+          "h": 41
+        },
+        {
+          "type": "SplitButton",
+          "label": "",
+          "x": 701,
+          "y": 204,
+          "w": 243,
+          "h": 41
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 919,
+          "y": 204,
+          "w": 23,
+          "h": 41
+        },
+        {
+          "type": "SplitButton",
+          "label": "",
+          "x": 944,
+          "y": 204,
+          "w": 203,
+          "h": 41
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1122,
+          "y": 204,
+          "w": 23,
+          "h": 41
+        },
+        {
+          "type": "SplitButton",
+          "label": "",
+          "x": 1147,
+          "y": 204,
+          "w": 135,
+          "h": 41
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1257,
+          "y": 204,
+          "w": 23,
+          "h": 41
+        },
+        {
+          "type": "ListItem",
+          "label": "Documents",
+          "x": 263,
+          "y": 254,
+          "w": 1013,
+          "h": 37
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 296,
+          "y": 259,
+          "w": 405,
+          "h": 29
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 701,
+          "y": 259,
+          "w": 243,
+          "h": 29
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 944,
+          "y": 259,
+          "w": 203,
+          "h": 29
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 1147,
+          "y": 259,
+          "w": 135,
+          "h": 29
+        },
+        {
+          "type": "ListItem",
+          "label": "Maps",
+          "x": 263,
+          "y": 297,
+          "w": 1013,
+          "h": 37
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 296,
+          "y": 302,
+          "w": 405,
+          "h": 29
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 701,
+          "y": 302,
+          "w": 243,
+          "h": 29
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 944,
+          "y": 302,
+          "w": 203,
+          "h": 29
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 1147,
+          "y": 302,
+          "w": 135,
+          "h": 29
+        },
+        {
+          "type": "ListItem",
+          "label": "Photos",
+          "x": 263,
+          "y": 340,
+          "w": 1013,
+          "h": 37
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 296,
+          "y": 345,
+          "w": 405,
+          "h": 29
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 701,
+          "y": 345,
+          "w": 243,
+          "h": 29
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 944,
+          "y": 345,
+          "w": 203,
+          "h": 29
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 1147,
+          "y": 345,
+          "w": 135,
+          "h": 29
+        },
+        {
+          "type": "ListItem",
+          "label": "Research",
+          "x": 263,
+          "y": 383,
+          "w": 1013,
+          "h": 37
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 296,
+          "y": 388,
+          "w": 405,
+          "h": 29
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 701,
+          "y": 388,
+          "w": 243,
+          "h": 29
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 944,
+          "y": 388,
+          "w": 203,
+          "h": 29
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 1147,
+          "y": 388,
+          "w": 135,
+          "h": 29
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 263,
+          "y": 426,
+          "w": 1013,
+          "h": 37
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 296,
+          "y": 431,
+          "w": 405,
+          "h": 29
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 701,
+          "y": 431,
+          "w": 243,
+          "h": 29
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 944,
+          "y": 431,
+          "w": 203,
+          "h": 29
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 1147,
+          "y": 431,
+          "w": 135,
+          "h": 29
+        },
+        {
+          "type": "TabItem",
+          "label": "",
+          "x": 8,
+          "y": 12,
+          "w": 372,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 320,
+          "y": 18,
+          "w": 48,
+          "h": 36
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 385,
+          "y": 19,
+          "w": 48,
+          "h": 36
+        },
+        {
+          "type": "Button",
+          "label": "Back",
+          "x": 19,
+          "y": 73,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "Forward",
+          "x": 91,
+          "y": 73,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 163,
+          "y": 73,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 235,
+          "y": 73,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 304,
+          "y": 73,
+          "w": 858,
+          "h": 48
+        },
+        {
+          "type": "SplitButton",
+          "label": "",
+          "x": 324,
+          "y": 79,
+          "w": 77,
+          "h": 36
+        },
+        {
+          "type": "SplitButton",
+          "label": "",
+          "x": 401,
+          "y": 79,
+          "w": 130,
+          "h": 36
+        },
+        {
+          "type": "SplitButton",
+          "label": "",
+          "x": 531,
+          "y": 79,
+          "w": 151,
+          "h": 36
+        },
+        {
+          "type": "SplitButton",
+          "label": "",
+          "x": 682,
+          "y": 79,
+          "w": 73,
+          "h": 36
+        },
+        {
+          "type": "SplitButton",
+          "label": "",
+          "x": 755,
+          "y": 79,
+          "w": 120,
+          "h": 36
+        },
+        {
+          "type": "SplitButton",
+          "label": "",
+          "x": 875,
+          "y": 79,
+          "w": 169,
+          "h": 36
+        },
+        {
+          "type": "Edit",
+          "label": "",
+          "x": 1174,
+          "y": 72,
+          "w": 344,
+          "h": 49
+        },
+        {
+          "type": "Button",
+          "label": "New",
+          "x": 11,
+          "y": 134,
+          "w": 129,
+          "h": 67
+        },
+        {
+          "type": "Button",
+          "label": "Cut",
+          "x": 157,
+          "y": 134,
+          "w": 60,
+          "h": 67
+        },
+        {
+          "type": "Button",
+          "label": "Copy",
+          "x": 229,
+          "y": 134,
+          "w": 60,
+          "h": 67
+        },
+        {
+          "type": "Button",
+          "label": "Paste",
+          "x": 301,
+          "y": 134,
+          "w": 60,
+          "h": 67
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 373,
+          "y": 134,
+          "w": 59,
+          "h": 67
+        },
+        {
+          "type": "Button",
+          "label": "Share",
+          "x": 445,
+          "y": 134,
+          "w": 60,
+          "h": 67
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 517,
+          "y": 134,
+          "w": 60,
+          "h": 67
+        },
+        {
+          "type": "Button",
+          "label": "Sort",
+          "x": 594,
+          "y": 134,
+          "w": 126,
+          "h": 67
+        },
+        {
+          "type": "Button",
+          "label": "View",
+          "x": 726,
+          "y": 134,
+          "w": 131,
+          "h": 67
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 868,
+          "y": 134,
+          "w": 72,
+          "h": 67
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1391,
+          "y": 134,
+          "w": 128,
+          "h": 67
+        }
+      ]
+    },
+    "Notepad": {
+      "status": "captured",
+      "process": "Notepad",
+      "version": "11.2609.11.0",
+      "dpi": 144,
+      "bounds": [
+        35,
+        28,
+        1571,
+        949
+      ],
+      "dimensions": [
+        1536,
+        921
+      ],
+      "controls": [
+        {
+          "type": "TabItem",
+          "label": "",
+          "x": 68,
+          "y": 14,
+          "w": 369,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 376,
+          "y": 20,
+          "w": 48,
+          "h": 36
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 442,
+          "y": 23,
+          "w": 48,
+          "h": 36
+        },
+        {
+          "type": "MenuItem",
+          "label": "File",
+          "x": 8,
+          "y": 62,
+          "w": 62,
+          "h": 48
+        },
+        {
+          "type": "MenuItem",
+          "label": "Edit",
+          "x": 82,
+          "y": 62,
+          "w": 66,
+          "h": 48
+        },
+        {
+          "type": "MenuItem",
+          "label": "View",
+          "x": 160,
+          "y": 62,
+          "w": 75,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 522,
+          "y": 62,
+          "w": 84,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 606,
+          "y": 62,
+          "w": 84,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 690,
+          "y": 62,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 738,
+          "y": 62,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 786,
+          "y": 62,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 834,
+          "y": 62,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 882,
+          "y": 62,
+          "w": 84,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 966,
+          "y": 62,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1285,
+          "y": 62,
+          "w": 84,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1375,
+          "y": 64,
+          "w": 45,
+          "h": 45
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1426,
+          "y": 62,
+          "w": 45,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "Settings",
+          "x": 1477,
+          "y": 62,
+          "w": 45,
+          "h": 48
+        }
+      ]
+    },
+    "Paint": {
+      "status": "captured",
+      "process": "mspaint",
+      "version": "11.2609.441.0",
+      "dpi": 144,
+      "bounds": [
+        37,
+        28,
+        1573,
+        949
+      ],
+      "dimensions": [
+        1536,
+        921
+      ],
+      "controls": [
+        {
+          "type": "MenuItem",
+          "label": "File",
+          "x": 8,
+          "y": 51,
+          "w": 62,
+          "h": 48
+        },
+        {
+          "type": "MenuItem",
+          "label": "Edit",
+          "x": 82,
+          "y": 51,
+          "w": 66,
+          "h": 48
+        },
+        {
+          "type": "MenuItem",
+          "label": "View",
+          "x": 160,
+          "y": 51,
+          "w": 75,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "Save",
+          "x": 255,
+          "y": 51,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "Share",
+          "x": 323,
+          "y": 51,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "Undo",
+          "x": 391,
+          "y": 51,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "Redo",
+          "x": 451,
+          "y": 51,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1378,
+          "y": 51,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1432,
+          "y": 51,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1480,
+          "y": 51,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "RadioButton",
+          "label": "",
+          "x": 28,
+          "y": 132,
+          "w": 60,
+          "h": 83
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 133,
+          "y": 119,
+          "w": 48,
+          "h": 47
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 133,
+          "y": 179,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 193,
+          "y": 119,
+          "w": 82,
+          "h": 47
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 193,
+          "y": 179,
+          "w": 82,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 287,
+          "y": 148,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 373,
+          "y": 119,
+          "w": 47,
+          "h": 47
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 432,
+          "y": 119,
+          "w": 48,
+          "h": 47
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 492,
+          "y": 119,
+          "w": 48,
+          "h": 47
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 373,
+          "y": 179,
+          "w": 47,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 432,
+          "y": 179,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 492,
+          "y": 179,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "type": "RadioButton",
+          "label": "",
+          "x": 581,
+          "y": 132,
+          "w": 60,
+          "h": 83
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 684,
+          "y": 138,
+          "w": 52,
+          "h": 70
+        },
+        {
+          "type": "RadioButton",
+          "label": "",
+          "x": 773,
+          "y": 117,
+          "w": 54,
+          "h": 53
+        },
+        {
+          "type": "RadioButton",
+          "label": "",
+          "x": 773,
+          "y": 174,
+          "w": 54,
+          "h": 54
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 836,
+          "y": 119,
+          "w": 36,
+          "h": 35
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 872,
+          "y": 119,
+          "w": 36,
+          "h": 35
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 908,
+          "y": 119,
+          "w": 36,
+          "h": 35
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 944,
+          "y": 119,
+          "w": 36,
+          "h": 35
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 980,
+          "y": 119,
+          "w": 36,
+          "h": 35
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 1016,
+          "y": 119,
+          "w": 36,
+          "h": 35
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 1053,
+          "y": 119,
+          "w": 36,
+          "h": 35
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 1089,
+          "y": 119,
+          "w": 36,
+          "h": 35
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 1125,
+          "y": 119,
+          "w": 36,
+          "h": 35
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 1161,
+          "y": 119,
+          "w": 36,
+          "h": 35
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 836,
+          "y": 154,
+          "w": 36,
+          "h": 36
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 872,
+          "y": 154,
+          "w": 36,
+          "h": 36
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 908,
+          "y": 154,
+          "w": 36,
+          "h": 36
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 944,
+          "y": 154,
+          "w": 36,
+          "h": 36
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 980,
+          "y": 154,
+          "w": 36,
+          "h": 36
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 1016,
+          "y": 154,
+          "w": 36,
+          "h": 36
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 1053,
+          "y": 154,
+          "w": 36,
+          "h": 36
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 1089,
+          "y": 154,
+          "w": 36,
+          "h": 36
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 1125,
+          "y": 154,
+          "w": 36,
+          "h": 36
+        },
+        {
+          "type": "ListItem",
+          "label": "",
+          "x": 1161,
+          "y": 154,
+          "w": 36,
+          "h": 36
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1209,
+          "y": 142,
+          "w": 60,
+          "h": 60
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1311,
+          "y": 138,
+          "w": 52,
+          "h": 70
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1405,
+          "y": 142,
+          "w": 60,
+          "h": 60
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1494,
+          "y": 229,
+          "w": 34,
+          "h": 34
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1516,
+          "y": 271,
+          "w": 18,
+          "h": 18
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1516,
+          "y": 748,
+          "w": 18,
+          "h": 95
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1516,
+          "y": 843,
+          "w": 18,
+          "h": 18
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1003,
+          "y": 871,
+          "w": 58,
+          "h": 40
+        },
+        {
+          "type": "ComboBox",
+          "label": "Zoom",
+          "x": 1067,
+          "y": 863,
+          "w": 150,
+          "h": 56
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1223,
+          "y": 875,
+          "w": 49,
+          "h": 31
+        },
+        {
+          "type": "Button",
+          "label": "",
+          "x": 1479,
+          "y": 875,
+          "w": 49,
+          "h": 31
+        }
+      ]
+    },
+    "Gallery": {
+      "status": "unavailable",
+      "reason": "Gallery not installed."
+    }
+  }
+}
