@@ -768,6 +768,27 @@ frame includes native chrome at 1092 × 666 points.
   or line breaks. The selection stayed on that member and the ZIP bytes
   were unchanged.
 
+## C04 and C05 on macOS 27
+
+Use the [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
+with `--workspace-reading` and the [standard setup](../../docs/verification/macos-workspace.md#reproduce-the-first-route)
+in a fresh disposable guest. The driver creates Survey.zip next to the
+fixture folder. These frames include native window chrome from the debug
+app at `4ad8bde4601e2f2fd02fb3c3d906df13329501b1` on Apple silicon,
+macOS 27.3 (26C62), Light, 1920 × 1080 at 1×. The document measures
+1092 × 666 points and the separate window measures 780 × 572.
+
+- Select Notes.txt and choose [Hex](C04.png). Eight bytes fit beside
+  each original offset. Press Copy All Hex and scroll to the
+  [last row](C04-end.png) at 00015f28. Space opens the
+  [Hex window](C04-window.png). Its sixteen-byte rows and ASCII column
+  match the clipboard format. Both copies matched an independent listing.
+- Press Escape, choose [Overview](C05.png) and press Space again.
+  The [text window](C05-window.png) starts at the same UTF-8 heading.
+  Select All and Copy returned all 89,904 bytes, including text beyond
+  the first 1,024 lines. A click on Other.txt replaced the old preview
+  without modifying the ZIP.
+
 ## E01–E03 and E06–E07 on macOS 27
 
 Run `--workspace-progress` and `--workspace-progress-stop` with the

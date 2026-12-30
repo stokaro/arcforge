@@ -390,6 +390,25 @@ check_checksum() (
   ' "$run/replay.json"
 )
 
+check_reading() (
+  set -e
+  local run="$output/workspace-reading"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-reading "$run"
+  python3 -B scripts/macos_workspace.py before "$REPLAY_FIXTURES"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Survey.zip" and all(.steps[]; .ok == true)
+    and [.steps[].detail] == [
+      {"member":"Notes.txt", "last_offset":"00015f28", "verified_copies":2},
+      {"bytes":89904, "selected":"Other.txt"}
+    ]
+    and .frames == ["C04", "C04-end", "C04-window", "C05", "C05-window"]
+  ' "$run/replay.json"
+)
+
 check_records() (
   set -e
   local run="$output/workspace-records"
@@ -784,6 +803,8 @@ check_records
 check_result "$?" "Hide a private record and inspect one duplicate by index"
 check_checksum
 check_result "$?" "Compare recorded properties and both clipboard values with the selected ZIP member"
+check_reading
+check_result "$?" "Reach the last Hex row and compare the Inspector, Preview and UTF-8 copies"
 check_transfer
 check_result "$?" "Cut between documents and undo the source removal"
 check_nested

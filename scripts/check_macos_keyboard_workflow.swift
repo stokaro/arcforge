@@ -16,7 +16,7 @@
 //
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-flat|--workspace-plan|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
@@ -185,7 +185,7 @@ let environment = ProcessInfo.processInfo.environment
 func disposableWorkspaceReplay() -> Bool {
     guard environment["ARCFORGE_DISPOSABLE_MAC"] == "1", CommandLine.arguments.count == 4,
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
-           "--workspace-columns", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
+           "--workspace-columns", "--workspace-reading", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
            "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
@@ -3616,6 +3616,129 @@ func checkWorkspaceChecksum() throws {
         try require(selectedArchiveLabels() == [name] && Data(contentsOf: source) == before,
                     "The selection or original ZIP changed")
         return ["verified_digits": digest.count]
+    }
+    report["untouched"] = true
+}
+
+// C04–C05. Use independent text and Hex references for one saved member.
+func checkWorkspaceReading() throws {
+    let source = fixtures.deletingLastPathComponent().appendingPathComponent("Survey.zip")
+    let name = "Notes.txt"
+    let manager = FileManager.default
+    let expected = try python("""
+    import hashlib, sys, zipfile
+    data = ("Field notes · Dolomites\\n" + "".join(
+        f"{i:04d}  The lake was still before dawn. The first light reached the west ridge.\\n"
+        for i in range(1152)) + "End of the field notes.").encode()
+    with zipfile.ZipFile(sys.argv[1], "x") as archive:
+        archive.writestr("Notes.txt", data)
+        archive.writestr("Other.txt", "Another selected file.")
+    with zipfile.ZipFile(sys.argv[1]) as archive:
+        assert archive.testzip() is None
+        data = archive.read("Notes.txt")
+    lines = []
+    for offset in range(0, len(data), 16):
+        block = data[offset:offset+16]
+        view = "".join(chr(b) if 32 <= b < 127 else "." for b in block)
+        lines.append(f"{offset:08x}  {block.hex(' '):49s}" + view)
+    print(hashlib.sha256(data).hexdigest(), hashlib.sha256("\\n".join(lines).encode()).hexdigest(),
+          len(data), f"{(len(data)-1)//8*8:08x}  {data[(len(data)-1)//8*8:].hex(' ')}", sep="|")
+    """, [source.path]).components(separatedBy: "|")
+    guard expected.count == 4, let count = Int(expected[2]), count > 65536 else { throw Failure("Invalid notes") }
+    let before = try Data(contentsOf: source)
+    try manager.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz keyboard and pointer input with AppKit accessibility actions"
+    report["appearance"] = "light"
+    report["fixture"] = source.lastPathComponent
+    try start(source, showing: [name, "Other.txt"])
+    try sizeWorkflowDocument()
+    guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("No document") }
+    func preview() -> AXUIElement? {
+        guard let current = element(appElement, "AXFocusedWindow"), foreground(),
+              text(current, "AXTitle") == name + " — Preview" else { return nil }
+        return current
+    }
+    func copy(_ digest: String, from button: AXUIElement? = nil) throws {
+        let board = NSPasteboard.general
+        board.clearContents()
+        if let button {
+            keyLog.append("AXPress (Copy All Hex)")
+            try require(AXUIElementPerformAction(button, "AXPress" as CFString) == .success, "Copy All Hex failed")
+        } else {
+            try key(0, .maskCommand, name: "Command-A in Preview")
+            try key(8, .maskCommand, name: "Command-C in Preview")
+        }
+        let value = try awaitState("The preview did not publish the selection") { board.string(forType: .string) }
+        let copyURL = source.deletingLastPathComponent().appendingPathComponent("clipboard.txt")
+        try Data(value.utf8).write(to: copyURL, options: .withoutOverwriting)
+        let hash = try python("import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], 'rb').read()).hexdigest())", [copyURL.path])
+        try manager.removeItem(at: copyURL)
+        try require(hash == digest, "The preview copied a different representation (\(value.utf8.count) bytes)")
+    }
+    try step("C04 open the selected text file from Hex") {
+        try clickArchiveRow(name)
+        _ = try chooseInspectorPage("Hex")
+        _ = try awaitState("Missing the first byte offset") {
+            formText(win).contains { $0.hasPrefix("00000000  46 69 65") } ? true : nil
+        }
+        capture("C04", frame: area)
+        let button = try awaitState("Missing Copy All Hex") {
+            descendants(win).first { text($0, "AXRole") == "AXButton" && label($0) == "Copy All Hex" }
+        }
+        try copy(expected[1], from: button)
+        _ = try awaitState("No confirmed Hex copy notice", timeout: 3) {
+            children(win).contains { label($0) == "Hex copied" } ? true : nil
+        }
+        guard let rect = bounds(button), active(win), sheets().isEmpty else { throw Failure("No Hex control") }
+        let point = CGPoint(x: rect.midX, y: area.midY)
+        guard area.contains(point), let move = CGEvent(mouseEventSource: eventSource, mouseType: .mouseMoved,
+                   mouseCursorPosition: point, mouseButton: .left) else { throw Failure("No pointer for Hex") }
+        move.post(tap: .cghidEventTap)
+        pause(0.2)
+        for _ in 0..<4 {
+            guard let wheel = CGEvent(scrollWheelEvent2Source: eventSource, units: .pixel,
+                                      wheelCount: 1, wheel1: -100000, wheel2: 0, wheel3: 0) else {
+                throw Failure("No vertical scroll event")
+            }
+            wheel.location = point
+            wheel.post(tap: .cghidEventTap)
+            pause(0.1)
+        }
+        _ = try awaitState("The last offset or bytes are missing") {
+            formText(win).contains(expected[3]) ? true : nil
+        }
+        capture("C04-end", frame: area)
+        try key(Key.space, name: "Space in Hex")
+        let viewer = try awaitState("Missing the Hex window") { preview() }
+        capture("C04-window", frame: bounds(viewer))
+        try copy(expected[1])
+        try key(Key.escape, name: "Escape in Preview")
+        _ = try awaitState("The document did not keep its selection") {
+            archiveHasKeyboard() && selectedArchiveLabels() == [name] ? true : nil
+        }
+        return ["member": name, "last_offset": String(expected[3].prefix(8)), "verified_copies": 2]
+    }
+    try step("C05 select Overview and read past the highlighting budget") {
+        _ = try chooseInspectorPage("Overview")
+        _ = try awaitState("Missing UTF-8 text") {
+            formText(win).contains("Field notes · Dolomites") ? true : nil
+        }
+        capture("C05", frame: area)
+        try key(Key.space, name: "Space in Overview")
+        let viewer = try awaitState("Missing the text window") { preview() }
+        capture("C05-window", frame: bounds(viewer))
+        try copy(expected[0])
+        try key(Key.escape, name: "Escape in Preview")
+        _ = try awaitState("No return to the archive") { archiveHasKeyboard() ? true : nil }
+        try clickArchiveRow("Other.txt")
+        _ = try awaitState("The new selection did not replace the text") {
+            let values = formText(win)
+            return values.contains("Another selected file.") && !values.contains("Field notes · Dolomites") &&
+                selectedArchiveLabels() == ["Other.txt"] ? true : nil
+        }
+        try require(try Data(contentsOf: source) == before, "The ZIP changed")
+        return ["bytes": count, "selected": "Other.txt"]
     }
     report["untouched"] = true
 }
@@ -7919,7 +8042,7 @@ if auditTool == "--workspace-keychain" {
 }
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
-    "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
+    "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
     "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
@@ -7935,7 +8058,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         }
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
-        if ["--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
+        if ["--workspace-reading", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
             "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
@@ -7958,6 +8081,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceDividers()
         } else if auditTool == "--workspace-checksum" {
             try checkWorkspaceChecksum()
+        } else if auditTool == "--workspace-reading" {
+            try checkWorkspaceReading()
         } else if auditTool == "--workspace-columns" {
             try checkWorkspaceColumns()
         } else if auditTool == "--workspace-search" {

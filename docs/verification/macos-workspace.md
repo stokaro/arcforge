@@ -727,6 +727,17 @@ the native windows, motion preference and keyboard in both appearances.
   [image test](../../crates/ui-egui/src/tests/macos_preview.rs) uses a
   reduced raster and the original dimensions. See the
   [Mac captures](../../screenshots/macos-workspace/README.md#c01-to-c03-on-macos-27).
+- C04 and C05 use `--workspace-reading` in the same packaged replay.
+  The driver creates Survey.zip and reads Notes.txt with an independent ZIP
+  reader. Scroll to the last eight bytes in Hex. Compare Copy All Hex and
+  Command-A then Command-C in the Preview window against Python’s complete
+  offset, byte and ASCII listing. After Escape and Overview, compare the
+  UTF-8 copy with all 89,904 saved bytes. Check that selecting Other.txt
+  replaces the preview and leaves the ZIP unchanged. The
+  [pasteboard tests](../../crates/ui-egui/src/tests/help.rs) cover failure,
+  changing the selection, changes on disk and a newer copy in another app.
+  A [private pasteboard](../../crates/platform-macos/src/macos/report.rs)
+  checks the latter with AppKit. See the [five captures](../../screenshots/macos-workspace/README.md#c04-and-c05-on-macos-27).
 - C16 and C27 distinguish a changed source from a failed renderer. The
   [Mac preview tests](../../crates/ui-egui/src/tests/macos_preview.rs)
   replace a ZIP under a hidden viewer. A background poll must release the
@@ -1244,7 +1255,7 @@ unlock, the E04 waiting job and the Store sandbox separately.
 | States | At baseline | What to check | Related checks | Earlier evidence |
 | --- | --- | --- | --- | --- |
 | [C01](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c01 "Information and recorded properties") [C02](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c02 "Hash the saved member") [C03](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c03 "Copy the complete digest") | Existing | Separate recorded and computed values | [check macos keyboard workflow](../../scripts/check_macos_keyboard_workflow.swift) | [inspector checksums](../../screenshots/inspector-checksums/) |
-| [C04](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c04 "Hex in the Inspector") [C05](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c05 "Read UTF-8 text") | Existing | Original bytes and UTF-8 views | [keyboard](../../crates/ui-egui/src/tests/keyboard.rs) | [inspector preview samples](../../screenshots/inspector-preview-samples/) |
+| [C04](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c04 "Hex in the Inspector") [C05](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c05 "Read UTF-8 text") | Existing | Original bytes and UTF-8 views | [replay](../../scripts/check_macos_keyboard_workflow.swift) and [clipboard tests](../../crates/ui-egui/src/tests/help.rs) | [bytes and text](../../screenshots/macos-workspace/README.md#c04-and-c05-on-macos-27) |
 | [C06](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c06 "PDF in Overview") [C07](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c07 "Read a rendered document") | Existing | Embedded and rendered views | [probe macos embedded pdf](../../scripts/probe_macos_embedded_pdf.swift) | [macos embedded pdf](../../screenshots/macos-embedded-pdf/) |
 | [C08](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c08 "Ask before reading a large entry") [C09](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c09 "Complete read with cancellation") | Existing | Full read and Stop | [probe macos large preview](../../scripts/probe_macos_large_preview.swift) | [preview limits](../../screenshots/preview-limits/) |
 | [C10](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c10 "Quick Look for an image") [C11](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c11 "Image browsing in full screen") | Review | Review icon origin and return focus | [check macos quicklook lifecycle](../../scripts/check_macos_quicklook_lifecycle.py) | [fullscreen image browsing](../../screenshots/fullscreen-image-browsing/) |
