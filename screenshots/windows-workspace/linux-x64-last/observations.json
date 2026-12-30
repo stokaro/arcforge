@@ -1,0 +1,193 @@
+{
+  "target": "x86_64-unknown-linux-gnu",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-unknown-linux-gnu",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture",
+      "-p",
+      "arcforge-alert-gtk"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "625dca706222803ad3ad8040ce096d3f8ddb13858dfd0309a7eec5ff51e1ef57",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "source_commit": "90f62442369e64cbeffb13988e20b72bb3f6ac96",
+  "source_dirty": false,
+  "binary_sha256": "cc3ae02eaf56c5e5584fa2ee40b2fc8028d39ccc82925255fae6b7b55eb96152",
+  "nested_save_back": {
+    "child": "Field Notes edited.zip",
+    "child_sha256": "cf1ea1d12f01b190accda0aebfc9026a76ee5de4b6298e4aea51e0b0af7a3408",
+    "parent": "Project files edited.zip",
+    "parent_sha256": "276a525978bd9fd9c837948c4fc75a0e2b68cafad94ff49841d6b1534921fb39"
+  },
+  "scenes": [
+    {
+      "name": "159-filtered-workspace",
+      "file": "159-filtered-workspace-native-window.png",
+      "dimensions": [
+        1282,
+        825
+      ],
+      "api": "X11 XGetImage of visible Openbox frame bounds",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": true
+    },
+    {
+      "name": "02-image-preview",
+      "file": "02-image-preview.png",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "api": "egui::Context::request_screenshot",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": false
+    },
+    {
+      "name": "05-staged-delete",
+      "file": "05-staged-delete.png",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "api": "egui::Context::request_screenshot",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": false
+    },
+    {
+      "name": "36-extract-conflicts",
+      "file": "36-extract-conflicts.png",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "api": "egui::Context::request_screenshot",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": false
+    },
+    {
+      "name": "130-nested-child-staged",
+      "file": "130-nested-child-staged.png",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "api": "egui::Context::request_screenshot",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": false
+    },
+    {
+      "name": "131-nested-parent-saved",
+      "file": "131-nested-parent-saved.png",
+      "dimensions": [
+        1280,
+        800
+      ],
+      "api": "egui::Context::request_screenshot",
+      "theme": "light",
+      "scale": 1.0,
+      "chrome": false
+    }
+  ],
+  "manifest_sha256": "1f4fc626ea1f1045ea5cddd27969b09b10241dc16572c346ccb6eeece1ab793c",
+  "validated_manifest_entries": 177,
+  "document-windows/flow/replay.json": {
+    "status": "passed",
+    "completed": 12,
+    "sha256": "bef1c0124ce4ebd6e65624405381ce00aec4188bc82f359b725a84f6af75d6f8"
+  },
+  "nested_comparison": {
+    "input_sha256": "bcd3e5ee6f307867a639b6fbed981229d1dc2be7bbf024d1f457547b4cd6d045",
+    "original_parent_fields": {
+      "README.txt": "5cddea7ce8151c09fc0c92cbbb7fa63b04c816920aa21f04185a0b7805060ab5",
+      "Documents/Plan.txt": "24a9657b0dcbf6500f3a65e745934e639997bef79c5190557b6a0c52b8e026e1",
+      "Releases/Field Notes 1.0.zip": "7fbd9dd01b703ca981eec2ecf08dfafc0492b7ea16ea080d9a699f00dacc95dd",
+      "Releases/Field Notes 1.1.zip": "7baf5eca35d8247b7e5fce6615ec1946f55d2738a465f3504aa71a903f2f336d"
+    },
+    "written_parent_fields": {
+      "README.txt": "5cddea7ce8151c09fc0c92cbbb7fa63b04c816920aa21f04185a0b7805060ab5",
+      "Documents/Plan.txt": "24a9657b0dcbf6500f3a65e745934e639997bef79c5190557b6a0c52b8e026e1",
+      "Releases/Field Notes 1.0.zip": "cf1ea1d12f01b190accda0aebfc9026a76ee5de4b6298e4aea51e0b0af7a3408",
+      "Releases/Field Notes 1.1.zip": "7baf5eca35d8247b7e5fce6615ec1946f55d2738a465f3504aa71a903f2f336d"
+    },
+    "modified_member": "Releases/Field Notes 1.0.zip",
+    "member_timestamp": [
+      2026,
+      12,
+      30,
+      3,
+      6,
+      0
+    ],
+    "timestamp_offsets": [
+      191,
+      192,
+      193,
+      194,
+      244,
+      245,
+      246,
+      247,
+      6292828,
+      6292829,
+      6292830,
+      6292831,
+      6292895,
+      6292896,
+      6292897,
+      6292898
+    ],
+    "differing_offsets_vs_macOS": [
+      191,
+      192,
+      244,
+      245,
+      6292828,
+      6292829,
+      6292895,
+      6292896
+    ]
+  },
+  "window_replay": {
+    "status": "passed",
+    "source_commit": "90f62442369e64cbeffb13988e20b72bb3f6ac96",
+    "os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+    "session": "x11",
+    "input": "XTEST and Openbox native close",
+    "steps": [
+      "Two launches route a relative hard link and a second same-named archive to one process",
+      "Stage a rename in the first window without changing the second",
+      "Search in the second window while the first keeps the staged rename",
+      "Open the hard link from the installed desktop entry and focus the original staged archive",
+      "Finish a forwarded X11 startup notification on the existing archive window",
+      "Review the file-manager compression selection in a separate workspace",
+      "Test the selected archive in its existing workspace",
+      "Choose an extraction destination for a new file-manager archive and cancel",
+      "Cancel closing a dirty window while the other document remains open",
+      "Close the minimized dirty window, which comes back to ask",
+      "Close a minimized window without changes beside a minimized dirty one",
+      "Close the first window and keep the second window's search"
+    ],
+    "stage": "Close the first window and keep the second window's search"
+  }
+}
