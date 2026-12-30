@@ -3070,6 +3070,22 @@ fn native_extraction_progress_cancels_only_its_current_stage() {
     assert_eq!(estimating.fraction, None);
     assert_eq!(estimating.counts, None);
 
+    #[cfg(target_os = "macos")]
+    {
+        workspace.show_extraction_progress(arcforge_core::archive::ExtractionProgress {
+            phase: ExtractionPhase::Checking,
+            completed_entries: 28_512,
+            total_entries: 0,
+            bytes_written: 0,
+            total_bytes: 0,
+            current_entry: None,
+        });
+        let measured = workspace.native_extraction_progress().unwrap();
+        assert_eq!(measured.fraction, None);
+        assert_eq!(measured.counts.as_deref(), Some("28,512 entries checked"));
+        assert!(measured.can_cancel && measured.item.is_none());
+    }
+
     // A held worker can resume on the same ticket. The second stage must
     // still reject a click made against the first stage's progress window.
     workspace.begin_extraction_progress(false);

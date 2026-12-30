@@ -1517,6 +1517,9 @@ struct PathNode {
 /// The layout options that change the planned paths.
 #[derive(Clone, Copy, Default)]
 struct Layout<'a> {
+    // The Mac sheet counts the paths examined before the totals are known.
+    #[cfg(target_os = "macos")]
+    checked: Option<&'a dyn Fn(usize)>,
     flatten: bool,
     skip_empty_folders: bool,
     /// Resolves two entries with the same flat name: Skip keeps the first.
@@ -1560,6 +1563,8 @@ impl<'a> Layout<'a> {
 impl From<&ExtractionOptions> for Layout<'_> {
     fn from(options: &ExtractionOptions) -> Self {
         Self {
+            #[cfg(target_os = "macos")]
+            checked: None,
             flatten: options.flatten,
             skip_empty_folders: options.skip_empty_folders,
             duplicates: options.files,
@@ -2017,6 +2022,18 @@ fn build_plan(
     let mut unwritten = HashSet::new();
     // The flat names of the entries so far.
     let mut flat = HashSet::new();
+    #[cfg(target_os = "macos")]
+    let order = order.into_iter().enumerate().map(|(index, id)| {
+        // Report only the entries already considered. The check at the
+        // start of the loop honors a cancellation from the callback.
+        if index != 0
+            && index.is_multiple_of(256)
+            && let Some(checked) = layout.checked
+        {
+            checked(index);
+        }
+        id
+    });
     for id in order {
         check_job(started, limits, cancel)?;
         let entry = entry_by_id(snapshot, id)?;
@@ -3770,6 +3787,8 @@ pub fn extract_archive_reviewed(
                 cancel,
                 started,
                 warnings,
+                #[cfg(target_os = "macos")]
+                progress,
             )
             .map(Box::new)
             .map(Reviewed::Preview),
@@ -3799,6 +3818,8 @@ pub fn extract_archive_reviewed(
             cancel,
             started,
             warnings.clone(),
+            #[cfg(target_os = "macos")]
+            progress,
         )?;
         if !ask && preview.blocked == 0 {
             break;
@@ -3913,6 +3934,8 @@ pub fn preview_extraction_with_progress(
         cancel,
         started,
         warnings,
+        #[cfg(target_os = "macos")]
+        progress,
     )
 }
 
@@ -3985,9 +4008,15 @@ fn preview_selected(
     cancel: &CancellationToken,
     started: Instant,
     unread_metadata: Vec<String>,
+    #[cfg(target_os = "macos")] progress: &mut dyn FnMut(ExtractionProgress),
 ) -> Result<ExtractionPreview, ArchiveError> {
     let snapshot = &*below.snapshot;
     let layout = Layout::at(destination, options);
+    #[cfg(target_os = "macos")]
+    let mut plan = counted_plan(
+        snapshot, selection, limits, cancel, started, layout, progress,
+    )?;
+    #[cfg(not(target_os = "macos"))]
     let mut plan = prepare_plan(snapshot, selection, limits, cancel, started, layout)?;
     let settled = settle_names(&mut plan, snapshot, destination, (options, false), || {
         check_job(started, limits, cancel)
@@ -4861,6 +4890,50 @@ fn extract_impl(
     .map(|report| below.counted(report))
 }
 
+// Folder rules and duplicate names can require another pass. A repeated
+// prefix adds no work to the count shown to the user. No names, byte
+// totals or output counts are known to be final during this phase.
+#[cfg(target_os = "macos")]
+fn counted_plan(
+    snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    started: Instant,
+    layout: Layout<'_>,
+    progress: &mut dyn FnMut(ExtractionProgress),
+) -> Result<ExtractionPlan, ArchiveError> {
+    use std::cell::{Cell, RefCell};
+    use std::time::Duration;
+
+    let last = Cell::new(None::<(usize, Instant)>);
+    let publish = RefCell::new(progress);
+    let checked = |count| {
+        let now = Instant::now();
+        if last.get().is_some_and(|(previous, at)| {
+            count <= previous || now.duration_since(at) < Duration::from_millis(100)
+        }) {
+            return;
+        }
+        last.set(Some((count, now)));
+        publish.borrow_mut()(ExtractionProgress {
+            completed_entries: count as u64,
+            ..checking()
+        });
+    };
+    prepare_plan(
+        snapshot,
+        selection,
+        limits,
+        cancel,
+        started,
+        Layout {
+            checked: Some(&checked),
+            ..layout
+        },
+    )
+}
+
 fn checking() -> ExtractionProgress {
     ExtractionProgress {
         phase: ExtractionPhase::Checking,
@@ -4897,6 +4970,11 @@ fn extract_selected<'s>(
     #[cfg(test)] hook: Option<TestHook<'_>>,
 ) -> Result<ExtractionReport, ArchiveError> {
     let layout = Layout::at(destination, options);
+    #[cfg(target_os = "macos")]
+    let mut plan = counted_plan(
+        snapshot, selection, limits, cancel, started, layout, progress,
+    )?;
+    #[cfg(not(target_os = "macos"))]
     let mut plan = prepare_plan(snapshot, selection, limits, cancel, started, layout)?;
     #[cfg(target_os = "macos")]
     let mut reviewed_replacement = None;

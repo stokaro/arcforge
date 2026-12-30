@@ -793,6 +793,70 @@ fn cancellation_during_streaming_reports_actual_partial_bytes() {
     assert!(!fixture.output().join("later").exists());
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_checking_a_large_extraction_can_stop_on_a_measured_count_before_writing() {
+    let names = (0..1025)
+        .map(|i| format!("Survey/{i}.txt"))
+        .collect::<Vec<_>>();
+    let entries = names
+        .iter()
+        .map(|name| Entry::file(name, b"data"))
+        .collect::<Vec<_>>();
+    let fixture = Fixture::new(&entries);
+    let bytes = fs::read(fixture.archive()).unwrap();
+    let snapshot = fixture.snapshot();
+    let options = ExtractionOptions {
+        list_outputs: true,
+        ..ExtractionOptions::default()
+    };
+    for point in [ReviewPoint::Always, ReviewPoint::OnConflicts] {
+        let cancel = CancellationToken::new();
+        let mut measured = false;
+        let result = extract_archive_reviewed(
+            &snapshot,
+            &ExtractionSelection::All,
+            &fixture.output(),
+            &options,
+            &ExtractionLimits::default(),
+            &cancel,
+            &mut |sample| {
+                assert_eq!(sample.phase, ExtractionPhase::Checking);
+                assert_eq!(sample.total_entries, 0);
+                assert_eq!((sample.bytes_written, sample.total_bytes), (0, 0));
+                assert!(sample.current_entry.is_none());
+                if sample.completed_entries > 0 {
+                    assert!(sample.completed_entries < entries.len() as u64);
+                    measured = true;
+                    cancel.cancel();
+                }
+            },
+            point,
+            &mut |_| panic!("a canceled check cannot offer an output review"),
+            None,
+        );
+        assert!(measured, "no count before the full plan");
+        assert!(matches!(result, Err(ArchiveError::Cancelled)));
+        assert!(!fixture.output().exists());
+        assert_eq!(fs::read(fixture.archive()).unwrap(), bytes);
+    }
+    let mut counts = Vec::new();
+    let preview = preview_extraction_with_progress(
+        &snapshot,
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &options,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |sample| counts.push(sample.completed_entries),
+    )
+    .unwrap();
+    assert!(counts.iter().any(|count| *count > 0));
+    assert!(counts.windows(2).all(|pair| pair[0] < pair[1]));
+    assert_eq!(preview.creations.len(), entries.len() + 1);
+    assert!(!fixture.output().exists());
+}
+
 #[test]
 fn extraction_deadline_includes_time_spent_before_streaming() {
     use std::time::{Duration, Instant};
