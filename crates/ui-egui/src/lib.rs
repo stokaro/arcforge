@@ -2872,7 +2872,13 @@ impl ArchiveWorkspace {
         ui.painter().rect_filled(ghost, 3, ui.visuals().window_fill);
         ui.painter()
             .rect_filled(ghost, 3, workspace_selection_color(ui).gamma_multiply(0.25));
-        paint_header_cell(ui, ghost, dragged.column, None);
+        let padding = archive_cell_padding(self.windows_workspace, self.column_mask);
+        paint_header_cell(
+            ui,
+            ghost.shrink2(egui::vec2(padding, 0.)),
+            dragged.column,
+            None,
+        );
         let gap = before.map_or_else(
             || {
                 headings
@@ -11817,9 +11823,11 @@ impl ArchiveWorkspace {
                             }
                         }
                     }
+                    let padding = archive_cell_padding(self.windows_workspace, self.column_mask);
                     let compact_date = self.windows_workspace
                         && columns.iter().any(|&(column, width)| {
-                            column == Column::Modified && width < full_timestamp_width(ui)
+                            column == Column::Modified
+                                && width < full_timestamp_width(ui) + 2. * padding
                         });
                     let width = columns
                         .iter()
@@ -11893,7 +11901,7 @@ impl ArchiveWorkspace {
                                 column.title(),
                             )
                         });
-                        paint_header_cell(ui, rect, column, sort);
+                        paint_header_cell(ui, rect.shrink2(egui::vec2(padding, 0.)), column, sort);
                         if response.has_focus() && response.interact_rect.is_positive() {
                             focused_column_header =
                                 Some((response.id, column, response.interact_rect.left_bottom()));
@@ -12369,11 +12377,7 @@ impl ArchiveWorkspace {
                                         );
                                         let _text = paint_cell(
                                             ui,
-                                            if self.windows_workspace {
-                                                cell.shrink2(egui::vec2(5., 0.))
-                                            } else {
-                                                cell
-                                            },
+                                            cell.shrink2(egui::vec2(padding, 0.)),
                                             &value,
                                             metadata_color,
                                             column.right_aligned(),
@@ -15958,6 +15962,17 @@ fn paint_disclosure(
 
 const CELL_HORIZONTAL_INSET: f32 = 6.0;
 
+/// The default Windows table has extra breathing room on either side.
+/// Custom column sets keep the tighter inset used for measurements
+/// and the drag handle next to the first metadata heading.
+fn archive_cell_padding(windows_workspace: bool, mask: u16) -> f32 {
+    if windows_workspace && mask == Column::WINDOWS_MASK {
+        5.
+    } else {
+        0.
+    }
+}
+
 fn full_timestamp_width(ui: &egui::Ui) -> f32 {
     ui.painter()
         .layout_no_wrap(
@@ -16082,6 +16097,9 @@ fn table_columns(
                     }
                     // If none of the rows has a date, give Name all the
                     // room left after the measured headers and values.
+                    if column != Column::Name && content > 0. {
+                        content += 2. * archive_cell_padding(cfg!(windows), mask);
+                    }
                     let preferred = if cfg!(windows) && can_fit && column == Column::Modified {
                         // Start with a compact date. A wide viewport can give
                         // Modified the exact local time after Name fits.
@@ -16159,7 +16177,7 @@ fn table_columns(
             .filter(|(col, _)| !matches!(col, Column::Name | Column::Modified))
             .map(|(_, w)| w)
             .sum();
-        let exact = full_timestamp_width(ui);
+        let exact = full_timestamp_width(ui) + 2. * archive_cell_padding(true, mask);
         let name = columns[0].1.max(280.);
         if viewport_width >= name + others + exact
             && let Some((_, width)) = columns.iter_mut().find(|(col, _)| *col == Column::Modified)
@@ -16523,12 +16541,7 @@ fn paint_sort_mark(ui: &egui::Ui, mut rect: egui::Rect, descending: bool) -> egu
 }
 
 fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, column: Column, sort: Option<columns::Sort>) {
-    let inset = if cfg!(windows) {
-        11.
-    } else {
-        CELL_HORIZONTAL_INSET
-    };
-    let mut rect = rect.shrink2(egui::vec2(inset, 0.0));
+    let mut rect = rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0));
     let right = column.right_aligned();
     if let Some(sort) = sort {
         if cfg!(windows) && !right {

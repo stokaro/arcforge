@@ -1011,7 +1011,7 @@ impl ArchiveWorkspace {
                     // entries. Always report the actual number to write
                     // when it differs from the primary action.
                     let files = counted(plan.files as u64, "file", "files");
-                    if !measured || !grouped {
+                    if !measured || !grouped || pane.show_all {
                         ui.label(format!("{} · {}", files, format_bytes(plan.bytes)));
                     } else if title != format!("Extract {files}") {
                         ui.label(files);
