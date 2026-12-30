@@ -64,12 +64,12 @@ func wait<T>(_ label: String, seconds: TimeInterval = 30, _ probe: () -> T?) thr
     throw ReplayFailure("timed out waiting for \(label)")
 }
 
-func click(_ point: CGPoint) {
+func click(_ point: CGPoint, interval: TimeInterval = 0.04) {
     for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
         let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
         if type != .mouseMoved { event?.setIntegerValueField(.mouseEventClickState, value: 1) }
         event?.post(tap: .cghidEventTap)
-        Thread.sleep(forTimeInterval: 0.04)
+        Thread.sleep(forTimeInterval: interval)
     }
 }
 
@@ -167,7 +167,7 @@ func replay() throws {
     guard let mode = CGDisplayCopyDisplayMode(display) else { throw ReplayFailure("no display mode") }
     print("Display: \(mode.width) × \(mode.height) pt, \(mode.pixelWidth) × \(mode.pixelHeight) px")
     let arguments = CommandLine.arguments.dropFirst()
-    let large = arguments.contains("--large")
+    let large = arguments.contains("--large") || arguments.contains("--large-stop")
     let richText = arguments.contains("--rtf")
     let changeViewerSetting = arguments.contains("--viewer-setting")
     let expectBuiltIn = arguments.contains("--built-in")
@@ -267,14 +267,125 @@ func replay() throws {
         print("The next launch used the saved built-in viewer setting.")
         return
     }
-    if large {
-        let open = try wait("enabled Open in Quick Look in the paged preview") { () -> CGPoint? in
-            guard let window = focused(desktop), title(window)?.contains(member) == true else { return nil }
-            return elements(window, named: "Open in Quick Look", role: kAXButtonRole)
-                .filter { (attr($0, kAXEnabledAttribute) as? NSNumber)?.boolValue == true }
-                .compactMap(center).first
+    func viewerEvents() -> [String] {
+        let trace = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+        return trace.components(separatedBy: .newlines).compactMap { line in
+            let prefix = "ArcForge embedded Quick Look "
+            return line.hasPrefix(prefix) ? String(line.dropFirst(prefix.count)) : nil
         }
-        click(open)
+    }
+    func checkSecondPage(advance: Bool) throws {
+        guard original.count >= 8192 else { throw ReplayFailure("missing the second 4 KiB page") }
+        func button(_ name: String) throws -> CGPoint {
+            try wait(name) {
+                focused(desktop).flatMap { elements($0, named: name).compactMap(center).first }
+            }
+        }
+        if advance {
+            click(try button("Next"))
+            let _: Bool = try wait("the second byte page") {
+                guard let owner = focused(desktop),
+                      elements(owner, named: "Previous").contains(where: {
+                          (attr($0, kAXEnabledAttribute) as? NSNumber)?.boolValue == true
+                      }) else { return nil }
+                return true
+            }
+        }
+        let board = NSPasteboard.general
+        let initial = board.changeCount
+        click(try button("Copy Page"))
+        let copied = try wait("copied byte page") { board.changeCount != initial ? board.string(forType: .string) : nil }
+        let rows = copied.split(separator: "\n")
+        guard rows.count == 256 else { throw ReplayFailure("expected a full 4 KiB page") }
+        for (index, row) in rows.enumerated() {
+            let offset = 4096 + index * 16
+            let bytes = original[offset..<(offset + 16)].map { String(format: "%02x", $0) }.joined(separator: " ")
+            guard row.hasPrefix(String(format: "%08x  ", offset) + bytes + "  ") else {
+                throw ReplayFailure("the byte page did not preserve the offset or original contents")
+            }
+        }
+    }
+    var byteWindowID: Int?
+    if large {
+        let (pagedID, hex) = try wait("paged preview with Hex") { () -> (Int, CGPoint)? in
+            guard let window = focused(desktop), let name = title(window), name.contains(member),
+                  let id = windowID(pid: pid, title: name), id != archiveWindowID,
+                  let point = elements(window, named: "Hex").compactMap(center).first,
+                  !elements(window, named: "Open in Quick Look", role: kAXButtonRole).isEmpty else { return nil }
+            return (id, point)
+        }
+        byteWindowID = pagedID
+        click(hex)
+        try checkSecondPage(advance: true)
+        func onBytePage() throws -> CGPoint {
+            try wait("enabled Open in Quick Look in the same paged preview") { () -> CGPoint? in
+                guard let window = focused(desktop), let name = title(window),
+                      windowID(pid: pid, title: name) == pagedID,
+                      elements(window, named: "Stop").isEmpty,
+                      files(in: scratch, named: scratchName).isEmpty, viewerEvents().isEmpty else { return nil }
+                return elements(window, named: "Open in Quick Look", role: kAXButtonRole)
+                    .filter { (attr($0, kAXEnabledAttribute) as? NSNumber)?.boolValue == true }
+                    .compactMap(center).first
+            }
+        }
+        _ = try onBytePage()
+        guard let bytes = capture(pagedID, to: output.appendingPathComponent("00-before-load.png")),
+              !showsDocument(bytes) else { throw ReplayFailure("expected the second Hex page before preparation") }
+        print("C24 copied page two before any preview item or private PDF")
+        // A fast release build can finish before the first AX read. Keep
+        // this timing-sensitive check explicit and fail if either click
+        // misses the preparation state. Never delay the application's I/O.
+        if arguments.contains("--large-stop") {
+            for target in ["Stop", "Hex"] {
+                var stop: CGPoint?
+                var hexTab: CGPoint?
+                func findControls(_ item: AXUIElement, depth: Int = 0) {
+                    guard depth < 30, stop == nil || (target == "Hex" && hexTab == nil) else { return }
+                    for key in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute] {
+                        switch attr(item, key) as? String {
+                        case "Stop": stop = center(item)
+                        case "Hex": hexTab = center(item)
+                        default: continue
+                        }
+                        return
+                    }
+                    for child in attr(item, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+                        findControls(child, depth: depth + 1)
+                    }
+                }
+                let load = try onBytePage()
+                click(load, interval: 0.01)
+                let started = Date()
+                var observed: CGPoint?
+                while Date().timeIntervalSince(started) < 5 && viewerEvents().isEmpty {
+                    if let window = focused(desktop), let name = title(window),
+                       windowID(pid: pid, title: name) == pagedID {
+                        stop = nil
+                        hexTab = nil
+                        findControls(window)
+                        if let stop, let point = (target == "Stop" ? stop : hexTab) {
+                            observed = point
+                            break
+                        }
+                    }
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+                }
+                guard let control = observed else {
+                    _ = capture(pagedID, to: output.appendingPathComponent("failed-\(target).png"))
+                    throw ReplayFailure("Could not observe \(target) during preparation")
+                }
+                click(control, interval: 0.01)
+                guard viewerEvents().isEmpty else {
+                    throw ReplayFailure("Quick Look attached before the \(target) cancellation completed")
+                }
+                _ = try onBytePage()
+                try checkSecondPage(advance: false)
+                guard let page = capture(pagedID, to: output.appendingPathComponent("00-after-\(target).png")),
+                      !showsDocument(page) else { throw ReplayFailure("missing Hex after \(target)") }
+                print("C25 \(target) kept every byte and offset without attaching Quick Look")
+            }
+        }
+        click(try onBytePage())
     }
     let id = try wait("detached preview with the system control") { () -> Int? in
         let control = large || richText ? representation : "Use Built-In Viewer"
@@ -283,6 +394,7 @@ func replay() throws {
         else { return nil }
         return windowID(pid: pid, title: name)
     }
+    if let byteWindowID, id != byteWindowID { throw ReplayFailure("preparation replaced the preview window") }
     let path: URL
     do {
         // Avoid rereading a growing 120 MiB spool on each poll. The system
@@ -319,13 +431,6 @@ func replay() throws {
         }
     }
     var stalled = false
-    func viewerEvents() -> [String] {
-        let trace = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
-        return trace.components(separatedBy: .newlines).compactMap { line in
-            let prefix = "ArcForge embedded Quick Look "
-            return line.hasPrefix(prefix) ? String(line.dropFirst(prefix.count)) : nil
-        }
-    }
     do {
         try checkPage(renderedFrame)
         print("First rendered page after verifying the copy in \(Date().timeIntervalSince(startRendering)) s")
@@ -366,37 +471,6 @@ func replay() throws {
               try Data(contentsOf: path) == original else { throw ReplayFailure("reload replaced the PDF") }
         print("Reload Quick Look painted the page with the same verified file.")
     }
-    func checkSecondPage(advance: Bool) throws {
-        guard original.count >= 8192 else { throw ReplayFailure("missing the second 4 KiB page") }
-        func button(_ name: String) throws -> CGPoint {
-            try wait(name) {
-                focused(desktop).flatMap { elements($0, named: name).compactMap(center).first }
-            }
-        }
-        if advance {
-            click(try button("Next"))
-            let _: Bool = try wait("the second byte page") {
-                guard let owner = focused(desktop),
-                      elements(owner, named: "Previous").contains(where: {
-                          (attr($0, kAXEnabledAttribute) as? NSNumber)?.boolValue == true
-                      }) else { return nil }
-                return true
-            }
-        }
-        let board = NSPasteboard.general
-        let initial = board.changeCount
-        click(try button("Copy Page"))
-        let copied = try wait("copied byte page") { board.changeCount != initial ? board.string(forType: .string) : nil }
-        let rows = copied.split(separator: "\n")
-        guard rows.count == 256 else { throw ReplayFailure("expected a full 4 KiB page") }
-        for (index, row) in rows.enumerated() {
-            let offset = 4096 + index * 16
-            let bytes = original[offset..<(offset + 16)].map { String(format: "%02x", $0) }.joined(separator: " ")
-            guard row.hasPrefix(String(format: "%08x  ", offset) + bytes + "  ") else {
-                throw ReplayFailure("the byte page did not preserve the offset or original contents")
-            }
-        }
-    }
     for pass in 1...3 {
         let hex = try wait("Hex representation") {
             focused(desktop).flatMap { elements($0, named: "Hex").compactMap(center).first }
@@ -404,7 +478,7 @@ func replay() throws {
         click(hex)
         // Wait for the outgoing native document to finish fading out.
         RunLoop.current.run(until: Date().addingTimeInterval(0.45))
-        if large { try checkSecondPage(advance: pass == 1) }
+        if large { try checkSecondPage(advance: false) }
         let _: Bool = try wait("Hex in the same window on pass \(pass)") {
             guard let owner = focused(desktop), let name = title(owner), windowID(pid: pid, title: name) == id,
                   elements(owner, named: "Use Built-In Viewer").isEmpty,

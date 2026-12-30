@@ -10874,13 +10874,16 @@ func checkWorkspaceContext() throws {
 }
 
 func clickArchiveRow(_ name: String, disclosure: Bool = false) throws {
-    guard let win = archiveWindow(), active(win), sheets().isEmpty,
-          let row = archiveRows().first(where: { label($0) == name }),
-          let rect = bounds(row), let list = contentsList().flatMap(bounds) else {
-        throw Failure("No visible \(name) in the active archive")
+    // Restoring Overview can rebuild the accessibility tree between the
+    // page change and the next click. Read both frames from the same list.
+    let point = try awaitState("No visible \(name) in the active archive") { () -> CGPoint? in
+        guard let win = archiveWindow(), active(win), sheets().isEmpty,
+              let list = contentsList(), let frame = bounds(list),
+              let row = descendants(list).first(where: { text($0, "AXRole") == "AXRow" && label($0) == name }),
+              let rect = bounds(row) else { return nil }
+        let point = CGPoint(x: rect.minX + (disclosure ? 12 : 85), y: rect.midY)
+        return frame.contains(point) && rect.contains(point) ? point : nil
     }
-    let point = CGPoint(x: rect.minX + (disclosure ? 12 : 85), y: rect.midY)
-    try require(list.contains(point) && rect.contains(point), "Click would miss the visible row")
     keyLog.append(disclosure ? "Disclosure (\(name))" : "Click \(name)")
     try clickArchive(point)
 }

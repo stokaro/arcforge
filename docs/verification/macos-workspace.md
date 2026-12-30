@@ -636,8 +636,20 @@ the native windows, motion preference and keyboard in both appearances.
   120 MiB middle page. Each original is separate from the ZIP. Inspect
   the read-only verified copy, the three Hex round trips, resize, release
   and focus on return. On the large PDF, check Reload Quick Look with the
-  same preview window, private file identity, permissions and bytes. If
-  the initial page has not appeared after 60 seconds, keep the last frame
+  same preview window, private file identity, permissions and bytes.
+  Before requesting the private copy, switch to Hex and copy the second
+  4 KiB page. Check its offsets and contents, the absence of Preview.pdf
+  in the isolated temporary directory and the absence of a viewer attach
+  event. Require the same window after preparation.
+  For [C25](../../screenshots/macos-workspace/README.md#c24-and-c25-on-macos-27),
+  run the large fixture separately with `--large-stop` in a fresh guest.
+  Wait for Stop, click it and compare all 256 rows again. Start another
+  preparation, select Hex while Stop is still present and repeat the
+  comparison. Neither attempt may attach the viewer or leave a copy.
+  Complete a third preparation and the normal C26 checks. This extra
+  run fails if the worker finishes before the controls can be reached.
+  The packaged replay uses `--large` so it does not depend on I/O speed.
+  If the initial page has not appeared after 60 seconds, keep the last frame
   and try Reload. A successful manual recovery still fails the first-page
   check. On each of three visits to Hex, copy page two and compare
   all 4096 bytes and offsets. For the small PDF, also switch to the
@@ -1023,7 +1035,9 @@ the native windows, motion preference and keyboard in both appearances.
 - C06, C07, C15 and C27 continue in Survey.zip. The driver requires the
   accessible PDF page labels, the specific error on the middle page
   and the two ticket images in order. A second PDF ends inside its
-  catalog. Check the renderer message and View in Hex. Read Markdown
+  catalog. After returning to Overview, wait for the next row and its
+  bounds in the same accessible list before clicking once. Check the
+  renderer message and View in Hex. Read Markdown
   as inert text, then switch to the original source. Independently inflate
   the clipped PNG's image data and count its complete RGB rows. Check the
   missing row count, the remaining pixels and the verification status.

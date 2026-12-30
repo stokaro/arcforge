@@ -851,6 +851,30 @@ or 652 × 476 after resizing.
   before Reload here. This run does not demonstrate recovery from an
   actual system viewer timeout.
 
+## C24 and C25 on macOS 27
+
+The ad hoc Full direct build from `8b7a9ab0a667b4f7595c97665202555995f5b8db`
+ran on a disposable Apple silicon Mac with macOS 27.3 (26C62), Light,
+1920 × 1080 at 1×. The native Preview window including its title bar
+measured 780 × 572 points. Make the [document fixtures](../../scripts/macos_workspace.py)
+in a fresh directory, then run the [document driver](../../scripts/probe_macos_embedded_pdf.swift)
+with `--large-stop` inside `large` using the same environment as
+[the hosted replay](../../scripts/check_macos_workspace_documents.sh).
+
+1. Select the Stored PDF, press Space and choose Hex. [Page two](C24.png)
+   starts at offset 4096 and shows “Partial preview · Checksum unchecked”.
+   The driver checked all 256 rows against Pages.pdf. No Preview.pdf
+   or attachment to Quick Look was present.
+2. Click Open in Quick Look and then Stop while the copy is in progress.
+   Repeat with Hex instead of Stop. The [two resulting frames](C25.png)
+   were byte-for-byte identical. The driver also checked all 4096 bytes
+   and offsets again after each cancellation. Both attempts left the
+   viewer detached, the private file absent and Open in Quick Look enabled.
+3. Finish the third attempt. The original read-only copy matched the
+   PDF and the red first page appeared in that same window. Reload
+   reused the file. The three following Hex visits returned to page two.
+   The timing check fails if a click misses the live Stop control.
+
 ## D14 on macOS 27
 
 Use the [Surveys.7z recipe](../../docs/verification/macos-workspace.md#regression-cases)
