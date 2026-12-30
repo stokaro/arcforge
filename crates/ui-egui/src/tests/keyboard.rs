@@ -155,6 +155,117 @@ fn highlighted(output: &egui::FullOutput) -> Vec<&'static str> {
         .collect()
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_reader_focus_in_files_keeps_selection_until_a_keyboard_action() {
+    for prior in [false, true] {
+        let mut window = Window::new();
+        if prior {
+            window.focus(Pane::Files.id());
+            window.press(Key::Home, Modifiers::NONE);
+        }
+        let expected = highlighted(&window.draw(vec![]));
+        let folder = window.workspace.selected_place.clone();
+        let update = nodes(window.draw(vec![]));
+        window.reader_click(named(&update, "first.txt").0);
+        window.press(Key::ArrowDown, Modifiers::SHIFT);
+        assert_eq!(window.workspace.selection_count(), 2);
+        let generation = window.workspace.generation;
+        for title in ["Inner", "Notes.zip"] {
+            let item = named(&nodes(window.draw(vec![])), title).0;
+            window.reader_focus(item);
+            let output = window.draw(vec![]);
+            assert_eq!(highlighted(&output), expected, "{title} took the selection");
+            assert_eq!(reader_place(&nodes(output)).label(), Some(title));
+            assert_eq!(window.workspace.selected_place, folder);
+            assert_eq!(window.workspace.selection_count(), 2);
+            assert_eq!(window.workspace.generation, generation);
+        }
+        let up = window.press(Key::ArrowUp, Modifiers::NONE);
+        assert_eq!(highlighted(&up), ["Inner"]);
+        assert_eq!(reader_place(&nodes(up)).label(), Some("Inner"));
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_files_reader_losing_a_row_does_not_select_its_replacement() {
+    let mut window = Window::new();
+    let item = named(&nodes(window.draw(vec![])), "Notes.zip").0;
+    window.reader_focus(item);
+    window.workspace.favorites_rows.remove(3);
+    for _ in 0..3 {
+        let output = window.draw(vec![]);
+        assert!(highlighted(&output).is_empty());
+        assert_eq!(window.workspace.selected_place, None);
+    }
+    window.press(Key::Home, Modifiers::NONE);
+    assert_eq!(window.workspace.files_selected_index(), Some(0));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_files_reader_activation_preserves_the_focused_copy_of_the_path() {
+    for (row, key) in [
+        (1, Key::ArrowLeft),
+        (2, Key::Enter),
+        (2, Key::ArrowRight),
+        (3, Key::Enter),
+    ] {
+        let mut window = Window::new();
+        let mut alias = window.workspace.favorites_rows[row].clone();
+        alias.root_id = egui::Id::unique("alias");
+        alias.label = "Alias".into();
+        window.workspace.favorites_rows.push(alias);
+        let item = named(&nodes(window.draw(vec![])), "Alias").0;
+        window.reader_focus(item);
+        let output = window.press(key, Modifiers::NONE);
+        assert_eq!(window.workspace.files_selected_index(), Some(5));
+        assert_eq!(
+            reader_place(&nodes(output)).label(),
+            Some("Alias"),
+            "{key:?} on {row}"
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_files_refresh_runs_for_the_clicked_folder_without_a_watcher() {
+    let mut window = Window::new();
+    let target = window.workspace.favorites_rows[1].clone();
+    let browser = FilesystemBrowser::without_platform_places(window.context.clone()).unwrap();
+    window.workspace.filesystem = Some(browser);
+    window.workspace.filesystem_startup_expanded = true;
+    window.workspace.select_files_item(0);
+    let prior = window.workspace.selected_place.clone();
+    window.workspace.set_native_context_menus(true);
+    window.workspace.open_files_context_menu(
+        target.clone(),
+        egui::pos2(32., 90.),
+        &window.context,
+        None,
+    );
+    let menu = window.workspace.take_context_menu().unwrap();
+    let refresh = menu.entries.iter().position(|entry| {
+        matches!(entry, MenuEntry::Item {title, enabled: true, ..} if *title == "Refresh Folder")
+    }).unwrap();
+    assert!(window.workspace.opened_place.is_none());
+    window
+        .workspace
+        .answer_context_menu(Some(refresh), &window.context);
+    assert_eq!(window.workspace.opened_place.as_ref(), Some(&target.path));
+    assert!(
+        window
+            .workspace
+            .filesystem
+            .as_ref()
+            .unwrap()
+            .pending(&target.path)
+    );
+    assert_eq!(window.workspace.selected_place, prior);
+}
+
 #[test]
 fn files_has_one_selected_item_which_is_the_keyboards() {
     let mut window = Window::new();

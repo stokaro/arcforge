@@ -140,8 +140,10 @@ closes a folder. Moving onto a folder only selects it: ArcForge reads a
 folder when it is opened, so passing over Desktop or Documents on macOS asks
 for no permission. Notices such as "No archives" are text.
 
-One item in Files is selected at a time, the one with the keyboard, as in File
-Explorer's navigation pane and the Finder sidebar (#727). The archive that is
+Files has at most one selected item (#727). On macOS, entering the tree
+or moving VoiceOver to a row leaves the selection and command target
+unchanged. The next arrow key starts at that row. Return acts on that
+occurrence even if the same path also appears under another pin. The archive that is
 open in the window has a bolder name, also while another item is selected. A
 screen reader reads "Open in this window" for it. **Unpin Folder**, **Rename
 Pinned Folder** and the two Move commands under the tree change the selected

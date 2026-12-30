@@ -1136,9 +1136,10 @@ pub struct ArchiveWorkspace {
     expanded_places: BTreeSet<PathBuf>,
     selected_place: Option<PathBuf>,
     favorites_rows: Vec<FavoritesRow>,
-    /// The keyboard's item in the Files tree, and whether the next frame
-    /// scrolls it into view.
+    /// The selected Files row. A screen reader may visit a different row.
     files_cursor: Option<FilesCursor>,
+    #[cfg(target_os = "macos")]
+    files_reader: Option<FilesCursor>,
     files_scroll_to_cursor: bool,
     /// Whether the Files tree had the focus in the last frame.
     files_had_focus: bool,
@@ -1736,6 +1737,8 @@ impl ArchiveWorkspace {
             selected_place: None,
             favorites_rows: Vec::new(),
             files_cursor: None,
+            #[cfg(target_os = "macos")]
+            files_reader: None,
             files_scroll_to_cursor: false,
             files_had_focus: false,
             files_focused_by_pointer: false,
@@ -2501,8 +2504,8 @@ impl ArchiveWorkspace {
         self.favorites_rows.iter().position(|row| row.is_at(cursor))
     }
 
-    /// The one selected item of the Files tree, which is the keyboard's item
-    /// (#727). Without one that is shown, it is the selected folder.
+    /// The one selected item of the Files tree (#727). Without one that
+    /// is shown, it is the selected folder.
     fn files_selected_index(&self) -> Option<usize> {
         self.files_cursor_index().or_else(|| {
             let place = self.selected_place.as_ref()?;
@@ -2517,8 +2520,22 @@ impl ArchiveWorkspace {
         })
     }
 
-    /// Where the keyboard is in the Files tree: the selected item, else the
-    /// open archive or the first item.
+    /// A reader's focus is the starting point for the next key, without
+    /// changing the folder that commands act on (#1203, M16).
+    fn files_focus(&self) -> Option<&FilesCursor> {
+        #[cfg(target_os = "macos")]
+        if let Some(reader) = &self.files_reader {
+            return Some(reader);
+        }
+        self.files_cursor.as_ref()
+    }
+
+    fn files_focus_index(&self) -> Option<usize> {
+        let cursor = self.files_focus()?;
+        self.favorites_rows.iter().position(|row| row.is_at(cursor))
+    }
+
+    /// Where the keyboard enters the Files tree without a focused row.
     fn files_keyboard_index(&self) -> Option<usize> {
         let rows = &self.favorites_rows;
         self.files_selected_index()
@@ -2531,11 +2548,26 @@ impl ArchiveWorkspace {
             .or_else(|| rows.iter().position(FavoritesRow::is_item))
     }
 
+    /// AppKit can move focus without a click. This includes entering the
+    /// tree or finding a new focus location after a rescan removes a row.
+    fn focus_files_item(&mut self, index: usize) {
+        #[cfg(target_os = "macos")]
+        {
+            self.files_reader = Some(FilesCursor::of(&self.favorites_rows[index]));
+        }
+        #[cfg(not(target_os = "macos"))]
+        self.select_files_item(index);
+    }
+
     /// Selects a Files item and gives it the keyboard, as in File Explorer's
     /// navigation pane. That lists nothing, so no protected folder is read
     /// until the user opens it (#671). Commands that need a folder work on the
     /// one that holds a selected archive.
     fn select_files_item(&mut self, index: usize) {
+        #[cfg(target_os = "macos")]
+        {
+            self.files_reader = None;
+        }
         let row = &self.favorites_rows[index];
         self.selected_place = match row.kind {
             FavoritesRowKind::Archive => row.path.parent().map(Path::to_path_buf),
@@ -2581,13 +2613,30 @@ impl ArchiveWorkspace {
         {
             return;
         }
-        let Some(current) = self.files_keyboard_index() else {
-            return;
+        let current = if let Some(index) = self.files_focus_index() {
+            index
+        } else {
+            let Some(index) = self.files_keyboard_index() else {
+                return;
+            };
+            self.focus_files_item(index);
+            index
         };
-        if self.files_cursor_index() != Some(current) {
-            self.select_files_item(current);
-        }
-        let pressed = |key| context.input_mut(|input| keys::consume(input, Modifiers::NONE, key));
+        let pressed = |key| {
+            let handled = context.input_mut(|input| keys::consume(input, Modifiers::NONE, key));
+            // egui queues spatial navigation before the first frame in
+            // which the tree can lock the arrows after an AX focus change.
+            #[cfg(target_os = "macos")]
+            if handled
+                && matches!(
+                    key,
+                    Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight
+                )
+            {
+                context.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+            }
+            handled
+        };
         let row = &self.favorites_rows[current];
         let (kind, path, depth, root_id) = (row.kind, row.path.clone(), row.depth, row.root_id);
         let rows = &self.favorites_rows;
@@ -2604,6 +2653,8 @@ impl ArchiveWorkspace {
                 FavoritesRowKind::Directory {
                     expanded: false, ..
                 } => {
+                    #[cfg(target_os = "macos")]
+                    self.select_files_item(current);
                     self.toggle_place(path);
                     None
                 }
@@ -2615,6 +2666,8 @@ impl ArchiveWorkspace {
             }
         } else if pressed(Key::ArrowLeft) {
             if let FavoritesRowKind::Directory { expanded: true, .. } = kind {
+                #[cfg(target_os = "macos")]
+                self.select_files_item(current);
                 self.toggle_place(path);
                 None
             } else {
@@ -2625,6 +2678,8 @@ impl ArchiveWorkspace {
                 })
             }
         } else if pressed(Key::Enter) {
+            #[cfg(target_os = "macos")]
+            self.select_files_item(current);
             match kind {
                 FavoritesRowKind::Directory { .. } => self.toggle_place(path),
                 FavoritesRowKind::Archive if self.workspace_idle() => {
@@ -10850,13 +10905,17 @@ impl ArchiveWorkspace {
                 if files_focused {
                     self.files_tree_keys(ui.ctx());
                 }
+                #[cfg(target_os = "macos")]
+                if !files_focused {
+                    self.files_reader = None;
+                }
                 // The item the keyboard comes back to may be scrolled out of
                 // view, where it has neither a ring nor an accessible row.
                 if files_focused && !self.files_had_focus && !self.files_focused_by_pointer {
                     self.files_scroll_to_cursor = true;
                 }
                 self.files_had_focus = files_focused;
-                let keyboard_item = files_focused.then(|| self.files_cursor.clone()).flatten();
+                let keyboard_item = files_focused.then(|| self.files_focus().cloned()).flatten();
                 let item_count = self
                     .favorites_rows
                     .iter()
@@ -10906,6 +10965,10 @@ impl ArchiveWorkspace {
                     if self.menu_open()
                         || self.native_alert_pending()
                         || self.native_picker_pending()
+                        || ui.input(|input| {
+                            input.key_pressed(egui::Key::Menu)
+                                || (input.modifiers.shift && input.key_pressed(egui::Key::F10))
+                        })
                     {
                         self.files_hint_suppressed_at = pointer;
                     } else if pointer != self.files_hint_suppressed_at {
@@ -10990,7 +11053,7 @@ impl ArchiveWorkspace {
                         let selected_item = self.files_selected_index();
                         let content_width = self.favorites_content_width.max(ui.available_width());
                         if std::mem::take(&mut self.files_scroll_to_cursor)
-                            && let Some(cursor) = self.files_cursor_index()
+                            && let Some(cursor) = self.files_focus_index()
                         {
                             // Rows are virtualized, so the keyboard's item may
                             // not be laid out; its place follows from its index.
@@ -11418,7 +11481,7 @@ impl ArchiveWorkspace {
                                     )
                                 });
                                 if focus {
-                                    focus_item = Some(index);
+                                    focus_item = Some((index, true));
                                 }
                                 if disclose && enabled {
                                     toggle = Some(index);
@@ -11522,7 +11585,7 @@ impl ArchiveWorkspace {
                                 && row_menu.is_none()
                             {
                                 if row.is_item() {
-                                    focus_item = Some(index);
+                                    focus_item = Some((index, false));
                                 }
                                 match row.kind {
                                     FavoritesRowKind::Directory { .. } => toggle = Some(index),
@@ -11540,9 +11603,13 @@ impl ArchiveWorkspace {
                 }
                 // A click or a screen reader's focus moves the keyboard to
                 // the item, and the pane takes the focus, as a tree does.
-                if let Some(index) = focus_item {
+                if let Some((index, reader)) = focus_item {
                     self.files_focused_by_pointer = ui.input(|input| input.pointer.any_click());
-                    self.select_files_item(index);
+                    if reader {
+                        self.focus_files_item(index);
+                    } else {
+                        self.select_files_item(index);
+                    }
                     self.focus_pane_from_row(pane_focus::Pane::Files, ui.ctx());
                 }
                 if let Some((row, anchor, focus)) = row_menu {
