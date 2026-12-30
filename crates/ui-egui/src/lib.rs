@@ -9854,21 +9854,8 @@ impl ArchiveWorkspace {
                     ui.with_layout(
                         egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
                         |ui| {
-                            if self.windows_workspace && ui.available_width() >= 420. && !self.extraction_active()
-                                && let Some(document) = self.document.clone()
-                            {
-                                let width=(ui.available_width()*0.49).min(600.);
-                                let (_,bounds)=ui.allocate_space(egui::vec2(width,ui.spacing().interact_size.y));
-                                let mut crumbs=ui.new_child(egui::UiBuilder::new().max_rect(bounds).layout(egui::Layout::top_down(egui::Align::Min)));
-                                crumbs.set_clip_rect(bounds.intersect(ui.clip_rect()));
-                                self.portable_archive_path(&mut crumbs,&document);
-                                if self.verified_test_summary(&document).as_deref()==Some(&self.status)
-                                    && !self.direct_mode && self.current.is_none() && self.operations.is_idle()
-                                    && self.collect_indicator().is_none() && !self.post_actions.progress_shown() && !self.archive_drag_writing()
-                                {
-                                    windows_workspace::test_status(ui,&self.status);
-                                    return;
-                                }
+                            if self.windows_workspace && self.windows_footer(ui) {
+                                return;
                             }
                             self.status_message_row(ui)
                         },
@@ -10683,7 +10670,15 @@ impl ArchiveWorkspace {
                                             .map_or(color, |colors| colors.disclosure),
                                         self.native_disclosure_icons.as_ref(),
                                     );
-                                    if !prioritize_names {
+                                    let known_location = !prioritize_names
+                                        && self.windows_workspace
+                                        && row.depth == 0
+                                        && contrast.is_none()
+                                        && self.favorite_index(&row.path).is_none()
+                                        && windows_workspace::location_icon(
+                                            ui, icon_rect, &row.label,
+                                        );
+                                    if !prioritize_names && !known_location {
                                         paint_file_type_icon(
                                             &mut self.file_icons,
                                             ui,
@@ -11576,7 +11571,14 @@ impl ArchiveWorkspace {
             .frame(
                 egui::Frame::NONE
                     .fill(content_color(ui))
-                    .inner_margin(pane_focus::ARCHIVE_MARGIN),
+                    .inner_margin(egui::Margin {
+                        top: if self.windows_workspace {
+                            0
+                        } else {
+                            pane_focus::ARCHIVE_MARGIN
+                        },
+                        ..egui::Margin::same(pane_focus::ARCHIVE_MARGIN)
+                    }),
             )
             .show(ui, |ui| {
                 let Some(document) = document else {
@@ -12993,9 +12995,9 @@ impl ArchiveWorkspace {
                             }
                             show_unavailable_reasons(ui, document);
                             ui.add_space(8.0);
-                            ui.small(
-                                "Payload integrity has not been verified for the entire archive.",
-                            );
+                            if !self.windows_workspace || self.verified_test_summary(document).is_none() {
+                                ui.small("Payload integrity has not been verified for the entire archive.");
+                            }
                             self.archive_diagnostics(ui, document);
                         }
                     });
@@ -13183,7 +13185,13 @@ impl ArchiveWorkspace {
     }
 
     fn inspector_properties(&self, ui: &mut egui::Ui, rows: &[(&str, String)], row_height: f32) {
-        if cfg!(target_os = "macos") || self.uses_inspector_tabs() {
+        if self.windows_workspace {
+            horizontal_hairline(ui);
+            ui.add_space(6.);
+            for (name, value) in rows {
+                windows_workspace::property(ui, name, value);
+            }
+        } else if cfg!(target_os = "macos") || self.uses_inspector_tabs() {
             macos_inspector_card_with_height(ui, rows, row_height);
         } else {
             for (name, value) in rows {
@@ -15695,6 +15703,26 @@ fn paint_disclosure(
             egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
             color,
         );
+        return;
+    }
+    if cfg!(windows) {
+        let chevron = if expanded {
+            [
+                egui::vec2(-3.5, -1.75),
+                egui::vec2(0., 1.75),
+                egui::vec2(3.5, -1.75),
+            ]
+        } else {
+            [
+                egui::vec2(-1.75, -3.5),
+                egui::vec2(1.75, 0.),
+                egui::vec2(-1.75, 3.5),
+            ]
+        };
+        painter.add(egui::Shape::line(
+            chevron.map(|offset| center + offset).into(),
+            egui::Stroke::new(1.2, color),
+        ));
         return;
     }
     let points = if expanded {

@@ -9,7 +9,7 @@ use super::{
     horizontal_hairline, level_label, native_path, quiet_color, typography,
 };
 
-fn accent(ui: &Ui) -> Color32 {
+pub(super) fn accent(ui: &Ui) -> Color32 {
     if ui.visuals().dark_mode {
         Color32::from_rgb(96, 205, 255)
     } else {
@@ -50,6 +50,59 @@ fn check(ui: &mut Ui) {
         vec![c + vec2(-3., 0.), c + vec2(-1., 2.), c + vec2(3., -2.)],
         stroke,
     ));
+}
+
+/// Built-in locations are identified when the Files worker discovers roots.
+/// User pins and the files themselves keep their Shell artwork.
+pub(super) fn location_icon(ui: &Ui, r: Rect, label: &str) -> bool {
+    let p = ui.painter();
+    let pt = |x, y| r.min + vec2(x, y) * (r.width() / 16.);
+    let stroke = Stroke::new(1.2, accent(ui));
+    match label {
+        "Desktop" => {
+            p.rect_stroke(
+                Rect::from_min_max(pt(1., 2.), pt(15., 12.)),
+                1.6,
+                stroke,
+                egui::StrokeKind::Middle,
+            );
+            p.line_segment([pt(8., 12.), pt(8., 15.)], stroke);
+            p.line_segment([pt(5., 15.), pt(11., 15.)], stroke);
+        }
+        "Downloads" => {
+            let arrow = Stroke::new(1.3, positive(ui));
+            p.line_segment([pt(8., 1.), pt(8., 11.)], arrow);
+            p.add(egui::Shape::line(
+                vec![pt(3., 6.), pt(8., 11.), pt(13., 6.)],
+                arrow,
+            ));
+            p.line_segment(
+                [pt(2., 14.), pt(14., 14.)],
+                Stroke::new(1.2, quiet_color(ui)),
+            );
+        }
+        "Documents" => {
+            p.add(egui::Shape::closed_line(
+                vec![
+                    pt(2., 1.),
+                    pt(10., 1.),
+                    pt(14., 5.),
+                    pt(14., 15.),
+                    pt(2., 15.),
+                ],
+                stroke,
+            ));
+            p.add(egui::Shape::line(
+                vec![pt(10., 1.), pt(10., 5.), pt(14., 5.)],
+                stroke,
+            ));
+            for y in [8., 11.] {
+                p.line_segment([pt(5., y), pt(11., y)], stroke);
+            }
+        }
+        _ => return false,
+    }
+    true
 }
 
 fn zip_icon(ui: &Ui, rect: Rect) {
@@ -395,7 +448,7 @@ impl ArchiveWorkspace {
     }
 }
 
-pub(super) fn test_status(ui: &mut Ui, status: &str) {
+fn test_status(ui: &mut Ui, status: &str) {
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         let text = RichText::new(status)
             .font(typography::semibold(13.))
@@ -419,6 +472,72 @@ pub(super) fn test_status(ui: &mut Ui, status: &str) {
 }
 
 impl ArchiveWorkspace {
+    /// Reserve the path first. An active command, filter or unsaved change
+    /// keeps its own progress, cancellation and status controls.
+    pub(super) fn windows_footer(&mut self, ui: &mut Ui) -> bool {
+        if ui.available_width() < 420. || self.extraction_active() {
+            return false;
+        }
+        let Some(document) = self.document.clone() else {
+            return false;
+        };
+        let width = (ui.available_width() * 0.49).min(600.);
+        let (_, bounds) = ui.allocate_space(vec2(width, ui.spacing().interact_size.y));
+        let mut crumbs = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(bounds)
+                .layout(Layout::top_down(Align::Min)),
+        );
+        crumbs.set_clip_rect(bounds.intersect(ui.clip_rect()));
+        self.portable_archive_path(&mut crumbs, &document);
+        if self.direct_mode
+            || self.current.is_some()
+            || !self.operations.is_idle()
+            || self.collect_indicator().is_some()
+            || self.post_actions.progress_shown()
+            || self.archive_drag_writing()
+            || self.error.is_some()
+            || document.edits.is_dirty()
+            || self.source_changed
+            || self.archive_folders.can_cancel()
+        {
+            return false;
+        }
+        if self.verified_test_summary(&document).as_deref() == Some(&self.status) {
+            test_status(ui, &self.status);
+            return true;
+        }
+        let stats = &document.properties.archive;
+        if self.selection_count() != 0
+            || !self.query.is_empty()
+            || self.show_changes
+            || self.status
+                != super::view_status(self.rows.len(), document.totals.entries as usize, false)
+            || stats.links_or_special != 0
+        {
+            return false;
+        }
+        let files = super::counted(stats.files, "file", "files");
+        let folders = super::counted(document.folders.len() as u64, "folder", "folders");
+        let mut summary = format!("{files} · {folders}");
+        if let Some(size) = document.totals.known_size() {
+            summary.push_str(" · ");
+            summary.push_str(&format_bytes(size));
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(summary)
+                        .font(typography::regular(13.))
+                        .color(quiet_color(ui)),
+                )
+                .truncate(),
+            )
+            .on_hover_text(&self.status);
+        });
+        true
+    }
+
     /// A decoded image gets the first line of the Inspector. Keep the existing
     /// preview path for incomplete images, metadata sidecars and replacements.
     pub(super) fn windows_image_header(
@@ -456,13 +575,18 @@ impl ArchiveWorkspace {
         let name = super::display_basename(entry);
         ui.horizontal(|ui| {
             let text_width = (ui.available_width() - 70.).max(40.);
-            ui.add_sized(
+            ui.allocate_ui_with_layout(
                 vec2(text_width, 29.),
-                egui::Label::new(RichText::new(&name).font(typography::semibold(17.)))
-                    .halign(Align::Min)
-                    .truncate(),
-            )
-            .on_hover_text(&name);
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.add(
+                        egui::Label::new(RichText::new(&name).font(typography::semibold(17.)))
+                            .halign(Align::Min)
+                            .truncate(),
+                    )
+                    .on_hover_text(&name);
+                },
+            );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if super::icon_button(
                     ui,

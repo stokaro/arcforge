@@ -541,8 +541,8 @@ print(json.dumps(expected, ensure_ascii=True))
             python -c "import zipfile,sys,pathlib; p=pathlib.Path(sys.argv[2]); assert p.stat().st_size==31; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED); z.write(p,p.name); z.close()" $archive $sample
             if ($LASTEXITCODE) { throw 'Could not create the one-member archive.' }
             $settings.appearance = 'light'
-            $settings.window.width = [Math]::Min(1024, $screen[0])
-            $settings.window.height = [Math]::Min(720, $screen[1]-48)
+            $settings.window.width = [Math]::Min(1008, $screen[0]-16)
+            $settings.window.height = [Math]::Min(708, $screen[1]-60)
         }
         $settings | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $portable 'settings.json')
         $start = [Diagnostics.ProcessStartInfo]::new($Application)
@@ -572,7 +572,8 @@ print(json.dumps(expected, ensure_ascii=True))
                 }
             } 90
             $manifest["$theme-launch-ms"] = $launch.ElapsedMilliseconds
-            [ArcForgeDesktop]::MoveIntoView($window)
+            if ($theme -eq 'sample') { [ArcForgeDesktop]::MoveIntoView($window,0,0) }
+            else { [ArcForgeDesktop]::MoveIntoView($window) }
             $bounds = [ArcForgeDesktop]::FrameBounds($window)
             if ($bounds[0] -lt 0 -or $bounds[1] -lt 0 -or $bounds[2] -gt $screen[0] -or $bounds[3] -gt $screen[1]) {
                 throw 'The workspace frame does not fit on the test desktop.'

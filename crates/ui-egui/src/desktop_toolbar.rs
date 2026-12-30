@@ -659,6 +659,8 @@ impl Tool {
             }
         } else if enabled {
             ui.visuals().text_color()
+        } else if cfg!(windows) {
+            ui.visuals().text_color().gamma_multiply(0.52)
         } else {
             ui.visuals().weak_text_color()
         };
@@ -666,14 +668,18 @@ impl Tool {
         let text_start = if mode == ToolbarLabels::Text {
             left
         } else {
-            paint_icon(
+            command_icon(
                 ui.painter(),
                 Rect::from_center_size(
                     pos2(left + icon_size / 2.0, center.y),
                     vec2(icon_size, icon_size),
                 ),
                 self.icon,
-                color,
+                if cfg!(windows) && selected && contrast.is_none() && enabled {
+                    super::windows_workspace::accent(ui)
+                } else {
+                    color
+                },
             );
             left + icon_size + 6.0
         };
@@ -715,6 +721,100 @@ impl Tool {
                 _ => self.label,
             })
             .on_disabled_hover_text(self.label)
+    }
+}
+
+// These glyphs belong only to the Windows command strip. The toolbar's
+// text, shortcut hints and accessible roles still come from Tool.
+fn command_icon(painter: &egui::Painter, rect: Rect, icon: LineIcon, color: Color32) {
+    if !cfg!(windows) {
+        return paint_icon(painter, rect, icon, color);
+    }
+    let pt = |x: f32, y: f32| rect.min + vec2(x, y) * (rect.width() / 16.);
+    let stroke = egui::Stroke::new(1.2, color);
+    let line = |v: &[(f32, f32)]| {
+        painter.add(egui::Shape::line(
+            v.iter().map(|&(x, y)| pt(x, y)).collect(),
+            stroke,
+        ));
+    };
+    match icon {
+        LineIcon::Check => {
+            painter.circle_stroke(rect.center(), rect.width() * 0.403, stroke);
+            line(&[(5.5, 8.), (7.25, 9.75), (10.75, 6.)]);
+        }
+        LineIcon::Grid => {
+            for y in [3., 8., 13.] {
+                line(&[(1.5, y - 1.), (1.5, y + 0.5), (4., y + 0.5)]);
+                line(&[(6., y), (14.5, y)]);
+            }
+        }
+        LineIcon::Folder => {
+            line(&[
+                (1.5, 13.5),
+                (1.5, 2.5),
+                (6., 2.5),
+                (8., 4.5),
+                (13., 4.5),
+                (13., 6.5),
+            ]);
+            line(&[
+                (1.5, 13.5),
+                (4., 6.5),
+                (15., 6.5),
+                (12.5, 13.5),
+                (1.5, 13.5),
+            ]);
+        }
+        LineIcon::Add => {
+            line(&[
+                (7., 14.5),
+                (2., 14.5),
+                (2., 1.5),
+                (9., 1.5),
+                (13., 5.5),
+                (13., 8.),
+            ]);
+            line(&[(9., 1.5), (9., 5.5), (13., 5.5)]);
+            line(&[(11.5, 9.), (11.5, 15.)]);
+            line(&[(8.5, 12.), (14.5, 12.)]);
+        }
+        LineIcon::Extract => {
+            line(&[
+                (1.5, 5.),
+                (1.5, 1.5),
+                (6., 1.5),
+                (8., 3.5),
+                (14.5, 3.5),
+                (14.5, 13.5),
+                (1.5, 13.5),
+                (1.5, 11.5),
+            ]);
+            line(&[(5., 5.5), (2., 8.5), (5., 11.5)]);
+            line(&[(2., 8.5), (10., 8.5)]);
+        }
+        LineIcon::Save => {
+            line(&[
+                (1.5, 14.5),
+                (1.5, 1.5),
+                (11., 1.5),
+                (14.5, 5.),
+                (14.5, 14.5),
+                (1.5, 14.5),
+            ]);
+            line(&[(4., 1.5), (4., 6.), (11., 6.), (11., 1.5)]);
+            line(&[(4., 14.5), (4., 9.), (12., 9.), (12., 14.5)]);
+        }
+        LineIcon::Sidebar | LineIcon::SidebarRight => {
+            painter.rect_stroke(rect.shrink(2.), 1.8, stroke, egui::StrokeKind::Middle);
+            let x = if matches!(icon, LineIcon::Sidebar) {
+                5.8
+            } else {
+                10.2
+            };
+            line(&[(x, 2.), (x, 14.)]);
+        }
+        _ => paint_icon(painter, rect, icon, color),
     }
 }
 
@@ -795,17 +895,24 @@ fn split_extract(
             );
         }
         if left {
-            paint_icon(
+            let font = super::typography::semibold(super::METRICS.body);
+            let label_width = ui
+                .painter()
+                .layout_no_wrap(name.into(), font.clone(), fg)
+                .size()
+                .x;
+            let x = rect.left() + ((rect.width() - label_width - 23.) * 0.5).max(7.);
+            command_icon(
                 ui.painter(),
-                Rect::from_center_size(pos2(rect.left() + 17.0, center.y), vec2(16.0, 16.0)),
+                Rect::from_center_size(pos2(x + 8., center.y), vec2(16.0, 16.0)),
                 LineIcon::Extract,
                 fg,
             );
             ui.painter().text(
-                pos2(rect.left() + 31.0, center.y),
+                pos2(x + 23.0, center.y),
                 egui::Align2::LEFT_CENTER,
                 name,
-                super::typography::semibold(super::METRICS.body),
+                font,
                 fg,
             );
         } else {
