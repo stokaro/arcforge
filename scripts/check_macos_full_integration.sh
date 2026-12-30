@@ -77,6 +77,7 @@ jq -e --arg sha "$PACKAGE_COMMIT" '
 # generated inputs and portable preferences out of the evidence upload.
 python3 -B -m unittest discover -s scripts -p 'test_macos_workspace.py'
 python3 -B -m unittest discover -s scripts -p 'test_macos_workspace_keychain.py'
+python3 -B -m unittest discover -s scripts -p 'test_macos_spotlight_check.py'
 xcrun swiftc -warnings-as-errors scripts/check_macos_keyboard_workflow.swift -o "$work/keyboard"
 xcrun swiftc -O -warnings-as-errors scripts/check_macos_workspace_pixels.swift -o "$work/preview-pixels"
 # Use the same verified bundle in each scene. The probes only run on an

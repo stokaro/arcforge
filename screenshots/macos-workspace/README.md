@@ -164,8 +164,8 @@ and never detaches a device itself.
 ## I17 and I19 on Apple silicon
 
 The [Finder and Spotlight recipes](../../docs/verification/macos-workspace.md#regression-cases)
-use a fresh macOS 27.3 (26C62) guest with a clean Full direct download
-in Applications. The captures include native chrome at 1× in Light
+use a fresh macOS 27.3 (26C62) guest with a clean direct download
+in Applications. The first two runs use Full. The captures include native chrome at 1× in Light
 appearance. The desktop and Finder sidebar are outside each frame.
 
 - [I17, four inputs](finder/05-share-macos-27.png) shows the 660 × 548
@@ -189,6 +189,17 @@ appearance. The desktop and Finder sidebar are outside each frame.
   and protected inputs, changed and deleted archives, and removal. This
   run copied the bundled importer into the guest account. The separate
   K09 and K10 checks exercise the application menu.
+- [I19, Free](finder/07-spotlight-free-macos-27.png) shows the same
+  1280 × 800 point search in the [Free package](https://github.com/stokaro/arcforge/actions/runs/52635414476)
+  at `954369a0b467ccb59fce38d86e0fee1d597017d1`, before the toolbar
+  change. Run the Spotlight recipe with the Free importer and a Full
+  `afc` for fixture preparation. The [check](../../scripts/macos_spotlight_check.py)
+  at `f6c82a0ef` requested indexing of second.tar.xz again. Both
+  TAR.XZ files and the ZIP were found. No 7z or RAR names appeared.
+  The selected result opened in ArcForge. The original TAR.XZ stayed
+  byte-identical. Replacing the second archive changed the search hit.
+  Deleting the first removed it. After importer removal only the ZIP
+  remained searchable through macOS.
 
 ## I18 on Apple silicon
 
