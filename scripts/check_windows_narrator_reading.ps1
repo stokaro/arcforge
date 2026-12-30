@@ -113,14 +113,21 @@ try {
         1..12 | ForEach-Object { Start-Sleep -Seconds 1; Clear-NarratorWindows }
         $report.stage = 'keyboard search, extraction, retry, rename and reopening'
         $report.speech = [ordered]@{}
-        $selectionScenes = @('search-selected', 'search-cleared-selection', 'collapsed-delete', 'expanded-after-delete')
-        if ($env:ARCFORGE_NARRATOR_SELECTION -eq '1') {
+        $selectionCheck = $env:ARCFORGE_NARRATOR_SELECTION -eq '1'
+        if ($selectionCheck) {
             $report.stage = 'filter and collapse a selection with Narrator'
-            $report.expected = $selectionScenes
+            $report.expected = [ordered]@{
+                'search-selected' = 'Alpine lake.png, 2 of 5 level 2, selected'
+                'search-cleared-selection' = '0 visible rows · 12 archive entries · Search active'
+                'collapsed-delete' = 'Illustrations, 2 of 9 level 1, collapsed, non-selected'
+                'expanded-after-delete' = 'Illustrations, 2 of 13 level 1, expanded, non-selected'
+            }
         }
         $observe = {
             param([string]$SceneName, [int]$AppId)
-            if ($SceneName -notin $selectionScenes -and $SceneName -notin @('dark-three', 'dark-options', 'dark-complete', 'conflicts-partial',
+            if ($selectionCheck) {
+                if (-not $report.expected.Contains($SceneName)) { return }
+            } elseif ($SceneName -notin @('dark-three', 'dark-options', 'dark-complete', 'conflicts-partial',
                 'conflicts-late', 'conflicts-complete', 'keys-sorted', 'keys-redo', 'keys-reopened')) { return }
             $owner = [ArcForgeDesktop]::GetForegroundWindow()
             if ([ArcForgeDesktop]::ProcessOf($owner) -ne $AppId) { throw "Lost the active document at $SceneName." }
@@ -131,18 +138,13 @@ try {
                 Start-Sleep -Milliseconds 6500
                 # Ask Narrator to read the owned report as well as the
                 # focused button. Its text carries the same output facts.
-                Send-Chord $AppId 'Insert+B'
-                # The ARM64 capture sometimes ended at the title of the
-                # report. Leave time for the count before changing focus.
-                Start-Sleep -Seconds 18
+                Send-Chord $AppId 'Insert+W'
+                Start-Sleep -Milliseconds 5000
             } else {
                 Start-Sleep -Milliseconds 1800
             }
             Send-Chord $AppId 'Insert+Tab'
             Start-Sleep -Milliseconds 2200
-            # Read at the end of each distinct operation. Avoid changing
-            # windows while selecting, reviewing or editing a document.
-            if ($SceneName -notin $selectionScenes -and $SceneName -notin @('dark-complete', 'conflicts-complete', 'keys-sorted', 'keys-reopened')) { return }
             # A recap window can exist but fail to serve any text through
             # UI Automation. Reopen just that window once in this case.
             # Never repeat an archive action or replace nonempty speech.
@@ -168,23 +170,26 @@ try {
             throw "Narrator exposed no Speech recap text at $SceneName."
         }
         Save-FieldNotesWorkspace $Application $Output -ObserveSpeech $observe
-        if ($env:ARCFORGE_NARRATOR_SELECTION -eq '1') {
-            # Keep the new text for each action. UIA reports state separately.
-            $report.stage = 'read four new speech intervals during selection changes'
-            $previous = ''
+        if ($selectionCheck) {
+            # Speech recap is cumulative. A previous selection must never
+            # satisfy the next check, even when both refer to the same folder.
+            $report.stage = 'count new speech for each selection change'
             $report.intervals = [ordered]@{}
-            foreach ($state in $selectionScenes) {
+            $report.counts = [ordered]@{}
+            $previous = ''
+            foreach ($state in $report.expected.Keys) {
                 $lines = ($report.speech[$state].text | Sort-Object Length -Descending | Select-Object -First 1).Trim()
                 if (-not $lines.StartsWith($previous, [StringComparison]::Ordinal)) {
                     throw "Narrator history changed at $state."
                 }
                 $spoken = $lines.Substring($previous.Length).Trim()
                 $report.intervals[$state] = $spoken
-                if (-not $spoken) { throw "No new speech at $state." }
+                $report.counts[$state] = [regex]::Matches($spoken, [regex]::Escape($report.expected[$state])).Count
+                if (-not $report.counts[$state]) { throw "Missing speech at $state." }
                 $previous = $lines
             }
-            if ($report.intervals['search-selected'] -notmatch 'Alpine lake[.]png[^.]{0,80}selected') {
-                throw 'The selected image and its state were missing from speech.'
+            if ($report.counts['search-cleared-selection'] -ne 1) {
+                throw 'Narrator repeated the zero-row count during a single search.'
             }
             $report.status = 'passed'
             return
@@ -202,26 +207,16 @@ try {
             'keys-redo' = 'Braies\.png, Renamed from Alpine lake\.png, 4 of 5 level 2, selected'
             'keys-reopened' = 'Saved Braies\.zip'
         }
-        # Match in order, and require a new interval for each operation.
-        # The original extraction and sort cannot count for the retry and redo.
-        $intervals = [ordered]@{
-            'dark-complete' = @('dark-three','dark-options','dark-complete')
-            'conflicts-complete' = @('conflicts-partial','conflicts-late','conflicts-complete')
-            'keys-sorted' = @('keys-sorted')
-            'keys-reopened' = @('keys-redo','keys-reopened')
-        }
+        # The recap is cumulative. In particular, speech about the first
+        # extraction or rename cannot count for the second one.
         $previous = ''
-        foreach ($scene in $intervals.Keys) {
-            $lines = ($report.speech[$scene].text | Sort-Object Length -Descending | Select-Object -First 1).Trim()
+        foreach ($name in $expected.Keys) {
+            $lines = $report.speech[$name].text | Sort-Object Length -Descending | Select-Object -First 1
+            $lines = $lines.Trim()
             if (-not $lines.StartsWith($previous, [StringComparison]::Ordinal)) {
-                throw "Speech recap history changed at $scene."
+                throw "Speech recap history changed at $name."
             }
-            $new = $lines.Substring($previous.Length)
-            foreach ($name in $intervals[$scene]) {
-                $m = [regex]::Match($new, $expected[$name])
-                $report.heard[$name] = $m.Success
-                if ($m.Success) { $new = $new.Substring($m.Index + $m.Length) }
-            }
+            $report.heard[$name] = $lines.Substring($previous.Length) -match $expected[$name]
             $previous = $lines
         }
         $missing = @($expected.Keys | Where-Object { -not $report.heard[$_] })

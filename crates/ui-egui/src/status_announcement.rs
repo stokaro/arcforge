@@ -143,6 +143,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_search_pause_only_applies_to_the_latest_filter_and_its_own_result() {
+        let earlier = Ticket {
+            generation: 1,
+            request: 1,
+        };
+        let current = Ticket {
+            generation: 1,
+            request: 2,
+        };
+        let other_document = Ticket {
+            generation: 2,
+            request: 2,
+        };
+        let mut announcement = StatusAnnouncement::default();
+        announcement.search_edited(earlier, 0.0);
+        announcement.search_edited(current, 0.25);
+        announcement.search_finished(current, "4 visible rows");
+        announcement.search_finished(earlier, "0 visible rows");
+        assert!(
+            announcement
+                .search_delay(0.4, None, "4 visible rows")
+                .is_some()
+        );
+        assert_eq!(announcement.search_delay(0.41, None, "Saved"), None);
+        assert_eq!(
+            announcement.search_delay(0.42, None, "4 visible rows"),
+            None
+        );
+        announcement.search_edited(current, 1.0);
+        assert_eq!(
+            announcement.search_delay(1.1, Some(other_document), "Opening"),
+            None
+        );
+    }
+
+    #[test]
     fn live_status_samples_running_progress_and_reports_errors_and_completion_immediately() {
         let context = egui::Context::default();
         context.enable_accesskit();

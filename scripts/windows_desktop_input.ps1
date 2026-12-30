@@ -272,7 +272,7 @@ public static class ArcForgeDesktop
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flag);
 
-    public static void Button(uint flags)
+    static void Button(uint flags)
     {
         Send(new[] { new Input { Type = 0, Data = new InputUnion { Mouse = new MouseInput { Flags = flags } } } });
     }
@@ -520,12 +520,6 @@ public static class ArcForgeDesktop
         if (item == IntPtr.Zero || !IsWindowVisible(item) || !GetWindowRect(item, out NativeRect bounds))
             throw new InvalidOperationException($"Dialog item {id} is missing.");
         return new[] { bounds.Left, bounds.Top, bounds.Right, bounds.Bottom };
-    }
-
-    public static bool HasPasswordStyle(IntPtr hwnd)
-    {
-        const int styleIndex = -16, password = 0x20;
-        return (GetWindowLongPtr(hwnd, styleIndex).ToInt64() & password) != 0;
     }
 
     public static bool HasFrameStyle(IntPtr hwnd)
@@ -896,7 +890,6 @@ public static class ArcForgeNativeFocus
         var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
         if (!GetGUIThreadInfo(GetWindowThreadProcessId(window, out _), ref info) || info.Focus == IntPtr.Zero) return null;
         var result = new Dictionary<string, object>();
-        result["flags"] = info.Flags;
         result["class"] = ClassOf(info.Focus);
         object accessible = Accessible(info.Focus);
         if (accessible == null) return result;
@@ -1482,7 +1475,7 @@ function Get-FileNameBox($focus = (Get-NativeFocus ([ArcForgeDesktop]::GetForegr
 }
 
 # Put the path in the dialog's File name or Folder box with the keyboard.
-function Enter-DialogPath([int]$AppId, [string]$Path) {
+function Enter-DialogPath([int]$AppId, [string]$Path, [switch]$RetryInput) {
     $trail = [Collections.Generic.List[object]]::new()
     # A newly shown picker already moves focus to File name. Do not Tab
     # past it between two different focus reads while the dialog settles.
@@ -1501,13 +1494,28 @@ function Enter-DialogPath([int]$AppId, [string]$Path) {
         Start-Sleep -Milliseconds 120
     }
     if (-not $field) { throw "The dialog name box never took focus. Trail: $($trail | ConvertTo-Json -Compress)" }
+    $dialog = [ArcForgeDesktop]::GetForegroundWindow()
+    $attempts = 1
     Send-Chord $AppId 'Ctrl+A'
     [ArcForgeDesktop]::TypeText($AppId, $Path)
+    if ($RetryInput) {
+        # Narrator runs have lost a character in the middle of the path.
+        # Only retype in the same focused edit. Never repeat submission.
+        Start-Sleep -Milliseconds 900
+        $box = Get-FileNameBox
+        if ($box -and $box.name -ceq $field.name -and $box.Contains('value') -and
+            $box.value -cne $Path -and [ArcForgeDesktop]::GetForegroundWindow() -eq $dialog -and
+            [ArcForgeDesktop]::ProcessOf($dialog) -eq $AppId) {
+            $attempts++
+            Send-Chord $AppId 'Ctrl+A'
+            [ArcForgeDesktop]::TypeText($AppId, $Path)
+        }
+    }
     $typed = Wait-For 'the typed path in the dialog' {
         $box = Get-FileNameBox
         if ($box -and $box.Contains('value') -and $box.value -ceq $Path) { $box.value }
     } 6
-    [ordered]@{ focus_trail = $trail.ToArray(); field = $field.name; value = $typed }
+    [ordered]@{ focus_trail = $trail.ToArray(); field = $field.name; value = $typed; attempts = $attempts }
 }
 
 # Open popup items with the arrow keys until the label is highlighted.
