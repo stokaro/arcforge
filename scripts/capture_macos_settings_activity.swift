@@ -4956,9 +4956,42 @@ func captureAppStorePurchases() throws {
     _ = try awaitState("The direct Ultimate price did not appear", timeout: 30) { button("Buy ArcForge Ultimate") }
     try require(button("Upgrade to ArcForge Ultimate") == nil, "A new account was offered the Pro upgrade")
     try choose("Buy ArcForge Ultimate")
-    try shows("Thank you. You have ArcForge Ultimate.")
-    try store("only com.stokaro.arcforge.ultimate")
-    try store("delivered com.stokaro.arcforge.ultimate")
+    // Record which state preceded a missing direct-purchase confirmation.
+    // The test store and the two cards can update at different times.
+    let ultimateID = "com.stokaro.arcforge.ultimate"
+    let thanks = "Thank you. You have ArcForge Ultimate."
+    var observations = [String]()
+    do {
+        _ = try awaitState("The direct purchase did not confirm Ultimate", timeout: 20) {
+            let view = levels().map(texts) ?? []
+            let cards = view.filter { $0.contains("Bought") }.count
+            let confirmed = view.contains(where: { $0.contains(thanks) })
+            let status = confirmed ? "confirmed"
+                : view.contains(where: { $0.contains("The purchase is not active") }) ? "inactive"
+                : view.contains(where: { $0.contains("Waiting for the App Store") }) ? "waiting"
+                : view.contains(where: { $0.contains("could not verify") }) ? "unverified"
+                : "no confirmation"
+            let sample = "\(cards) bought, \(status)"
+            if observations.last != sample && observations.count < 24 { observations.append(sample) }
+            return confirmed ? true : nil
+        }
+    } catch {
+        report["direct_ultimate_observations"] = observations
+        // Preserve the original failure even if the independent host
+        // subsequently finds an active grant and a finished transaction.
+        var checks = [String]()
+        for command in ["only", "delivered"] {
+            do {
+                try store("\(command) \(ultimateID)")
+                checks.append("\(command) passed")
+            } catch {
+                checks.append("\(command) failed")
+            }
+        }
+        throw Failure("\(error). Observed \(observations). Test store \(checks)")
+    }
+    try store("only \(ultimateID)")
+    try store("delivered \(ultimateID)")
     try restart()
     _ = try awaitState("The new process did not show ownership of Pro and Ultimate") {
         ownsBothCards() ? true : nil
