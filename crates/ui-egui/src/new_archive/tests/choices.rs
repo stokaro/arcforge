@@ -195,7 +195,16 @@ fn after_a_failure_the_fields_have_the_password_again() {
     assert_eq!(entered(&mut window), None);
     window.password(PasswordEntry::Differs);
     assert_eq!(entered(&mut window), None);
-    window.password(same("tree frog"));
+    // Use this test's unique temporary directory name as the text to restore.
+    let password = window
+        .folder
+        .path()
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    window.password(same(&password));
     // Without one of the two, the archive has the other. Without both there is
     // nothing to pack.
     for name in ["notes.txt", "data.csv"] {
@@ -204,7 +213,7 @@ fn after_a_failure_the_fields_have_the_password_again() {
     window.create();
     assert!(window.workspace.new_archive.is_some(), "it failed");
     assert_eq!(window.state(Step::Protection), "Password");
-    assert_eq!(entered(&mut window).as_deref(), Some("tree frog"));
+    assert_eq!(entered(&mut window), Some(password));
     window.password(PasswordEntry::Empty);
     assert_eq!(entered(&mut window), None);
 }
