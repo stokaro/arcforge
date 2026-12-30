@@ -80,6 +80,7 @@ struct Input {
 
 struct Matches {
     ids: Vec<EntryId>,
+    recorded_size: Option<u64>,
     undecided: usize,
     summary: String,
     sample: String,
@@ -148,6 +149,7 @@ impl Input {
         }
         Ok(Matches {
             ids,
+            recorded_size: size,
             undecided,
             summary,
             sample: sample.join("\n"),
@@ -200,6 +202,10 @@ impl Filters {
 
     pub fn ids(&self, workspace: &ArchiveWorkspace) -> Option<&[EntryId]> {
         self.reviewed(workspace).map(|(ids, _)| ids)
+    }
+
+    pub fn recorded_size(&self, workspace: &ArchiveWorkspace) -> Option<u64> {
+        self.result(workspace)?.as_ref().ok()?.recorded_size
     }
 
     pub fn reviewed(&self, workspace: &ArchiveWorkspace) -> Option<(&[EntryId], usize)> {

@@ -420,10 +420,9 @@ impl ExtractionSheet {
         self.skip_empty.setHidden(!expanded);
         self.keep_download_mark.setHidden(!expanded);
         self.limits_toggle.setHidden(!expanded);
-        if !expanded {
-            self.limits_toggle.setState(check_state(false));
-            self.limits.setHidden(true);
-        }
+        let show_limits = expanded && form.show_limits;
+        self.limits_toggle.setState(check_state(show_limits));
+        self.limits.setHidden(!show_limits);
         set_label(
             &self.title,
             if !editing {
@@ -630,10 +629,7 @@ impl ExtractionSheet {
             FLATTEN => Action::Flatten(checked),
             SKIP_EMPTY => Action::SkipEmptyFolders(checked),
             KEEP_DOWNLOAD_MARK => Action::KeepDownloadMark(checked),
-            LIMITS => {
-                self.show_limits(checked);
-                return None;
-            }
+            LIMITS => Action::ShowLimits(checked),
             CONTINUE if !self.filter_choice.isHidden() => Action::ApplyFilter,
             CONTINUE if !self.reveal.isHidden() => Action::ApplyAfter,
             CONTINUE => Action::Continue,

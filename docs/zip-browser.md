@@ -3804,6 +3804,14 @@ use Extract for it. A file that you chose by itself is.
 
 ### Default extraction limits
 
+On macOS open **More Options** and select **Limits** (or **Show
+Extraction Limits**) to check available space and the reserve for the
+chosen folder. Change the destination or reopen Limits for a fresh
+reading. If the volume cannot answer, the sheet says so. The recorded
+size describes the current scope before resolving conflicts or
+applying metadata. It may be unknown, including for large selections.
+It does not guarantee that the output will fit.
+
 Extraction is started and watched by the user, who can stop it, so it has no size, read or time limit. What keeps a decompression bomb from filling the disk is free space: extraction stops while 256 MiB are still free on the destination volume, or a twentieth of the volume when it is smaller than 5 GiB, so a small USB stick can still be filled almost to the end. When the recorded sizes of the files to write would leave less than that, nothing is written and the error says how much is needed (a whole TAR that `afc extract --output` writes as it reads it has no such estimate, see [TAR](tar.md#extract-all-into-a-new-folder)); otherwise the volume is asked every 32 MiB written and at the start of each file, and the file being written is reported as incomplete when the reserve is reached. The query uses the output file's own handle (`fstatvfs` on macOS and Linux, `NtQueryVolumeInformationFile` on Windows), so a mount point inside the destination is measured correctly. Where the system does not report free space, or reports a volume of size zero as ramfs and many FUSE file systems do, the write goes on until the system refuses it. The Midnight Commander copy-out writes the file twice in MC's temporary folder, a stage and then MC's own file, so it needs twice the recorded size up front and checks both writes.
 
 | Bound | Default |

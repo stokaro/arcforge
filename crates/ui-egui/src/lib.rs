@@ -42,6 +42,8 @@ mod extraction_job;
 mod extraction_metadata;
 mod extraction_progress;
 mod extraction_report;
+#[cfg(target_os = "macos")]
+mod extraction_space;
 mod file_access;
 mod file_icons;
 mod file_picker;
@@ -702,6 +704,8 @@ struct ExtractionDialog {
     #[cfg(target_os = "macos")]
     keep_download_mark: Option<bool>,
     #[cfg(target_os = "macos")]
+    space: extraction_space::Disclosure,
+    #[cfg(target_os = "macos")]
     filters: extraction_filter::Filters,
     #[cfg(target_os = "macos")]
     after: extraction_after::After,
@@ -1251,6 +1255,8 @@ pub struct ArchiveWorkspace {
     capture_earlier_forms: native_capture::EarlierForms,
     extraction_conflict_serial: u64,
     extraction_form_serial: u64,
+    #[cfg(target_os = "macos")]
+    extraction_space_workers: Vec<std::thread::JoinHandle<()>>,
     native_workspace_colors: Option<NativeWorkspaceColors>,
     increased_contrast: bool,
     system_contrast: Option<SystemContrast>,
@@ -1842,6 +1848,8 @@ impl ArchiveWorkspace {
             capture_earlier_forms: Default::default(),
             extraction_conflict_serial: 0,
             extraction_form_serial: 0,
+            #[cfg(target_os = "macos")]
+            extraction_space_workers: Vec::new(),
             native_workspace_colors: None,
             increased_contrast: false,
             system_contrast: None,
@@ -2089,6 +2097,8 @@ impl ArchiveWorkspace {
         self.refresh_archive_visibility(context);
         #[cfg(target_os = "macos")]
         self.poll_extraction_filter(context);
+        #[cfg(target_os = "macos")]
+        self.poll_extraction_space(context);
         #[cfg(target_os = "macos")]
         self.poll_inspector_hex_copy(context);
         // A minimized window gets only this pass, and the user who hid it
@@ -8321,6 +8331,8 @@ impl ArchiveWorkspace {
             expanded: keep_name && self.extraction.expanded,
             open: true,
             #[cfg(target_os = "macos")]
+            space: extraction_space::Disclosure::new(keep_name && self.extraction.space.visible()),
+            #[cfg(target_os = "macos")]
             keep_download_mark: keep_name
                 .then_some(self.extraction.keep_download_mark)
                 .flatten(),
@@ -8435,6 +8447,7 @@ impl ArchiveWorkspace {
         #[cfg(target_os = "macos")]
         {
             self.extraction.filters = Default::default();
+            self.extraction.space = Default::default();
         }
         self.extraction.report_presentation = extraction_report::Presentation::default();
         if matches!(self.extraction.state, ExtractionState::Conflicts(_)) {

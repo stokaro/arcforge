@@ -223,6 +223,10 @@ impl ArchiveWorkspace {
         });
         self.extraction.state = ExtractionState::Editing;
         self.extraction_form_serial = self.extraction_form_serial.wrapping_add(1);
+        // The panel may be canceled, returning to this same destination.
+        // Discard the old reading even if the user picks no new folder.
+        self.extraction.space =
+            super::extraction_space::Disclosure::new(self.extraction.space.visible());
         if current && self.can_open_extraction(scope) {
             self.request_extraction_parent(scope, true);
         } else {

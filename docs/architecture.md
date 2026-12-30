@@ -303,6 +303,18 @@ On Windows, attaching the integrated caption compensates for the newly extended 
 
 ## Document generations and background results
 
+The Mac extraction sheet gives each open Limits disclosure its own
+response channel. The worker opens the chosen parent and reads the
+volume's available space and reserve using the same calculation as
+extraction. It holds no archive. Changing the parent, retrying after
+a failed preflight or closing the disclosure retires the receiver.
+The sheet stops waiting after five seconds. At most two queries per
+workspace may remain in flight so an unresponsive mount can be
+superseded without starting unlimited threads. If both are occupied,
+the sheet reports the measurement as unavailable. The extraction
+worker still checks the destination independently before and during
+the write.
+
 On macOS, Share can use one saved file. The preparation worker derives
 its identity from the original host handle or the writer's retained file.
 Undo and Redo must never adopt the file currently occupying a path.

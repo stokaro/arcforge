@@ -6,6 +6,100 @@ use super::*;
 use std::process::Command;
 
 #[test]
+fn macos_limits_measure_only_the_current_parent_without_changing_the_draft() {
+    use ExtractionFormAction as A;
+    let fixture = archive(&[(b"one.txt", b"one"), (b"two.txt", b"second")]);
+    let parent = folder(&fixture);
+    let missing = fixture.directory.join("offline");
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.selected_entries.insert(0);
+    workspace.set_native_extraction_form_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    for action in [
+        A::Options(true),
+        A::NewFolder(true),
+        A::FolderName("Prints".into()),
+        A::ShowLimits(true),
+    ] {
+        workspace.answer_native_extraction_form(serial, action, &context);
+    }
+    let pending = workspace.native_extraction_form().unwrap();
+    assert!(pending.show_limits && pending.limits.contains("Checking"));
+    let wait = |workspace: &mut ArchiveWorkspace| {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            workspace.poll_background(&context);
+            let form = workspace.native_extraction_form().unwrap();
+            if !form.limits.contains("Checking") {
+                break form;
+            }
+            assert!(std::time::Instant::now() < until, "{}", form.limits);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    let measured = wait(&mut workspace);
+    assert!(
+        measured.limits.contains("Free space")
+            && measured.limits.contains("Reserve")
+            && measured.limits.contains("Recorded size: 9 B"),
+        "{}",
+        measured.limits
+    );
+    workspace.answer_native_extraction_form(serial, A::ScopeAll(false), &context);
+    let selected = workspace.native_extraction_form().unwrap();
+    assert!(
+        selected.limits.contains("Recorded size: 3 B"),
+        "{}",
+        selected.limits
+    );
+    workspace.answer_native_extraction_form(serial, A::ShowLimits(false), &context);
+    let back = workspace.native_extraction_form().unwrap();
+    assert!(!back.show_limits && !back.all);
+    assert_eq!(back.folder_name, "Prints");
+    workspace.answer_native_extraction_form(serial, A::ShowLimits(true), &context);
+    workspace.poll_background(&context);
+    // Even a pending answer for the original parent must be discarded.
+    let (stalled, response) = std::sync::mpsc::channel();
+    workspace.extraction.space = crate::extraction_space::Disclosure::Reading {
+        response,
+        deadline: std::time::Instant::now() + std::time::Duration::from_secs(60),
+    };
+    workspace.review_extraction_parent(ExtractionScope::Selected, missing.clone(), true);
+    let changed = workspace.native_extraction_form().unwrap();
+    assert!(changed.show_limits && changed.limits.contains("Checking"));
+    assert_eq!(changed.folder_name, "Prints");
+    workspace.answer_native_extraction_form(serial, A::ShowLimits(false), &context);
+    let offline = wait(&mut workspace);
+    assert!(
+        offline.show_limits && offline.limits.contains("unavailable"),
+        "{}",
+        offline.limits
+    );
+    assert!(!offline.limits.contains("Reserve"));
+    assert!(stalled.send(None).is_err());
+    workspace.review_extraction_parent(ExtractionScope::Selected, parent.clone(), true);
+    let recovered = wait(&mut workspace);
+    assert!(recovered.limits.contains("Reserve"), "{}", recovered.limits);
+    let (late, response) = std::sync::mpsc::channel();
+    workspace.extraction.space = crate::extraction_space::Disclosure::Reading {
+        response,
+        deadline: std::time::Instant::now(),
+    };
+    workspace.poll_background(&context);
+    assert!(
+        workspace
+            .native_extraction_form()
+            .unwrap()
+            .limits
+            .contains("unavailable")
+    );
+    assert!(late.send(None).is_err());
+    assert!(!missing.exists() && names(&parent).is_empty());
+}
+
+#[test]
 fn macos_the_download_mark_choice_belongs_to_one_extraction() {
     use ExtractionFormAction as A;
     use arcforge_core::archive::DownloadMarkOutcome;
@@ -1070,6 +1164,15 @@ fn macos_folder_retry_never_redirects_retained_output_or_another_selection() {
             ExtractionScope::Selected
         };
         workspace.review_extraction_parent(scope, destination.clone(), false);
+        let (stalled, response) = std::sync::mpsc::channel();
+        if matches!(case, Case::PanelCanceled) {
+            workspace.set_native_extraction_form_attached(true);
+            workspace.extraction.expanded = true;
+            workspace.extraction.space = crate::extraction_space::Disclosure::Reading {
+                response,
+                deadline: std::time::Instant::now() + std::time::Duration::from_secs(60),
+            };
+        }
         let jobs = hold_jobs(&mut workspace);
         start_default_extraction(&mut workspace, &context);
         let request = jobs.try_recv().unwrap();
@@ -1121,6 +1224,18 @@ fn macos_folder_retry_never_redirects_retained_output_or_another_selection() {
             );
             assert!(workspace.extraction.request.is_none());
             assert_eq!(workspace.extraction.parent(), destination);
+            assert!(stalled.send(None).is_err());
+            assert!(workspace.native_extraction_form().unwrap().show_limits);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                workspace.poll_background(&context);
+                let limits = workspace.native_extraction_form().unwrap().limits;
+                if limits.contains("Reserve") {
+                    break;
+                }
+                assert!(std::time::Instant::now() < deadline, "{limits}");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
         }
         assert!(jobs.try_recv().is_err() && !workspace.native_picker_pending());
         assert_eq!(fs::read_dir(destination).unwrap().count(), 0);

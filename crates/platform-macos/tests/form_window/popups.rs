@@ -152,6 +152,7 @@ fn extraction(mtm: MainThreadMarker) {
                 flatten: false,
                 skip_empty_folders: false,
                 keep_download_mark: true,
+                show_limits: false,
                 policies: &[ExtractionPolicyControl {
                     slot: 0,
                     title: "Files",
@@ -194,6 +195,12 @@ fn extraction(mtm: MainThreadMarker) {
             }));
             let filters = button("Filters…");
             let limits = button("Show Extraction Limits");
+            limits.setState(objc2_app_kit::NSControlStateValueOn);
+            drive::send(&limits);
+            assert!(shell.drain_commands().contains(&Command::ExtractionForm {
+                serial: 12,
+                action: ExtractionFormAction::ShowLimits(true),
+            }));
             assert!(
                 limits.frame().origin.x + limits.frame().size.width <= filters.frame().origin.x
             );

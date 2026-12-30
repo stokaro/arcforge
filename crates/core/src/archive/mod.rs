@@ -194,6 +194,8 @@ pub use filename_profiles::*;
 pub use filter::*;
 #[cfg(target_os = "macos")]
 pub(crate) use folder::may_save;
+#[cfg(target_os = "macos")]
+pub use free_space::{ExtractionSpace, extraction_space};
 pub use free_space::{FREE_SPACE_RESERVE, check_room_in};
 pub use input_extras::InputExtras;
 pub use inputs::{

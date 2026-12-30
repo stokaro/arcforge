@@ -21,6 +21,8 @@ pub enum ExtractionFormAction {
     SkipEmptyFolders(bool),
     #[cfg(target_os = "macos")]
     KeepDownloadMark(bool),
+    #[cfg(target_os = "macos")]
+    ShowLimits(bool),
     ConflictChoice {
         policy: ExtractionPolicy,
         choice: usize,
@@ -86,6 +88,8 @@ pub struct ExtractionFormView {
     pub skip_empty_folders: bool,
     #[cfg(target_os = "macos")]
     pub keep_download_mark: bool,
+    #[cfg(target_os = "macos")]
+    pub show_limits: bool,
     pub policies: Vec<ExtractionFormPolicy>,
     pub note: String,
     pub folder_error: Option<&'static str>,
@@ -304,6 +308,11 @@ impl ArchiveWorkspace {
             note: notes.join(" "),
             folder_error: (new_folder && !valid_new_folder_name(&form.name_input))
                 .then_some("Enter one folder name without / or \\, other than . or .."),
+            #[cfg(target_os = "macos")]
+            show_limits: form.space.visible(),
+            #[cfg(target_os = "macos")]
+            limits: self.extraction_limit_text(&limits),
+            #[cfg(not(target_os = "macos"))]
             limits: format!(
                 "Entries, file size, and time: No limit\nKept free on disk: Up to {}\nPath depth: {}   Path bytes: {}",
                 format_bytes(arcforge_core::archive::FREE_SPACE_RESERVE),
@@ -335,7 +344,17 @@ impl ArchiveWorkspace {
             return;
         }
         match action {
-            Action::Options(expanded) => self.extraction.expanded = expanded,
+            Action::Options(expanded) => {
+                self.extraction.expanded = expanded;
+                #[cfg(target_os = "macos")]
+                if !expanded {
+                    self.extraction.space = Default::default();
+                }
+            }
+            #[cfg(target_os = "macos")]
+            Action::ShowLimits(show) if self.extraction.expanded => {
+                self.extraction.space = super::extraction_space::Disclosure::new(show);
+            }
             Action::ScopeAll(all) if all || self.archive_selection_count() > 0 => {
                 self.extraction.scope = if all {
                     ExtractionScope::All
