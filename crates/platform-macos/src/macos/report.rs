@@ -1,10 +1,10 @@
-//! Text-only reports from Help. No archive transfer or promised data.
+//! Text-only reports from Help and Inspector checksums.
 
 use objc2::runtime::ProtocolObject;
 use objc2_app_kit::{NSPasteboard, NSPasteboardItem, NSPasteboardTypeString, NSPasteboardWriting};
 use objc2_foundation::{MainThreadMarker, NSArray, NSString};
 
-/// Publish one prepared report and return AppKit's result to the caller.
+/// Publish one prepared text item and return AppKit's result to the caller.
 pub fn copy_support_report(text: &str) -> bool {
     MainThreadMarker::new().is_some() && write_report(&NSPasteboard::generalPasteboard(), text)
 }

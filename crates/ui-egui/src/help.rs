@@ -122,7 +122,7 @@ pub trait Desktop: Send + Sync {
     /// The operating system's name and version, such as "macOS 26.1",
     /// without the computer's or the user's name.
     fn system(&self) -> String;
-    /// Ask AppKit to write a prepared local report on the main thread.
+    /// Ask AppKit to write a prepared local report or checksum on the main thread.
     #[cfg(target_os = "macos")]
     fn copy_support_report(&self, _text: &str) -> bool {
         false
@@ -360,34 +360,44 @@ impl ArchiveWorkspace {
         _short: &'static str,
     ) {
         #[cfg(target_os = "macos")]
-        {
-            let copied = self
-                .help
-                .desktop
-                .as_ref()
-                .is_some_and(|desktop| desktop.copy_support_report(&report));
-            let (detail, short) = if copied {
-                (success, _short)
-            } else {
-                (
-                    "The clipboard did not accept the report. Try again from Help.",
-                    "Copy failed. Retry in Help.",
-                )
-            };
-            let duration = std::time::Duration::from_secs(6);
-            self.status = detail.into();
-            self.help.notice = Some(CopyNotice {
-                detail,
-                short,
-                until: std::time::Instant::now() + duration,
-            });
-            context.request_repaint_after(duration);
-        }
+        self.copy_with_notice(
+            context,
+            &report,
+            (success, _short),
+            (
+                "The clipboard did not accept the report. Try again from Help.",
+                "Copy failed. Retry in Help.",
+            ),
+        );
         #[cfg(not(target_os = "macos"))]
         {
             context.copy_text(report);
             self.status = success.into();
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn copy_with_notice(
+        &mut self,
+        context: &egui::Context,
+        text: &str,
+        success: (&'static str, &'static str),
+        failure: (&'static str, &'static str),
+    ) {
+        let copied = self
+            .help
+            .desktop
+            .as_ref()
+            .is_some_and(|desktop| desktop.copy_support_report(text));
+        let (detail, short) = if copied { success } else { failure };
+        let duration = std::time::Duration::from_secs(6);
+        self.status = detail.into();
+        self.help.notice = Some(CopyNotice {
+            detail,
+            short,
+            until: std::time::Instant::now() + duration,
+        });
+        context.request_repaint_after(duration);
     }
 
     #[cfg(target_os = "macos")]

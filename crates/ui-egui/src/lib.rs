@@ -14095,6 +14095,20 @@ impl ArchiveWorkspace {
                 if copy.clicked()
                     && let Some(value) = value
                 {
+                    #[cfg(target_os = "macos")]
+                    self.copy_with_notice(
+                        ui.ctx(),
+                        &value,
+                        match algorithm {
+                            ChecksumAlgorithm::Crc32 => ("CRC32 copied.", "CRC32 copied"),
+                            ChecksumAlgorithm::Sha256 => ("SHA-256 copied.", "SHA-256 copied"),
+                        },
+                        (
+                            "The clipboard did not accept the checksum. Try again.",
+                            "Copy failed",
+                        ),
+                    );
+                    #[cfg(not(target_os = "macos"))]
                     ui.ctx().copy_text(value);
                 }
             };

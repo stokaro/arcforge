@@ -1041,7 +1041,9 @@ CBR, CB7 and CBT comics are RAR, 7z and TAR archives and open as those.
 
 Select one saved file in the archive and open **Info** in the inspector.
 In the checksum menu, choose **SHA-256**, then **Compute**. Use **Copy SHA-256**
-to copy the full hexadecimal digest.
+to copy the full hexadecimal digest. On Mac the Inspector confirms a
+SHA-256 or CRC32 copy only after AppKit accepts the text. If writing
+fails, the checksum stays available for another attempt.
 
 The operation reads the selected file's complete uncompressed contents using
 the same streaming check as the CLI. The status shows progress, and **Stop**

@@ -169,6 +169,83 @@ fn desktop_setup_checks_the_platform_off_the_event_loop() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn macos_copies_the_inspector_digest_only_after_the_pasteboard_accepts_it() {
+    use egui::accesskit::{Action, ActionRequest, Role, TreeId};
+    use std::sync::atomic::Ordering;
+
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    context.set_os(egui::os::OperatingSystem::Mac);
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.show_inspector = true;
+    workspace.inspector_tab = 1;
+    select_entry(&mut workspace, "guide.txt");
+    let entry = workspace.hashable_selection().unwrap();
+    let desktop = Arc::new(FakeDesktop::default());
+    workspace.set_desktop(desktop.clone());
+    workspace.run_menu_command(
+        MenuCommand::ShowChecksum(ChecksumAlgorithm::Sha256),
+        &context,
+    );
+    workspace.start_entry_hash(entry, &context);
+    finish_job(&mut workspace);
+    let digest = workspace.entry_hash(entry).unwrap().sha256.clone().unwrap();
+    assert_eq!(digest.len(), 64);
+    let size = egui::vec2(1280.0, 900.0);
+    let first = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let button = first
+        .platform_output
+        .accesskit_update
+        .unwrap()
+        .nodes
+        .into_iter()
+        .find(|(_, node)| node.role() == Role::Button && node.label() == Some("Copy SHA-256"))
+        .expect("enabled SHA-256 copy button")
+        .0;
+    for (frame, reject) in [(2, true), (3, false), (4, true)] {
+        desktop.reject.store(reject, Ordering::Relaxed);
+        let output = native_workspace_frame(
+            &context,
+            &mut workspace,
+            size,
+            frame,
+            vec![egui::Event::AccessKitActionRequest(ActionRequest {
+                action: Action::Click,
+                target_tree: TreeId::ROOT,
+                target_node: button,
+                data: None,
+            })],
+        );
+        assert_eq!(
+            workspace.copy_notice(),
+            Some(if reject {
+                "Copy failed"
+            } else {
+                "SHA-256 copied"
+            })
+        );
+        assert!(
+            !output
+                .platform_output
+                .commands
+                .iter()
+                .any(|command| matches!(command, egui::OutputCommand::CopyText(_)))
+        );
+        assert_eq!(workspace.hashable_selection(), Some(entry));
+        if frame == 2 {
+            assert!(desktop.copies.lock().unwrap().is_empty());
+        } else {
+            assert_eq!(
+                desktop.copies.lock().unwrap().as_slice(),
+                std::slice::from_ref(&digest)
+            );
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn macos_diagnostics_wait_for_a_pasteboard_write_without_changing_the_selection() {
     let fixture = Fixture::new(b"private-invoice.txt");
     let context = egui::Context::default();
