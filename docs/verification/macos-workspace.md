@@ -465,6 +465,13 @@ the native windows, motion preference and keyboard in both appearances.
   set, archive selection and accessible Files rows across each move.
   The [Files tests](../../crates/ui-egui/src/tests/keyboard.rs) also
   compare the painted selection and the target folder for commands.
+- For C07 the VoiceOver run uses a separate copy of Field notes.zip.
+  After the Files check, select README.md and move the reader to the
+  rendered heading with VO-Shift-F5. Require a single heading in the
+  Inspector and the words “Morning ferry” without the Markdown marker,
+  URL or hidden script. Confirm the file is still selected and compare
+  the ZIP with the copy from before launch. The report retains the
+  outcome without recording speech from the desktop.
 - The manual workflow also repeats the late collision, cancellation and
   Save As runs with VoiceOver active in a dark 900 × 580 point window.
   Look for `workspace-voiceover-cancel`, `workspace-voiceover-extract`

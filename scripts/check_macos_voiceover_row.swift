@@ -979,6 +979,58 @@ func readWorkspaceRange(_ app: AXUIElement) {
     }
     report["file_spoken"] = true
     report["files_preserved"] = selection(app)
+    func readRenderedNote() {
+        // C07. A visible heading must reach the reader as text. Archive
+        // names, URLs and hidden HTML cannot stand in for the rendered label.
+        let entry = "README.md"
+        guard sameDocument(), let list = outline(app, "Archive contents"), let content = frame(list),
+              let row = tree(list).first(where: { string($0, "AXRole") == "AXRow" && rowName($0) == entry }),
+              let box = frame(row), !box.intersection(content).isEmpty else {
+            problems.append("The rendered document row is unavailable.")
+            return
+        }
+        let item = box.intersection(content)
+        let click = CGPoint(x: item.minX + min(85, item.width / 2), y: item.midY)
+        guard item.contains(click) else { problems.append("The rendered document row moved."); return }
+        for kind in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+            let event = CGEvent(mouseEventSource: source, mouseType: kind, mouseCursorPosition: click, mouseButton: .left)
+            event?.setIntegerValueField(.mouseEventClickState, value: 1)
+            event?.post(tap: .cghidEventTap)
+            pause(0.1)
+        }
+        func heading() -> CGRect? {
+            guard currentDocument(), selection(app) == [entry],
+                  let group = tree(window).first(where: { string($0, "AXRole") == "AXGroup" && name($0) == "Inspector" }),
+                  let bounds = frame(group) else { return nil }
+            let labels = tree(group).filter {
+                string($0, "AXRole") == "AXStaticText"
+                    && (name($0) ?? string($0, "AXValue")) == "Morning ferry"
+            }
+            guard labels.count == 1, let box = frame(labels[0]),
+                  box.width > 1, box.height > 1, bounds.contains(box) else { return nil }
+            return box
+        }
+        guard waitFor({ heading() != nil }), let field = heading() else {
+            problems.append("Expected one rendered heading in the Inspector.")
+            return
+        }
+        let location = CGPoint(x: field.midX, y: field.midY)
+        CGWarpMouseCursorPosition(location)
+        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: location, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        pause(1)
+        _ = spoken.take()
+        guard heading() == field else { problems.append("The rendered heading moved."); return }
+        send(96, [.maskControl, .maskAlternate, .maskShift], extra: .maskSecondaryFn)
+        pause(5)
+        let heard = spoken.take().map { $0.phrase }.joined(separator: " ").lowercased()
+        let namedHeading = heard.contains("morning ferry") && !heard.contains("fixture.invalid")
+            && !heard.contains("hidden script") && !heard.contains("number sign")
+        report["heading_spoken"] = namedHeading
+        report["heading_selection"] = selection(app)
+        if !namedHeading || heading() == nil { problems.append("VoiceOver did not read the Markdown heading.") }
+    }
+    readRenderedNote()
 }
 
 

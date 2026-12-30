@@ -216,7 +216,18 @@ jobs:
           }
           trap restore_keyboard EXIT
           defaults write -g AppleKeyboardUIMode -int 0
-          ARCFORGE_VOICEOVER_SCENE=workspace "$root/reader" "$PROGRAM" "$root/fixtures/Field notes.zip" "$evidence"
+          # Keep the canonical archive intact. Only this reader needs the
+          # Markdown entry with a heading different from the archive title.
+          mkdir "$root/speech"
+          cp "$root/fixtures/Field notes.zip" "$root/fixtures/Delivery.zip" "$root/speech/"
+          python3 -B - "$root/speech/Field notes.zip" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1], "a") as notes:
+              notes.writestr("README.md", "# Morning ferry\n\n[Schedule](https://fixture.invalid/)\n\n<script>Hidden script</script>\n")
+          PY
+          cp "$root/speech/Field notes.zip" "$root/before.zip"
+          ARCFORGE_VOICEOVER_SCENE=workspace "$root/reader" "$PROGRAM" "$root/speech/Field notes.zip" "$evidence"
+          cmp "$root/before.zip" "$root/speech/Field notes.zip"
           jq -e --arg sha "$GITHUB_SHA" '
             .source_commit == $sha and .status == "spoken" and .problems == []
             and .archive_focus and .range_before == ["Alpine lake.png", "Blue hour.png", "First light.png"]
@@ -230,6 +241,7 @@ jobs:
             and .preview_focus_after == .preview_focus_before
             and .folder_spoken == true and .file_spoken == true
             and .files_preserved == .preview_selection
+            and .heading_spoken == true and .heading_selection == ["README.md"]
           ' "$evidence"
           python3 -B scripts/macos_workspace.py before "$root/fixtures"
       - name: Invoke Test from the compact toolbar with the keyboard
