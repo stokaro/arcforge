@@ -158,6 +158,28 @@ try {
                     if ($LASTEXITCODE) { throw 'The fresh Speech recap reader failed.' }
                     $recap = $json | ConvertFrom-Json -AsHashtable
                 }
+                # Diagnostic desktop only. If UIA exposes an empty XAML host,
+                # read the focused Speech recap editor via its own Copy command.
+                if ($read -eq 2 -and $recap.recap_window -and -not $recap.text.Count -and
+                    $env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+                    $window = [ArcForgeDesktop]::GetForegroundWindow()
+                    $reader = [ArcForgeDesktop]::ProcessOf($window)
+                    if ($reader -eq $narrator.Id -and [ArcForgeDesktop]::Title($window) -eq 'Speech recap') {
+                        $token = [Guid]::NewGuid().ToString()
+                        Set-Clipboard -Value $token
+                        Send-Chord $reader 'Ctrl+A'
+                        Start-Sleep -Milliseconds 250
+                        if ([ArcForgeDesktop]::GetForegroundWindow() -eq $window) {
+                            Send-Chord $reader 'Ctrl+C'
+                            Start-Sleep -Milliseconds 700
+                            $copy = Get-Clipboard -Raw
+                            if ($copy -and $copy -ne $token) {
+                                $recap.text = @($copy.Replace("`r`n", "`r"))
+                                $recap.source = 'Speech recap editor Copy'
+                            }
+                        }
+                    }
+                }
                 $recap.attempts = $read
                 $report.speech[$SceneName] = $recap
                 # Return to the same window, including an owned review,
