@@ -231,6 +231,19 @@ the native windows, motion preference and keyboard in both appearances.
   measurements on standard error in the hosted keyboard job. These use
   AppKit's bottom-left origin. The driver logs no path or window title
   with these coordinates.
+- F12 and F22 have separate cancellation points. In the
+  [writer tests](../../crates/core/src/archive/provider_tests/archives_in_parts.rs),
+  stop at Writing, Verifying and Publishing before the set has been
+  committed. Check that the entire output directory is empty. Insert
+  an unrelated file at the second path as publication begins and
+  require only that file with its original bytes. For F13, stop at
+  Opening in the [Mac ZIP test](../../crates/ui-egui/src/new_archive/tests/macos_results.rs).
+  Both files must now exist. Check the Finder request and both original
+  inputs. The [preset tests](../../crates/ui-egui/src/tests/preset_use.rs)
+  also remove the first piece when Opening starts and distinguish the
+  creation report from the failure to move the inputs. These tests use
+  the worker callbacks. The packaged split ZIP replay lets Opening
+  finish and does not establish the timing of Stop in the window.
 - F13 and F20–F24 exercise the [creation report](../../crates/ui-egui/src/new_archive/tests/macos_results.rs).
   Check both parts of a split ZIP after canceling the open, every
   numbered file in a batch and the outstanding inputs of a stopped
@@ -254,6 +267,23 @@ the native windows, motion preference and keyboard in both appearances.
   measure the wrapped paths and check that Return chooses Done without
   opening Finder. Longer lists must scroll.
   Python verifies the original bytes, ZIP members, checksums and output set.
+- F07, F08, F11 and F23 use `--workspace-split` with Field notes.zip. Give
+  the [driver](../../scripts/check_macos_keyboard_workflow.swift) a
+  fresh fixture parent for Projects. Add the generated Print.raw to a
+  new archive named Alpine prints.zip. Set Several parts to 64 KiB.
+  Leave the opening file and the first numbered companion name occupied.
+  Command-Return must propose (2). Escape must select the entire
+  original name. Try again, add the (2) companion while the question
+  is open and accept Use Free Name. Require a second question for
+  (3) and compare the directory before answering. Check all originals
+  and both new names, the 65,536-byte first part, empty selection,
+  disabled Undo and Redo in Edit and both volume names in Information.
+  Paste Print into the toolbar search field. Command-Z must clear it
+  and Shift-Command-Z must restore the query without changing the set.
+  The [assistant tests](../../crates/ui-egui/src/new_archive/tests/macos_results.rs)
+  also switch from a native ZIP to numbered pieces, change the name,
+  invalidate the size, fit the data into one piece and turn splitting off.
+  See the [Full captures](../../screenshots/macos-workspace/README.md#f07-f11-and-f23-on-macos-27).
 - The packaged [VoiceOver check](../../scripts/check_macos_voiceover_row.swift)
   opens File › New Archive once with AXPress. The report records the
   response, window and sheet counts and whether ArcForge was frontmost.
@@ -265,6 +295,9 @@ the native windows, motion preference and keyboard in both appearances.
   the selected stem with Blue hour. Check the extension, rejected name
   and explanation in the focused field's AXHelp. Escape must restore
   Alpine lake.png. Retry and type Braies.png over the rejected name.
+  Confirm, then open About and press Command-Z. Close About with
+  Command-W. Braies.png must still be selected. With the document
+  active, the same undo shortcut must restore Alpine lake.png.
   The [editor tests](../../crates/ui-egui/src/tests/inline_rename.rs)
   also require clean undo history after Escape and preserve unrelated
   warnings. Check the row, Inspector title
@@ -588,6 +621,13 @@ the native windows, motion preference and keyboard in both appearances.
   Up must select 70.txt. Enter full screen again, click the newly
   visible 50.txt and exit. The new selection must stay visible and
   focused in the original window. Compare the [M12 captures](../../screenshots/macos-workspace/README.md#m12-on-macos-27).
+  Also start a disposable guest at 1024 × 768 with no wider mode. The
+  navigation, context menu, filter, Files, flat extraction, large plan
+  and split ZIP drivers request the wide mode before launching the app.
+  When it is unavailable they use the 900 × 580 point window. Check
+  `initial_display_points`, `display_points` and `window_points` in the
+  report. Compare the [compact return](../../screenshots/macos-workspace/README.md#compact-m12-on-macos-27).
+  The Light reference still requires 1092 × 666 points.
   In Illustrations, use View > Sort By to
   order the images by the hidden CRC-32 key, reverse the order and
   restore Archive Order. Check the marks in the menu and the same
@@ -668,6 +708,46 @@ the native windows, motion preference and keyboard in both appearances.
   also go back, change the destination, restore the folder hierarchy and
   cancel. Neither destination may contain new files. See the [Full
   capture](../../screenshots/macos-workspace/README.md#d10-on-macos-27).
+- D14 uses `--workspace-plan` with a separate Surveys.7z in the run
+  directory. This optional replay needs a large archive so that the
+  check is still running when the driver cancels it. Prepare the usual
+  [fixtures](#reproduce-the-first-route), then run the following in a
+  fresh run directory with `7zz` on PATH. The temporary tree contains
+  360,000 empty files.
+
+  ```sh
+  python3 -B - <<'PY'
+  from pathlib import Path
+  import subprocess
+  import tempfile
+
+  archive = Path("Surveys.7z").resolve()
+  if archive.exists():
+      raise FileExistsError(archive)
+  with tempfile.TemporaryDirectory() as root:
+      years = [str(year) for year in range(2018, 2027)]
+      for year in years:
+          folder = Path(root, year)
+          folder.mkdir()
+          if year != "2018":
+              folder = folder / "Terrain" / "Alps" / "Dolomiti" / "Cortina" / "Lago di Misurina"
+              folder.mkdir(parents=True)
+          for index in range(40_000):
+              (folder / f"Sample {index:05}.txt").touch(exist_ok=False)
+      subprocess.run(["7zz", "a", "-mx=1", "-mmt=1", str(archive), *years],
+                     cwd=root, check=True)
+  subprocess.run(["7zz", "t", str(archive)], check=True)
+  PY
+  ```
+
+  Command-R, Projects and Show All must show a measured entry count
+  without a percentage. Cancel Extraction must return to the draft.
+  Dismiss it, expand 2018 and verify that Projects is empty, the archive
+  is unchanged and no late review took focus. See the [Mac captures](../../screenshots/macos-workspace/README.md#d14-on-macos-27).
+  The [worker tests](../../crates/core/src/archive/extraction_tests.rs)
+  cover the last partial batch, cancellation and mixed byte totals.
+  A [solid 7z with metadata](../../crates/core/src/archive/extraction_spool_tests.rs)
+  exercises the automatic second pass without resetting the count.
 - D09 exercises two different policies followed by a late directory. The
   [extraction regression](../../crates/ui-egui/src/tests/extraction_sheet.rs)
   inspects the actual conflict list, output bytes and untouched source.

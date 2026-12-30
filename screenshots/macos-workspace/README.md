@@ -703,6 +703,59 @@ The replay compared the ZIP and Projects against the initial fixture.
 This capture predates the follow-up changes to discard queued archive
 queries and wait 250 ms after an archive edit or rule change.
 
+## D14 on macOS 27
+
+Use the [Surveys.7z recipe](../../docs/verification/macos-workspace.md#regression-cases)
+with 360,000 files and 49 directories. Run `--workspace-plan` with
+the [driver](../../scripts/check_macos_keyboard_workflow.swift) from
+`ada4122c6` on the clean ad hoc Full direct package from
+`4aa8b9e4135001d890aaeb2a31007d2522c9c264`. The disposable Apple
+silicon guest ran macOS 27.3 (26C62), Dark, 1920 × 1080 at 1×.
+The 1092 × 666 point captures include the native document frame.
+
+- [Check the destination](D14.png). Accessibility reported 283,648
+  checked entries. The count advanced before the capture. The progress
+  bar stayed indeterminate and the sheet showed no percentage.
+- [Browse after Cancel Extraction](D14-browsing.png). Cancel returned
+  to the draft. After dismissing it, Right expanded 2018 in the same
+  document. Projects stayed empty, the original 7z bytes matched and
+  no late review took the keyboard.
+
+## F07, F11 and F23 on macOS 27
+
+Run `--workspace-split` with [Field notes.zip](../../docs/verification/macos-workspace.md#reproduce-the-first-route)
+in a fresh fixture parent. The clean ad hoc Full direct package and
+[keyboard driver](../../scripts/check_macos_keyboard_workflow.swift) came
+from `ada4122c682c3ce1dc04eb1a83a154d81eb55ebb`. The disposable
+Apple silicon guest ran macOS 27.3 (26C62), Light, 1920 × 1080 at
+1×. The document frames include the native title bar and measure
+1092 × 666 points. The Edit menu is a separate 215 × 379 point capture.
+
+| Step | Result |
+| --- | --- |
+| [F07 · Parts](F07.png) | Add Print.raw, choose Several parts, then Another size and 64 KiB. The sheet identifies the opening ZIP and its companion. |
+| [F11 · Choose a name](F11.png) | With Alpine prints.zip and Alpine prints (1).z01 occupied, Command-Return proposed (2) for the set. |
+| [F08 · Back to Save](F11-canceled.png) | Escape selected the original name. The summary continues below the fold. Accessibility confirmed both the part names and the file to open. |
+| [F11 · Recheck](F11-rechecked.png) | Place Alpine prints (2).z01 in the folder while the second question is open. Use Free Name asked again for (3). The two questions left the folder unchanged. |
+| [F23 · New document](F23.png) and [Edit](F23-history.png) | The archive opened with one unselected row. Undo and Redo were disabled. Command-Z and Shift-Command-Z still worked on a later paste in Search. |
+| [F23 · Information](F23-information.png) | Both volume names and the file used to open the archive are present. The old files and source archive were unchanged. `7zz t` verified two volumes and `7zz x -so` reproduced all 100,000 bytes of Print.raw. |
+
+## Compact M12 on macOS 27
+
+Start a disposable Apple silicon guest with just one 1024 × 768 mode
+at 1×. Run `--workspace-navigation` with Field notes.zip and the
+[driver](../../scripts/check_macos_keyboard_workflow.swift) from
+`4ab9fb206`. The ad hoc debug bundle from
+`be2c9cbbfe6d1bfb1d9713a51a8f6ffc85bef323` ran on macOS 27.3
+(26C62) in Light appearance. Both captures include the native title bar.
+
+- [Return to the 900 × 580 point document](M12-compact-restored.png).
+  71.txt stayed 271 points below the top of the list. Up selected
+  70.txt and the last row, 79.txt, stayed visible in full screen.
+- [Return after clicking 50.txt in full screen](M12-compact-click.png).
+  The new selection kept focus. The modified date truncates in the
+  narrow column. Both transitions restored the original window bounds.
+
 ## D10 on macOS 27
 
 The [output review](D10.png) shows North/View.png and South/View.png
