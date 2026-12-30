@@ -458,8 +458,20 @@ the native windows, motion preference and keyboard in both appearances.
 - For G10 the [hosted TextEdit check](../../screenshots/macos-workspace/README.md#external-editor-on-macos-15)
   opens a private working copy, writes new text in TextEdit and
   accepts Update. Compare both entries after Save. This covers the
-  native save notification and ZIP update with text. Editing a photo
-  in Preview is a separate manual check.
+  native save notification and ZIP update with text.
+- For the [G10 image check](../../screenshots/macos-workspace/README.md#g10-in-preview-on-macos-27),
+  use a fresh disposable guest with Preview as the default PNG editor
+  and the usual Archive fixtures directory. Set `ARCFORGE_DISPOSABLE_MAC=1`,
+  `REPLAY_SOURCE` to the app revision, `REPLAY_FIXTURES` to that directory
+  and `TMPDIR="$(mktemp -d /private/tmp/recovery.XXXXXX)/"` for this
+  invocation. Run the keyboard driver with the app executable,
+  `--workspace-photo` and an empty output directory. In Field notes.zip,
+  compare the copy given to Preview with Illustrations/Blue hour.png.
+  Rotate, save and close in Preview. Require the editor question and
+  the pending replacement announcement after Update. Confirm both
+  steps preserve the original ZIP. Save and compare all 89 entries
+  with Python, including the exact rotated PNG. Reselect the image and
+  check the white mark below center in the Inspector.
 - For G10, G11, G26 and G27 run
   `cargo test --locked -p arcforge-ui-egui --lib -- tests::temporary_copies::`
   on macOS. These use a test opener, panel and alert replies with real

@@ -1333,7 +1333,30 @@ Use the editor scene in the [native replay](../../scripts/capture_macos_settings
   ZIP was unchanged when ArcForge offered Update.
 - [After Save](G10-saved.png) shows the window with chrome. The
   verified ZIP contains the 56-byte revision and unchanged second entry.
-  This run covers TextEdit. The photo edit in Preview remains unverified.
+  This run covers TextEdit.
+
+## G10 in Preview on macOS 27
+
+The Full direct debug build from `79de304b9698d216683ea2828520096484af196a`
+was signed ad hoc. The disposable Apple silicon guest ran macOS 27.3
+(26C62), Light at 1× on a 1920 × 1080 desktop. Both document captures
+measure 1092 × 666 points including the native title bar.
+
+Run [the photo replay](../../docs/verification/macos-workspace.md)
+in a fresh guest with Preview as the default PNG app. In Field notes.zip,
+Control-click Illustrations/Blue hour.png and choose Open in Default
+App. Verify the private copy, rotate it left in Preview with Command-L,
+then save and close the photo.
+
+| [Before Update](G10-preview.png) | [After Save](G10-saved-photo.png) |
+| --- | --- |
+| The question identifies both the image and the ZIP. It explains when the archive will change. | Select the image again after saving. The white mark moved from left of center to below center. |
+
+Update left the image selected and marked the document Edited.
+The original ZIP remained byte-identical up to Command-S. Python's
+`zipfile` then read all 89 members in the same order. Only Blue hour.png
+changed. The saved entry matched Preview's 1,299 bytes exactly, with
+dimensions of 160 × 180 pixels instead of 180 × 160.
 
 ## Moving and copying on macOS 27
 

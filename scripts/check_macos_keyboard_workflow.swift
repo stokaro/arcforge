@@ -19,6 +19,7 @@
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-budgets|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-movement|--workspace-collection|--workspace-policies|--workspace-relocation|--workspace-forks|--workspace-updates|--workspace-trash|--workspace-preparing|--workspace-preferences|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-private-quit OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-photo OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-close|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
@@ -189,7 +190,7 @@ let environment = ProcessInfo.processInfo.environment
 func disposableWorkspaceReplay() -> Bool {
     guard environment["ARCFORGE_DISPOSABLE_MAC"] == "1", CommandLine.arguments.count == 4,
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
-           "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context", "--workspace-private-quit",
+           "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context", "--workspace-private-quit", "--workspace-photo",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
            "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
@@ -10830,15 +10831,15 @@ func checkWorkspaceFiles() throws {
     report["untouched"] = true
 }
 
-func askToOpenDecrypted(_ name: String) throws -> AXUIElement {
-    _ = try awaitState("The protected row is not selected") {
+func openInDefaultApp(_ name: String) throws {
+    _ = try awaitState("The row to open is not selected") {
         sheets().isEmpty && archiveHasKeyboard() && selectedArchiveLabels() == [name] ? true : nil
     }
     guard let win = archiveWindow(), active(win),
           let row = archiveRows().first(where: { label($0) == name }), let rect = bounds(row),
-          let list = contentsList().flatMap(bounds) else { throw Failure("No protected row") }
+          let list = contentsList().flatMap(bounds) else { throw Failure("No row to open") }
     let point = CGPoint(x: rect.minX + 85, y: rect.midY)
-    try require(rect.contains(point) && list.contains(point), "The protected row moved")
+    try require(rect.contains(point) && list.contains(point), "The row to open moved")
     try clickArchive(point, flags: .maskControl)
     let item = try awaitState("Missing Open in Default App") {
         contextMenu(at: point).flatMap { menu in
@@ -10849,6 +10850,10 @@ func askToOpenDecrypted(_ name: String) throws -> AXUIElement {
     }
     keyLog.append("AXPress (Open in Default App)")
     _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+}
+
+func askToOpenDecrypted(_ name: String) throws -> AXUIElement {
+    try openInDefaultApp(name)
     return try awaitState("The decrypted copy needs a warning with Cancel as the default") {
         guard let dialog = sheet(withButton: ["Open Copy"]),
               let primary = element(dialog, "AXDefaultButton"), label(primary) == "Cancel" else {
@@ -10857,6 +10862,118 @@ func askToOpenDecrypted(_ name: String) throws -> AXUIElement {
         let words = formText(dialog).joined(separator: " ")
         return words.contains("Decrypted Copy") && words.contains("unencrypted working copy")
             && words.contains("recent items") && !words.contains(name) ? dialog : nil
+    }
+}
+
+// G10. Exercise the real default editor on a public image. The editor
+// must receive only the working copy in this run's private directory.
+func checkWorkspacePhoto() throws {
+    guard disposableWorkspaceReplay(), let temporary = environment["TMPDIR"],
+          URL(fileURLWithPath: temporary).lastPathComponent.hasPrefix("recovery.") else {
+        throw Failure("Use a fresh G10 guest")
+    }
+    let scratch = URL(fileURLWithPath: temporary).resolvingSymlinksInPath()
+    let source = try startFieldNotes(range: false)
+    report["input"] = "Quartz and AppKit accessibility actions in ArcForge and Preview"
+    let original = try Data(contentsOf: source)
+    let name = "Blue hour.png", member = "Illustrations/" + name
+    let before = scratch.appendingPathComponent("Original.zip")
+    try original.write(to: before, options: .withoutOverwriting)
+    try sizeWorkflowDocument()
+    try clickArchiveRow(name)
+    guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("No document") }
+    func image(_ data: Data, width: Int, height: Int) -> Bool {
+        guard let bitmap = NSBitmapImageRep(data: data) else { return false }
+        return bitmap.pixelsWide == width && bitmap.pixelsHigh == height
+    }
+    func edited() -> Bool {
+        if let edited = text(win, "AXEdited") { return ["true", "1"].contains(edited) }
+        return text(win, "AXTitle")?.hasSuffix(" – Edited") == true || formText(win).contains("Edited")
+    }
+    try step("G10 accept a rotation from Preview and verify the saved ZIP") {
+        try openInDefaultApp(name)
+        func document() -> URL? {
+            guard let editor = NSWorkspace.shared.frontmostApplication, editor.bundleIdentifier == "com.apple.Preview",
+                  let window = element(AXUIElementCreateApplication(editor.processIdentifier), "AXFocusedWindow"),
+                  let url = text(window, "AXDocument").flatMap(URL.init(string:)), url.isFileURL,
+                  url.lastPathComponent == name else { return nil }
+            let copy = url.resolvingSymlinksInPath()
+            return copy.path.hasPrefix(scratch.path + "/arcforge-") ? copy : nil
+        }
+        let copy = try awaitState("Preview did not open the private working file", timeout: 25) { document() }
+        try require(image(try Data(contentsOf: copy), width: 180, height: 160), "Unexpected photo dimensions")
+        _ = try python("""
+        import pathlib, sys, zipfile
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            assert archive.read(sys.argv[2]) == pathlib.Path(sys.argv[3]).read_bytes()
+        """, [before.path, member, copy.path])
+        for (code, action) in [(CGKeyCode(37), "Rotate Left"), (Key.s, "Save"), (Key.w, "Close")] {
+            try require(document() == copy, "Preview changed the selected document")
+            keyLog.append("Preview " + action)
+            try post(code, .maskCommand, toArcForge: false)
+            pause(0.35)
+            if code == Key.s {
+                _ = try awaitState("Preview did not save the rotation") {
+                    guard let saved = try? Data(contentsOf: copy) else { return nil as Bool? }
+                    return image(saved, width: 160, height: 180) ? true : nil
+                }
+            }
+        }
+        _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+        let changed = try awaitState("The editor did not report the saved change", timeout: 25) {
+            sheet(withButton: ["Not Now"])
+        }
+        let message = formText(changed).joined(separator: " ")
+        try require(message.contains(name) && message.contains(source.lastPathComponent)
+                    && Set(buttons(changed)) == ["Update", "Stop Watching", "Not Now", "Cancel"],
+                    "Missing the photo, owner or editor choices")
+        let revision = try Data(contentsOf: copy)
+        try require(image(revision, width: 160, height: 180), "The saved photo changed after Close")
+        let expected = scratch.appendingPathComponent("Rotated.png")
+        try revision.write(to: expected, options: .withoutOverwriting)
+        try require(try Data(contentsOf: source) == original, "The ZIP changed before Update")
+        pause(0.5)
+        capture("G10-preview", frame: area)
+        try pressFormButton("Update", on: changed)
+        _ = try awaitState("Update did not stage the photo") {
+            active(win) && sheets().isEmpty && edited() ? true : nil
+        }
+        try require(try Data(contentsOf: source) == original, "Update wrote the ZIP before Save")
+        let staged = name + ", Replacement from disk, written when you save"
+        try require(selectedArchiveLabels() == [staged], "Expected the selected photo to announce its pending replacement")
+        try key(Key.s, .maskCommand, name: "Command-S (save the edited photo)")
+        _ = try awaitState("The photo did not reach the archive") {
+            active(win) && sheets().isEmpty && !edited() && (try? Data(contentsOf: source)) != original ? true : nil
+        }
+        let count = try python("""
+        import pathlib, sys, zipfile
+        with zipfile.ZipFile(sys.argv[1]) as before, zipfile.ZipFile(sys.argv[2]) as after:
+            member = sys.argv[3]
+            edited = pathlib.Path(sys.argv[4]).read_bytes()
+            assert before.namelist() == after.namelist() and len(after.namelist()) == len(set(after.namelist())) == 89
+            assert before.read(member) != edited and after.read(member) == edited
+            for name in before.namelist():
+                if name != member:
+                    assert before.read(name) == after.read(name)
+            print(len(after.namelist()))
+        """, [before.path, source.path, member, expected.path])
+        try require(count == "89", "Incorrect saved ZIP")
+        if !shown(name) {
+            try clickArchiveRow("Illustrations", disclosure: true)
+        }
+        try clickArchiveRow(name)
+        _ = try awaitState("The saved entry is not selected in the same document") {
+            active(win) && sheets().isEmpty && selectedArchiveLabels() == [name] && !edited() ? true : nil
+        }
+        // Keep the row tooltip away from the saved image.
+        let title = CGPoint(x: area.midX, y: area.minY + 45)
+        CGEvent(mouseEventSource: eventSource, mouseType: .mouseMoved, mouseCursorPosition: title, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        pause(0.8)
+        capture("G10-saved-photo", frame: area)
+        try require(frames == ["G10-preview", "G10-saved-photo"], "Missing G10 frames")
+        return ["member": member, "before": [180, 160], "after": [160, 180], "saved_bytes": revision.count,
+                "members": 89, "unchanged": 88, "staged_before_save": true]
     }
 }
 
@@ -12692,7 +12809,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-private-quit", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
+    "--workspace-context", "--workspace-private-quit", "--workspace-photo", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -12707,7 +12824,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         }
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
-        if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-private-quit", "--workspace-navigation", "--workspace-filter",
+        if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-private-quit", "--workspace-photo", "--workspace-navigation", "--workspace-filter",
             "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
@@ -12795,6 +12912,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceContext()
         } else if auditTool == "--workspace-private-quit" {
             try checkWorkspacePrivateQuit()
+        } else if auditTool == "--workspace-photo" {
+            try checkWorkspacePhoto()
         } else if auditTool == "--workspace-files" {
             try checkWorkspaceFiles()
         } else if auditTool == "--workspace-folders" {
