@@ -382,6 +382,14 @@ const SEARCH: &str = "org.stokaro.arcforge.search";
 const INSPECTOR: &str = "org.stokaro.arcforge.inspector";
 const INSPECTOR_GROUP: &str = "org.stokaro.arcforge.inspector-share";
 
+struct ToolbarSegment {
+    identifier: &'static str,
+    title: &'static str,
+    tooltip: &'static str,
+    symbol: &'static str,
+    action: Action,
+}
+
 #[derive(Clone, Copy)]
 #[repr(isize)]
 enum Action {
@@ -1101,6 +1109,8 @@ struct TargetIvars {
     spotlight_importer: bool,
     /// The tags of the actions that the edition does not have now.
     left_out: RefCell<Vec<isize>>,
+    /// Positions of items removed by an edition change, never by customization.
+    withheld_items: RefCell<Vec<(usize, Retained<NSString>)>>,
     /// A context menu waiting to open outside winit's event handler, with
     /// its location in the view.
     pending_menu: RefCell<Option<PendingMenu>>,
@@ -1296,11 +1306,11 @@ define_class!(
             (self.ivars().wake)();
         }
 
-        // SAFETY: Installed only on the system Inspector/Share group.
+        // SAFETY: Installed only on the Inspector and saved Inspector/Share groups.
         // Share is momentary. Never latch it or change the pane selection.
         #[unsafe(method(toggleGroupedInspector:))]
         fn toggle_grouped_inspector(&self, sender: &NSToolbarItemGroup) {
-            if sender.isSelectedAtIndex(1) {
+            if sender.subitems().count() == 2 && sender.isSelectedAtIndex(1) {
                 sender.setSelected_atIndex(false, 1);
                 self.perform(Action::ShareArchive);
             } else {
@@ -1814,6 +1824,7 @@ impl ShellTarget {
             command_line_tool: edition.command_line_tool,
             spotlight_importer: edition.spotlight_importer,
             left_out,
+            withheld_items: RefCell::new(Vec::new()),
             pending_menu: RefCell::new(None),
             menu_open: Cell::new(false),
             menu_choice: Cell::new(None),
@@ -1937,23 +1948,48 @@ impl ShellTarget {
         self.hide_left_out(main);
     }
 
-    /// Make the groups of the toolbar again whose buttons depend on the edition, at
-    /// the place where the user has them.
+    /// Rebuild groups in place. If the edition removes the last button in
+    /// a group, keep its position until an edition offers it again.
     fn renew_toolbar(&self, toolbar: &NSToolbar) {
         let offered = self.offered_identifiers(&allowed_identifiers()).to_vec();
+        let mut withheld = self.ivars().withheld_items.take();
+        let autosave = toolbar.autosavesConfiguration();
+        toolbar.setAutosavesConfiguration(false);
         // From the end, as an item that goes moves the ones after it.
         for (index, item) in toolbar.items().to_vec().into_iter().enumerate().rev() {
-            let index = index as isize;
             let identifier = item.itemIdentifier();
-            let depends =
-                [ARCHIVE_GROUP, EDIT_GROUP, MODE_GROUP].contains(&identifier.to_string().as_str());
-            if depends {
-                toolbar.removeItemAtIndex(index);
-                if offered.contains(&identifier) {
-                    toolbar.insertItemWithItemIdentifier_atIndex(&identifier, index);
-                }
+            let id = identifier.to_string();
+            if !matches!(
+                id.as_str(),
+                ARCHIVE_GROUP | EDIT_GROUP | MODE_GROUP | INSPECTOR | INSPECTOR_GROUP | SHARE
+            ) {
+                continue;
+            }
+            if !offered.contains(&identifier) {
+                toolbar.removeItemAtIndex(index as isize);
+                withheld.push((index, identifier));
+            } else if matches!(id.as_str(), ARCHIVE_GROUP | EDIT_GROUP | MODE_GROUP) {
+                toolbar.removeItemAtIndex(index as isize);
+                toolbar.insertItemWithItemIdentifier_atIndex(&identifier, index as isize);
             }
         }
+        withheld.sort_by_key(|(index, _)| *index);
+        withheld.retain(|(index, identifier)| {
+            if !offered.contains(identifier) {
+                return true;
+            }
+            let items = toolbar.items();
+            if !items
+                .iter()
+                .any(|item| item.itemIdentifier() == *identifier)
+            {
+                let position = (*index).min(items.count());
+                toolbar.insertItemWithItemIdentifier_atIndex(identifier, position as isize);
+            }
+            false
+        });
+        self.ivars().withheld_items.replace(withheld);
+        toolbar.setAutosavesConfiguration(autosave);
     }
 
     /// The toolbar items of `identifiers` with at least one button that the
@@ -1975,6 +2011,12 @@ impl ShellTarget {
                     Action::NewFolder,
                 ],
                 MODE_GROUP => &[Action::Collect, Action::DirectMode],
+                SHARE => &[Action::ShareArchive],
+                INSPECTOR => &[Action::Inspector],
+                INSPECTOR_GROUP => {
+                    return !self.leaves_out(Action::Inspector)
+                        && !self.leaves_out(Action::ShareArchive);
+                }
                 _ => return true,
             };
             buttons.iter().any(|action| !self.leaves_out(*action))
@@ -2096,10 +2138,13 @@ impl ShellTarget {
                 ],
             ),
             MODE_GROUP => self.modes_toolbar_group(),
-            SHARE => self.button(SHARE, "Share", "square.and.arrow.up", Action::ShareArchive),
+            SHARE => {
+                let item = self.button(SHARE, "Share", "square.and.arrow.up", Action::ShareArchive);
+                item.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
+                item
+            }
             SEARCH => self.search_item(),
-            INSPECTOR => self.button(INSPECTOR, "Inspector", "sidebar.right", Action::Inspector),
-            INSPECTOR_GROUP => self.inspector_toolbar_group(),
+            INSPECTOR | INSPECTOR_GROUP => self.inspector_toolbar_group(identifier),
             _ => return None,
         };
         update_toolbar_item(&item, &self.ivars().state.borrow());
@@ -2180,10 +2225,7 @@ impl ShellTarget {
         button
     }
 
-    /// Collect and Direct Mode. Direct Mode shows that it is on as a
-    /// selected segment, as Inspector shows its pane (#102).
-    /// The segments of the Modes group the edition has: Collect, then
-    /// Direct Mode.
+    /// The segments offered in this edition, in display order.
     fn mode_actions(&self) -> Vec<Action> {
         [Action::Collect, Action::DirectMode]
             .into_iter()
@@ -2196,121 +2238,112 @@ impl ShellTarget {
             .mode_actions()
             .into_iter()
             .map(|action| match action {
-                Action::Collect => (
-                    "collect",
-                    "Collect",
-                    "Collect copied files for a new archive",
-                    "tray.and.arrow.down",
+                Action::Collect => ToolbarSegment {
+                    identifier: "collect",
+                    title: "Collect",
+                    tooltip: "Collect copied files for a new archive",
+                    symbol: "tray.and.arrow.down",
                     action,
-                ),
-                _ => (
-                    "direct",
-                    "Direct Mode",
-                    "Direct Mode: save each change at once",
-                    "archivebox",
+                },
+                _ => ToolbarSegment {
+                    identifier: "direct",
+                    title: "Direct Mode",
+                    tooltip: "Direct Mode: save each change at once",
+                    symbol: "archivebox",
                     action,
-                ),
+                },
             })
+            .collect();
+        self.selectable_group(MODE_GROUP, "Modes", &segments)
+    }
+
+    // Existing customized toolbars may still contain the two-segment group.
+    fn inspector_toolbar_group(&self, identifier: &str) -> Retained<NSToolbarItem> {
+        let combined = identifier == INSPECTOR_GROUP;
+        let inspector = ToolbarSegment {
+            identifier: INSPECTOR,
+            title: "Inspector",
+            tooltip: "Inspector",
+            symbol: if combined { "info" } else { "sidebar.right" },
+            action: Action::Inspector,
+        };
+        if !combined {
+            return self.selectable_group(INSPECTOR, "Inspector", &[inspector]);
+        }
+        let share = ToolbarSegment {
+            identifier: SHARE,
+            title: "Share",
+            tooltip: "Share",
+            symbol: "square.and.arrow.up",
+            action: Action::ShareArchive,
+        };
+        self.selectable_group(INSPECTOR_GROUP, "Inspector and Share", &[inspector, share])
+    }
+
+    // SelectAny lets AppKit distinguish a selected toggle from a disabled
+    // action, including when Inspector is the only segment.
+    fn selectable_group(
+        &self,
+        identifier: &str,
+        title: &str,
+        segments: &[ToolbarSegment],
+    ) -> Retained<NSToolbarItem> {
+        let labels: Vec<_> = segments
+            .iter()
+            .map(|s| NSString::from_str(s.title))
             .collect();
         let images: Option<Vec<_>> = segments
             .iter()
-            .map(|(_, label, _, symbol, _)| {
+            .zip(&labels)
+            .map(|(segment, label)| {
                 NSImage::imageWithSystemSymbolName_accessibilityDescription(
-                    &NSString::from_str(symbol),
-                    Some(&NSString::from_str(label)),
+                    &NSString::from_str(segment.symbol),
+                    Some(label),
                 )
             })
             .collect();
         let Some(images) = images.filter(|images| !images.is_empty()) else {
             let buttons: Vec<_> = segments
                 .iter()
-                .map(|(identifier, label, _, symbol, action)| {
-                    self.button(identifier, label, symbol, *action)
+                .map(|s| {
+                    let item = self.button(s.identifier, s.title, s.symbol, s.action);
+                    item.setToolTip(Some(&NSString::from_str(s.tooltip)));
+                    item
                 })
                 .collect();
-            return self.group(MODE_GROUP, "Modes", &buttons);
+            return self.group(identifier, title, &buttons);
         };
-        let labels: Vec<_> = segments
-            .iter()
-            .map(|(_, label, _, _, _)| NSString::from_str(label))
-            .collect();
-        // SAFETY: The shell retains this target, and toggleGroupedMode:
-        // takes the action's one AppKit sender. Images and labels align.
+        let selector = if identifier == MODE_GROUP {
+            sel!(toggleGroupedMode:)
+        } else {
+            sel!(toggleGroupedInspector:)
+        };
+        // SAFETY: The shell retains this target. Each selector takes one
+        // NSToolbarItemGroup sender. The images and labels align by index.
         let group = unsafe {
             NSToolbarItemGroup::groupWithItemIdentifier_images_selectionMode_labels_target_action(
-                &NSString::from_str(MODE_GROUP),
+                &NSString::from_str(identifier),
                 &NSArray::from_retained_slice(&images),
                 NSToolbarItemGroupSelectionMode::SelectAny,
                 Some(&NSArray::from_retained_slice(&labels)),
                 Some(self),
-                Some(sel!(toggleGroupedMode:)),
+                Some(selector),
                 self.mtm(),
             )
         };
-        let label = NSString::from_str("Modes");
+        let label = NSString::from_str(title);
         group.setLabel(&label);
         group.setPaletteLabel(&label);
         group.setControlRepresentation(NSToolbarItemGroupControlRepresentation::Expanded);
         group.setAutovalidates(false);
-        for (item, (_, label, tooltip, _, action)) in group.subitems().into_iter().zip(segments) {
-            item.setTag(action as isize);
-            item.setAutovalidates(false);
-            item.setToolTip(Some(&NSString::from_str(tooltip)));
-            let overflow = self.make_menu_item(label, "", action);
-            item.setMenuFormRepresentation(Some(&overflow));
+        if identifier != MODE_GROUP {
+            group.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
         }
-        group.into_super()
-    }
-
-    fn inspector_toolbar_group(&self) -> Retained<NSToolbarItem> {
-        let inspector = NSString::from_str("Inspector");
-        let share = NSString::from_str("Share");
-        let (Some(info_image), Some(share_image)) = (
-            NSImage::imageWithSystemSymbolName_accessibilityDescription(
-                &NSString::from_str("info"),
-                Some(&inspector),
-            ),
-            NSImage::imageWithSystemSymbolName_accessibilityDescription(
-                &NSString::from_str("square.and.arrow.up"),
-                Some(&share),
-            ),
-        ) else {
-            return self.group(
-                INSPECTOR_GROUP,
-                "Inspector and Share",
-                &[
-                    self.button(INSPECTOR, "Inspector", "info", Action::Inspector),
-                    self.button(SHARE, "Share", "square.and.arrow.up", Action::ShareArchive),
-                ],
-            );
-        };
-        // SAFETY: The shell retains this target, and toggleGroupedInspector:
-        // takes the action's one AppKit sender. Images and labels align.
-        let group = unsafe {
-            NSToolbarItemGroup::groupWithItemIdentifier_images_selectionMode_labels_target_action(
-                &NSString::from_str(INSPECTOR_GROUP),
-                &NSArray::from_retained_slice(&[info_image, share_image]),
-                NSToolbarItemGroupSelectionMode::SelectAny,
-                Some(&NSArray::from_retained_slice(&[inspector, share])),
-                Some(self),
-                Some(sel!(toggleGroupedInspector:)),
-                self.mtm(),
-            )
-        };
-        let label = NSString::from_str("Inspector and Share");
-        group.setLabel(&label);
-        group.setPaletteLabel(&label);
-        group.setControlRepresentation(NSToolbarItemGroupControlRepresentation::Expanded);
-        group.setAutovalidates(false);
-        group.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
-        for (item, (label, action)) in group.subitems().into_iter().zip([
-            ("Inspector", Action::Inspector),
-            ("Share", Action::ShareArchive),
-        ]) {
-            item.setTag(action as isize);
+        for (item, segment) in group.subitems().into_iter().zip(segments) {
+            item.setTag(segment.action as isize);
             item.setAutovalidates(false);
-            item.setToolTip(Some(&NSString::from_str(label)));
-            let overflow = self.make_menu_item(label, "", action);
+            item.setToolTip(Some(&NSString::from_str(segment.tooltip)));
+            let overflow = self.make_menu_item(segment.title, "", segment.action);
             item.setMenuFormRepresentation(Some(&overflow));
         }
         group.into_super()
@@ -2820,9 +2853,7 @@ fn default_identifiers() -> Retained<NSArray<NSString>> {
     // SAFETY: AppKit exports this immutable NSString constant for all supported
     // macOS versions. Reading it does not transfer or extend a raw lifetime.
     let flexible = unsafe { NSToolbarFlexibleSpaceItemIdentifier };
-    // Keep Preview's restrained visual break between Search and the compact
-    // Inspector/Share group. Without the standard space macOS 27 merges their
-    // glass backgrounds into one oversized capsule.
+    // Keep the native Search field separate from the preceding Share button.
     let space = unsafe { NSToolbarSpaceItemIdentifier };
     let sidebar_separator = unsafe { NSToolbarSidebarTrackingSeparatorItemIdentifier };
     let sidebar = unsafe { NSToolbarToggleSidebarItemIdentifier };
@@ -2836,10 +2867,12 @@ fn default_identifiers() -> Retained<NSArray<NSString>> {
         NSString::from_str(&flexible.to_string()),
         NSString::from_str(ARCHIVE_GROUP),
         NSString::from_str(EDIT_GROUP),
+        NSString::from_str(MODE_GROUP),
         NSString::from_str(&flexible.to_string()),
-        NSString::from_str(INSPECTOR_GROUP),
+        NSString::from_str(SHARE),
         NSString::from_str(&space.to_string()),
         NSString::from_str(SEARCH),
+        NSString::from_str(INSPECTOR),
     ])
 }
 
@@ -2853,12 +2886,9 @@ fn allowed_identifiers() -> Retained<NSArray<NSString>> {
         )
     };
     let mut identifiers = default_identifiers().to_vec();
-    identifiers.retain(|identifier| **identifier != *flexible);
-    identifiers.push(NSString::from_str(MODE_GROUP));
-    // Keep the historical standalone identifiers available to customized
-    // toolbars while the default uses Preview's compact trailing group.
-    identifiers.push(NSString::from_str(INSPECTOR));
-    identifiers.push(NSString::from_str(SHARE));
+    identifiers.retain(|identifier| **identifier != *flexible && **identifier != *space);
+    // Preserve the combined item and the saved order under the same toolbar ID.
+    identifiers.push(NSString::from_str(INSPECTOR_GROUP));
     identifiers.push(NSString::from_str(&space.to_string()));
     identifiers.push(NSString::from_str(&flexible.to_string()));
     NSArray::from_retained_slice(&identifiers)
@@ -3108,14 +3138,14 @@ pub(crate) fn overflow_items(state: &State) -> Result<Vec<(String, bool, bool)>,
     let target = ShellTarget::new(mtm, Edition::default(), || {});
     target.ivars().state.replace(state.clone());
     let mut found = Vec::new();
-    for group in [ARCHIVE_GROUP, EDIT_GROUP, INSPECTOR_GROUP] {
-        let group = target
-            .make_item(group)
-            .ok_or("the toolbar has no such group")?;
-        let group = group
-            .downcast_ref::<NSToolbarItemGroup>()
-            .ok_or("the item is not a group")?;
-        for item in group.subitems() {
+    for identifier in [ARCHIVE_GROUP, EDIT_GROUP, MODE_GROUP, SHARE, INSPECTOR] {
+        let parent = target.make_item(identifier).ok_or("missing toolbar item")?;
+        let items = if let Some(group) = parent.downcast_ref::<NSToolbarItemGroup>() {
+            group.subitems().to_vec()
+        } else {
+            vec![parent.clone()]
+        };
+        for item in items {
             let Some(form) = item.menuFormRepresentation() else {
                 return Err(format!(
                     "{} has no item for the overflow menu",
@@ -3846,8 +3876,10 @@ fn update_toolbar_item(item: &NSToolbarItem, state: &State) {
         return;
     }
     if let Some(group) = item.downcast_ref::<NSToolbarItemGroup>() {
-        if group.itemIdentifier().to_string() == INSPECTOR_GROUP
-            && group.selectionMode() == NSToolbarItemGroupSelectionMode::SelectAny
+        if matches!(
+            group.itemIdentifier().to_string().as_str(),
+            INSPECTOR | INSPECTOR_GROUP
+        ) && group.selectionMode() == NSToolbarItemGroupSelectionMode::SelectAny
             && group.isSelectedAtIndex(0) != state.inspector_visible
         {
             group.setSelected_atIndex(state.inspector_visible, 0);
@@ -4710,8 +4742,7 @@ impl NativeShell {
         link_key_views(&window, &render_view, &controls);
         let toolbar = NSToolbar::initWithIdentifier(
             NSToolbar::alloc(mtm),
-            // Version the autosaved layout so the Preview-style grouping is
-            // not overwritten by an older installation's item order.
+            // Reuse v7 so a custom layout retains its original groups.
             &NSString::from_str("org.stokaro.arcforge.main-toolbar-v7"),
         );
         let _ = target.ivars().toolbar.set(toolbar.clone());
@@ -6207,13 +6238,15 @@ impl NativeShell {
                     .visibleItems()
                     .and_then(|items| {
                         items.into_iter().find_map(|item| {
-                            if item.itemIdentifier().to_string() == INSPECTOR_GROUP
-                                && item
-                                    .downcast_ref::<NSToolbarItemGroup>()
-                                    .is_some_and(|group| {
-                                        group.selectionMode()
-                                            == NSToolbarItemGroupSelectionMode::SelectAny
-                                    })
+                            if matches!(
+                                item.itemIdentifier().to_string().as_str(),
+                                INSPECTOR | INSPECTOR_GROUP
+                            ) && item
+                                .downcast_ref::<NSToolbarItemGroup>()
+                                .is_some_and(|group| {
+                                    group.selectionMode()
+                                        == NSToolbarItemGroupSelectionMode::SelectAny
+                                })
                             {
                                 return Some(item);
                             }
@@ -6233,14 +6266,17 @@ impl NativeShell {
                 if let Some(group) = item.downcast_ref::<NSToolbarItemGroup>() {
                     let visible = self.target.ivars().state.borrow().inspector_visible;
                     let items = group.subitems().to_vec();
-                    let [inspector, share] = items.as_slice() else {
+                    let combined = group.itemIdentifier().to_string() == INSPECTOR_GROUP;
+                    if items.len() != 1 + usize::from(combined) {
                         return Err("the native Inspector group has the wrong segment count".into());
-                    };
+                    }
                     if group.isSelectedAtIndex(0) != visible
-                        || group.isSelectedAtIndex(1)
-                        || !inspector.isEnabled()
-                        || share.isEnabled()
-                            != Action::ShareArchive.enabled(&self.target.ivars().state.borrow())
+                        || !items[0].isEnabled()
+                        || (combined
+                            && (group.isSelectedAtIndex(1)
+                                || items[1].isEnabled()
+                                    != Action::ShareArchive
+                                        .enabled(&self.target.ivars().state.borrow())))
                     {
                         return Err(
                             "the native Inspector and Share selection is out of sync".into()

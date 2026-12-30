@@ -13,6 +13,10 @@ use super::Test;
 
 pub(crate) const TESTS: &[Test] = &[
     (
+        "the_default_toolbar_follows_the_archive_actions",
+        default_toolbar,
+    ),
+    (
         "share_requires_a_saved_archive_and_keeps_inspector_state",
         share,
     ),
@@ -60,6 +64,143 @@ pub(crate) const TESTS: &[Test] = &[
 /// reaches each destination. Settings has the Places page.
 const TOOLBAR_ONLY: [isize; 6] = [51, 52, 53, 54, 97, 126];
 
+fn install_default_items(toolbar: &objc2_app_kit::NSToolbar) {
+    use objc2_app_kit::NSToolbarDelegate;
+
+    // Test the set from the delegate, regardless of earlier customizations.
+    // Never persist the test's reordering in the process's defaults domain.
+    toolbar.setAutosavesConfiguration(false);
+    let defaults = toolbar
+        .delegate()
+        .unwrap()
+        .toolbarDefaultItemIdentifiers(toolbar);
+    for index in (0..toolbar.items().count()).rev() {
+        toolbar.removeItemAtIndex(index as isize);
+    }
+    for (index, id) in defaults.into_iter().enumerate() {
+        toolbar.insertItemWithItemIdentifier_atIndex(&id, index as isize);
+    }
+}
+
+fn default_toolbar(mtm: MainThreadMarker) {
+    use super::pictures;
+    use arcforge_platform_macos::NativeShell;
+    use objc2_app_kit::{NSAppearanceNameAqua, NSApplication, NSToolbarItemGroup};
+    use raw_window_handle::WindowHandle;
+
+    // SAFETY: AppKit's appearance name is immutable on the main thread.
+    let window = pictures::owner(mtm, unsafe { NSAppearanceNameAqua });
+    // SAFETY: The owner retains this view until the shell is dropped.
+    let handle = unsafe { WindowHandle::borrow_raw(pictures::handle(&window)) };
+    let shell = NativeShell::attach_document(&handle, Edition::default(), false, || {}).unwrap();
+    let toolbar = window.toolbar().unwrap();
+    install_default_items(&toolbar);
+    let hidden = State {
+        inspector_visible: false,
+        ..State::default()
+    };
+    shell.update(&hidden, [0., 0.]);
+    let items = window.toolbar().unwrap().items();
+    let names = items
+        .iter()
+        .filter_map(|item| {
+            item.itemIdentifier()
+                .to_string()
+                .strip_prefix("org.stokaro.arcforge.")
+                .map(str::to_owned)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        ["archive", "edit", "mode", "share", "search", "inspector"]
+    );
+    let find = |suffix: &str| {
+        items
+            .iter()
+            .find(|item| item.itemIdentifier().to_string().ends_with(suffix))
+            .unwrap()
+    };
+    let modes = find(".mode").downcast::<NSToolbarItemGroup>().unwrap();
+    let share = find(".share");
+    let inspector = find(".inspector").downcast::<NSToolbarItemGroup>().unwrap();
+    assert_eq!(inspector.subitems().count(), 1);
+    assert_eq!(modes.subitems().count(), 2);
+    assert!(!share.isEnabled());
+    assert!(!inspector.isSelectedAtIndex(0));
+    shell.update(
+        &State {
+            inspector_visible: true,
+            can_share_archive: true,
+            direct_mode: true,
+            ..State::default()
+        },
+        [0., 0.],
+    );
+    assert!(inspector.isSelectedAtIndex(0));
+    assert!(!modes.isSelectedAtIndex(0));
+    assert!(modes.isSelectedAtIndex(1));
+    assert!(share.isEnabled());
+    let _ = shell.drain_commands();
+    let app = NSApplication::sharedApplication(mtm);
+    // SAFETY: Each toolbar item retains its installed selector and the
+    // shell owns both targets. Neither command opens a window here.
+    unsafe {
+        assert!(app.sendAction_to_from(
+            share.action().unwrap(),
+            share.target().as_deref(),
+            Some(&share)
+        ));
+        assert_eq!(shell.drain_commands(), [Command::ShareArchive]);
+        assert!(inspector.isSelectedAtIndex(0));
+        inspector.setSelected_atIndex(false, 0);
+        assert!(app.sendAction_to_from(
+            inspector.action().unwrap(),
+            inspector.target().as_deref(),
+            Some(&inspector)
+        ));
+        assert_eq!(shell.drain_commands(), [Command::ToggleInspector]);
+    }
+    shell.update(&hidden, [0., 0.]);
+    assert!(!inspector.isSelectedAtIndex(0));
+    assert!(!modes.isSelectedAtIndex(1));
+    assert!(!share.isEnabled());
+
+    let layout = || {
+        toolbar
+            .items()
+            .iter()
+            .map(|item| item.itemIdentifier().to_string())
+            .collect::<Vec<_>>()
+    };
+    let original = layout();
+    let without_modes =
+        |cmd: &Command| !matches!(cmd, Command::ToggleCollectMode | Command::ToggleDirectMode);
+    shell.update_offers(&without_modes);
+    assert!(!layout().iter().any(|id| id.ends_with(".mode")));
+    shell.update_offers(&|_| true);
+    assert_eq!(layout(), original, "The edition hid Modes temporarily");
+    let index = original
+        .iter()
+        .position(|id| id.ends_with(".mode"))
+        .unwrap();
+    toolbar.removeItemAtIndex(index as isize);
+    let customized = layout();
+    shell.update_offers(&without_modes);
+    shell.update_offers(&|_| true);
+    assert_eq!(layout(), customized, "The user removed Modes");
+    shell.update_offers(&|cmd| *cmd != Command::ShareArchive);
+    shell.update(
+        &State {
+            can_share_archive: true,
+            ..State::default()
+        },
+        [0., 0.],
+    );
+    assert!(!layout().iter().any(|id| id.ends_with(".share")));
+    shell.update_offers(&|_| true);
+    assert_eq!(layout(), customized);
+}
+
 fn share(mtm: MainThreadMarker) {
     use super::pictures;
     use arcforge_platform_macos::NativeShell;
@@ -71,6 +212,19 @@ fn share(mtm: MainThreadMarker) {
     // SAFETY: The owner retains this view until the shell is dropped.
     let handle = unsafe { WindowHandle::borrow_raw(pictures::handle(&window)) };
     let shell = NativeShell::attach_document(&handle, Edition::default(), false, || {}).unwrap();
+    // Recreate a saved v7 layout that uses the combined item.
+    let toolbar = window.toolbar().unwrap();
+    install_default_items(&toolbar);
+    for (index, item) in toolbar.items().to_vec().into_iter().enumerate().rev() {
+        let id = item.itemIdentifier().to_string();
+        if id.ends_with(".share") || id.ends_with(".inspector") {
+            toolbar.removeItemAtIndex(index as isize);
+        }
+    }
+    toolbar.insertItemWithItemIdentifier_atIndex(
+        &objc2_foundation::NSString::from_str("org.stokaro.arcforge.inspector-share"),
+        4,
+    );
     shell.update(&State::default(), [0., 0.]);
     let group = window
         .toolbar()
@@ -646,7 +800,10 @@ fn overflow(_: MainThreadMarker) {
         ..State::default()
     };
     let items = overflow_items(&state).unwrap();
-    assert_eq!(items.len(), 8, "{items:?}");
+    assert_eq!(items.len(), 10, "{items:?}");
+    for name in ["Collect", "Direct Mode", "Share", "Inspector"] {
+        assert!(items.iter().any(|(title, _, _)| title == name), "{items:?}");
+    }
     for (title, button, item) in &items {
         assert_eq!(item, button, "{title} in the overflow menu");
     }

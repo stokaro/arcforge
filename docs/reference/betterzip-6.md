@@ -194,14 +194,18 @@ button action through the same command as the View menu and Command-B.
 
 Search uses a compact standalone width derived from the window and capped at
 240 points. In the integrated-inspector variant it follows the inspector's
-animated width; in the Preview-gap variant it remains an independent toolbar
-item. The Inspector/Share group and Search retain a standard AppKit space so
-their glass backgrounds do not merge into one control. The system toolbar
-group reflects the Inspector's open state in its first segment. A toolbar
-click and the View menu use the same workspace command. Share is a momentary
-action in the second segment. AppKit's sharing picker offers the services
-for the saved file URL. The system owns the service list and dismissal,
-and the first segment keeps its selection. The separate inspector uses AppKit's large
+animated width. In the Preview-gap variant it remains independent.
+The [workspace design](https://github.com/stokaro/arcforge/issues/1203)
+puts Collect and Direct Mode after New Folder in editions that offer them.
+This keeps both modes visible while editing. Share precedes Search with
+a standard AppKit space between them. Inspector is the trailing toggle.
+AppKit shows the state of each mode and the Inspector independently of
+whether it is enabled. A click and the View menu use the same command.
+Existing custom layouts keep their order and can still use the combined
+Inspector and Share group. Share is momentary in both layouts. The system
+picker offers services for the saved file URL and owns dismissal.
+
+The separate inspector uses AppKit's large
 segmented control with the system-selected appearance. Overview places the
 preview directly below the file name. It uses roughly half the remaining pane
 height while reserving space for the property card and closed metadata
