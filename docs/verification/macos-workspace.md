@@ -584,6 +584,19 @@ the native windows, motion preference and keyboard in both appearances.
   cover N08 with a real decrypted member, a canceled Save panel and
   another chance to decide without showing the private name in an alert.
   These tests use scripted alert responses and do not measure app focus.
+- For the [N08 desktop replay](../../screenshots/macos-workspace/README.md#n08-on-macos-27),
+  copy [the public protected RAR](../../tests/fixtures/rars/rar50/password_aes.rar)
+  to Private.rar inside the usual Archive fixtures directory. Set
+  `TMPDIR="$(mktemp -d /private/tmp/recovery.XXXXXX)/"` for this one
+  command in a fresh disposable Mac with TextEdit as the default text
+  editor. Use `--workspace-private-quit`. Require Open Copy consent,
+  enter the public test password and check the file URL and original
+  bytes before editing. Save and close in TextEdit. Choose Not Now
+  after the change, then Command-Q. Neither question may show the
+  member name or offer an in-place update. Choose Keep, cancel Save
+  and cancel Quit. Compare the private copy and check that Kept.txt
+  does not exist. Quit again and save Kept.txt. Require the exact edit,
+  removal of the temporary copy and the original RAR bytes.
 - G24 uses `--workspace-transfer`. In two windows of the same packaged
   app, cut Instructions.txt from Delivery.zip. Switch with the Window
   menu and paste into Documents in Field notes.zip. Check that the source

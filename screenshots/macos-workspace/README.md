@@ -1017,6 +1017,23 @@ fresh Apple silicon guest, macOS 27.3 (26C62), Light, 1920 × 1080 at 1×.
   the [retry](C14-stopped.png). The [checked copy](C14-loaded.png)
   matched all 150,994,944 bytes and disappeared after Escape.
 
+## N08 on macOS 27
+
+The [private copy replay](../../docs/verification/macos-workspace.md#regression-cases)
+used `--workspace-private-quit` and the public password_aes.rar fixture
+as Private.rar on Full direct `8b7a9ab0a667b4f7595c97665202555995f5b8db`
+with ad hoc signing. The disposable Apple silicon guest ran macOS
+27.3 (26C62), Light, 1920 × 1080 at 1×. Both 1092 × 666 captures
+include native document chrome.
+
+- [After TextEdit saved the file](N08-change.png), choose Not Now.
+  The alert identifies the archive and explains why it cannot be
+  updated. The listing behind the alert shows the public sample name.
+- [At quit](N08.png), Keep opens Save. Escape returns to the question.
+  A second Escape cancels Quit. The same 25 bytes remained in the
+  working copy. A second Command-Q and Keep saved them in Kept.txt,
+  removed the working copy and left the RAR unchanged.
+
 ## N07 on macOS 27
 
 Run `--workspace-progress-close` with the [Survey.zip Deflate variant](../../docs/verification/macos-workspace.md#regression-cases)

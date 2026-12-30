@@ -18,6 +18,7 @@
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-budgets|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-movement|--workspace-collection|--workspace-policies|--workspace-relocation|--workspace-forks|--workspace-updates|--workspace-trash|--workspace-preparing|--workspace-preferences|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-private-quit OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-close|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
@@ -185,7 +186,7 @@ let environment = ProcessInfo.processInfo.environment
 func disposableWorkspaceReplay() -> Bool {
     guard environment["ARCFORGE_DISPOSABLE_MAC"] == "1", CommandLine.arguments.count == 4,
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
-           "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
+           "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context", "--workspace-private-quit",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
            "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
@@ -10476,6 +10477,152 @@ func checkWorkspaceFiles() throws {
     report["untouched"] = true
 }
 
+func askToOpenDecrypted(_ name: String) throws -> AXUIElement {
+    _ = try awaitState("The protected row is not selected") {
+        sheets().isEmpty && archiveHasKeyboard() && selectedArchiveLabels() == [name] ? true : nil
+    }
+    guard let win = archiveWindow(), active(win),
+          let row = archiveRows().first(where: { label($0) == name }), let rect = bounds(row),
+          let list = contentsList().flatMap(bounds) else { throw Failure("No protected row") }
+    let point = CGPoint(x: rect.minX + 85, y: rect.midY)
+    try require(rect.contains(point) && list.contains(point), "The protected row moved")
+    try clickArchive(point, flags: .maskControl)
+    let item = try awaitState("Missing Open in Default App") {
+        contextMenu(at: point).flatMap { menu in
+            children(menu).first {
+                text($0, "AXTitle") == "Open in Default App" && ["1", "true"].contains(text($0, "AXEnabled") ?? "")
+            }
+        }
+    }
+    keyLog.append("AXPress (Open in Default App)")
+    _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+    return try awaitState("The decrypted copy needs a warning with Cancel as the default") {
+        guard let dialog = sheet(withButton: ["Open Copy"]),
+              let primary = element(dialog, "AXDefaultButton"), label(primary) == "Cancel" else {
+            return nil as AXUIElement?
+        }
+        let words = formText(dialog).joined(separator: " ")
+        return words.contains("Decrypted Copy") && words.contains("unencrypted working copy")
+            && words.contains("recent items") && !words.contains(name) ? dialog : nil
+    }
+}
+
+// N08. Use only a public RAR fixture inside a fresh disposable desktop.
+// Let TextEdit save the real handoff and require the exact copy after Cancel.
+func checkWorkspacePrivateQuit() throws {
+    let source = fixtures.appendingPathComponent("Private.rar")
+    let name = "hello.txt"
+    let original = try Data(contentsOf: source)
+    let manager = FileManager.default
+    let final = fixtures.appendingPathComponent("Kept.txt")
+    guard disposableWorkspaceReplay(), let temporary = environment["TMPDIR"],
+          URL(fileURLWithPath: temporary).lastPathComponent.hasPrefix("recovery."),
+          !manager.fileExists(atPath: final.path) else { throw Failure("Use a fresh N08 guest") }
+    let scratch = URL(fileURLWithPath: temporary).resolvingSymlinksInPath()
+    let saved = "A revised public sample.\n"
+    try manager.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz and AppKit accessibility actions in ArcForge and TextEdit"
+    report["fixture"] = source.lastPathComponent
+    report["appearance"] = "light"
+    try start(source, showing: [name])
+    try sizeWorkflowDocument()
+    try clickArchiveRow(name)
+    guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("No document") }
+    try step("N08 cancel Save, cancel Quit and keep a changed decrypted copy") {
+        let prompt = try askToOpenDecrypted(name)
+        try pressFormButton("Open Copy", on: prompt)
+        _ = try awaitState("Expected the public fixture password field") {
+            guard sheet(withButton: ["OK"]) != nil, let field = focused(),
+                  text(field, "AXSubrole") == "AXSecureTextField" else { return nil as Bool? }
+            return true
+        }
+        try type("password", name: "public RAR fixture password")
+        try key(Key.returnKey, name: "Return (Open Copy)")
+        func editedDocument() -> URL? {
+            guard let editor = NSWorkspace.shared.frontmostApplication, editor.bundleIdentifier == "com.apple.TextEdit",
+                  let window = element(AXUIElementCreateApplication(editor.processIdentifier), "AXFocusedWindow"),
+                  let url = text(window, "AXDocument").flatMap(URL.init(string:)), url.isFileURL,
+                  url.lastPathComponent == name else { return nil }
+            let copy = url.resolvingSymlinksInPath()
+            return copy.path.hasPrefix(scratch.path + "/arcforge-") ? copy : nil
+        }
+        let copy = try awaitState("TextEdit did not open the private working file", timeout: 25) { editedDocument() }
+        try require(try Data(contentsOf: copy) == Data("Hello, RAR 5.0 fixture world.\n".utf8),
+                    "TextEdit received the wrong file")
+        NSPasteboard.general.clearContents()
+        try require(NSPasteboard.general.setString(saved, forType: .string), "Could not prepare the public edit")
+        for (code, action) in [(CGKeyCode(0), "Select All"), (Key.v, "Paste"), (Key.s, "Save"), (Key.w, "Close")] {
+            try require(editedDocument() == copy, "TextEdit changed the selected document")
+            keyLog.append("TextEdit " + action)
+            try post(code, .maskCommand, toArcForge: false)
+            pause(0.35)
+            if code == Key.s {
+                _ = try awaitState("TextEdit did not save the changed copy") {
+                    (try? Data(contentsOf: copy)) == Data(saved.utf8) ? true : nil
+                }
+            }
+        }
+        _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+        func returned() throws {
+            _ = try awaitState("The protected archive did not regain focus") {
+                active(win) && sheets().isEmpty && selectedArchiveLabels() == [name] ? true : nil
+            }
+        }
+        // Settle the ordinary editor notification before requesting Quit.
+        // A later Cancel must leave that exact version available.
+        let changed = try awaitState("The editor did not report the saved change", timeout: 25) {
+            sheet(withButton: ["Not Now"])
+        }
+        let notice = formText(changed).joined(separator: " ")
+        try require(notice.contains("a decrypted file from “Private.rar”") && !notice.contains(name)
+                    && !buttons(changed).contains("Update in Archive"), "The read-only change exposed the filename or offered an update")
+        capture("N08-change", frame: area)
+        try pressFormButton("Not Now", on: changed)
+        try returned()
+        func question() throws -> AXUIElement {
+            try awaitState("Missing the archive-only decrypted file question") {
+                guard let alert = sheet(withButton: ["Keep…"]),
+                      let primary = element(alert, "AXDefaultButton"), label(primary) == "Keep…",
+                      Set(buttons(alert)) == ["Keep…", "Delete", "Cancel"] else { return nil as AXUIElement? }
+                let message = formText(alert).joined(separator: " ")
+                return message.contains("a decrypted file from “Private.rar”") && !message.contains(name)
+                    && !message.contains(copy.path) ? alert : nil
+            }
+        }
+        func keep(_ alert: AXUIElement) throws -> AXUIElement {
+            try pressFormButton("Keep…", on: alert) { sheet(withButton: ["Save"]) != nil }
+            return try awaitState("Expected the Save panel") { sheet(withButton: ["Save"]) }
+        }
+        try key(Key.q, .maskCommand, name: "Command-Q")
+        let first = try question()
+        capture("N08", frame: area)
+        _ = try keep(first)
+        try key(Key.escape, name: "Escape (Cancel Save)")
+        _ = try question()
+        try key(Key.escape, name: "Escape (Cancel Quit)")
+        try returned()
+        try require(try Data(contentsOf: copy) == Data(saved.utf8) && !manager.fileExists(atPath: final.path),
+                    "Cancel disposed of the edit or wrote the destination")
+        try key(Key.q, .maskCommand, name: "Command-Q again")
+        let panel = try keep(question())
+        _ = try awaitState("The Save panel chose an unexpected directory") {
+            descendants(panel).contains { node in
+                text(node, "AXRole") == "AXPopUpButton" &&
+                    [label(node), text(node, "AXValue")].contains(fixtures.lastPathComponent)
+            } ? true : nil
+        }
+        try replaceField("Kept")
+        try key(Key.returnKey, name: "Return (Save)")
+        _ = try awaitState("Keep did not complete Quit") { application.isRunning ? nil : true }
+        try require(try Data(contentsOf: final) == Data(saved.utf8) && !manager.fileExists(atPath: copy.path)
+                    && Data(contentsOf: source) == original, "Keep changed the source, lost the edit or left the copy")
+        return ["archive_only":true, "kept_after_cancel":true, "saved":final.lastPathComponent,
+                "saved_bytes":saved.utf8.count, "private_copy_removed":true]
+    }
+    report["untouched"] = true
+}
+
 // Control-click acts on the range when the pointer is over one of its
 // rows. Moving outside the range temporarily targets just the other row.
 func checkWorkspaceContext() throws {
@@ -10704,35 +10851,12 @@ func checkWorkspaceContext() throws {
         func selected() -> Bool {
             sheets().isEmpty && archiveHasKeyboard() && selectedArchiveLabels() == [name]
         }
-        func ask() throws -> AXUIElement {
-            _ = try awaitState("The protected row is not selected") { selected() ? true : nil }
-            guard let win = archiveWindow(), active(win),
-                  let row = archiveRows().first(where: { label($0) == name }), let rect = bounds(row),
-                  let list = contentsList().flatMap(bounds) else { throw Failure("No protected row") }
-            let point = CGPoint(x: rect.minX + 85, y: rect.midY)
-            try require(rect.contains(point) && list.contains(point), "The protected row moved")
-            try clickArchive(point, flags: .maskControl)
-            let item = try awaitState("Missing Open in Default App") {
-                contextMenu(at: point).flatMap { command("Open in Default App", $0) }
-            }
-            keyLog.append("AXPress (Open in Default App)")
-            _ = AXUIElementPerformAction(item, "AXPress" as CFString)
-            return try awaitState("The decrypted copy needs a warning with Cancel as the default") {
-                guard let dialog = sheet(withButton: ["Open Copy"]),
-                      let primary = element(dialog, "AXDefaultButton"), label(primary) == "Cancel" else {
-                    return nil as AXUIElement?
-                }
-                let words = formText(dialog).joined(separator: " ")
-                return words.contains("Decrypted Copy") && words.contains("unencrypted working copy")
-                    && words.contains("recent items") && !words.contains(name) ? dialog : nil
-            }
-        }
-        _ = try ask()
+        _ = try askToOpenDecrypted(name)
         guard let win = archiveWindow(), let frame = bounds(win) else { throw Failure("Missing protected document") }
         capture("C18", frame: frame)
         try key(Key.returnKey, name: "Return (Cancel)")
         _ = try awaitState("Return did not cancel before asking for a password") { selected() ? true : nil }
-        let confirmed = try ask()
+        let confirmed = try askToOpenDecrypted(name)
         try pressFormButton("Open Copy", on: confirmed)
         _ = try awaitState("Open Copy did not request the archive password") {
             guard let prompt = sheet(withButton: ["OK"]), let field = focused(),
@@ -12212,7 +12336,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
+    "--workspace-context", "--workspace-private-quit", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -12227,7 +12351,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         }
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
-        if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
+        if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-private-quit", "--workspace-navigation", "--workspace-filter",
             "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
@@ -12311,6 +12435,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceFilter()
         } else if auditTool == "--workspace-context" {
             try checkWorkspaceContext()
+        } else if auditTool == "--workspace-private-quit" {
+            try checkWorkspacePrivateQuit()
         } else if auditTool == "--workspace-files" {
             try checkWorkspaceFiles()
         } else if auditTool == "--workspace-folders" {
