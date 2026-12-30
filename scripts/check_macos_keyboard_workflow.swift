@@ -5912,9 +5912,28 @@ func checkWorkspaceContext() throws {
         }
         let original = rowOrder()
         try operation("View")
-        _ = try moveHighlight(to: "as Icons", key: Key.down, name: "Down in View") {
-            menuItems(of: menuBarItem("View"))
+        // The pointer can already be over a later command when View opens.
+        // AppKit stops at the last command. Follow the actual highlight and
+        // wait for each move before sending another arrow.
+        func commands() -> [AXUIElement] { menuItems(of: menuBarItem("View")) }
+        let titles = try awaitState("View did not expose the Icons command") {
+            guard let menu = menuBarItem("View").flatMap({ children($0).first }),
+                  command("as Icons", menu) != nil else { return nil as [String]? }
+            return children(menu).compactMap { text($0, "AXTitle") }
         }
+        guard let target = titles.firstIndex(of: "as Icons") else { throw Failure("No Icons layout") }
+        var current = highlighted(commands())
+        for _ in titles {
+            if current == "as Icons" { break }
+            let up = (current.flatMap { titles.firstIndex(of: $0) } ?? -1) > target
+            try key(up ? Key.up : Key.down, name: up ? "Up in View" : "Down in View")
+            let previous = current
+            current = try awaitState("View did not move from \(previous ?? "the menu bar")", timeout: 3) {
+                guard let next = highlighted(commands()), next != previous else { return nil as String? }
+                return next
+            }
+        }
+        try require(highlighted(commands()) == "as Icons", "View did not highlight the Icons layout")
         let chosen = checked()
         try require(chosen == ["as Outline"], "The active layout was not the sole checked layout")
         guard let menu = menuBarItem("View").flatMap({ children($0).first }), let box = bounds(menu) else {
