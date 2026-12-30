@@ -79,10 +79,27 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: ${{ env.TARGET }}-field-notes
-      - name: Prepare the diagnostic frame variants on the client
-        if: inputs.native_scenes && inputs.accessibility
+      - name: Prepare the DWM variants
+        if: inputs.native_scenes && inputs.accessibility && !inputs.keyboard_only
         run: python scripts/measure_caption_layout.py
-      - run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+      - name: Build the normal Rust application
+        if: ${{ !(inputs.native_scenes && inputs.accessibility && inputs.keyboard_only) }}
+        run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+      - name: Research comparison with AppWindowTitleBar.Tall in the isolated SDK build
+        if: inputs.native_scenes && inputs.accessibility && inputs.keyboard_only
+        run: |
+          python scripts/measure_official_tall.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./research/winui/fetch.ps1 -Output "$env:RUNNER_TEMP/winui" -Runtime arm64
+          ./research/winui/manifest.ps1 "$env:RUNNER_TEMP/winui/runtime" "$env:RUNNER_TEMP/winui/classes.manifest"
+          $bindings = "crates/platform-windows/src/windows/winui/bindings.rs"
+          cargo +1.100.1 run --locked --manifest-path research/winui/bindings/Cargo.toml -- "$env:RUNNER_TEMP/winui/metadata" research/winui/bindings/filter.txt $bindings
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Select-String -Path $bindings -Pattern "fn .*PreferredHeight|fn .*ExtendsContent|struct TitleBarHeightOption|fn GetFromWindowId|fn TitleBar\("
+          $env:ARCFORGE_WINUI_MANIFEST="$env:RUNNER_TEMP/winui/classes.manifest"
+          cargo +1.100.1 build --locked -p arcforge --features winui,native-capture --target $env:TARGET
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item "$env:RUNNER_TEMP/winui/runtime/*" "target/$env:TARGET/debug/" -Recurse -Force -Exclude AppxManifest.xml, AppxBlockMap.xml, AppxSignature.p7x, '*Content_Types*.xml', AppxMetadata, *.winmd
       - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Set an interactive desktop mode large enough for a 1536 by 936 DWM window
         shell: powershell
@@ -108,7 +125,7 @@ jobs:
           $report="$env:RUNNER_TEMP/evidence/display-mode.json"
           if (Test-Path -LiteralPath $report) { ./scripts/probe_p1_parity_display.ps1 -Action Restore -Report $report }
       - name: Capture the native Windows gallery
-        if: inputs.keyboard_only
+        if: inputs.keyboard_only && !inputs.accessibility
         env:
           ARCFORGE_CAPTURE_NOTEPAD: "1"
           ARCFORGE_CAPTURE_ALL_WINDOWS: "1"
