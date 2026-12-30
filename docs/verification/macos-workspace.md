@@ -424,6 +424,10 @@ the native windows, motion preference and keyboard in both appearances.
   check. On each of three visits to Hex, copy page two and compare
   all 4096 bytes and offsets. For the small PDF, also switch to the
   built-in viewer without leaving the preview or changing preferences.
+  Both PDF sizes have the same 60-second first-page deadline. The RTF
+  limit remains 30 seconds. On timeout, record only the viewer's attach
+  and detach events. A first-page failure also means the run never
+  reached the Settings step needed for the next-launch comparison.
   See the [Full captures](../../screenshots/macos-workspace/README.md#c21-to-c23-and-c26-on-macos-27).
   Only the next-launch test reuses preferences.
   Confirm the built-in renderer in that process without a temporary
@@ -761,6 +765,33 @@ the native windows, motion preference and keyboard in both appearances.
   changing the selection, changes on disk and a newer copy in another app.
   A [private pasteboard](../../crates/platform-macos/src/macos/report.rs)
   checks the latter with AppKit. See the [five captures](../../screenshots/macos-workspace/README.md#c04-and-c05-on-macos-27).
+- C06, C07, C15 and C27 continue in Survey.zip. The driver requires the
+  accessible PDF page labels, the specific error on the middle page
+  and the two ticket images in order. A second PDF ends inside its
+  catalog. Check the renderer message and View in Hex. Read Markdown
+  as inert text, then switch to the original source. Independently inflate
+  the clipped PNG's image data and count its complete RGB rows. Check the
+  missing row count, the remaining pixels and the verification status.
+  Profile.dat has no visual renderer. Read the verified result and use
+  View in Hex. Compare each of the five Hex copies with a complete
+  listing generated from the saved bytes. The
+  [pixel checks](../../scripts/check_macos_workspace_pixels.swift) also
+  require the whole image in the C29 window. See the
+  [Inspector captures](../../screenshots/macos-workspace/README.md#c06-c07-c15-and-c27-on-macos-27).
+- C08, C09 and C12–C14 use `--workspace-budgets` and an empty private
+  `TMPDIR` named `recovery.XXXXXX`. The driver generates Surveys.zip.
+  Select a 180 MiB Stored CSV and check the disclosure before opening it.
+  On page two, compare all 4,096 bytes and offsets in the Hex copy and
+  all 4,096 bytes of the text copy. Both views must still report the
+  unchecked checksum. The [large JPEG test](../../crates/ui-egui/src/tests.rs)
+  also stops Image and checks the original byte page.
+  Select a 42 MiB compressed CSV, focus the Inspector, start the read
+  and press Stop. Check the original offer and focus, load it again
+  and select a different row. For a 144 MiB compressed log, verify
+  there is no prepared file before approval. Stop while a partial file
+  exists. Check cleanup, retry and compare every byte of the verified
+  copy against an independent ZIP reader. Close and check cleanup
+  again. See the [large file captures](../../screenshots/macos-workspace/README.md#c08-c09-and-c12-to-c14-on-macos-27).
 - C16 and C27 distinguish a changed source from a failed renderer. The
   [Mac preview tests](../../crates/ui-egui/src/tests/macos_preview.rs)
   replace a ZIP under a hidden viewer. A background poll must release the
@@ -1294,11 +1325,11 @@ unlock, the E04 waiting job and the Store sandbox separately.
 | --- | --- | --- | --- | --- |
 | [C01](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c01 "Information and recorded properties") [C02](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c02 "Hash the saved member") [C03](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c03 "Copy the complete digest") | Existing | Separate recorded and computed values | [check macos keyboard workflow](../../scripts/check_macos_keyboard_workflow.swift) | [inspector checksums](../../screenshots/inspector-checksums/) |
 | [C04](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c04 "Hex in the Inspector") [C05](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c05 "Read UTF-8 text") | Existing | Original bytes and UTF-8 views | [replay](../../scripts/check_macos_keyboard_workflow.swift) and [clipboard tests](../../crates/ui-egui/src/tests/help.rs) | [bytes and text](../../screenshots/macos-workspace/README.md#c04-and-c05-on-macos-27) |
-| [C06](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c06 "PDF in Overview") [C07](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c07 "Read a rendered document") | Existing | Embedded and rendered views | [probe macos embedded pdf](../../scripts/probe_macos_embedded_pdf.swift) | [macos embedded pdf](../../screenshots/macos-embedded-pdf/) |
-| [C08](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c08 "Ask before reading a large entry") [C09](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c09 "Complete read with cancellation") | Existing | Full read and Stop | [probe macos large preview](../../scripts/probe_macos_large_preview.swift) | [preview limits](../../screenshots/preview-limits/) |
+| [C06](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c06 "PDF in Overview") [C07](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c07 "Read a rendered document") | Existing | PDF pages, inert Markdown and readable source | [reader](../../scripts/check_macos_keyboard_workflow.swift) and [pixels](../../scripts/check_macos_workspace_pixels.swift) | [Mac captures](../../screenshots/macos-workspace/README.md#c06-c07-c15-and-c27-on-macos-27) |
+| [C08](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c08 "Ask before reading a large entry") [C09](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c09 "Complete read with cancellation") | Existing | Full read, Stop, focus and retry | [replay](../../scripts/check_macos_keyboard_workflow.swift) | [Mac captures](../../screenshots/macos-workspace/README.md#c08-c09-and-c12-to-c14-on-macos-27) |
 | [C10](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c10 "Quick Look for an image") [C11](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c11 "Image browsing in full screen") | Review | Review icon origin and return focus | [check macos quicklook lifecycle](../../scripts/check_macos_quicklook_lifecycle.py) | [fullscreen image browsing](../../screenshots/fullscreen-image-browsing/) |
-| [C12](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c12 "Offer a paged read") [C13](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c13 "Navigate a byte range") [C14](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c14 "Prepare a compressed entry") | Existing | Ranged and prepared reads | [probe macos pdf ranges](../../scripts/probe_macos_pdf_ranges.swift) | [macos stream preview](../../screenshots/macos-stream-preview/) |
-| [C15](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c15 "A partial image") | Existing | Partial image disclosure | [damaged images](../../crates/ui-egui/src/tests/damaged_images.rs) | [large image preview](../../screenshots/large-image-preview/) |
+| [C12](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c12 "Offer a paged read") [C13](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c13 "Navigate a byte range") [C14](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c14 "Prepare a compressed entry") | Existing | Ranges, verification, Stop and prepared-file cleanup | [replay](../../scripts/check_macos_keyboard_workflow.swift) and [PDF ranges](../../scripts/probe_macos_pdf_ranges.swift) | [Mac captures](../../screenshots/macos-workspace/README.md#c08-c09-and-c12-to-c14-on-macos-27) |
+| [C15](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c15 "A partial image") | Existing | Partial image and verified bytes | [damaged images](../../crates/ui-egui/src/tests/damaged_images.rs) and [pixels](../../scripts/check_macos_workspace_pixels.swift) | [Mac captures](../../screenshots/macos-workspace/README.md#c06-c07-c15-and-c27-on-macos-27) |
 | [C16](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c16 "Reject a stale preview") | Existing | Reject a stale result | [tests](../../crates/ui-egui/src/tests.rs) | [preview integrity](../../screenshots/preview-integrity/) |
 | [C17](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c17 "Launch Services and Open With") [C18](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c18 "Confirm an external decrypted copy") | Existing | Select the viewer and confirm a protected copy | [editor tests](../../crates/ui-egui/src/tests/temporary_copies.rs) | [Open With](../../screenshots/macos-workspace/README.md#c17-and-c20-on-macos-27) and [approval](../../screenshots/macos-workspace/README.md#c18-on-macos-27) |
 | [C19](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c19 "See original name evidence") | Existing | Inspect the saved path and bytes, then cancel both reviews | [keyboard workflow](../../scripts/check_macos_keyboard_workflow.swift) | [Information and encoding](../../screenshots/macos-workspace/README.md#c19-on-macos-27) |
@@ -1306,7 +1337,7 @@ unlock, the E04 waiting job and the Store sandbox separately.
 | [C21](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c21 "Embedded Quick Look for a PDF") [C22](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c22 "Switch to the built-in PDF viewer") | Existing | System and built-in PDF views | [probe macos embedded pdf](../../scripts/probe_macos_embedded_pdf.swift) | [macos embedded pdf](../../screenshots/macos-embedded-pdf/) |
 | [C23](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c23 "Formatted rich text") | Existing | Rich text with original bytes available | [preview formatted](../../crates/ui-egui/src/preview_formatted.rs) | [formatted preview](../../screenshots/formatted-preview/) |
 | [C24](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c24 "A PDF beyond the normal preview limit") [C25](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c25 "Prepare the original for Quick Look") [C26](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c26 "Return to a prepared PDF") | Existing | Prepare once and return to the previous byte page | [probe macos pdf ranges](../../scripts/probe_macos_pdf_ranges.swift) | [macos large pdf quick look](../../screenshots/macos-large-pdf-quick-look/) |
-| [C27](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c27 "Verified content with no renderer") | Existing | Distinguish a missing renderer from archive damage | [damaged images](../../crates/ui-egui/src/tests/damaged_images.rs) | [preview integrity](../../screenshots/preview-integrity/) |
+| [C27](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c27 "Verified content with no renderer") | Existing | Verified bytes without a visual renderer | [Mac preview](../../crates/ui-egui/src/tests/macos_preview.rs) and [RAR](../../crates/core/src/archive/rar/damaged_preview_tests.rs) | [Mac captures](../../screenshots/macos-workspace/README.md#c06-c07-c15-and-c27-on-macos-27) |
 | [C28](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c28 "An external open with related files") | Deferred | Companion files remain excluded by #885 | [open with](../../crates/ui-egui/src/tests/open_with.rs) | [temporary copies](../../screenshots/temporary-copies/) |
 | [C29](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c29 "Keyboard access to the preview button") | Existing | Tab to Preview, press Return and return with Escape | [keyboard workflow](../../scripts/check_macos_keyboard_workflow.swift) | [button and image](../../screenshots/macos-workspace/README.md#c29-on-macos-27) |
 

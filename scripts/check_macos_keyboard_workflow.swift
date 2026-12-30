@@ -16,7 +16,7 @@
 //
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-budgets|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-flat|--workspace-plan|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
@@ -185,7 +185,7 @@ let environment = ProcessInfo.processInfo.environment
 func disposableWorkspaceReplay() -> Bool {
     guard environment["ARCFORGE_DISPOSABLE_MAC"] == "1", CommandLine.arguments.count == 4,
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
-           "--workspace-columns", "--workspace-reading", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
+           "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
            "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
@@ -3739,7 +3739,7 @@ func checkWorkspaceChecksum() throws {
     report["untouched"] = true
 }
 
-// C04–C05. Use independent text and Hex references for one saved member.
+// C04–C07, C15 and C27. Read every clipboard reference from the original ZIP.
 func checkWorkspaceReading() throws {
     let source = fixtures.deletingLastPathComponent().appendingPathComponent("Survey.zip")
     let name = "Notes.txt"
@@ -3752,18 +3752,35 @@ func checkWorkspaceReading() throws {
     with zipfile.ZipFile(sys.argv[1], "x") as archive:
         archive.writestr("Notes.txt", data)
         archive.writestr("Other.txt", "Another selected file.")
+        archive.writestr("README.md", "# Field notes\\n\\nThe prints are in Illustrations.\\n\\n"
+                        "[Notes](https://fixture.invalid/)\\n\\n<script>Hidden script</script>\\n")
+        archive.writestr("Profile.dat", bytes.fromhex("ff 00 80 7f") + bytes(range(256)) * 164)
+        with zipfile.ZipFile(sys.argv[2]) as notes:
+            archive.writestr("Overview.pdf", notes.read("Documents/Boarding passes.pdf"))
+            picture = notes.read("Illustrations/Alpine lake.png")
+            archive.writestr("Lake.png", picture[:len(picture)//2])
+        archive.writestr("Partial.pdf", b"%PDF-1.4\\n1 0 obj\\n<< /Type /Catalog")
     with zipfile.ZipFile(sys.argv[1]) as archive:
         assert archive.testzip() is None
         data = archive.read("Notes.txt")
-    lines = []
-    for offset in range(0, len(data), 16):
-        block = data[offset:offset+16]
-        view = "".join(chr(b) if 32 <= b < 127 else "." for b in block)
-        lines.append(f"{offset:08x}  {block.hex(' '):49s}" + view)
-    print(hashlib.sha256(data).hexdigest(), hashlib.sha256("\\n".join(lines).encode()).hexdigest(),
+    print(hashlib.sha256(data).hexdigest(),
           len(data), f"{(len(data)-1)//8*8:08x}  {data[(len(data)-1)//8*8:].hex(' ')}", sep="|")
-    """, [source.path]).components(separatedBy: "|")
-    guard expected.count == 4, let count = Int(expected[2]), count > 65536 else { throw Failure("Invalid notes") }
+    """, [source.path, fixtures.appendingPathComponent("Field notes.zip").path]).components(separatedBy: "|")
+    guard expected.count == 3, let count = Int(expected[1]), count > 65536 else { throw Failure("Invalid notes") }
+    func hexDigest(_ member: String) throws -> String {
+        try python("""
+        import hashlib, sys, zipfile
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            data = archive.read(sys.argv[2])
+        rows = []
+        for offset in range(0, len(data), 16):
+            raw = data[offset:offset+16]
+            chars = "".join(chr(b) if 32 <= b < 127 else "." for b in raw)
+            rows.append(f"{offset:08x}  {raw.hex(' '):49s}" + chars)
+        print(hashlib.sha256("\\n".join(rows).encode()).hexdigest())
+        """, [source.path, member])
+    }
+    let listing = try hexDigest(name)
     let before = try Data(contentsOf: source)
     try manager.createDirectory(at: preferences, withIntermediateDirectories: false)
     try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
@@ -3805,7 +3822,7 @@ func checkWorkspaceReading() throws {
         let button = try awaitState("Missing Copy All Hex") {
             descendants(win).first { text($0, "AXRole") == "AXButton" && label($0) == "Copy All Hex" }
         }
-        try copy(expected[1], from: button)
+        try copy(listing, from: button)
         _ = try awaitState("No confirmed Hex copy notice", timeout: 3) {
             children(win).contains { label($0) == "Hex copied" } ? true : nil
         }
@@ -3825,18 +3842,18 @@ func checkWorkspaceReading() throws {
             pause(0.1)
         }
         _ = try awaitState("The last offset or bytes are missing") {
-            formText(win).contains(expected[3]) ? true : nil
+            formText(win).contains(expected[2]) ? true : nil
         }
         capture("C04-end", frame: area)
         try key(Key.space, name: "Space in Hex")
         let viewer = try awaitState("Missing the Hex window") { preview() }
         capture("C04-window", frame: bounds(viewer))
-        try copy(expected[1])
+        try copy(listing)
         try key(Key.escape, name: "Escape in Preview")
         _ = try awaitState("The document did not keep its selection") {
             archiveHasKeyboard() && selectedArchiveLabels() == [name] ? true : nil
         }
-        return ["member": name, "last_offset": String(expected[3].prefix(8)), "verified_copies": 2]
+        return ["member": name, "last_offset": String(expected[2].prefix(8)), "verified_copies": 2]
     }
     try step("C05 select Overview and read past the highlighting budget") {
         _ = try chooseInspectorPage("Overview")
@@ -3859,6 +3876,386 @@ func checkWorkspaceReading() throws {
         try require(try Data(contentsOf: source) == before, "The ZIP changed")
         return ["bytes": count, "selected": "Other.txt"]
     }
+    func clickInInspector(_ title: String) throws {
+        let point = try awaitState("No visible Inspector control " + title) { () -> CGPoint? in
+            guard active(win), sheets().isEmpty else { return nil }
+            let matches = descendants(win).compactMap { node -> CGRect? in
+                guard label(node) == title, let rect = bounds(node), rect.midX > area.midX,
+                      area.contains(rect), rect.width > 2, rect.height > 2 else { return nil }
+                return rect
+            }
+            guard let box = matches.first else { return nil }
+            return CGPoint(x: box.midX, y: box.midY)
+        }
+        keyLog.append("Click " + title)
+        try clickArchive(point)
+    }
+    func verifyHex(_ member: String, _ prefix: String, _ scene: String) throws {
+        let button = try awaitState("Missing the original bytes of " + member) { () -> AXUIElement? in
+            guard active(win), selectedArchiveLabels() == [member], selectedPage(appKitControls()) == "Hex",
+                  formText(win).contains(where: { $0.hasPrefix("00000000  " + prefix) }) else { return nil }
+            return descendants(win).first { text($0, "AXRole") == "AXButton" && label($0) == "Copy All Hex" }
+        }
+        capture(scene, frame: area)
+        try copy(hexDigest(member), from: button)
+        _ = try chooseInspectorPage("Overview")
+    }
+    try step("C27 compare the binary fallback with the saved bytes in Hex") {
+        let member = "Profile.dat"
+        try clickArchiveRow(member)
+        _ = try awaitState("No binary fallback") {
+            active(win) && selectedArchiveLabels() == [member] &&
+                formText(win).contains("Data verified · No visual preview") ? true : nil
+        }
+        capture("C27", frame: area)
+        try clickInInspector("View in Hex")
+        try verifyHex(member, "ff 00 80 7f", "C27-hex")
+        return ["member": member, "hex_verified": true]
+    }
+    try step("C06 inspect a verified PDF and keep the original bytes on a renderer error") {
+        let member = "Overview.pdf"
+        try clickArchiveRow(member)
+        _ = try awaitState("The PDF did not reach Overview") {
+            selectedArchiveLabels() == [member] && selectedPage(appKitControls()) == "Overview" ? true : nil
+        }
+        _ = try awaitState("The Mac reader did not receive the PDF page order and the missing page") {
+            let values = formText(win)
+            return values.contains("Page 1 of 3")
+                && values.contains(where: { $0.hasPrefix("Page 2 of 3 · This page cannot be shown.") })
+                && values.contains("Page 3 of 3") ? true : nil
+        }
+        capture("C06", frame: area)
+        _ = try chooseInspectorPage("Hex")
+        try verifyHex(member, "25 50 44 46", "C06-hex")
+        let damaged = "Partial.pdf"
+        try clickArchiveRow(damaged)
+        _ = try awaitState("Missing renderer message or Hex action for the incomplete PDF") {
+            let values = formText(win)
+            return active(win) && selectedArchiveLabels() == [damaged] && values.contains("View in Hex")
+                && values.contains(where: { $0.hasPrefix("The PDF ") }) ? true : nil
+        }
+        capture("C06-error", frame: area)
+        try clickInInspector("View in Hex")
+        try verifyHex(damaged, "25 50 44 46", "C06-error-hex")
+        try require(try Data(contentsOf: source) == before, "Reading changed the ZIP")
+        return ["member": member, "incomplete": damaged, "hex_verified": 2]
+    }
+    try step("C07 inspect rendered Markdown and its source") {
+        let member = "README.md"
+        try clickArchiveRow(member)
+        _ = try awaitState("No inert Markdown view") {
+            let values = formText(win)
+            return active(win) && selectedArchiveLabels() == [member] &&
+                values.contains("Rendered") && values.contains("Text (UTF-8)") &&
+                values.contains("Field notes") && values.contains("The prints are in Illustrations.") && !values.contains(where: {
+                    $0.contains("# Field notes") || $0.contains("fixture.invalid") || $0.contains("Hidden script")
+                }) ? true : nil
+        }
+        capture("C07", frame: area)
+        try clickInInspector("Text (UTF-8)")
+        _ = try awaitState("Missing original Markdown") {
+            let values = formText(win)
+            return values.contains(where: { $0.contains("# Field notes") }) && values.contains(where: { $0.contains("fixture.invalid") })
+                ? true : nil
+        }
+        capture("C07-source", frame: area)
+        _ = try chooseInspectorPage("Hex")
+        try verifyHex(member, "23 20 46 69", "C07-hex")
+        try require(try Data(contentsOf: source) == before, "Reading Markdown changed the ZIP")
+        return ["member": member, "source_visible": true, "hex_verified": true]
+    }
+    try step("C15 keep a partial picture and all the stored bytes") {
+        let member = "Lake.png"
+        // The compressed midpoint depends on zlib. Count complete
+        // scanlines independently in the single IDAT from our RGB study.
+        let missing = try python("""
+        import struct, sys, zipfile, zlib
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            data = archive.read("Lake.png")
+        assert struct.unpack(">IIBBBBB", data[16:29]) == (960,640,8,2,0,0,0)
+        assert data[37:41] == b"IDAT" and len(data) < 41 + int.from_bytes(data[33:37], "big")
+        stream = zlib.decompressobj()
+        rows = len(stream.decompress(data[41:])) // (1 + 3 * 960)
+        assert not stream.eof and 238 < rows < 390
+        print(640 - rows)
+        """, [source.path])
+        try clickArchiveRow(member)
+        let note = try awaitState("Missing an explanation for the partial image") { () -> String? in
+            guard active(win), selectedArchiveLabels() == [member],
+                  selectedPage(appKitControls()) == "Overview" else { return nil }
+            return formText(win).first { $0.hasPrefix("The file ends too early: ") && $0.hasSuffix(" rows are missing.") }
+        }
+        try require(note == "The file ends too early: \(missing) rows are missing.", "Wrong missing row count")
+        capture("C15", frame: area)
+        _ = try chooseInspectorPage("Hex")
+        _ = try awaitState("The checked partial image lost its verification") {
+            formText(win).contains { $0.hasSuffix(" bytes · Data verified") } ? true : nil
+        }
+        try verifyHex(member, "89 50 4e 47", "C15-hex")
+        try require(try Data(contentsOf: source) == before, "Reading the partial image changed the ZIP")
+        return ["member": member, "note": note, "missing_rows": Int(missing) ?? 0, "hex_verified": true]
+    }
+    report["untouched"] = true
+}
+
+// C08–C09 and C12–C14. Use data that takes long enough to interrupt,
+// and verify the contents and lifetime of the prepared member.
+func checkWorkspaceBudgets() throws {
+    let source = fixtures.deletingLastPathComponent().appendingPathComponent("Surveys.zip")
+    let name = "Stations.csv"
+    let hash = """
+    import hashlib, sys
+    sha = hashlib.sha256()
+    with open(sys.argv[1], "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            sha.update(chunk)
+    print(sha.hexdigest())
+    """
+    let before = try python("""
+    import zipfile, sys
+    with zipfile.ZipFile(sys.argv[1], "x") as archive:
+        block = b"Station,Latitude,Elevation\\n".ljust(64, b" ")
+        block += b"".join(f"{i:05d},48.9931,1234.5".ljust(63).encode()+b"\\n" for i in range(16383))
+        assert len(block) == 1024 * 1024
+        with archive.open(zipfile.ZipInfo("Index.csv"), "w") as out:
+            for i in range(180):
+                out.write(block)
+        archive.writestr("Notes.txt", "The next selection.")
+        import random
+        rng = random.Random(144)
+        digits = bytes(48 + i % 10 for i in range(256))
+        log = zipfile.ZipInfo("Survey.log")
+        log.compress_type = zipfile.ZIP_BZIP2
+        with archive.open(log, "w") as out:
+            for _ in range(144):
+                out.write(block[:64])
+                out.write(rng.randbytes(1024 * 1024 - 64).translate(digits))
+        station = zipfile.ZipInfo("Stations.csv")
+        station.compress_type = zipfile.ZIP_BZIP2
+        with archive.open(station, "w") as out:
+            for i in range(42):
+                out.write(block[:64])
+                out.write(b"".join(rng.randbytes(63).translate(digits) + b"\\n" for _ in range(16383)))
+    """ + "\n" + hash, [source.path])
+    try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz keyboard and pointer input with accessibility actions"
+    report["appearance"] = "light"
+    report["fixture"] = source.lastPathComponent
+    try start(source, showing: [name, "Index.csv", "Notes.txt"])
+    try sizeWorkflowDocument()
+    guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("No document") }
+    func control(_ title: String, _ window: AXUIElement) -> AXUIElement? {
+        descendants(window).first { (label($0) == title || text($0, "AXValue") == title)
+            && (bounds($0)?.width ?? 0) > 2 }
+    }
+    func activate(_ title: String, _ window: AXUIElement) throws {
+        let button = try awaitState("Missing " + title, interval: 0.05) { control(title, window) }
+        keyLog.append("AXPress (" + title + ")")
+        try require(AXUIElementPerformAction(button, "AXPress" as CFString) == .success, title + " failed")
+    }
+    func close(_ member: String) throws {
+        try key(Key.escape, name: "Escape (Preview)")
+        _ = try awaitState("Missing original row after Preview") {
+            active(win) && selectedArchiveLabels() == [member] ? true : nil
+        }
+    }
+    func viewer(_ member: String) throws -> AXUIElement {
+        try awaitState("Missing preview for " + member) {
+            guard let window = element(appElement, "AXFocusedWindow"), foreground(),
+                  text(window, "AXTitle") == member + " — Preview" else { return nil as AXUIElement? }
+            return window
+        }
+    }
+    try step("C12 offer ranged access to 180 MiB") {
+        try clickArchiveRow("Index.csv")
+        _ = try awaitState("Missing explicit page offer") {
+            let values = formText(win)
+            return values.contains("4 KiB per page · Checksum unchecked") &&
+                values.contains("Open Paged Preview") && values.contains("File size: 180.0 MiB (188,743,680 bytes)") &&
+                selectedArchiveLabels() == ["Index.csv"] && !values.contains("Stop") ? true : nil
+        }
+        capture("C12", frame: area)
+        return ["member": "Index.csv", "bytes": 188743680]
+    }
+    try step("C13 compare Hex and Text on the second byte page") {
+        let member = "Index.csv"
+        try activate("Open Paged Preview", win)
+        let panel = try viewer(member)
+        let warning = "Partial preview · Checksum unchecked"
+        func page(_ prefix: String) throws {
+            _ = try awaitState("Missing offset " + prefix + " with an unchecked checksum") {
+                let values = formText(panel)
+                return values.contains(warning) && values.contains(where: { $0.hasPrefix(prefix) })
+                    && !values.contains("Data verified") ? true : nil
+            }
+        }
+        try page("00000000  53 74 61 74")
+        capture("C13", frame: bounds(panel))
+        try activate("Next", panel)
+        try page("00001000  30 30 30 36 33")
+        capture("C13-second", frame: bounds(panel))
+        let hashes = try python("""
+        import zipfile, hashlib, sys
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            with archive.open("Index.csv") as f:
+                f.read(4096)
+                page = f.read(4096)
+        assert len(page) == 4096
+        rows = []
+        for i in range(0, 4096, 16):
+            raw = page[i:i+16]
+            chars = "".join(chr(b) if 32 <= b < 127 else "." for b in raw)
+            rows.append(f"{4096+i:08x}  {raw.hex(' '):49s}" + chars)
+        print(hashlib.sha256(page).hexdigest(), hashlib.sha256("\\n".join(rows).encode()).hexdigest())
+        """, [source.path]).components(separatedBy: " ")
+        try require(hashes.count == 2, "Missing reference text or Hex")
+        func copyPage(_ expected: String) throws {
+            let board = NSPasteboard.general
+            board.clearContents()
+            try activate("Copy Page", panel)
+            let value = try awaitState("Copy Page did not write the pasteboard") { board.string(forType: .string) }
+            let copy = source.deletingLastPathComponent().appendingPathComponent("page.txt")
+            try Data(value.utf8).write(to: copy, options: .withoutOverwriting)
+            try require(try python(hash, [copy.path]) == expected, "Unexpected page contents or offsets")
+            try FileManager.default.removeItem(at: copy)
+        }
+        try copyPage(hashes[1])
+        try activate("Text (UTF-8)", panel)
+        try page("00063,48.9931")
+        capture("C13-text", frame: bounds(panel))
+        try copyPage(hashes[0])
+        try close(member)
+        return ["member": member, "page_bytes": 4096, "offset": 4096, "verified_copies": 2]
+    }
+    try step("C08 choose a file above the automatic budget") {
+        try clickArchiveRow(name)
+        _ = try awaitState("No offer to read a complete CSV") {
+            let values = formText(win)
+            return values.contains("Load Full Preview") && values.contains("File size: 42.0 MiB (44,040,192 bytes)") &&
+                selectedArchiveLabels() == [name] && !values.contains("Stop") ? true : nil
+        }
+        capture("C08", frame: area)
+        return ["member": name, "bytes": 44040192]
+    }
+    try step("C09 stop a complete read and retry") {
+        try key(Key.right, [.maskAlternate, .maskCommand], name: "Option-Command-Right")
+        let load = try awaitState("The Inspector did not take focus") {
+            focusPlace() == "AXGroup: Inspector" ? control("Load Full Preview", win) : nil
+        }
+        guard let frame = bounds(load), area.contains(frame) else { throw Failure("No visible Load button") }
+        keyLog.append("AXPress (Load Full Preview)")
+        try require(AXUIElementPerformAction(load, "AXPress" as CFString) == .success, "Could not start the read")
+        // A full tree traversal can outlast the read. Look near the leading
+        // edge of Load and press only the live Stop button at this position.
+        let stop = try awaitState("No Stop during the complete read", interval: 0.02) {
+            for y in [frame.minY, frame.minY - 8, frame.minY + 8, frame.minY - 16] {
+                var hit: AXUIElement?
+                if AXUIElementCopyElementAtPosition(appElement, Float(frame.minX + 16), Float(y), &hit) == .success,
+                   let hit, text(hit, "AXRole") == "AXButton", label(hit) == "Stop" { return hit }
+            }
+            return nil as AXUIElement?
+        }
+        capture("C09", frame: area)
+        keyLog.append("AXPress (Stop)")
+        try require(AXUIElementPerformAction(stop, "AXPress" as CFString) == .success, "Stop failed")
+        _ = try awaitState("The workspace did not confirm cancellation") {
+            formText(win).contains("Preview canceled.") ? true : nil
+        }
+        _ = try awaitState("Stop did not return to the original offer") {
+            let values = formText(win)
+            return values.contains("Load Full Preview") && !values.contains("Stop") &&
+                selectedArchiveLabels() == [name] ? true : nil
+        }
+        let restored = try awaitState("Stop moved focus out of the Inspector") {
+            focusPlace() == "AXGroup: Inspector" ? "Inspector" : nil
+        }
+        capture("C09-stopped", frame: area)
+        try activate("Load Full Preview", win)
+        _ = try awaitState("No CSV after retry", timeout: 60) {
+            let values = formText(win)
+            return values.contains("44040192 bytes · Data verified") && values.contains { $0.contains("Station,Latitude,Elevation") } ? true : nil
+        }
+        capture("C09-loaded", frame: area)
+        try clickArchiveRow("Notes.txt")
+        _ = try awaitState("The large preview survived a different selection") {
+            let values = formText(win)
+            return values.contains("The next selection.") && !values.contains(where: {
+                $0.contains("Station,Latitude,Elevation") }) ? true : nil
+        }
+        return ["member": name, "stopped": true, "retried": true, "focus_after_stop": restored]
+    }
+    try step("C14 stop and retry a private preparation") {
+        let member = "Survey.log"
+        guard let directory = environment["TMPDIR"], directory.hasPrefix("/"),
+              URL(fileURLWithPath: directory).lastPathComponent.hasPrefix("recovery.") else {
+            throw Failure("Use an isolated temporary directory for the prepared copy")
+        }
+        let root = URL(fileURLWithPath: directory, isDirectory: true)
+        func copies() throws -> [URL] {
+            var failed = false
+            guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil,
+                errorHandler: { _, _ in failed = true; return false }) else {
+                throw Failure("Unable to check temporary files")
+            }
+            var paths: [URL] = []
+            while let path = files.nextObject() as? URL {
+                if path.lastPathComponent == "preview" { paths.append(path) }
+            }
+            try require(!failed, "Could not inspect the scratch directory")
+            return paths
+        }
+        func expectReleased() throws {
+            _ = try awaitState("The private copy was not removed") { (try? copies().isEmpty) == true ? true : nil }
+        }
+        try clickArchiveRow(member)
+        try activate("Open Paged Preview", win)
+        let panel = try viewer(member)
+        _ = try awaitState("Preparation did not wait for a separate action") { control("Prepare Paged Preview", panel) }
+        try require(try copies().isEmpty, "A private copy existed before confirming")
+        capture("C14-offer", frame: bounds(panel))
+        try activate("Prepare Paged Preview", panel)
+        _ = try awaitState("No incomplete copy", interval: 0.02) {
+            guard let files = try? copies(), files.count == 1,
+                  let size = try? files[0].resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                  size > 0, size < 150994944 else { return nil as Bool? }
+            return true
+        }
+        _ = try awaitState("Unexpected controls during preparation", interval: 0.05) {
+            let values = formText(panel)
+            return values.contains("Stop") && !values.contains("Data verified")
+                && !values.contains("Copy Page") ? true : nil
+        }
+        capture("C14", frame: bounds(panel))
+        try activate("Stop", panel)
+        _ = try awaitState("Missing the retry after Stop") { control("Prepare Paged Preview", panel) }
+        try expectReleased()
+        capture("C14-stopped", frame: bounds(panel))
+        try activate("Prepare Paged Preview", panel)
+        _ = try awaitState("Missing checked page after retry", timeout: 90) {
+            let values = formText(panel)
+            return values.contains("Data verified") && values.contains("Copy Page")
+                && values.contains(where: { $0.hasPrefix("00000000  53 74 61 74") }) ? true : nil
+        }
+        let results = try copies()
+        try require(results.count == 1, "One prepared member expected")
+        let reference = try python("""
+        import zipfile, hashlib, sys
+        with zipfile.ZipFile(sys.argv[1]) as archive, archive.open("Survey.log") as f:
+            sha = hashlib.sha256()
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                sha.update(chunk)
+            print(sha.hexdigest())
+        """, [source.path])
+        let size = try results[0].resourceValues(forKeys: [.fileSizeKey]).fileSize
+        let actual = try python(hash, [results[0].path])
+        try require(size == 150994944 && actual == reference, "The prepared bytes differ from the archive")
+        capture("C14-loaded", frame: bounds(panel))
+        try close(member)
+        try expectReleased()
+        return ["member": member, "stopped": true, "released": true, "verified_bytes": 150994944]
+    }
+    try require(try python(hash, [source.path]) == before, "The ZIP changed")
     report["untouched"] = true
 }
 
@@ -8293,7 +8690,7 @@ if auditTool == "--workspace-keychain" {
 }
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
-    "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
+    "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
     "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
@@ -8309,7 +8706,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         }
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
-        if ["--workspace-reading", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
+        if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
             "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
@@ -8334,6 +8731,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceChecksum()
         } else if auditTool == "--workspace-reading" {
             try checkWorkspaceReading()
+        } else if auditTool == "--workspace-budgets" {
+            try checkWorkspaceBudgets()
         } else if auditTool == "--workspace-columns" {
             try checkWorkspaceColumns()
         } else if auditTool == "--workspace-search" {

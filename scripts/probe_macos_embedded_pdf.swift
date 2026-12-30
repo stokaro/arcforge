@@ -189,7 +189,7 @@ func replay() throws {
     app.executableURL = application.map { URL(fileURLWithPath: $0) } ?? root.appendingPathComponent("arcforge")
     app.arguments = [archive.path]
     app.environment = ProcessInfo.processInfo.environment.merging(["TMPDIR": scratch.path + "/"]) { _, new in new }
-    if large { app.environment?["ARCFORGE_TRACE_PREVIEW_FRAMES"] = "1" }
+    app.environment?["ARCFORGE_TRACE_PREVIEW_FRAMES"] = "1"
     app.standardOutput = stream
     app.standardError = stream
     try app.run()
@@ -312,7 +312,7 @@ func replay() throws {
     // private copy is verified. Measure through the first painted page.
     let startRendering = Date()
     func checkPage(_ frame: String) throws {
-        let _: Bool = try wait("document rendered inside the ArcForge preview", seconds: large ? 60 : 30) {
+        let _: Bool = try wait("document rendered inside the ArcForge preview", seconds: richText ? 30 : 60) {
             guard let bitmap = capture(id, to: output.appendingPathComponent(frame)),
                   showsDocument(bitmap) else { return nil }
             return true
@@ -330,6 +330,8 @@ func replay() throws {
         try checkPage(renderedFrame)
         print("First rendered page after verifying the copy in \(Date().timeIntervalSince(startRendering)) s")
     } catch {
+        // Report only the view lifetime. Keep the application log private.
+        print("Quick Look events before the first page timed out: \(viewerEvents())")
         guard large else { throw error }
         stalled = true
         print("The initial page did not render in time. Checking manual recovery separately.")

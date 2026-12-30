@@ -851,6 +851,50 @@ macOS 27.3 (26C62), Light, 1920 × 1080 at 1×. The document measures
   the first 1,024 lines. A click on Other.txt replaced the old preview
   without modifying the ZIP.
 
+## C06, C07, C15 and C27 on macOS 27
+
+Continue the [reading replay](../../scripts/check_macos_keyboard_workflow.swift)
+in Survey.zip. The driver creates it from [the standard fixtures](../../docs/verification/macos-workspace.md#reproduce-the-first-route)
+with `--workspace-reading`. These captures include the 1092 × 666 point
+document and native chrome on a disposable Apple silicon Mac, macOS 27.3
+(26C62), Light, 1920 × 1080 at 1×. The debug app came from
+`9ea7e6b490bdd62344ae03b3e8355d0c945a53ae`.
+
+- In [Overview.pdf](C06.png), the return ticket follows the error on
+  page two. The [incomplete PDF](C06-error.png) offers View in Hex.
+  The page numbers and error appeared in the accessibility tree.
+- [Rendered Markdown](C07.png) shows the heading and link text.
+  [Text](C07-source.png) shows the original markup and link target.
+- The [cut image](C15.png) retained the top row of tiles and part of
+  the next. The PNG lacks 329 rows. The [original bytes](C15-hex.png)
+  still passed the ZIP check.
+- [Profile.dat](C27.png) has verified data without a visual renderer.
+  View in Hex opens the [same member](C27-hex.png). For all five files
+  the clipboard matched an independent Hex listing of the saved data.
+
+## C08, C09 and C12 to C14 on macOS 27
+
+Use the [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
+with `--workspace-budgets` and an empty, private temporary directory as
+described in the [regression cases](../../docs/verification/macos-workspace.md#regression-cases).
+The driver creates Surveys.zip. These captures include native chrome
+on the 1092 × 666 point document and the 780 × 572 point Preview window.
+The debug app at `9ea7e6b490bdd62344ae03b3e8355d0c945a53ae` ran in a
+fresh Apple silicon guest, macOS 27.3 (26C62), Light, 1920 × 1080 at 1×.
+
+- [Index.csv](C12.png) is 180 MiB. The [first page](C13.png) starts
+  at zero. Next shows the [second page](C13-second.png) at 00001000.
+  The [text view](C13-text.png) keeps that offset. Both copies contain
+  just this page and the checksum remains unchecked.
+- [Stations.csv](C08.png) needs an explicit read. With focus in the
+  Inspector, start the [42 MiB read](C09.png). Stop restores
+  [the offer](C09-stopped.png) and keeps focus there. A second request
+  [reads the entire member](C09-loaded.png).
+- [Survey.log](C14-offer.png) needs a separate preparation. Stop
+  [while the copy is growing](C14.png). The private file was gone by
+  the [retry](C14-stopped.png). The [checked copy](C14-loaded.png)
+  matched all 150,994,944 bytes and disappeared after Escape.
+
 ## E01–E03 and E06–E07 on macOS 27
 
 Run `--workspace-progress` and `--workspace-progress-stop` with the

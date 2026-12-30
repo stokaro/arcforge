@@ -69,7 +69,14 @@ func check(_ url: URL, inspector: Bool, blue: Bool, folder: Bool = false) throws
         throw Failure("Could not read \(url.lastPathComponent)")
     }
     let width = image.width, height = image.height
-    let colors = folder ? study + [(30, 50, 201), (237, 167, 63)] : (blue ? [(30, 50, 201)] : study)
+    let passes = url.lastPathComponent == "C06.png"
+    // The sample PDF has a blue strip on the outbound ticket and
+    // an orange one on the return ticket, separated by a missing page.
+    let colors: [(Int, Int, Int)]
+    if passes { colors = [(38, 115, 191), (204, 89, 51)] }
+    else if folder { colors = study + [(30, 50, 201), (237, 167, 63)] }
+    else if blue { colors = [(30, 50, 201)] }
+    else { colors = study }
     var samples = [Sample](repeating: Sample(), count: colors.count)
     var rgba = [UInt8](repeating: 0, count: width * height * 4)
     try rgba.withUnsafeMutableBytes { raw in
@@ -98,10 +105,26 @@ func check(_ url: URL, inspector: Bool, blue: Bool, folder: Bool = false) throws
         }
     }
     let counts = samples.map(\.count)
+    if url.lastPathComponent == "C15.png" {
+        // The truncated PNG keeps the top row and part of the second.
+        // Neither the complete study nor an empty frame should pass.
+        guard counts.prefix(6).allSatisfy({ $0 >= 50 }),
+              counts.suffix(3).allSatisfy({ $0 < 12 }),
+              (0..<3).allSatisfy({ samples[$0].centerY < samples[$0 + 3].centerY }),
+              samples[2].centerX - samples[0].centerX >= 65 else {
+            throw Failure("Expected two surviving rows of the partial picture, samples \(counts)")
+        }
+        return counts
+    }
     guard samples.allSatisfy({ $0.count >= (folder ? 12 : (blue ? 1000 : 50)) }) else {
         throw Failure("\(url.lastPathComponent) lacks the expected colors, samples \(counts)")
     }
-    if !blue {
+    if passes {
+        guard abs(samples[0].centerX - samples[1].centerX) <= width / 40,
+              samples[1].centerY - samples[0].centerY >= height / 10 else {
+            throw Failure("The two tickets must appear in page order with room for page two")
+        }
+    } else if !blue {
         // The nine tiles must be arranged in the original three by three
         // grid, independent of how much margin the viewer leaves.
         for i in 0..<3 {
@@ -125,13 +148,23 @@ func check(_ url: URL, inspector: Bool, blue: Bool, folder: Bool = false) throws
 }
 
 do {
-    guard CommandLine.arguments.count == 2 else { throw Failure("Pass a workspace replay directory") }
+    let args = CommandLine.arguments
+    guard args.count == 2 || (args.count == 3 && ["--reading", "--checksum"].contains(args[2])) else {
+        throw Failure("Pass a workspace replay directory and optionally --reading or --checksum")
+    }
     let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
     var results = [String: [Int]]()
-    results["C20"] = try check(root.appendingPathComponent("C20.png"),inspector: true, blue: false, folder: true)
-    for scene in ["B02", "B04", "B05", "B06", "B07", "B02-return", "B12", "B26", "C10", "C11", "M14"] {
-        results[scene] = try check(root.appendingPathComponent(scene + ".png"),
-                                   inspector: scene.hasPrefix("B") || scene == "M14", blue: scene == "C11")
+    if args.count == 3 && args[2] == "--reading" {
+        results["C06"] = try check(root.appendingPathComponent("C06.png"), inspector: true, blue: false)
+        results["C15"] = try check(root.appendingPathComponent("C15.png"), inspector: true, blue: false)
+    } else if args.count == 3 && args[2] == "--checksum" {
+        results["C29"] = try check(root.appendingPathComponent("C29-preview.png"), inspector: false, blue: false)
+    } else {
+        results["C20"] = try check(root.appendingPathComponent("C20.png"), inspector: true, blue: false, folder: true)
+        for scene in ["B02", "B04", "B05", "B06", "B07", "B02-return", "B12", "B26", "C10", "C11", "M14"] {
+            results[scene] = try check(root.appendingPathComponent(scene + ".png"),
+                                       inspector: scene.hasPrefix("B") || scene == "M14", blue: scene == "C11")
+        }
     }
     let report = try JSONSerialization.data(withJSONObject: results, options: [.prettyPrinted, .sortedKeys])
     try report.write(to: root.appendingPathComponent("preview-pixels.json"))

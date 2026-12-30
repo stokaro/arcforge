@@ -416,6 +416,7 @@ check_checksum() (
     ]
     and .frames == ["C01-recorded", "C01-menu", "C01", "C02-result", "C03", "C19", "C19-review", "C29", "C29-preview"]
   ' "$run/replay.json"
+  "$work/preview-pixels" "$run" --checksum
 )
 
 check_reading() (
@@ -429,11 +430,44 @@ check_reading() (
   jq -e --arg sha "$PACKAGE_COMMIT" '
     .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
     and .fixture == "Survey.zip" and all(.steps[]; .ok == true)
+    and (.steps[5].detail.missing_rows as $missing |
+      ($missing | type == "number" and floor == . and . > 250 and . < 402)
     and [.steps[].detail] == [
       {"member":"Notes.txt", "last_offset":"00015f28", "verified_copies":2},
-      {"bytes":89904, "selected":"Other.txt"}
+      {"bytes":89904, "selected":"Other.txt"},
+      {"member":"Profile.dat", "hex_verified":true},
+      {"member":"Overview.pdf","incomplete":"Partial.pdf","hex_verified":2},
+      {"member":"README.md","source_visible":true,"hex_verified":true},
+      {"member":"Lake.png","note":"The file ends too early: \($missing) rows are missing.",
+       "missing_rows":$missing,"hex_verified":true}
+    ])
+    and .frames == ["C04", "C04-end", "C04-window", "C05", "C05-window",
+                    "C27", "C27-hex", "C06", "C06-hex", "C06-error", "C06-error-hex",
+                    "C07", "C07-source", "C07-hex", "C15", "C15-hex"]
+  ' "$run/replay.json"
+  "$work/preview-pixels" "$run" --reading
+)
+
+check_budgets() (
+  set -e
+  local run="$output/workspace-budgets"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-budgets "$run"
+  python3 -B scripts/macos_workspace.py before "$REPLAY_FIXTURES"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Surveys.zip" and all(.steps[]; .ok == true)
+    and [.steps[].detail] == [
+      {"member":"Index.csv","bytes":188743680},
+      {"member":"Index.csv","offset":4096,"page_bytes":4096,"verified_copies":2},
+      {"member":"Stations.csv","bytes":44040192},
+      {"member":"Stations.csv","stopped":true,"retried":true,"focus_after_stop":"Inspector"},
+      {"member":"Survey.log","stopped":true,"released":true,"verified_bytes":150994944}
     ]
-    and .frames == ["C04", "C04-end", "C04-window", "C05", "C05-window"]
+    and .frames == ["C12", "C13", "C13-second", "C13-text", "C08", "C09", "C09-stopped", "C09-loaded",
+                    "C14-offer", "C14", "C14-stopped", "C14-loaded"]
   ' "$run/replay.json"
 )
 
@@ -822,7 +856,9 @@ check_result "$?" "Hide a private record and inspect one duplicate by index"
 check_checksum
 check_result "$?" "Compare recorded properties and both clipboard values with the selected ZIP member"
 check_reading
-check_result "$?" "Reach the last Hex row and compare the Inspector, Preview and UTF-8 copies"
+check_result "$?" "Check PDF, Markdown, binary and image previews against the original bytes"
+check_budgets
+check_result "$?" "Stop and retry full and prepared reads and compare both copies of a byte page"
 check_transfer
 check_result "$?" "Cut between documents and undo the source removal"
 check_nested
