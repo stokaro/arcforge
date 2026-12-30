@@ -120,14 +120,25 @@ impl List {
             } else {
                 break;
             };
-            let path = if path.is_empty() {
+            let displayed = if path.is_empty() {
                 "Destination folder".into()
             } else {
                 escape_display(path)
             };
-            let _ = write!(rows, "{action} · {path}");
+            let _ = write!(rows, "{action} · {displayed}");
             if let Some(id) = entry {
                 let _ = write!(rows, "  (entry {})", id + 1);
+                // Flattening can turn different members into the same leaf.
+                // Show which physical entry gets each proposed output name.
+                if let Some(source) = self.snapshot.entry(id)
+                    && source.name.display.trim_end_matches('/') != path
+                {
+                    let _ = write!(
+                        rows,
+                        "\n    From archive · {}",
+                        escape_display(&source.name.display)
+                    );
+                }
             }
             rows.push('\n');
             if let Some(item) = plan.items.get(index) {

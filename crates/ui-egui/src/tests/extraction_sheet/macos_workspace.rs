@@ -471,6 +471,120 @@ fn macos_show_all_after_a_metadata_choice_keeps_reviewing_late_conflicts() {
 }
 
 #[test]
+fn macos_flat_review_pairs_each_duplicate_with_its_source_before_extracting() {
+    use ExtractionFormAction as Action;
+    let context = egui::Context::default();
+    let fixture = archive(&[
+        (b"North/View.png", b"north"),
+        (b"South/View.png", b"south"),
+        (b"What's new?.txt", b"update"),
+    ]);
+    let mut workspace = open(&fixture);
+    workspace.set_native_extraction_form_attached(true);
+    let out = folder(&fixture);
+    workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    for action in [
+        Action::Options(true),
+        Action::NewFolder(true),
+        Action::FolderName("Prints".into()),
+        Action::Flatten(true),
+        Action::ShowAll,
+    ] {
+        workspace.answer_native_extraction_form(serial, action, &context);
+    }
+    finish_job(&mut workspace);
+    let list = proposals(&workspace).details.unwrap();
+    for row in [
+        "Create · View.png  (entry 1)\n    From archive · North/View.png",
+        "Create · View (1).png  (entry 2)\n    From archive · South/View.png",
+        "Create · What's new?.txt  (entry 3)",
+    ] {
+        assert!(list.contains(row), "{list}");
+    }
+    assert!(names(&out).is_empty());
+    assert_eq!(proposals(&workspace).actions[0].label, "Continue…");
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    assert_eq!(proposals(&workspace).actions[0].label, "Extract");
+    assert!(names(&out).is_empty());
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    assert_eq!(report(&workspace).status, ExtractionStatus::Completed);
+    let destination = out.join("Prints");
+    assert_eq!(
+        names(&destination),
+        ["View (1).png", "View.png", "What's new?.txt"]
+    );
+    assert_eq!(fs::read(destination.join("View.png")).unwrap(), b"north");
+    assert_eq!(
+        fs::read(destination.join("View (1).png")).unwrap(),
+        b"south"
+    );
+    assert_eq!(
+        fs::read(destination.join("What's new?.txt")).unwrap(),
+        b"update"
+    );
+}
+
+#[test]
+fn macos_back_from_flat_outputs_drops_the_old_folder_and_duplicate_mapping() {
+    use ExtractionFormAction as Action;
+    let context = egui::Context::default();
+    let fixture = archive(&[(b"North/View.png", b"north"), (b"South/View.png", b"south")]);
+    let original = fs::read(&fixture.path).unwrap();
+    let mut workspace = open(&fixture);
+    workspace.set_native_extraction_form_attached(true);
+    let out = folder(&fixture);
+    let second = fixture.directory.join("second");
+    fs::create_dir(&second).unwrap();
+    workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    for action in [
+        Action::Options(true),
+        Action::NewFolder(true),
+        Action::FolderName("Prints".into()),
+        Action::Flatten(true),
+        Action::ShowAll,
+    ] {
+        workspace.answer_native_extraction_form(serial, action, &context);
+    }
+    finish_job(&mut workspace);
+    assert!(
+        proposals(&workspace)
+            .details
+            .unwrap()
+            .contains("View (1).png")
+    );
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(1), &context);
+    assert!(workspace.extraction.request.is_none());
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    workspace.answer_native_extraction_form(serial, Action::ChooseParent, &context);
+    assert!(matches!(
+        workspace.native_picker_request.take(),
+        Some(NativePickerPurpose::ExtractionParent {
+            keep_name: true,
+            ..
+        })
+    ));
+    workspace.review_extraction_parent(ExtractionScope::All, second.clone(), true);
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    workspace.answer_native_extraction_form(serial, Action::Flatten(false), &context);
+    workspace.answer_native_extraction_form(serial, Action::ShowAll, &context);
+    finish_job(&mut workspace);
+    let list = proposals(&workspace).details.unwrap();
+    assert!(
+        list.contains("/second/Prints\n") && !list.contains("View (1).png"),
+        "{list}"
+    );
+    for name in ["North/View.png", "South/View.png"] {
+        assert!(list.contains(&format!("Create · {name}")), "{list}");
+    }
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Cancel, &context);
+    assert!(names(&out).is_empty() && names(&second).is_empty());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[test]
 fn macos_show_all_previews_the_resolved_choices_and_returns_without_writing() {
     let context = egui::Context::default();
     let (_fixture, root, mut workspace) = field_notes(&context);
