@@ -326,8 +326,9 @@ impl ArchiveWorkspace {
         let height = (ui.text_style_height(&egui::TextStyle::Body) + 10.).max(33.);
         let available = ui.available_height();
         let visible = self.recent_archives.len().min(5);
-        // Keep the tree scrollable when pins are expanded or text is large.
-        let tree_height = height * (rows.clamp(2, 9) as f32 + 0.2);
+        // Give expanded folders the available height. Recent archives
+        // remain available through their menu when a full section cannot fit.
+        let tree_height = height * (rows.max(2) as f32 + 0.2);
         let free = (available - tree_height - height - 15.).max(0.);
         let count = visible.min((free / height) as usize);
         if count == 0 || ui.available_width() < 100. {

@@ -170,6 +170,11 @@ impl ArchiveWorkspace {
                 first.min(zip)..last.max(zip) + 1,
                 rows.len(),
                 viewport.height(),
+                drawn
+                    .first()
+                    .ok_or("Files has no visible row to measure")?
+                    .1
+                    .height(),
             )?;
             if self
                 .capture_files_scroll
@@ -231,8 +236,8 @@ fn files_scroll_offset(
     wanted: Range<usize>,
     rows: usize,
     visible: f32,
+    height: f32,
 ) -> Result<f32, String> {
-    let height = super::super::METRICS.sidebar_row;
     let top = wanted.start as f32 * height;
     let bottom = wanted.end as f32 * height;
     if bottom - top > visible - 1.0 {
@@ -259,13 +264,25 @@ mod tests {
         let row = METRICS.sidebar_row;
         // Twenty rows in view; the folder at row 40 and the wanted rows 45
         // to 52 fit below it.
-        let offset = files_scroll_offset(40, 45..53, 100, 20.0 * row).unwrap();
+        let offset = files_scroll_offset(40, 45..53, 100, 20.0 * row, row).unwrap();
         assert_eq!(offset, 40.0 * row);
         // At the end of the list the position stops at the last full view.
-        let offset = files_scroll_offset(90, 92..99, 100, 20.0 * row).unwrap();
+        let offset = files_scroll_offset(90, 92..99, 100, 20.0 * row, row).unwrap();
         assert_eq!(offset, 80.0 * row);
         // Nothing to scroll when everything fits.
-        assert_eq!(files_scroll_offset(3, 5..9, 12, 20.0 * row).unwrap(), 0.0);
+        assert_eq!(
+            files_scroll_offset(3, 5..9, 12, 20.0 * row, row).unwrap(),
+            0.0
+        );
+    }
+
+    #[test]
+    fn the_files_scroll_uses_the_rendered_row_height() {
+        // Fourteen adjacent items fit with Explorer-density rows and need
+        // more vertical room at the preferred size for a short pinned list.
+        let offset = files_scroll_offset(0, 3..17, 40, 420., 28.).unwrap();
+        assert_eq!(offset, 70.);
+        assert!(files_scroll_offset(0, 3..17, 40, 420., 33.).is_err());
     }
 
     #[test]
@@ -273,9 +290,9 @@ mod tests {
         let row = METRICS.sidebar_row;
         // Ten rows in view: rows 46 to 53 do not fit below row 40, so they
         // are centered, one row of margin above and below.
-        let offset = files_scroll_offset(40, 46..54, 100, 10.0 * row).unwrap();
+        let offset = files_scroll_offset(40, 46..54, 100, 10.0 * row, row).unwrap();
         assert_eq!(offset, 45.0 * row);
         // More wanted rows than the view holds is a failure.
-        assert!(files_scroll_offset(40, 46..57, 100, 10.0 * row).is_err());
+        assert!(files_scroll_offset(40, 46..57, 100, 10.0 * row, row).is_err());
     }
 }

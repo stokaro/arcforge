@@ -10582,9 +10582,15 @@ impl ArchiveWorkspace {
                     );
                 }
                 let sidebar_row = if self.windows_workspace {
-                    METRICS
-                        .sidebar_row
-                        .max(tree.text_style_height(&egui::TextStyle::Body) + 6.0)
+                    // Expanded directory listings use the denser Explorer
+                    // spacing. Never compress enlarged text to make it fit.
+                    let preferred =
+                        if self.favorites_rows.len() > 9 && !self.expanded_places.is_empty() {
+                            METRICS.sidebar_row.min(28.)
+                        } else {
+                            METRICS.sidebar_row
+                        };
+                    preferred.max(tree.text_style_height(&egui::TextStyle::Body) + 6.0)
                 } else {
                     METRICS.sidebar_row
                 };
