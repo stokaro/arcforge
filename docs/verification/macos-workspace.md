@@ -525,6 +525,23 @@ the native windows, motion preference and keyboard in both appearances.
   on the last row in a short window. At simulated 1× and 2× scales the
   icon rectangle changes from 16 to 32 points and back, the font height
   stays fixed and the full row must remain above the footer.
+- B18, J14 and J24 use `--workspace-filter` in the
+  [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift).
+  Select README.txt. Preview a Name contains `.png` rule and press
+  Escape. Search for `readme`. Reopen the editor, apply the unsaved rule
+  and check all three selected entries, the toolbar text and keyboard
+  focus. Starting again from README.txt, verify those three physical
+  entries in the extraction plan. Cancel and check Projects. Stage
+  their deletion and press Command-Z once. Verify the original list,
+  the preview and the ZIP bytes. Save the rule as PNG illustrations.
+  Change to Size is larger than, enter `-1` and check for no results,
+  a field explanation and disabled actions. Close and reopen the editor,
+  correct the draft to `2 KiB` and check that only Alpine lake.png
+  qualifies. Start Over must restore the saved rule and all three paths.
+  The [filter tests](../../crates/ui-egui/src/tests/filters.rs) separately
+  check the 250 ms delay, a changed archive and unavailable actions
+  during recomputation.
+  See the [Full captures](../../screenshots/macos-workspace/README.md#b18-j14-and-j24-on-macos-27).
 - B19 and B24 use `--workspace-navigation` in the
   [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift).
   Enter Illustrations and select Blue hour.png. Go back and forward,

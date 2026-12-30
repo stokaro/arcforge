@@ -657,6 +657,29 @@ The last pair includes the document title bar and toolbar. The screenshots
 use synthetic archives. The run compared all source archives before and
 after the 121 recorded steps.
 
+## B18, J14 and J24 on macOS 27
+
+Run the [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
+from `a7d1a720d` with `--workspace-filter` and
+[Field notes.zip](../../docs/verification/macos-workspace.md#reproduce-the-first-route).
+These captures show the Full direct package from
+`2d20ebd65570f028271ad7965fe749525c7aac5b` with ad hoc signing
+on Apple silicon in a disposable macOS 27.3 (26C62) guest, Light,
+1920 × 1080 at 1×. Both the 640 × 772 point filter window and the
+1092 × 666 point document include the native title bar.
+
+| Step | Result |
+| --- | --- |
+| [B18 · Preview](B18.png) | The three matching paths appear in the preview. Escape left README.txt selected. |
+| [J14 · Select](J14-selected.png) | The archive search field changed from `readme` to empty. The list regained focus with exactly the three PNG files selected. |
+| [J14 · Delete](J14-staged.png) and [Undo](J14-undo.png) | Canceling the extraction plan left Projects unchanged. Delete staged three removals. One Command-Z restored the folder and all three matches in the preview. |
+| [J24 · Invalid size](J24.png) | The field explains why `-1` is invalid. All three actions are disabled. Reopening kept the draft. |
+| [J24 · Correction](J24-corrected.png) and [Start Over](J24-reset.png) | Only Alpine lake.png exceeded 2 KiB. Start Over restored the saved PNG illustrations rule and all three paths. |
+
+The replay compared the ZIP and Projects against the initial fixture.
+This capture predates the follow-up changes to discard queued archive
+queries and wait 250 ms after an archive edit or rule change.
+
 ## B19 and B24 on macOS 27
 
 Use the [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
