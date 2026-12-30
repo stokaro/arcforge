@@ -501,6 +501,14 @@ public static class ArcForgeDesktop
         return Rectangle.FromLTRB(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
     }
 
+    public static void FitFrame(IntPtr hwnd, int w, int h)
+    {
+        if (!GetWindowRect(hwnd, out NativeRect r)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        Rectangle f = Frame(hwnd);
+        if (!SetWindowPos(hwnd, IntPtr.Zero, 28, 28, r.Right-r.Left + w-f.Width, r.Bottom-r.Top + h-f.Height, 0x0014))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+
     public static int[] FrameSize(IntPtr hwnd)
     {
         var frame = Frame(hwnd);
