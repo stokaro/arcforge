@@ -1970,6 +1970,10 @@ to compare the controls and the attached questions.
   then remove the favorite. Keep the missing favorite and verify the
   actual folder and its file. Duplicate Empty Folders and compare the
   saved rules and the JSON on the system pasteboard.
+- In the App Store variant use `app-store-favorites` for J08. Pin the
+  folder, relaunch and check that the list follows a rename. Replace
+  the folder at the same path. Cancel the access request, authorize it
+  on the next attempt and [open the new ZIP after restarting](../../screenshots/macos-workspace/README.md#j08-after-replacing-a-favorite).
 - Reject one invalid preset after a valid record. Compare the entire
   settings file. Choose Studio presets.json and review both names before
   writing. Escape must leave the file unchanged. Confirm the same transfer

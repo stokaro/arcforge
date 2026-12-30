@@ -1227,6 +1227,20 @@ temporary test fixtures.
   verified that Cancel kept the original bytes and returned to the
   same empty window. A second request with Allow opened the file.
 
+## J08 after replacing a favorite
+
+The [App Store favorites check](https://github.com/stokaro/arcforge/actions/runs/52797709541/job/163451602432)
+ran `app-store-favorites` in the [native replay](../../scripts/capture_macos_settings_activity.swift)
+on macOS 15.8.3 (24H241), Apple silicon, Light, 1024 × 768 points at
+1×. The sandboxed package and driver used `16841faccb163c2ed7efa6409dc002aec6d0ad15`.
+Pin Pinned Archives and relaunch. Add a copy of the ZIP, rename it and
+remove it. The list followed all three changes. Replace the folder and
+cancel the renewed access request.
+The replacement stayed closed. Grant access and restart once more.
+[New.zip](J08-renewed.png) shows New Grant.txt from the replacement
+folder. The original ZIP stayed unchanged. The 1024 × 681 frame
+includes the document's native title bar.
+
 ## External editor on macOS 15
 
 The [App Store editor check](https://github.com/stokaro/arcforge/actions/runs/52746100089/job/163265137038)
