@@ -230,6 +230,19 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output, [script
         Press-Control 'Apply'
         Confirm-Plan 'more' $wrapped
         if ($height -ge 950) {
+            # The output plan can wrap to several lines per member. Scroll
+            # inside the review, above its fixed action row, both before
+            # opening the limits and after the new rows have been laid out.
+            function Show-ReviewEnd {
+                $action = Wait-For 'review action' {
+                    $button = Find-Typed $window 'Continue…' ([System.Windows.Automation.ControlType]::Button)
+                    if (Test-Shown $button) { $button.Current.BoundingRectangle }
+                }
+                [ArcForgeDesktop]::WheelAt($window, ($action.Left + $action.Width / 2),
+                    ($action.Top - 3 * $action.Height), -8)
+                Start-Sleep -Milliseconds 450
+            }
+            Show-ReviewEnd
             $limits = Wait-For 'effective download policy and output limits' {
                 $item = Find-Named $window 'Output limits'
                 if ((Test-Shown $item) -and (Find-NamesContaining $window 'Keep the download mark')) {
@@ -237,6 +250,8 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output, [script
                 }
             }
             [ArcForgeDesktop]::ClickAt($window, ($limits.Left + 8), ($limits.Top + $limits.Height / 2))
+            Start-Sleep -Milliseconds 250
+            Show-ReviewEnd
             $null = Wait-For 'disk reserve and path limits' {
                 (Find-NamesContaining $window '256.0 MiB') -and (Find-NamesContaining $window '4096')
             }
