@@ -88,6 +88,15 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output, [script
             $trail = Move-FocusTo $process.Id @($Name.TrimEnd('…')) -Maximum 90
             $manifest.dark_keys.Add(@{ button = $Name; focus = @($trail) })
         }
+        if (-not $keyboard -and $Name -in @('More options', 'Fewer options', 'Filters…')) {
+            $target = Find-Typed $window $Name ([System.Windows.Automation.ControlType]::Button)
+            if (-not (Test-Shown $target)) {
+                # Long paths can push even the folded review past the footer.
+                # Reveal the control and let scrolling settle before hit testing.
+                $null = Move-FocusTo $process.Id @($Name.TrimEnd('…')) -Maximum 90
+                Start-Sleep -Milliseconds 400
+            }
+        }
         $control = Wait-For $Name {
             $button = Find-Typed $window $Name ([System.Windows.Automation.ControlType]::Button)
             if ($button -and (Test-Shown $button) -and $button.Current.IsEnabled) { $button }
