@@ -657,6 +657,26 @@ The last pair includes the document title bar and toolbar. The screenshots
 use synthetic archives. The run compared all source archives before and
 after the 121 recorded steps.
 
+## B16, B17 and B21 on macOS 27
+
+These are original window captures of the Full direct package from
+`7382aefef6f5d264f70db9101e5936b6deb4c044` on Apple silicon. The
+disposable guest ran macOS 27.3 (26C62), Light, 1920 × 1080 at 1×.
+The 1092 × 666 point document includes the native title bar and the
+open context menu. Run the [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
+with `--workspace-context` and
+[Field notes.zip](../../docs/verification/macos-workspace.md#reproduce-the-first-route).
+
+| Control-click target | Result |
+| --- | --- |
+| [B16 · Alpine lake.png](B16.png) | The file menu offered Open as Archive, Preview and Extract Selected. Escape kept the image selected and focused. |
+| [B17 · README.txt outside the range](B17-other.png) | A border marked README.txt. Preview was available for that file. All three images stayed selected. Escape returned to First light.png. |
+| [B17 · Blue hour.png inside the range](B17.png) | Extract Selected opened the plan for entries 1, 2 and 3. The two existing names needed decisions. First light.png was new. Back and Cancel restored the range. |
+| [B21 · Empty area](B21.png) | The menu offered New Folder, Paste and Extract All. Extract Selected was absent. Escape left the archive list focused with no selection. |
+
+The ZIP and both files already in Projects matched their original
+bytes. The driver also checked for unexpected output.
+
 ## B09, B10, B11 and B25 on macOS 27
 
 The Full direct package from `7382aefef6f5d264f70db9101e5936b6deb4c044`

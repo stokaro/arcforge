@@ -214,6 +214,28 @@ check_opening() (
   ' "$run/replay.json"
 )
 
+check_context() (
+  set -e
+  local run="$output/workspace-context"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-context "$run"
+  python3 -B scripts/macos_workspace.py before "$REPLAY_FIXTURES"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched and all(.steps[]; .ok == true)
+    and [.steps[].detail] == [
+      {"commands":["Open as Archive","Preview","Extract Selected…"], "selection":["Alpine lake.png"]},
+      {"entries":["Decide · Illustrations/Alpine lake.png  (entry 1)",
+                  "Decide · Illustrations/Blue hour.png  (entry 2)",
+                  "Create · Illustrations/First light.png  (entry 3)"],
+       "selection":["Alpine lake.png","Blue hour.png","First light.png"]},
+      {"focus":"archive list", "selection":[]}
+    ]
+    and (["B16", "B17-other", "B17", "B17-plan", "B17-path", "B21"] - .frames == [])
+  ' "$run/replay.json"
+)
+
 check_search() (
   set -e
   local run="$output/workspace-search"
@@ -609,6 +631,8 @@ check_documents
 check_result "$?" "Matching archive names and a moved recent"
 check_search
 check_result "$?" "Collapse a branch, clear an empty search and review a single result"
+check_context
+check_result "$?" "Control-click a file, a range, an unselected file and blank space"
 check_records
 check_result "$?" "Hide a private record and inspect one duplicate by index"
 check_transfer

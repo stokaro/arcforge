@@ -516,6 +516,16 @@ the native windows, motion preference and keyboard in both appearances.
   on the last row in a short window. At simulated 1× and 2× scales the
   icon rectangle changes from 16 to 32 points and back, the font height
   stays fixed and the full row must remain above the footer.
+- B16, B17 and B21 use `--workspace-context` in the
+  [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift).
+  Control-click one image and dismiss the menu. Extend the selection to
+  three images, Control-click README.txt and press Escape. Verify that
+  the original selection and keyboard lead survive. Control-click the
+  middle image and choose Extract Selected. Show All must name exactly
+  the three selected physical records. Go back, cancel and Control-click
+  below the last row. Check the folder commands and the empty selection
+  after Escape. Compare the [four menu captures](../../screenshots/macos-workspace/README.md#b16-b17-and-b21-on-macos-27)
+  with the report and compare the ZIP and Projects with the fixture.
 - B17 and D01 show a bounded sample of the selection. The
   [layout tests](../../crates/ui-egui/src/tests/layout.rs) check three
   images in one folder, a mixed selection and a return to the archive.

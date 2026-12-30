@@ -183,7 +183,7 @@ let environment = ProcessInfo.processInfo.environment
 func disposableWorkspaceReplay() -> Bool {
     guard environment["ARCFORGE_DISPOSABLE_MAC"] == "1", CommandLine.arguments.count == 4,
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
-           "--workspace-columns", "--workspace-toolbar", "--workspace-search", "--workspace-keychain"].contains(CommandLine.arguments[2])
+           "--workspace-columns", "--workspace-toolbar", "--workspace-search", "--workspace-context", "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
     var virtual: Int32 = 0
     var size = MemoryLayout<Int32>.size
@@ -5047,6 +5047,148 @@ func dismissSystemSharing() throws -> [String: Any] {
     return ["dismissed": true, "system_services": offered, "selected": names, "inspector": "Overview"]
 }
 
+// Make a complete Quartz click only after the active document and
+// the visible bounds of the intended archive target have been checked.
+func clickArchive(_ point: CGPoint, flags: CGEventFlags = []) throws {
+    let events = try [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp].map { kind in
+        guard let event = CGEvent(mouseEventSource: eventSource, mouseType: kind,
+                                  mouseCursorPosition: point, mouseButton: .left) else {
+            throw Failure("No pointer event")
+        }
+        event.flags = flags
+        event.setIntegerValueField(.mouseEventClickState, value: 1)
+        return event
+    }
+    postModifiers(flags, down: true)
+    for event in events { event.post(tap: .cghidEventTap); pause(0.08) }
+    postModifiers(flags, down: false)
+    pause(0.35)
+}
+
+// Compare the plan by physical entry, including decisions for both
+// existing files in Projects. Leave the outputs untouched.
+func reviewSelectedOutputs(_ expected: [String], scene: String) throws {
+    _ = try awaitState("Missing the folder panel") { sheet(withButton: ["Choose", "Open"]) }
+    pause(0.4)
+    let projects = fixtures.appendingPathComponent("Projects", isDirectory: true)
+    _ = try goTo(projects.path, name: "Projects", then: "open Projects")
+    let picker = try awaitState("Missing the test destination") {
+        guard let panel = sheet(withButton: ["Choose", "Open"]), descendants(panel).contains(where: {
+            text($0, "AXRole") == "AXPopUpButton" && [label($0), text($0, "AXValue")].contains("Projects")
+        }) else { return nil as AXUIElement? }
+        return panel
+    }
+    try pressFormButton(buttons(picker).contains("Choose") ? "Choose" : "Open", on: picker)
+    let short = try awaitState("No extraction plan") { sheet(withButton: ["More Options"]) }
+    let title = expected.count == 1 ? "Extract 1 Selected Item" : "Extract \(expected.count) Selected Items"
+    let values = formText(short)
+    try require(values.contains(title) && values.contains("Directly in “Projects”"),
+                "Wrong selection or output in the extraction plan")
+    capture(scene + "-plan")
+    try pressFormButton("Show All…", on: short)
+    let paths = try showExtractionPaths(expected, button: "Review Conflicts…", scene: scene + "-path")
+    let entries = formText(paths).first { $0.hasPrefix("Destination\n") }?
+        .components(separatedBy: "\n").filter { $0.contains("  (entry ") }
+    try require(entries?.sorted() == expected.sorted(), "Wrong physical entries in the plan")
+    try pressFormButton("Back", on: paths)
+    let restored = try awaitState("Back did not restore the plan") { sheet(withButton: ["More Options"]) }
+    try pressFormButton("Cancel", on: restored)
+}
+
+// Control-click acts on the range when the pointer is over one of its
+// rows. Moving outside the range temporarily targets just the other row.
+func checkWorkspaceContext() throws {
+    let source = try startFieldNotes(range: false)
+    let before = try Data(contentsOf: source)
+    _ = try sizeWorkspace(compact: false)
+    guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("No document") }
+    report["input"] = "Quartz Control-click and keyboard input with AppKit accessibility actions"
+    report["window_points"] = [area.width, area.height]
+    let images = ["Alpine lake.png", "Blue hour.png", "First light.png"]
+    var anchor: CGPoint?
+    func popup() -> AXUIElement? {
+        guard let point = anchor else { return nil }
+        var hit: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(appElement, Float(point.x + 18), Float(point.y + 15), &hit) == .success,
+              var current = hit else { return nil }
+        for _ in 0..<4 {
+            if text(current, "AXRole") == "AXMenu" && !children(current).isEmpty { return current }
+            guard let parent = element(current, "AXParent") else { return nil }
+            current = parent
+        }
+        return nil
+    }
+    func open(_ name: String?, scene: String) throws -> AXUIElement {
+        guard active(win), sheets().isEmpty, popup() == nil,
+              let list = contentsList().flatMap(bounds) else { throw Failure("No active archive list") }
+        let point: CGPoint
+        if let name {
+            guard let row = archiveRows().first(where: { label($0) == name }),
+                  let rect = bounds(row) else { throw Failure("No visible \(name)") }
+            point = CGPoint(x: rect.minX + 85, y: rect.midY)
+        } else {
+            let last = archiveRows().compactMap(bounds).map(\.maxY).max() ?? list.maxY
+            point = CGPoint(x: list.minX + 85, y: last + 32)
+        }
+        try require(list.contains(point), "Control-click would miss the archive")
+        anchor = point
+        keyLog.append("Control-click \(name ?? "below the last row")")
+        try clickArchive(point, flags: .maskControl)
+        let menu = try awaitState("No native context menu in \(scene)", timeout: 4) { popup() }
+        capture(scene, frame: area)
+        return menu
+    }
+    func command(_ title: String, _ menu: AXUIElement) -> AXUIElement? {
+        children(menu).first { text($0, "AXTitle") == title && ["1", "true"].contains(text($0, "AXEnabled") ?? "") }
+    }
+    func returned(_ selected: [String]) throws {
+        _ = try awaitState("The menu did not return to the same selection and lead") {
+            guard popup() == nil, active(win), sheets().isEmpty, focusPlace() == "archive list",
+                  selectedArchiveLabels() == selected else { return nil as Bool? }
+            return selected.isEmpty || focused().flatMap(label) == selected.last ? true : nil
+        }
+    }
+    try step("B16 dismiss a file menu without opening or extracting") {
+        let menu = try open(images[0], scene: "B16")
+        let titles = ["Open as Archive", "Preview", "Extract Selected…"]
+        try require(titles.allSatisfy { command($0, menu) != nil }, "Missing single-file commands")
+        try key(Key.escape, name: "Escape (file menu)")
+        try returned([images[0]])
+        return ["commands": titles, "selection": selectedArchiveLabels()]
+    }
+    try step("B17 distinguish a selected row from an item outside the range") {
+        for _ in 0..<2 { try key(Key.down, .maskShift, name: "Shift-Down") }
+        try returned(images)
+        let other = try open("README.txt", scene: "B17-other")
+        try require(command("Preview", other) != nil && command("Extract Selected…", other) != nil,
+                    "No single-file menu for the other row")
+        try key(Key.escape, name: "Escape (other file)")
+        try returned(images)
+        let menu = try open(images[1], scene: "B17")
+        guard command("Preview", menu) == nil, let extract = command("Extract Selected…", menu) else {
+            throw Failure("Expected a range menu")
+        }
+        _ = AXUIElementPerformAction(extract, "AXPress" as CFString)
+        let expected = ["Decide · Illustrations/Alpine lake.png  (entry 1)",
+                        "Decide · Illustrations/Blue hour.png  (entry 2)",
+                        "Create · Illustrations/First light.png  (entry 3)"]
+        try reviewSelectedOutputs(expected, scene: "B17")
+        try returned(images)
+        return ["entries": expected, "selection": selectedArchiveLabels()]
+    }
+    try step("B21 Control-click the blank space below the archive rows") {
+        let menu = try open(nil, scene: "B21")
+        try require(command("New Folder", menu) != nil && command("Extract All…", menu) != nil
+                    && children(menu).contains(where: { text($0, "AXTitle") == "Paste" })
+                    && command("Extract Selected…", menu) == nil, "Wrong commands for blank space")
+        try key(Key.escape, name: "Escape (folder menu)")
+        try returned([])
+        return ["focus": focusPlace(), "selection": selectedArchiveLabels()]
+    }
+    try require(try Data(contentsOf: source) == before, "The ZIP changed")
+    report["untouched"] = true
+}
+
 // Use physical rows in the outline. The same names in Files or in the
 // Inspector must not count as matches or accept a click meant for a row.
 func checkWorkspaceSearch() throws {
@@ -5065,17 +5207,8 @@ func checkWorkspaceSearch() throws {
         }
         let point = CGPoint(x: rect.minX + (disclosure ? 12 : 85), y: rect.midY)
         try require(list.contains(point) && rect.contains(point), "Click would miss the visible row")
-        let events = try [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp].map { kind in
-            guard let event = CGEvent(mouseEventSource: eventSource, mouseType: kind,
-                                      mouseCursorPosition: point, mouseButton: .left) else {
-                throw Failure("No pointer event")
-            }
-            event.setIntegerValueField(.mouseEventClickState, value: 1)
-            return event
-        }
         keyLog.append(disclosure ? "Disclosure (\(name))" : "Click \(name)")
-        for event in events { event.post(tap: .cghidEventTap); pause(0.08) }
-        pause(0.3)
+        try clickArchive(point)
     }
     func query(_ value: String) throws {
         try key(Key.f, .maskCommand, name: "Command-F")
@@ -5141,31 +5274,8 @@ func checkWorkspaceSearch() throws {
         capture("B25", frame: area)
         try checkScope(true)
         try key(Key.r, [.maskCommand, .maskShift], name: "Shift-Command-R")
-        _ = try awaitState("No destination panel") { sheet(withButton: ["Choose", "Open"]) }
-        pause(0.4)
-        let projects = fixtures.appendingPathComponent("Projects", isDirectory: true)
-        _ = try goTo(projects.path, name: "Projects", then: "open Projects")
-        let picker = try awaitState("Missing the test destination") {
-            guard let panel = sheet(withButton: ["Choose", "Open"]), descendants(panel).contains(where: {
-                text($0, "AXRole") == "AXPopUpButton" && [label($0), text($0, "AXValue")].contains("Projects")
-            }) else { return nil as AXUIElement? }
-            return panel
-        }
-        try pressFormButton(buttons(picker).contains("Choose") ? "Choose" : "Open", on: picker)
-        let short = try awaitState("No single-item plan") { sheet(withButton: ["More Options"]) }
-        let values = formText(short)
-        try require(values.contains("Extract 1 Selected Item") && values.contains("Directly in “Projects”"),
-                    "Wrong selection or output in the extraction plan")
-        capture("B25-plan", frame: area)
-        try pressFormButton("Show All…", on: short)
         let expected = "Decide · Illustrations/Alpine lake.png  (entry 1)"
-        let paths = try showExtractionPaths([expected], button: "Review Conflicts…", scene: "B25-path")
-        let entries = formText(paths).first { $0.hasPrefix("Destination\n") }?
-            .components(separatedBy: "\n").filter { $0.contains("  (entry ") }
-        try require(entries == [expected], "Expected exactly the first physical entry in the plan")
-        try pressFormButton("Back", on: paths)
-        let restored = try awaitState("Back did not restore the plan") { sheet(withButton: ["More Options"]) }
-        try pressFormButton("Cancel", on: restored)
+        try reviewSelectedOutputs([expected], scene: "B25")
         _ = try awaitState("Cancel did not restore the selected search result") {
             active(win) && sheets().isEmpty && rowOrder() == results && selectedArchiveLabels() == [photo] ? true : nil
         }
@@ -6186,7 +6296,7 @@ if auditTool == "--workspace-keychain" {
 }
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
-    "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-search",
+    "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-search", "--workspace-context",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
     "--workspace-names", "--workspace-tools", "--workspace-recovery", "--workspace-repair", "--workspace-folders"].contains(auditTool) {
@@ -6215,6 +6325,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceColumns()
         } else if auditTool == "--workspace-search" {
             try checkWorkspaceSearch()
+        } else if auditTool == "--workspace-context" {
+            try checkWorkspaceContext()
         } else if auditTool == "--workspace-folders" {
             try checkWorkspaceFolders()
         } else if auditTool == "--workspace-repair" {
