@@ -10396,7 +10396,7 @@ impl ArchiveWorkspace {
                 let mut focus_item = None;
                 let native_titlebar = native_footer && self.native_titlebar_inset > 0.0;
                 let heading_start = native_titlebar.then(|| side_pane::next_paint_shape(ui));
-                ui.add_space(6.0);
+                ui.add_space(if self.windows_workspace { 3. } else { 6. });
                 if self.windows_workspace {
                     ui.horizontal(|ui| {
                         ui.add_space(8.);
@@ -10422,7 +10422,9 @@ impl ArchiveWorkspace {
                         .truncate(),
                     );
                 }
-                ui.add_space(8.0);
+                if !self.windows_workspace {
+                    ui.add_space(8.0);
+                }
                 if let Some(error) = self.filesystem_error.as_deref().or_else(|| {
                     self.filesystem
                         .as_ref()
@@ -10612,7 +10614,13 @@ impl ArchiveWorkspace {
                             } else {
                                 typography::regular(METRICS.body)
                             };
-                            if selected {
+                            if selected
+                                && (!self.windows_workspace
+                                    || files_focused
+                                    || self.document.is_none()
+                                    || self.favorite_index(&row.path).is_some()
+                                    || appearance::system_contrast(ui.ctx()).is_some())
+                            {
                                 ui.painter()
                                     .rect_filled(rect, 6, sidebar_selection_color(ui));
                             }
@@ -11749,7 +11757,7 @@ impl ArchiveWorkspace {
                         ui.painter().rect_filled(header, 0, chrome_color(ui));
                     }
                     if self.windows_workspace {
-                        ui.add_space(4.);
+                        ui.add_space(2.);
                     }
                     let mut x = header.left();
                     const RESIZE_HANDLE: f32 = 4.0;
@@ -12010,7 +12018,7 @@ impl ArchiveWorkspace {
                                         rect
                                     };
                                     if selected && accent_row {
-                                        ui.painter().rect_filled(fill_rect.shrink(0.5), 4, fill);
+                                        ui.painter().rect_filled(fill_rect, 4, fill);
                                         if active_row
                                             .as_ref()
                                             .is_some_and(|(_, active)| *active == key)
@@ -12019,8 +12027,8 @@ impl ArchiveWorkspace {
                                             })
                                         {
                                             ui.painter().rect_stroke(
-                                                fill_rect.shrink(0.5),
-                                                4,
+                                                fill_rect.expand(0.5),
+                                                5,
                                                 egui::Stroke::new(
                                                     1.0,
                                                     appearance::strong_color(ui),
@@ -12030,7 +12038,7 @@ impl ArchiveWorkspace {
                                         }
                                         let bounds = egui::Rect::from_center_size(
                                             egui::pos2(fill_rect.left() + 2.0, rect.center().y),
-                                            egui::vec2(3.0, (rect.height() - 12.0).max(4.0)),
+                                            egui::vec2(2.5, (rect.height() - 14.0).max(4.0)),
                                         );
                                         ui.painter().rect_filled(
                                             bounds,
@@ -12831,7 +12839,7 @@ impl ArchiveWorkspace {
             egui::Frame::NONE
                 .inner_margin(egui::Margin::symmetric(
                     if compact { 5 } else { 8 },
-                    if windows_tabs { 1 } else { 6 },
+                    if windows_tabs { 0 } else { 6 },
                 ))
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -12933,7 +12941,7 @@ impl ArchiveWorkspace {
                     .clamp(0.0, if self.windows_workspace { 16.0 } else { 12.0 })
                     .round() as i8;
                 egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(margin, if self.windows_workspace {11} else {16}))
+                    .inner_margin(egui::Margin::symmetric(margin, if self.windows_workspace {10} else {16}))
                     .show(ui, |ui| match self.inspector_tab {
                         0 => self.inspector_overview(ui, document),
                         _ => {
@@ -15968,7 +15976,12 @@ fn table_columns(
                     let preferred = if cfg!(windows) && can_fit && column == Column::Modified {
                         // Start with a compact date. A wide viewport can give
                         // Modified the exact local time after Name fits.
-                        (108. * scale).round().max(content)
+                        (102. * scale).round().max(content)
+                    } else if cfg!(windows)
+                        && can_fit
+                        && matches!(column, Column::Size | Column::Packed)
+                    {
+                        (77. * scale).round().max(content)
                     } else if can_fit && undated {
                         content
                     } else {

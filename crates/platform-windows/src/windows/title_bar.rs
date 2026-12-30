@@ -6,8 +6,9 @@ use std::ptr::null_mut;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
-    DWMWA_CAPTION_BUTTON_BOUNDS, DWMWA_EXTENDED_FRAME_BOUNDS, DwmDefWindowProc,
-    DwmExtendFrameIntoClientArea, DwmGetWindowAttribute, DwmIsCompositionEnabled,
+    DWMSBT_AUTO, DWMSBT_MAINWINDOW, DWMWA_CAPTION_BUTTON_BOUNDS, DWMWA_EXTENDED_FRAME_BOUNDS,
+    DWMWA_SYSTEMBACKDROP_TYPE, DwmDefWindowProc, DwmExtendFrameIntoClientArea,
+    DwmGetWindowAttribute, DwmIsCompositionEnabled, DwmSetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient,
@@ -200,6 +201,10 @@ impl TitleBar {
             extend_top(window, 0);
             return None;
         }
+        // The system resolves Mica against the active theme and substitutes
+        // a solid backdrop when effects are unavailable. Older DWM versions
+        // reject this attribute and keep their original extended frame.
+        set_backdrop(window, DWMSBT_MAINWINDOW);
         let band = Self {
             window,
             state,
@@ -308,9 +313,23 @@ impl TitleBar {
     }
 }
 
+fn set_backdrop(window: HWND, backdrop: i32) {
+    // SAFETY: The subclass is live on this thread. DWM copies this 32-bit
+    // attribute synchronously and never retains the pointer.
+    unsafe {
+        DwmSetWindowAttribute(
+            window,
+            DWMWA_SYSTEMBACKDROP_TYPE as u32,
+            (&raw const backdrop).cast(),
+            size_of::<i32>() as u32,
+        );
+    }
+}
+
 impl Drop for TitleBar {
     fn drop(&mut self) {
         if self.state.live.get() {
+            set_backdrop(self.window, DWMSBT_AUTO);
             // SAFETY: Remove the callback before releasing its borrowed state.
             unsafe { RemoveWindowSubclass(self.window, Some(window_message), 0) };
             extend_top(self.window, 0);

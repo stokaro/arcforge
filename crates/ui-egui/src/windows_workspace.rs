@@ -161,7 +161,7 @@ pub(super) fn tabs(ui: &mut Ui, current: &mut u8) -> bool {
         n.set_label("Inspector");
     });
     ui.spacing_mut().item_spacing.x = if ui.available_width() >= 224. {
-        14.
+        20.
     } else {
         7.
     };
@@ -214,7 +214,7 @@ pub(super) fn properties(ui: &mut Ui, rows: &[(&str, String)]) -> Rect {
 }
 
 pub(super) fn property(ui: &mut Ui, label: &str, value: &str) {
-    let height = (ui.text_style_height(&egui::TextStyle::Body) + 4.).max(23.);
+    let height = (ui.text_style_height(&egui::TextStyle::Small) + 4.).max(23.);
     ui.allocate_ui_with_layout(
         vec2(ui.available_width(), height),
         Layout::left_to_right(Align::Center),
@@ -225,14 +225,22 @@ pub(super) fn property(ui: &mut Ui, label: &str, value: &str) {
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     ui.add(
-                        egui::Label::new(RichText::new(label).color(quiet_color(ui))).truncate(),
+                        egui::Label::new(
+                            RichText::new(label)
+                                .font(typography::regular(13.))
+                                .color(quiet_color(ui)),
+                        )
+                        .truncate(),
                     )
                     .on_hover_text(label);
                 },
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add(egui::Label::new(value).truncate())
-                    .on_hover_text(value);
+                ui.add(
+                    egui::Label::new(RichText::new(value).font(typography::regular(13.)))
+                        .truncate(),
+                )
+                .on_hover_text(value);
             });
         },
     );
@@ -244,7 +252,7 @@ impl ArchiveWorkspace {
         let available = ui.available_height();
         let visible = self.recent_archives.len().min(5);
         // Keep the tree scrollable when pins are expanded or text is large.
-        let tree_height = height * (rows.clamp(2, 9) as f32 + 0.6);
+        let tree_height = height * (rows.clamp(2, 9) as f32 + 0.2);
         let free = (available - tree_height - height - 15.).max(0.);
         let count = visible.min((free / height) as usize);
         if count == 0 || ui.available_width() < 100. {
@@ -317,13 +325,13 @@ impl ArchiveWorkspace {
                     }
                     zip_icon(
                         ui,
-                        Rect::from_center_size(rect.left_center() + vec2(14., 0.), vec2(16., 16.)),
+                        Rect::from_center_size(rect.left_center() + vec2(15., 0.), vec2(16., 16.)),
                     );
                     let label = super::elide(ui, &name, (width - 34.).max(1.), super::NAME_ELISION);
                     ui.painter()
                         .with_clip_rect(rect.intersect(ui.clip_rect()))
                         .text(
-                            rect.left_center() + vec2(31., 0.),
+                            rect.left_center() + vec2(33., 0.),
                             Align2::LEFT_CENTER,
                             label,
                             typography::regular(14.),
@@ -346,7 +354,7 @@ impl ArchiveWorkspace {
         let totals = document.totals;
         ui.horizontal(|ui| {
             if ui.available_width() > 163. {
-                let (r, _) = ui.allocate_exact_size(vec2(46., 46.), Sense::hover());
+                let (r, _) = ui.allocate_exact_size(vec2(48., 48.), Sense::hover());
                 let bg = if ui.visuals().dark_mode {
                     Color32::from_rgb(70, 51, 29)
                 } else {
@@ -366,15 +374,17 @@ impl ArchiveWorkspace {
                 .on_hover_text(&name);
                 ui.add(
                     egui::Label::new(
-                        RichText::new(format!("{format} archive")).color(quiet_color(ui)),
+                        RichText::new(format!("{format} archive"))
+                            .font(typography::regular(13.))
+                            .color(quiet_color(ui)),
                     )
                     .truncate(),
                 );
             });
         });
-        ui.add_space(14.);
+        ui.add_space(18.);
         horizontal_hairline(ui);
-        ui.add_space(8.);
+        ui.add_space(10.);
         if document.edits.is_dirty() {
             property(ui, "Entries", &totals.entries.to_string());
         } else {
@@ -402,7 +412,7 @@ impl ArchiveWorkspace {
             && size > 0
             && packed <= size
         {
-            property(ui, "Space saved", &super::size_ratio(size, size - packed));
+            property(ui, "Saved", &super::size_ratio(size, size - packed));
         }
         let encrypted = if document.properties.header_encrypted == Some(true) {
             "Encrypted headers".into()
@@ -427,10 +437,7 @@ impl ArchiveWorkspace {
                 .on_hover_text(location);
             if self.help.desktop.is_some() {
                 ui.add_space(5.);
-                if ui
-                    .add(Button::new("Show in Explorer").min_size(vec2(0., 30.)))
-                    .clicked()
-                {
+                if ui.add(secondary_action(ui, "Show in Explorer")).clicked() {
                     self.reveal_path(document.snapshot.path().to_owned(), "The archive", ui.ctx());
                 }
             }
@@ -479,17 +486,32 @@ impl ArchiveWorkspace {
             if let Some(entry) = verified_file
                 && entry.recorded_crc32().is_some()
             {
-                ui.label(RichText::new("The size and CRC32 match.").color(quiet_color(ui)));
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(24.);
+                    ui.label(
+                        RichText::new("The size and CRC32 match.")
+                            .font(typography::regular(13.))
+                            .color(quiet_color(ui)),
+                    );
+                });
             }
-            ui.add_space(5.);
+            ui.add_space(16.);
             if let Some(entry) = self.activity.linked(&summary)
-                && ui
-                    .add(Button::new("Show in Activity").min_size(vec2(0., 30.)))
-                    .clicked()
+                && ui.add(secondary_action(ui, "Show in Activity")).clicked()
             {
                 self.open_activity(Some(entry));
             }
         }
+    }
+}
+
+fn secondary_action(ui: &Ui, title: &'static str) -> Button<'static> {
+    let width = ui.available_width().clamp(0., 142.);
+    let button = Button::new(title).min_size(vec2(width, 31.));
+    if ui.visuals().dark_mode || appearance::system_contrast(ui.ctx()).is_some() {
+        button
+    } else {
+        button.fill(super::content_color(ui))
     }
 }
 
@@ -601,8 +623,12 @@ impl ArchiveWorkspace {
         {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add(
-                    egui::Label::new(format!("1 file selected · {}", format_bytes(size)))
-                        .truncate(),
+                    egui::Label::new(
+                        RichText::new(format!("1 file selected · {}", format_bytes(size)))
+                            .font(typography::regular(13.))
+                            .color(quiet_color(ui)),
+                    )
+                    .truncate(),
                 )
                 .on_hover_text(&self.status);
             });
@@ -676,11 +702,18 @@ impl ArchiveWorkspace {
                         .truncate(),
                 )
                 .on_hover_text(&name);
-                ui.add(egui::Label::new(RichText::new(&kind).color(quiet_color(ui))).truncate())
-                    .on_hover_text(kind);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&kind)
+                            .font(typography::regular(13.))
+                            .color(quiet_color(ui)),
+                    )
+                    .truncate(),
+                )
+                .on_hover_text(kind);
             });
         });
-        ui.add_space(10.);
+        ui.add_space(12.);
         horizontal_hairline(ui);
         ui.add_space(8.);
         let folder = entry
@@ -782,16 +815,24 @@ impl ArchiveWorkspace {
                 })
                 .response
                 .rect;
-            ui.add_space(10.);
-            self.windows_member_title(ui, entry);
-            ui.label(RichText::new(self.member_description(entry)).color(quiet_color(ui)));
+            ui.add_space(5.);
+            self.windows_member_title(ui, entry, true);
+            ui.label(
+                RichText::new(self.member_description(entry))
+                    .font(typography::regular(13.))
+                    .color(quiet_color(ui)),
+            );
         } else {
             self.windows_plain_text(entry)?;
-            self.windows_member_title(ui, entry);
+            self.windows_member_title(ui, entry, false);
             let text = self.windows_plain_text(entry)?;
             let subtitle = format!("Text (UTF-8) · {}", format_bytes(text.len() as u64));
-            ui.label(RichText::new(subtitle).color(quiet_color(ui)));
-            ui.add_space(8.);
+            ui.label(
+                RichText::new(subtitle)
+                    .font(typography::regular(13.))
+                    .color(quiet_color(ui)),
+            );
+            ui.add_space(6.);
             let height = (ui.available_height() - 151.)
                 .clamp(TEXT_PREVIEW_FLOOR, ui.available_width() * 1.25);
             preview = Frame::NONE
@@ -817,12 +858,12 @@ impl ArchiveWorkspace {
         Some(preview)
     }
 
-    fn windows_member_title(&mut self, ui: &mut Ui, entry: &super::ArchiveEntry) {
+    fn windows_member_title(&mut self, ui: &mut Ui, entry: &super::ArchiveEntry, image: bool) {
         let name = super::display_basename(entry);
         ui.horizontal(|ui| {
-            let text_width = (ui.available_width() - 70.).max(40.);
+            let text_width = (ui.available_width() - 38.).max(40.);
             ui.allocate_ui_with_layout(
-                vec2(text_width, 29.),
+                vec2(text_width, 23.),
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     ui.add(
@@ -834,25 +875,27 @@ impl ArchiveWorkspace {
                 },
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if super::icon_button(
-                    ui,
-                    super::LineIcon::Edit,
-                    "Rename (F2)",
-                    self.rename_selection_available(),
-                    false,
-                )
-                .clicked()
+                if image
+                    && super::icon_button(
+                        ui,
+                        super::LineIcon::Edit,
+                        "Rename (F2)",
+                        self.rename_selection_available(),
+                        false,
+                    )
+                    .clicked()
                 {
                     self.begin_inline_rename(ui.ctx());
                 }
-                if super::icon_button(
-                    ui,
-                    super::LineIcon::OpenPreview,
-                    "Open Preview Window (Space)",
-                    self.can_open_preview_window(),
-                    false,
-                )
-                .clicked()
+                if !image
+                    && super::icon_button(
+                        ui,
+                        super::LineIcon::OpenPreview,
+                        "Open Preview Window (Space)",
+                        self.can_open_preview_window(),
+                        false,
+                    )
+                    .clicked()
                 {
                     self.open_preview_window(ui.ctx());
                 }
@@ -879,7 +922,7 @@ impl ArchiveWorkspace {
                 && size > 0
                 && packed <= size
             {
-                property(ui, "Space saved", &super::size_ratio(size, size - packed));
+                property(ui, "Saved", &super::size_ratio(size, size - packed));
             }
             property(
                 ui,

@@ -835,7 +835,7 @@ fn split_width(ui: &Ui, label: &str) -> f32 {
         .size()
         .x;
     (width.ceil() + 74.0).max(if ui.max_rect().width() >= 760.0 {
-        160.0
+        161.0
     } else {
         0.0
     })
@@ -871,6 +871,11 @@ fn split_extract(
             .min_size(vec2(w, button_height(ui, 32.0)))
             .corner_radius(corner)
             .fill(fill);
+        let button = if system.is_none() && enabled {
+            button.stroke(egui::Stroke::NONE)
+        } else {
+            button
+        };
         let response = ui.add_enabled(enabled, button);
         response.widget_info(|| {
             egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), name)
@@ -930,12 +935,12 @@ fn split_extract(
         }
         response
     };
-    let main = make(ui, width - 31.0, scope.enabled, &scope.label, true)
+    let main = make(ui, width - 26.0, scope.enabled, &scope.label, true)
         .on_hover_text("Review the destination and output before extracting")
         .on_disabled_hover_text("Choose entries that can be extracted");
     let gap = ui.spacing().item_spacing.x;
     ui.add_space(1.0 - gap);
-    let arrow = make(ui, 30.0, available, "Extract options", false)
+    let arrow = make(ui, 25.0, available, "Extract options", false)
         .on_hover_text("Extraction scope and presets");
     (main, arrow)
 }

@@ -5,7 +5,7 @@ if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONME
 $Application = [IO.Path]::GetFullPath($Application)
 $Output=[IO.Path]::GetFullPath($Output)
 $null=New-Item -ItemType Directory -Path $Output
-$fixture=Join-Path $env:RUNNER_TEMP ("notes-"+[guid]::NewGuid())
+$fixture=Join-Path $env:RUNNER_TEMP 'Projects'
 $archive=Join-Path $fixture 'Field notes.zip'
 python -B "$PSScriptRoot/design_fixture.py" $fixture
 if ($LASTEXITCODE) {throw 'Failed to prepare archive.'}
@@ -78,6 +78,7 @@ try{
     } 80
     Fit-Frame 921
     Shot 'root'
+    if(Find-Named $window 'Name'){Press-Label 'Name'}
     Press-Label 'Info'
     if (Find-Named $window 'Expand Illustrations') {Press-Label 'Expand Illustrations'}
     if (-not (Find-Row $window 'Alpine lake.png')){
@@ -94,16 +95,19 @@ try{
     $null=Select-ArchiveRow $app.Id 'Alpine lake.png'
     $null=Wait-For 'image ready' {(Test-Selected $window 'Alpine lake.png') -and ((Find-NamesContaining $window '2400') -or (Find-NamesContaining $window 'CRC32 verified'))} 60
     Shot 'B02'
+    $null=Select-ArchiveRow $app.Id 'Notes.txt'
+    $null=Wait-For 'text ready' {Find-NamesContaining $window 'Text (UTF-8)'} 30
+    Shot 'C05'
+    $null=Select-ArchiveRow $app.Id 'Alpine lake.png'
+    $null=Wait-For 'preview before test' {Find-NamesContaining $window 'CRC32 verified'} 30
     Send-Chord $app.Id 'Ctrl+T'
     $null=Wait-For 'archive tested' {Find-NamesContaining $window 'intact'} 60
     Press-Label 'Info'
     $null=Wait-For 'member verification' {Find-NamesContaining $window 'This file is intact'} 30
     Shot 'H01'
     Press-Label 'Preview'
-    $null=Select-ArchiveRow $app.Id 'Notes.txt'
-    $null=Wait-For 'text ready' {Find-NamesContaining $window 'Text (UTF-8)'} 30
-    Shot 'C05'
     $null=Select-ArchiveRow $app.Id 'Alpine lake.png'
+    $null=Wait-For 'image ready again' {Find-NamesContaining $window 'CRC32 verified'} 30
     Send-Chord $app.Id 'Shift+Down'
     $null=Wait-For 'second selected' {Test-Selected $window 'Blue hour.png'}
     Send-Chord $app.Id 'Shift+Down'

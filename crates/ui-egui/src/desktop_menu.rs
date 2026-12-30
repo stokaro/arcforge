@@ -567,7 +567,7 @@ impl ArchiveWorkspace {
         let scale = height / 48.0;
         // The native caption buttons set a fixed physical height. Keep the
         // title and menu inside it and move a taller search to the client.
-        let mut font = super::typography::regular(14.0 * scale);
+        let mut font = super::typography::regular(13.0 * scale);
         let line = ui.fonts_mut(|fonts| fonts.row_height(&font));
         let room = height - 8.0 * scale;
         if line > room {
@@ -753,13 +753,13 @@ impl ArchiveWorkspace {
                     ui.ctx().data_mut(|data| data.remove::<MenuReturnFocus>(id));
                 }
 
-                let mut left = menu_right + 16.0 * scale;
+                let mut left = menu_right + 13.0 * scale;
                 let mut right = band.right() - caption_buttons - 8.0 * scale;
                 if !menu_visible
                     && right - left > 64.0 * scale
                     && let Some(icon) = super::arcforge_page::icon(ui.ctx())
                 {
-                    let side = 22.0 * scale;
+                    let side = 25.0 * scale;
                     ui.painter().image(
                         icon,
                         egui::Rect::from_center_size(
