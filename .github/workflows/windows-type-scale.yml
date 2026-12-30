@@ -89,7 +89,11 @@ jobs:
       - name: Record installed applications and UI Automation bounds on the same display
         if: inputs.native_scenes
         run: ./scripts/compare_windows_controls.ps1 -Output "$env:RUNNER_TEMP/evidence/controls"
+      - name: Verify the expanded output plan and live scale
+        if: inputs.accessibility
+        run: ./scripts/check_windows_workspace_scale.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/live-workspace"
       - name: Capture the five comparison states at the original design dimensions
+        if: '!inputs.accessibility'
         run: ./scripts/design_capture.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/desktop"
       - name: Restore desktop mode
         if: always() && !cancelled()
