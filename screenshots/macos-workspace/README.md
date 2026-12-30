@@ -657,6 +657,29 @@ The last pair includes the document title bar and toolbar. The screenshots
 use synthetic archives. The run compared all source archives before and
 after the 121 recorded steps.
 
+## B19 and B24 on macOS 27
+
+Use the [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
+from `a7d1a720d` with `--workspace-navigation` and
+[Field notes.zip](../../docs/verification/macos-workspace.md#reproduce-the-first-route).
+The Full direct package from `96156696111eb900c3060b6d4b64375b1ddf767d`
+ran on Apple silicon in a disposable macOS 27.3 (26C62) guest, Light,
+1920 × 1080 at 1×. The document captures include the native title bar
+and measure 1092 × 666 points. The 405 × 689 point menu capture
+contains the View menu and its Sort By submenu.
+
+| Step | Result |
+| --- | --- |
+| [B24 · Back](B24-back.png) and [Forward](B24-forward.png) | `Command-[` returned to the folder selected at the root. `Command-]` restored Blue hour.png inside Illustrations. Command-Up returned to the root. |
+| [B24 · Survey](B24-survey.png) and [restored position](B24-restored.png) | After clicking the archive in the lower path bar and going back, 72.txt was still 377 points below the top of the list. The visible rows matched. Up selected 71.txt. |
+| [B19 · Sort By](B19-menu.png) | CRC-32 and Ascending were checked even though the CRC-32 column was hidden. The highlight was on Descending. |
+| [B19 · Ascending](B19-ascending.png) and [descending](B19-descending.png) | In ascending order, First light.png came before Alpine lake.png and Blue hour.png. Reversing the order kept Blue hour.png selected. Archive Order put Alpine lake.png first and Blue hour.png second. |
+
+The expected order comes from the three CRC-32 values recorded in the
+ZIP. The [view test](../../crates/ui-egui/src/tests/views.rs) checks
+for an unexpected hash job. The replay compared the ZIP and Projects
+with the original fixture.
+
 ## B16, B17 and B21 on macOS 27
 
 These are original window captures of the Full direct package from

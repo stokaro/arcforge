@@ -525,6 +525,19 @@ the native windows, motion preference and keyboard in both appearances.
   on the last row in a short window. At simulated 1× and 2× scales the
   icon rectangle changes from 16 to 32 points and back, the font height
   stays fixed and the full row must remain above the footer.
+- B19 and B24 use `--workspace-navigation` in the
+  [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift).
+  Enter Illustrations and select Blue hour.png. Go back and forward,
+  then use Command-Up. In Survey, select 72.txt near the end. Click
+  the archive in the lower path bar and go back. Compare the entire
+  visible row order and the selected row's position within one point.
+  Up must select 71.txt. In Illustrations, use View > Sort By to
+  order the images by the hidden CRC-32 key, reverse the order and
+  restore Archive Order. Check the marks in the menu and the same
+  selection after each command. The [view test](../../crates/ui-egui/src/tests/views.rs)
+  checks that only one layout request runs per change, with no hash
+  job and no column changes. Compare the [original captures](../../screenshots/macos-workspace/README.md#b19-and-b24-on-macos-27)
+  with the report. The ZIP and Projects must be unchanged.
 - B16, B17 and B21 use `--workspace-context` in the
   [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift).
   Control-click one image and dismiss the menu. Extend the selection to
