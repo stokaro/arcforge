@@ -1,0 +1,201 @@
+{
+  "pefile": "2024.8.26",
+  "artifact": "18208452013",
+  "filename": "arcforge-0.4.0-dev-aarch64-pc-windows-msvc.zip",
+  "zip_sha256": "37e77404c480363202aaf9843c0af8f16d33f2ad2348fc0cff9eef1355ba22dd",
+  "entry_count": 440,
+  "entry_matches": [
+    "arcforge-0.4.0-dev-aarch64-pc-windows-msvc/docs/research/winui-hosting.md"
+  ],
+  "build": {
+    "channel": "github-release",
+    "product": "ArcForge",
+    "schema_version": 1,
+    "source_commit": "90f62442369e64cbeffb13988e20b72bb3f6ac96",
+    "source_dirty": false,
+    "target": "aarch64-pc-windows-msvc",
+    "target_manifest_sha256": "1287c59bfba07d32411c0909b5f536ee780a404b8d9a70f324794a617fcdecb3",
+    "variant": "full",
+    "version": "0.4.0-dev"
+  },
+  "binaries": [
+    {
+      "path": "arcforge-0.4.0-dev-aarch64-pc-windows-msvc/afc.exe",
+      "sha256": "0a884ec87b45fd028e2e23597316ec9ccfbc260916d17225ca8f9f898eaccb62",
+      "machine": "IMAGE_FILE_MACHINE_ARM64",
+      "import": [
+        "advapi32.dll",
+        "api-ms-win-core-synch-l1-2-0.dll",
+        "bcryptprimitives.dll",
+        "combase.dll",
+        "kernel32.dll",
+        "ntdll.dll",
+        "ole32.dll",
+        "oleaut32.dll",
+        "shell32.dll",
+        "user32.dll",
+        "userenv.dll"
+      ],
+      "delay_import": []
+    },
+    {
+      "path": "arcforge-0.4.0-dev-aarch64-pc-windows-msvc/arcforge-sfx-x64.exe",
+      "sha256": "ca5786f17158b6e5b6e627a5fd01423b4e158bb98ef0383119199a681a5e526b",
+      "machine": "IMAGE_FILE_MACHINE_AMD64",
+      "import": [
+        "api-ms-win-core-synch-l1-2-0.dll",
+        "bcryptprimitives.dll",
+        "KERNEL32.dll",
+        "ntdll.dll"
+      ],
+      "delay_import": []
+    },
+    {
+      "path": "arcforge-0.4.0-dev-aarch64-pc-windows-msvc/arcforge-sfx.exe",
+      "sha256": "ee3e8ade95b4a0b0acbf63d41da985fa286ccabeaf967aff72d2a0ccfd1a6e8b",
+      "machine": "IMAGE_FILE_MACHINE_ARM64",
+      "import": [
+        "api-ms-win-core-synch-l1-2-0.dll",
+        "bcryptprimitives.dll",
+        "KERNEL32.dll",
+        "ntdll.dll"
+      ],
+      "delay_import": []
+    },
+    {
+      "path": "arcforge-0.4.0-dev-aarch64-pc-windows-msvc/arcforge.exe",
+      "sha256": "5f24fd058c13013e9a2590d0b9579ae59c08354c8a8f8d4b741429d7271ea9ef",
+      "machine": "IMAGE_FILE_MACHINE_ARM64",
+      "import": [
+        "advapi32.dll",
+        "api-ms-win-core-path-l1-1-0.dll",
+        "api-ms-win-core-synch-l1-2-0.dll",
+        "api-ms-win-core-winrt-error-l1-1-0.dll",
+        "bcryptprimitives.dll",
+        "combase.dll",
+        "comctl32.dll",
+        "dwmapi.dll",
+        "dwrite.dll",
+        "GDI32.dll",
+        "gdi32.dll",
+        "imm32.dll",
+        "kernel32.dll",
+        "KERNEL32.dll",
+        "ntdll.dll",
+        "ole32.dll",
+        "oleaut32.dll",
+        "OPENGL32.dll",
+        "shell32.dll",
+        "shlwapi.dll",
+        "uiautomationcore.dll",
+        "USER32.dll",
+        "user32.dll",
+        "userenv.dll",
+        "uxtheme.dll"
+      ],
+      "delay_import": [
+        "cldapi.dll"
+      ]
+    },
+    {
+      "path": "arcforge-0.4.0-dev-aarch64-pc-windows-msvc/arcforge_preview.dll",
+      "sha256": "e83878301ac93cb472627267e7ad1fa33886ca02e64db4620768066007776e80",
+      "machine": "IMAGE_FILE_MACHINE_ARM64",
+      "import": [
+        "advapi32.dll",
+        "api-ms-win-core-synch-l1-2-0.dll",
+        "bcryptprimitives.dll",
+        "combase.dll",
+        "comctl32.dll",
+        "gdi32.dll",
+        "kernel32.dll",
+        "ntdll.dll",
+        "ole32.dll",
+        "oleaut32.dll",
+        "shell32.dll",
+        "shlwapi.dll",
+        "user32.dll",
+        "uxtheme.dll"
+      ],
+      "delay_import": []
+    }
+  ],
+  "cargo_tree_normal": {
+    "normalized_sha256": "a1d4c2f961b15a4820cbe859fe7f180f9648cf1a99e0e0e5b6309418cb15b09f",
+    "lines": 679
+  },
+  "replay_identities": [
+    {
+      "check": "final",
+      "source": "documents/replay.json",
+      "report_sha256": "33b144dc6ef9fdfa8d70af4e342ca86356b3c7e54d0b3cdd4cf5c7bf1fbe8145",
+      "product": {
+        "application_sha256": "5f24fd058c13013e9a2590d0b9579ae59c08354c8a8f8d4b741429d7271ea9ef",
+        "driver_commit": "6eb48e1e9e5935035a0c46305de35496370457b7",
+        "product_commit": "90f62442369e64cbeffb13988e20b72bb3f6ac96",
+        "source_dirty": false,
+        "target": "aarch64-pc-windows-msvc"
+      }
+    },
+    {
+      "check": "final",
+      "source": "keyboard/replay.json",
+      "report_sha256": "fc0f51efcecf072fad4643474633eed802086728d1051ef39a664fae204544e7",
+      "product": {
+        "application_sha256": "5f24fd058c13013e9a2590d0b9579ae59c08354c8a8f8d4b741429d7271ea9ef",
+        "driver_commit": "6eb48e1e9e5935035a0c46305de35496370457b7",
+        "product_commit": "90f62442369e64cbeffb13988e20b72bb3f6ac96",
+        "source_dirty": false,
+        "target": "aarch64-pc-windows-msvc"
+      }
+    },
+    {
+      "check": "final",
+      "source": "speech/narrator.json",
+      "report_sha256": "2408fc940e2e4469280f33421c1fa8fe78c668313d26746b4bc3a6dcc16db1a9",
+      "product": {
+        "application_sha256": "5f24fd058c13013e9a2590d0b9579ae59c08354c8a8f8d4b741429d7271ea9ef",
+        "driver_commit": "6eb48e1e9e5935035a0c46305de35496370457b7",
+        "product_commit": "90f62442369e64cbeffb13988e20b72bb3f6ac96",
+        "source_dirty": false,
+        "target": "aarch64-pc-windows-msvc"
+      }
+    },
+    {
+      "check": "final",
+      "source": "speech/field-notes.json",
+      "report_sha256": "4053ed2f1aca73c56466cfcb6ec147f664feb78912dfaea39aa93a92d622b5ee",
+      "product": {
+        "application_sha256": "5f24fd058c13013e9a2590d0b9579ae59c08354c8a8f8d4b741429d7271ea9ef",
+        "driver_commit": "6eb48e1e9e5935035a0c46305de35496370457b7",
+        "product_commit": "90f62442369e64cbeffb13988e20b72bb3f6ac96",
+        "source_dirty": false,
+        "target": "aarch64-pc-windows-msvc"
+      }
+    },
+    {
+      "check": "hidden",
+      "source": "speech/narrator.json",
+      "report_sha256": "b4567ec23acb90e4dadb2a054129302ee92121352a40df70ab380c0ddf9d3455",
+      "product": {
+        "application_sha256": "5f24fd058c13013e9a2590d0b9579ae59c08354c8a8f8d4b741429d7271ea9ef",
+        "driver_commit": "6eb48e1e9e5935035a0c46305de35496370457b7",
+        "product_commit": "90f62442369e64cbeffb13988e20b72bb3f6ac96",
+        "source_dirty": false,
+        "target": "aarch64-pc-windows-msvc"
+      }
+    },
+    {
+      "check": "hidden",
+      "source": "speech/field-notes.json",
+      "report_sha256": "d8d45119f32b24c8733acbace16d299456a78f90ab8f8e48ccc83246725bd215",
+      "product": {
+        "application_sha256": "5f24fd058c13013e9a2590d0b9579ae59c08354c8a8f8d4b741429d7271ea9ef",
+        "driver_commit": "6eb48e1e9e5935035a0c46305de35496370457b7",
+        "product_commit": "90f62442369e64cbeffb13988e20b72bb3f6ac96",
+        "source_dirty": false,
+        "target": "aarch64-pc-windows-msvc"
+      }
+    }
+  ]
+}
