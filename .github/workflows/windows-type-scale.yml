@@ -63,7 +63,7 @@ jobs:
             runner: windows-11-arm
           - target: x86_64-pc-windows-msvc
             runner: windows-2025
-    name: Extraction text on the Windows contrast background (${{ matrix.target }})
+    name: Read native report details with Narrator (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
@@ -87,6 +87,7 @@ jobs:
         env:
           ARCFORGE_NARRATOR_CONTRAST: "1"
           ARCFORGE_NARRATOR_FIELD_NOTES: "1"
+          ARCFORGE_NARRATOR_READ_REPORT: "1"
         run: ./scripts/run_windows_native_desktop.ps1 -Check NarratorReading -Output "$env:RUNNER_TEMP/evidence/speech"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()

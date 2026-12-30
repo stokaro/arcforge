@@ -140,6 +140,15 @@ try {
                 # focused button. Its text carries the same output facts.
                 Send-Chord $AppId 'Insert+B'
                 Start-Sleep -Seconds 18
+                # Independent check on the diagnostic desktop. Read the next
+                # item after the TaskDialog heading using Narrator navigation.
+                # Preserve the original live region assertion in this run.
+                if ($env:ARCFORGE_NARRATOR_READ_REPORT -eq '1') {
+                    Send-Chord $AppId 'Insert+Right'
+                    Start-Sleep -Seconds 20
+                    Send-Chord $AppId 'Insert+Right'
+                    Start-Sleep -Seconds 12
+                }
             } else {
                 Start-Sleep -Milliseconds 1800
             }
