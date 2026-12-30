@@ -80,6 +80,15 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output, [script
         [ArcForgeDesktop]::ClickAt($window, ($bounds.Left + $bounds.Width / 2), ($bounds.Top + $bounds.Height / 2))
         Start-Sleep -Milliseconds 500
     }
+    # Long paths can push controls past either edge of a short review.
+    # Let the keyboard reveal them before measuring the pointer target.
+    function Reveal-ReviewControl([string]$Name, $Type) {
+        $target = Find-Typed $window $Name $Type
+        if (-not (Test-Shown $target)) {
+            $null = Move-FocusTo $process.Id @($Name.TrimEnd('…')) -Maximum 90
+            Start-Sleep -Milliseconds 400
+        }
+    }
     function Press-Control([string]$Name) {
         # In a short review the control can start below the fold. Tab
         # reveals it. Verify the visible, enabled button before pressing it.
@@ -89,13 +98,7 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output, [script
             $manifest.dark_keys.Add(@{ button = $Name; focus = @($trail) })
         }
         if (-not $keyboard -and $Name -in @('More options', 'Fewer options', 'Filters…')) {
-            $target = Find-Typed $window $Name ([System.Windows.Automation.ControlType]::Button)
-            if (-not (Test-Shown $target)) {
-                # Long paths can push even the folded review past the footer.
-                # Reveal the control and let scrolling settle before hit testing.
-                $null = Move-FocusTo $process.Id @($Name.TrimEnd('…')) -Maximum 90
-                Start-Sleep -Milliseconds 400
-            }
+            Reveal-ReviewControl $Name ([System.Windows.Automation.ControlType]::Button)
         }
         $control = Wait-For $Name {
             $button = Find-Typed $window $Name ([System.Windows.Automation.ControlType]::Button)
@@ -124,6 +127,7 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output, [script
             if ((Get-FileHash -LiteralPath $archive).Hash -cne $hash) { throw 'Input ZIP changed.' }
         }
         function Toggle-Option([string]$Label) {
+            Reveal-ReviewControl $Label ([System.Windows.Automation.ControlType]::CheckBox)
             $bounds = Wait-For $Label {
                 $item = Find-Typed $window $Label ([System.Windows.Automation.ControlType]::CheckBox)
                 if ((Test-Shown $item) -and $item.Current.IsEnabled) { $item.Current.BoundingRectangle }
