@@ -4244,7 +4244,7 @@ impl DocumentMenus {
         }
     }
 
-    fn check_late_return(&self) {
+    fn check_late_return(&self, document_exit: bool) {
         let Some((_, _, since)) = self.late_return.get() else {
             return;
         };
@@ -4258,15 +4258,16 @@ impl DocumentMenus {
             self.trace_preview("return expired");
             self.late_return.set(None);
         } else if let Some(screen) = window.screen()
+            && !window.isMiniaturized()
+            && !window.styleMask().contains(NSWindowStyleMask::FullScreen)
             && let Some((frame, display)) = take_return_frame(
                 &self.late_return,
                 self.launch_frame,
                 window.frame(),
                 window.inLiveResize(),
+                document_exit.then(|| screen.visibleFrame()),
             )
             && screen.frame() == display
-            && !window.isMiniaturized()
-            && !window.styleMask().contains(NSWindowStyleMask::FullScreen)
         {
             window.setFrame_display(fit_document_frame(frame, screen.visibleFrame()), true);
             self.trace_preview("restored after Space change");
@@ -4317,13 +4318,14 @@ define_class!(
         fn leaving_document_space(&self, _notification: &NSNotification) {
             let menus = self.ivars();
             menus.trace_preview("document leaving");
-            if let Some((frame, display)) = menus.document_return.take()
-                && frame != menus.launch_frame
-            {
-                // AppKit can reset to the launch frame after the exit animation.
-                // Correct only that exact reset on the original display.
+            if let Some((frame, display)) = menus.document_return.take() {
+                // A small screen can return the entire usable desktop at
+                // didExit. Only a reset to the launch frame is valid later.
                 menus.late_return.set(Some((frame, display, std::time::Instant::now())));
-                menus.check_late_return();
+                menus.check_late_return(true);
+                if frame == menus.launch_frame {
+                    menus.late_return.set(None);
+                }
             }
         }
 
@@ -4473,7 +4475,7 @@ impl ShellTarget {
     }
 
     fn bind_preview_window(&self, window: Option<&NSWindow>, menu: &DocumentMenuObserver) {
-        menu.ivars().check_late_return();
+        menu.ivars().check_late_return(false);
         let old = self
             .ivars()
             .preview_window
@@ -4516,8 +4518,9 @@ fn take_return_frame(
     launch: NSRect,
     current: NSRect,
     resizing: bool,
+    visible_at_document_exit: Option<NSRect>,
 ) -> Option<(NSRect, NSRect)> {
-    if resizing || current != launch {
+    if resizing || (current != launch && Some(current) != visible_at_document_exit) {
         return None;
     }
     pending.take().map(|(frame, display, _)| (frame, display))
@@ -7312,19 +7315,57 @@ mod tests {
     }
 
     #[test]
+    fn a_document_exiting_full_screen_can_fill_the_visible_desktop_instead_of_its_launch_frame() {
+        let frame = |x, y, w, h| NSRect::new(NSPoint::new(x, y), NSSize::new(w, h));
+        let screen = frame(0.0, 0.0, 1024.0, 768.0);
+        let visible = frame(0.0, 58.0, 1024.0, 680.0);
+        let launch = frame(0.0, 60.0, 1024.0, 678.0);
+        let original = frame(62.0, 94.0, 900.0, 580.0);
+        let pending = Cell::new(Some((original, screen, std::time::Instant::now())));
+        assert_eq!(
+            take_return_frame(&pending, launch, visible, true, Some(visible)),
+            None
+        );
+        // A later zoom, or closing a viewer, does not get this exception.
+        assert_eq!(
+            take_return_frame(&pending, launch, visible, false, None),
+            None
+        );
+        let changed = frame(0.0, 59.0, 1024.0, 679.0);
+        assert_eq!(
+            take_return_frame(&pending, launch, changed, false, Some(visible)),
+            None
+        );
+        assert_eq!(
+            take_return_frame(&pending, launch, visible, false, Some(visible)),
+            Some((original, screen))
+        );
+        assert!(pending.get().is_none());
+    }
+
+    #[test]
     fn a_late_resize_can_reach_the_launch_size_before_it_finishes() {
         let frame = |x, y, w, h| NSRect::new(NSPoint::new(x, y), NSSize::new(w, h));
         let display = frame(0.0, 0.0, 1280.0, 960.0);
         let original = frame(94.0, 147.0, 1092.0, 666.0);
         let launch = frame(128.0, 254.0, 1024.0, 681.0);
         let pending = Cell::new(Some((original, display, std::time::Instant::now())));
-        assert_eq!(take_return_frame(&pending, launch, original, false), None);
-        assert_eq!(take_return_frame(&pending, launch, launch, true), None);
         assert_eq!(
-            take_return_frame(&pending, launch, launch, false),
+            take_return_frame(&pending, launch, original, false, None),
+            None
+        );
+        assert_eq!(
+            take_return_frame(&pending, launch, launch, true, None),
+            None
+        );
+        assert_eq!(
+            take_return_frame(&pending, launch, launch, false, None),
             Some((original, display))
         );
-        assert_eq!(take_return_frame(&pending, launch, launch, false), None);
+        assert_eq!(
+            take_return_frame(&pending, launch, launch, false, None),
+            None
+        );
     }
 
     #[test]

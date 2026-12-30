@@ -417,8 +417,8 @@ asking about edits. Only the current worker's successful listing
 advances the generation, releases the old document and installs the new
 one. A changed input during recovery cannot invalidate the old source.
 
-The document's AppKit observer listens for full-screen transitions only
-on its registered preview. It records the document frame and display
+For preview transitions, the document's AppKit observer listens only
+to its registered preview. It records the document frame and display
 on entry and uses them on exit. For up to two seconds the observer
 can also correct one return to the exact launch frame on the same display
 after the Space switch, even when Space closed the viewer and made the
@@ -523,8 +523,11 @@ layout can require revealing the lead instead of reusing the offset.
 Archive Test supplies its own destination selection.
 
 On macOS, entering full screen with a document records its frame and
-display separately from the image viewer. After exit, only a reset to
-the launch frame on the same display can trigger a correction. For list
+display separately from the image viewer. At the document's exit
+notification, AppKit can fill the original display's entire usable
+area. In that case the observer restores the user's frame immediately.
+After that notification only the exact launch frame on the same display
+can trigger a correction. For list
 and outline rows, a taller viewport can clip the requested scroll offset
 at the last page. Shrinking the viewport recovers the offset while keeping
 the current visible lead in view. Scrolling away from that limit or
