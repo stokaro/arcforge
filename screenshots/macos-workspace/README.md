@@ -721,6 +721,23 @@ The 1092 × 666 point captures include the native document frame.
   document. Projects stayed empty, the original 7z bytes matched and
   no late review took the keyboard.
 
+## F12 on macOS 27
+
+Run `--workspace-split-stop` with the [Mac keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
+and the [standard fixtures](../../docs/verification/macos-workspace.md#reproduce-the-first-route)
+in a fresh directory. The clean ad hoc Full direct package came from
+`ada4122c682c3ce1dc04eb1a83a154d81eb55ebb`. The disposable Apple
+silicon guest ran macOS 27.3 (26C62), Light, 1920 × 1080 at 1×.
+Both 1092 × 666 point captures include the native title bar and toolbar.
+
+- [Writing the proposed set](F12.png). The assistant has closed. The
+  bottom row shows Stop and the proposed opening filename. The three
+  images in Field notes.zip remain selected behind the operation.
+- [After Command-Period](F12-stopped.png). Activity recorded one canceled
+  creation at the new path. Both occupied names and the 600,000,000
+  input bytes matched their original contents. No part or staging
+  file remained. The same three images were selected again.
+
 ## F07, F11 and F23 on macOS 27
 
 Run `--workspace-split` with [Field notes.zip](../../docs/verification/macos-workspace.md#reproduce-the-first-route)

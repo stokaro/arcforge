@@ -242,8 +242,21 @@ the native windows, motion preference and keyboard in both appearances.
   inputs. The [preset tests](../../crates/ui-egui/src/tests/preset_use.rs)
   also remove the first piece when Opening starts and distinguish the
   creation report from the failure to move the inputs. These tests use
-  the worker callbacks. The packaged split ZIP replay lets Opening
-  finish and does not establish the timing of Stop in the window.
+  the worker callbacks. The [window closing tests](../../crates/ui-egui/src/new_archive/tests/closing.rs)
+  pause a split ZIP worker at its first read of the published files.
+  Close the window then, or request Close while writing and let the
+  job reach Opening with its warning still visible. Check withdrawal
+  of the warning, both files and exactly one successful creation in
+  Activity. The packaged split ZIP replay lets Opening finish. A timed
+  key press during that final read remains unverified.
+- Run the optional `--workspace-split-stop` with Field notes.zip in a
+  new fixture directory. Allow space for a 600,000,000-byte input and
+  the temporary archive. Select three images, add Print.raw to New
+  Archive, request 16 MiB parts and choose Use Free Name. The driver
+  waits for Writing or Verifying, sends Command-Period and checks the
+  finished Activity record. The original selection, the input digest
+  and both occupied files must match. The directory must contain no
+  additional entries. See the [Full captures](../../screenshots/macos-workspace/README.md#f12-on-macos-27).
 - F13 and F20–F24 exercise the [creation report](../../crates/ui-egui/src/new_archive/tests/macos_results.rs).
   Check both parts of a split ZIP after canceling the open, every
   numbered file in a batch and the outstanding inputs of a stopped

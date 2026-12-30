@@ -18,6 +18,7 @@
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-records OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-flat|--workspace-plan|--workspace-split OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-moved|--workspace-denied OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
@@ -185,7 +186,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-flat", "--workspace-plan", "--workspace-split", "--workspace-save",
+           "--workspace-flat", "--workspace-plan", "--workspace-split-stop", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
     var virtual: Int32 = 0
@@ -5020,10 +5021,12 @@ func finderBatchSelection(_ folder: URL, outputs: [URL]) -> (CGRect, [String])? 
     return nil
 }
 
-// F11 and F23. Exercise a late volume collision without replacing any
+// F11, F12 and F23. Exercise a late volume collision without replacing any
 // input, old output or file that arrived while the question was open.
 func checkWorkspaceSplit() throws {
+    let stopping = auditTool == "--workspace-split-stop"
     let source = try startFieldNotes(range: true)
+    let selected = selectedArchiveLabels()
     let original = try Data(contentsOf: source)
     let project = fixtures.deletingLastPathComponent().appendingPathComponent("Projects", isDirectory: true)
     let files = FileManager.default
@@ -5035,15 +5038,30 @@ func checkWorkspaceSplit() throws {
     _ = try python("""
     import random, sys
     with open(sys.argv[1], "xb") as file:
-        file.write(random.Random(1203).randbytes(100_000))
-    """, [path(input).path])
+        randomizer = random.Random(1203)
+        for _ in range(int(sys.argv[2])):
+            file.write(randomizer.randbytes(100_000))
+    """, [path(input).path, stopping ? "6000" : "1"])
     for occupied in [name, "Alpine prints (1).z01"] {
         try Data(occupied.utf8).write(to: path(occupied), options: .withoutOverwriting)
     }
     func snapshot() throws -> [String: Data] {
         var result: [String: Data] = [:]
         for file in try files.contentsOfDirectory(atPath: project.path) where file != ".DS_Store" {
-            result[file] = try Data(contentsOf: path(file))
+            if stopping && file == input {
+                // A memory-mapped snapshot could change along with the source.
+                let digest = try python("""
+                import hashlib, sys
+                digest = hashlib.sha256()
+                with open(sys.argv[1], "rb") as source:
+                    for part in iter(lambda: source.read(1048576), b""):
+                        digest.update(part)
+                print(digest.hexdigest())
+                """, [path(file).path])
+                result[file] = Data(digest.utf8)
+            } else {
+                result[file] = try Data(contentsOf: path(file))
+            }
         }
         return result
     }
@@ -5071,7 +5089,7 @@ func checkWorkspaceSplit() throws {
         _ = try awaitState("Missing the entered \(field)") { textFromFocus() == value ? true : nil }
         try key(Key.tab, name: "Tab (commit \(field))")
     }
-    try step("F11 cancel a split ZIP name conflict and select the draft") {
+    try step(stopping ? "F12 prepare a split ZIP" : "F11 cancel a split ZIP name conflict and select the draft") {
         try key(45, .maskCommand, name: "Command-N")
         let form = try awaitState("No creation sheet") { panel(["Add Files…"]) }
         try pressFormButton("Add Files…", on: form) { panel(["Open", "Choose"]) != nil }
@@ -5102,7 +5120,8 @@ func checkWorkspaceSplit() throws {
             descendants(popup).first { text($0, "AXRole") == "AXMenuItem" && label($0) == "Another size" }
         }
         _ = AXUIElementPerformAction(item, "AXPress" as CFString)
-        try enter("Another size", value: "64 KiB")
+        try enter("Another size", value: stopping ? "16 MiB" : "64 KiB")
+        if stopping { return ["input":input] }
         func explainsSet(_ form: AXUIElement) -> Bool {
             formText(form).contains { $0.contains("2 parts") && $0.contains("Alpine prints.z01")
                 && $0.contains("Open “Alpine prints.zip”") }
@@ -5129,6 +5148,49 @@ func checkWorkspaceSplit() throws {
         guard let save = panel(["Create"]), explainsSet(save) else { throw Failure("No split ZIP summary on Save") }
         capture("F11-canceled")
         return ["draft":name, "selected":true, "untouched":true, "parts_and_save":true]
+    }
+    if stopping {
+        try step("F12 stop the first split ZIP before publication") {
+            try key(Key.returnKey, .maskCommand, name: "Command-Return on Parts")
+            let question = try awaitState("Missing the occupied opening file") { panel(["Use Free Name"]) }
+            try require(formText(question).contains { $0.contains("Alpine prints (2).zip") },
+                        "The proposal did not skip both occupied names")
+            guard let useName = descendants(question).first(where: {
+                text($0, "AXRole") == "AXButton" && label($0) == "Use Free Name"
+            }) else { throw Failure("Missing the free name action") }
+            keyLog.append("AXPress (Use Free Name)")
+            try require(AXUIElementPerformAction(useName, "AXPress" as CFString) == .success, "Could not start writing")
+            let writing = try awaitState("The split ZIP was not writing", interval: 0.03) {
+                guard let window = archiveWindow(), sheets().isEmpty else { return nil as String? }
+                return formText(window).first { $0.hasPrefix("Writing ZIP") || $0.hasPrefix("Verifying ZIP") }
+            }
+            capture("F12")
+            try key(47, .maskCommand, name: "Command-Period")
+            _ = try awaitState("The creation never stopped") {
+                guard let window = archiveWindow(), archiveHasKeyboard(), sheets().isEmpty,
+                      formText(window).contains("New Archive canceled.") else { return nil as Bool? }
+                return true
+            }
+            let history = preferences.appendingPathComponent("activity.jsonl")
+            _ = try awaitState("Missing the canceled creation in Activity") {
+                guard let bytes = try? Data(contentsOf: history),
+                      let record = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+                      record["kind"] as? String == "create", record["outcome"] as? String == "canceled",
+                      let target = record["destination"] as? [String: String],
+                      target["value"] == path("Alpine prints (2).zip").path.utf8.map({ String(format: "%02x", $0) }).joined()
+                else { return nil as Bool? }
+                return true
+            }
+            let restored = selectedArchiveLabels()
+            capture("F12-stopped")
+            try require(selected.count == 3 && restored == selected && windowTitle() == source.lastPathComponent,
+                        "The original selection changed")
+            try require(try snapshot() == before && Data(contentsOf: source) == original,
+                        "The canceled creation changed existing files or left a new part")
+            return ["stop": writing, "selected": restored, "originals": true, "published": false]
+        }
+        report["untouched"] = true
+        return
     }
     try step("F11 recheck a late part and F23 open the new split ZIP") {
         let save = try awaitState("Missing Save") { panel(["Create"]) }
@@ -7226,7 +7288,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-split",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-split-stop", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
     "--workspace-names", "--workspace-tools", "--workspace-recovery", "--workspace-repair", "--workspace-folders"].contains(auditTool) {
@@ -7241,7 +7303,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-context", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-split"].contains(auditTool) {
+            "--workspace-files", "--workspace-flat", "--workspace-plan", "--workspace-split-stop", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
         }
@@ -7264,7 +7326,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceSearch()
         } else if auditTool == "--workspace-navigation" {
             try checkWorkspaceNavigation()
-        } else if auditTool == "--workspace-split" {
+        } else if ["--workspace-split", "--workspace-split-stop"].contains(auditTool) {
             try checkWorkspaceSplit()
         } else if auditTool == "--workspace-flat" {
             try checkWorkspaceFlat()
