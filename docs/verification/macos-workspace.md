@@ -672,7 +672,15 @@ the native windows, motion preference and keyboard in both appearances.
   comparison. Neither attempt may attach the viewer or leave a copy.
   Complete a third preparation and the normal C26 checks. This extra
   run fails if the worker finishes before the controls can be reached.
-  The packaged replay uses `--large` so it does not depend on I/O speed.
+  The packaged replay uses `--large` for the close and resize checks.
+  A fresh process runs [C26 with a changed ZIP](../../screenshots/macos-workspace/README.md#c26-after-a-source-change)
+  using `--large-change`. It opens an isolated copy of Pages.zip, checks
+  the second Hex page after two PDF round trips and replaces only that
+  copy with the Note.zip fixture. Click Next to request another page.
+  Require the preview to close, the private PDF to disappear and the
+  original archive window to offer Reopen. Confirm that Reopen shows
+  Note.rtf and drops Pages.pdf. Compare both inputs and the replacement
+  byte for byte. This checks the next read, without assuming a file watcher.
   If the initial page has not appeared after 60 seconds, keep the last frame
   and try Reload. A successful manual recovery still fails the first-page
   check. On each of three visits to Hex, copy page two and compare

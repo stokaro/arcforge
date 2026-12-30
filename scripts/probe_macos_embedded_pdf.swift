@@ -167,12 +167,15 @@ func replay() throws {
     guard let mode = CGDisplayCopyDisplayMode(display) else { throw ReplayFailure("no display mode") }
     print("Display: \(mode.width) × \(mode.height) pt, \(mode.pixelWidth) × \(mode.pixelHeight) px")
     let arguments = CommandLine.arguments.dropFirst()
-    let large = arguments.contains("--large") || arguments.contains("--large-stop")
+    let large = arguments.contains("--large-change") || arguments.contains("--large") || arguments.contains("--large-stop")
     let richText = arguments.contains("--rtf")
     let changeViewerSetting = arguments.contains("--viewer-setting")
     let expectBuiltIn = arguments.contains("--built-in")
     guard arguments.count <= 1 else { throw ReplayFailure("choose one replay mode") }
-    let archive = root.appendingPathComponent(richText ? "Note.zip" : "Pages.zip")
+    let replaceSource = arguments.contains("--large-change")
+    let fixture = root.appendingPathComponent(richText ? "Note.zip" : "Pages.zip")
+    let archive = replaceSource ? output.appendingPathComponent("Pages.zip") : fixture
+    if replaceSource { try FileManager.default.copyItem(at: fixture, to: archive) }
     let member = richText ? "Note.rtf" : "Pages.pdf"
     let scratchName = richText ? "Preview.rtf" : "Preview.pdf"
     let representation = richText ? "Formatted" : "PDF"
@@ -499,6 +502,64 @@ func replay() throws {
             }
             print("After failed reload, verified Hex page two, the original ZIP, cleanup and archive focus.")
             throw reloadFailure
+        }
+        if replaceSource && pass == 3 {
+            guard !stalled, viewerEvents() == ["attached", "detached", "attached"],
+                  try Data(contentsOf: archive) == sourceArchive else {
+                throw ReplayFailure("expected the original ZIP and a live, prepared PDF")
+            }
+            let alternate = root.deletingLastPathComponent().appendingPathComponent("rtf/Note.zip")
+            let replacement = try Data(contentsOf: alternate)
+            guard replacement != sourceArchive else { throw ReplayFailure("missing the RTF archive") }
+            let next = try wait("Next in the byte viewer") {
+                focused(desktop).flatMap { elements($0, named: "Next", role: kAXButtonRole)
+                    .first { (attr($0, kAXEnabledAttribute) as? NSNumber)?.boolValue == true }.flatMap(center) }
+            }
+            try replacement.write(to: archive, options: .atomic)
+            click(next)
+            do {
+                let _: Bool = try wait("source change to dismiss the preview and remove its copy", seconds: 15) {
+                    guard !visible(id), visible(archiveWindowID), files(in: scratch, named: scratchName).isEmpty,
+                          viewerEvents() == ["attached", "detached", "attached", "detached"] else { return nil }
+                    return true
+                }
+            } catch {
+                print("After change, preview visible \(visible(id)), original window visible \(visible(archiveWindowID)), private copies \(files(in: scratch, named: scratchName).count), viewer events \(viewerEvents())")
+                _ = capture(id, to: output.appendingPathComponent("changed-preview.png"))
+                _ = capture(archiveWindowID, to: output.appendingPathComponent("changed-archive.png"))
+                throw error
+            }
+            let prompt = "Reopen the archive to preview this file."
+            let reopen = try wait("Reopen in the original document") { () -> CGPoint? in
+                guard let owner = focused(desktop), let name = title(owner),
+                      windowID(pid: pid, title: name) == archiveWindowID,
+                      !elements(owner, named: prompt).isEmpty,
+                      !elements(owner, named: member, role: kAXRowRole).isEmpty,
+                      elements(owner, named: "Note.rtf", role: kAXRowRole).isEmpty
+                else { return nil }
+                return elements(owner, named: "Reopen", role: kAXButtonRole)
+                    .first { (attr($0, kAXEnabledAttribute) as? NSNumber)?.boolValue == true }.flatMap(center)
+            }
+            guard capture(archiveWindowID, to: output.appendingPathComponent("08-changed-archive.png")) != nil
+            else { throw ReplayFailure("could not capture the changed source") }
+            click(reopen)
+            let _: Bool = try wait("the replacement entry in the same archive window") {
+                guard let owner = focused(desktop), let name = title(owner),
+                      windowID(pid: pid, title: name) == archiveWindowID,
+                      elements(owner, named: prompt).isEmpty, elements(owner, named: "Reopen").isEmpty,
+                      elements(owner, named: member, role: kAXRowRole).isEmpty,
+                      elements(owner, named: "Note.rtf", role: kAXRowRole).count == 1
+                else { return nil }
+                return true
+            }
+            guard !visible(id), files(in: scratch, named: scratchName).isEmpty,
+                  viewerEvents() == ["attached", "detached", "attached", "detached"],
+                  try Data(contentsOf: archive) == replacement, try Data(contentsOf: alternate) == replacement,
+                  try Data(contentsOf: fixture) == sourceArchive,
+                  capture(archiveWindowID, to: output.appendingPathComponent("09-reopened-archive.png")) != nil
+            else { throw ReplayFailure("reopening changed a ZIP or retained the old PDF") }
+            print("C26 retired the prepared PDF on the next read. Reopen showed Note.rtf in the original window.")
+            return
         }
         let documentControl = try wait("\(representation) representation") {
             focused(desktop).flatMap { elements($0, named: representation).compactMap(center).first }

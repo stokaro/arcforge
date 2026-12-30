@@ -16,6 +16,10 @@ jq -e --arg sha "$GITHUB_SHA" --arg target "$TARGET" '
 ' "$output/package.json"
 mkdir "$output/documents"
 python3 -B scripts/macos_workspace.py documents "$root/documents"
+# The changed-source check needs its own process, settings and scratch
+# directory. Keep both generated ZIPs available for byte comparisons.
+mkdir "$root/documents/changed"
+cp "$root/documents/large/Pages.pdf" "$root/documents/large/Pages.zip" "$root/documents/changed/"
 xcrun swiftc -warnings-as-errors scripts/probe_macos_embedded_pdf.swift -o "$root/document"
 export ARCFORGE_VM_REPLAY=1
 export ARCFORGE_REPLAY_APPLICATION="$program"
@@ -24,15 +28,22 @@ check_document() (
   cd "$root/documents/$1"
   export ARCFORGE_PORTABLE_HOME="$root/settings-$2"
   "$root/document" "$3"
+  if [[ "$3" == --large-change ]]; then
+    test -s out/08-changed-archive.png
+    test -s out/09-reopened-archive.png
+    cmp out/Pages.zip ../rtf/Note.zip
+    cmp Pages.zip ../large/Pages.zip
+  fi
 )
 
 failed=0
-for mode in pdf relaunch rtf large; do
+for mode in pdf relaunch rtf large changed; do
   case "$mode" in
     pdf) option=--viewer-setting; settings=pdf ;;
     relaunch) option=--built-in; settings=pdf ;;
     rtf) option=--rtf; settings=rtf ;;
     large) option=--large; settings=large ;;
+    changed) option=--large-change; settings=changed ;;
   esac
   set +e
   check_document "$mode" "$settings" "$option"

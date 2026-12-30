@@ -827,7 +827,7 @@ queries and wait 250 ms after an archive edit or rule change.
 
 ## C21 to C23 and C26 on macOS 27
 
-Run the [four document modes](../../scripts/check_macos_workspace_documents.sh)
+Run the [document modes](../../scripts/check_macos_workspace_documents.sh)
 on a disposable Mac with the [generated PDFs and RTF](../../scripts/macos_workspace.py)
 in matching Stored ZIPs. The guest ran macOS 27.3 (26C62), Apple silicon,
 Light, 1920 × 1080 at 1×. The clean ad hoc Full direct build came from
@@ -850,6 +850,25 @@ or 652 × 476 after resizing.
   the file and returned focus to the archive. The first page rendered
   before Reload here. This run does not demonstrate recovery from an
   actual system viewer timeout.
+
+## C26 after a source change
+
+The [document replay](../../scripts/probe_macos_embedded_pdf.swift)
+with `--large-change` used the ad hoc Full direct debug build from
+`79de304b9698d216683ea2828520096484af196a` on a disposable Apple silicon
+Mac running macOS 27.3 (26C62). These are native 1280 × 800 windows
+including the title bar in Light at 1× on a 1920 × 1080 display.
+
+1. Prepare the large Pages.pdf, reload it and switch between Quick Look
+   and Hex. On the third visit to Hex, replace the open copy of Pages.zip
+   with the generated Note.zip and choose Next. [The archive window](C26-change.png)
+   keeps the previous listing, warns that the file changed and offers
+   Reopen. The preview closed, the viewer detached and the private PDF
+   disappeared.
+2. Choose [Reopen](C26-reopened.png). The window ID stayed the same.
+   The listing now contains Note.rtf (253 bytes) and the stale warning
+   is gone. The working ZIP matched Note.zip and both fixtures kept
+   their original bytes.
 
 ## C24 and C25 on macOS 27
 
