@@ -115,8 +115,24 @@ check_pointer() (
   ARCFORGE_FIXTURE_SHA256="${original%% *}" "$work/marquee" "$program" "$run"
   test "$(shasum -a 256 "$fixture")" = "$original"
   jq -e --arg sha "$PACKAGE_COMMIT" --argjson reduced "$2" '
-    .bundle_source_commit == $sha and .reduce_motion == $reduced and .status == "captured"
-    and ([.trace[].stage] | index("down-03-released") != null and index("up-03-released") != null)
+    def near($point):
+      type == "array" and length == 2 and ($point|type == "array" and length == 2)
+      and all(.[], $point[]; type == "number")
+      and ((.[0]-$point[0]) * (.[0]-$point[0]) + (.[1]-$point[1]) * (.[1]-$point[1]) <= 4);
+    .bundle_source_commit == $sha and .harness_commit == $sha
+    and .reduce_motion == $reduced and .status == "captured"
+    and [.trace[].stage] == ["00-initial",
+        "down-01-in-list", "down-02-outside-window", "down-03-released", "down-04-stable",
+        "up-01-in-list", "up-02-outside-window", "up-03-released", "up-04-stable"]
+    and (.trace as $events | all([4,8][]; . as $i | $events[$i] as $stable |
+        ($stable.stable_seconds | type == "number" and . >= 2) and ($stable.samples | type == "number" and floor == . and . >= 3)
+        and ($stable.count | type == "number" and floor == . and . > 0 and . <= 200)
+        and $stable.count > ($events[$i-1].selected_pixels_at_before_row_centers | length)
+        and $stable.count == $events[$i-1].selected_count
+        and $stable.count > $events[$i-3].selected_count
+        and $events[$i-3].selected_count == ($events[$i-3].selected_pixels_at_before_row_centers | length)
+        and ($events[$i-1].pointer | near($events[$i-2].pointer))
+        and ($stable.pointer | near($events[$i-2].pointer))))
   ' "$run/marquee.json"
 )
 

@@ -1533,7 +1533,15 @@ the native windows, motion preference and keyboard in both appearances.
   long Outline fixture and a separate Field notes window with saved
   widths of 230 and 300 points. The run records the drag through collapse
   and reopen, release beyond each edge and the stability of the visible
-  selection afterward. The keyboard trace samples the native path control
+  selection afterward. For M10 and M11 check the initial count against
+  the exact range of pressed and dragged rows. After release, count
+  from the anchor through the last visible row in the drag direction,
+  allowing one partly clipped row beyond the accessible row centers.
+  The status line must include rows that scrolled away. Keep the pointer
+  outside and sample the count, selected pixels and visible row indices
+  at least three times over at least two seconds. Compare the
+  [two directions](../../screenshots/macos-workspace/README.md#m10-and-m11-on-both-mac-architectures).
+  The keyboard trace samples the native path control
   and selection label during a reversal. Read the moving origin first
   and reverse as soon as it travels two points. Reaching the endpoint
   before a reversal with normal motion fails the check. Accessibility

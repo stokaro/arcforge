@@ -1700,6 +1700,36 @@ This run passed the Settings and installer groups. K01–K04 passed before
 the K05 search result check failed. The frames do not establish live
 Spotlight indexing or an administrator installation.
 
+## M10 and M11 on both Mac architectures
+
+These Full package captures include native window chrome. On two
+GitHub-hosted Macs the [pointer replay](../../scripts/check_macos_marquee.swift)
+opened the 200-row long Outline from
+[generate_ui_fixture.py](../../scripts/generate_ui_fixture.py).
+Both the app and the driver came from
+`15bff0d57a59362a5d34699e0732f4e12f6b6e61`. Each ran both
+directions with Reduce Motion off and on. These six frames show one
+direction from each machine, in Light at 1×.
+
+- [Apple silicon](https://github.com/stokaro/arcforge/actions/runs/52772859257/job/163341821469)
+  ran macOS 26.7.3 (25G342) at 1024 × 768 with a 944 × 628 window.
+  With normal motion, [start at entry 001](M10-down.png), [hold below
+  the window](M10-down-outside.png) and [release](M11-down.png).
+  The selection grew from 12 to 81. After release the table showed
+  entries 058 to 081 and the Inspector still listed 001 first.
+- [Intel](https://github.com/stokaro/arcforge/actions/runs/52772859257/job/163341821486)
+  ran macOS 15.8.3 (24H241) at 1920 × 1080 with a 1120 × 700 window.
+  With Reduce Motion on, [start at 078](M10-up.png), [hold above the
+  window](M10-up-outside.png) and [release](M11-up.png). The selection
+  grew from 11 to 65, with 014 first. During the moving capture the
+  Inspector showed 62 and the status line 63. Both showed 65 after release.
+
+All four pointer reports recorded both releases. Three subsequent
+samples checked the visible rows and selected pixels. This revision
+did not measure a full two seconds of stability or assert the text of
+the count. The current driver requires both. Other checks in those
+jobs failed, including the large PDF replay.
+
 ## Mac divider drags and compact columns
 
 The [divider replay](../../scripts/check_macos_keyboard_workflow.swift)

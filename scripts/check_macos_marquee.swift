@@ -231,6 +231,22 @@ final class Scene {
         }.map(\.index)
     }
 
+    // The native status line counts the entire selection. The table only
+    // exposes the rows in and immediately around the viewport.
+    func selectionCount() throws -> Int {
+        guard let window else { throw ProbeError("No window for the selection count") }
+        for node in attribute(window, "AXChildren") as? [AXUIElement] ?? []
+            where attribute(node, "AXRole") as? String == "AXStaticText" {
+            for key in ["AXValue", "AXTitle", "AXDescription"] {
+                guard let text = attribute(node, key) as? String,
+                      let count = Int(text.prefix(while: \.isNumber)),
+                      text.hasPrefix("\(count) selected · ") else { continue }
+                return count
+            }
+        }
+        throw ProbeError("Missing the native selection count")
+    }
+
     @discardableResult
     func capture(_ name: String, _ reading: [Row], keep: Bool = true) throws -> [Int] {
         let selected = try selectedRows(in: captureFile(name, keep: keep), geometry: reading)
@@ -275,9 +291,11 @@ final class Scene {
             if try capture("sampling", inside, keep: false) == expected { break }
             pause(0.08)
         }
-        guard try capture(name + "-01-in-list", inside) == expected else {
+        guard try capture(name + "-01-in-list", inside) == expected,
+              try selectionCount() == expected.count else {
             throw ProbeError("The in-list rectangle did not select the rows between the pressed and dragged points")
         }
+        trace[trace.count - 1]["selected_count"] = expected.count
         step = name + "-held-outside"
         let outside = CGPoint(x: middle.x, y: down ? frame.maxY + 18 : frame.minY - 18)
         guard !frame.contains(outside) else { throw ProbeError("The test point is still within the native window") }
@@ -311,15 +329,31 @@ final class Scene {
         guard scroll >= initial.count else {
             throw ProbeError("The pointer was outside for \(hold) seconds and scrolled \(scroll) rows, fewer than the \(initial.count) in one viewport")
         }
-        for _ in 0..<3 {
+        let count = try selectionCount()
+        // A partly clipped row can still be selected beyond the last
+        // accessible row center. Include the anchor even after it scrolls out.
+        let span = abs((down ? last.index : first.index) - start.index) + 1
+        guard (span...span + 1).contains(count), count > selected.count else {
+            throw ProbeError("The count \(count) does not cover the selection from entry \(start.index) to the edge")
+        }
+        trace[trace.count - 1]["selected_count"] = count
+        let began = ProcessInfo.processInfo.systemUptime
+        var samples = 0
+        repeat {
             pause(0.22)
             try checkWindow()
+            try checkPointer(at: outside)
             let later = rows()
-            guard later.map(\.index) == released.map(\.index), try capture("sampling", later, keep: false) == selected else {
+            guard later.map(\.index) == released.map(\.index), try selectionCount() == count,
+                  try capture("sampling", later, keep: false) == selected else {
                 throw ProbeError("Selection or scrolling continued after mouse-up outside the window")
             }
-        }
+            samples += 1
+        } while samples < 3 || ProcessInfo.processInfo.systemUptime - began < 2
         try checkPointer(at: outside)
+        trace.append(["stage": name + "-04-stable", "samples": samples, "count": count,
+                      "stable_seconds": ProcessInfo.processInfo.systemUptime - began,
+                      "pointer": [outside.x, outside.y]])
         return released
     }
 }
