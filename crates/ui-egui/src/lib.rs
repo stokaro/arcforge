@@ -1145,6 +1145,9 @@ pub struct ArchiveWorkspace {
     /// A click gave the Files tree its focus and no key was pressed since, so
     /// the item has no focus ring, as in File Explorer and Finder.
     files_focused_by_pointer: bool,
+    /// AppKit can keep reporting the same position while tracking a menu.
+    #[cfg(target_os = "macos")]
+    files_hint_suppressed_at: Option<egui::Pos2>,
     /// The pane of the drawn search field that had the keyboard in the last
     /// frame.
     focused_search: Option<pane_focus::Pane>,
@@ -1736,6 +1739,8 @@ impl ArchiveWorkspace {
             files_scroll_to_cursor: false,
             files_had_focus: false,
             files_focused_by_pointer: false,
+            #[cfg(target_os = "macos")]
+            files_hint_suppressed_at: None,
             focused_search: None,
             render_view_requested: false,
             show_file_archive_counts: true,
@@ -10895,6 +10900,18 @@ impl ArchiveWorkspace {
                 }
                 let heading_end = native_titlebar.then(|| side_pane::next_paint_shape(ui));
                 let mut row_menu = None;
+                #[cfg(target_os = "macos")]
+                {
+                    let pointer = ui.input(|input| input.pointer.hover_pos());
+                    if self.menu_open()
+                        || self.native_alert_pending()
+                        || self.native_picker_pending()
+                    {
+                        self.files_hint_suppressed_at = pointer;
+                    } else if pointer != self.files_hint_suppressed_at {
+                        self.files_hint_suppressed_at = None;
+                    }
+                }
                 let mut toggle = None;
                 let mut open = None;
                 let mut refresh = None;
@@ -11473,7 +11490,21 @@ impl ArchiveWorkspace {
                                     ));
                                 }
                             }
-                            let response = if row.is_item() {
+                            // A menu starts on the press. Suppress the hint on
+                            // that frame too, before handing tracking to AppKit.
+                            #[cfg(target_os = "macos")]
+                            let hide_hint = {
+                                if row_menu.is_some() {
+                                    self.files_hint_suppressed_at =
+                                        ui.input(|input| input.pointer.hover_pos());
+                                }
+                                self.files_hint_suppressed_at.is_some()
+                            };
+                            #[cfg(not(target_os = "macos"))]
+                            let hide_hint = false;
+                            let response = if hide_hint {
+                                response
+                            } else if row.is_item() {
                                 response.on_hover_text(tip)
                             } else {
                                 // The hint is for the pointer. A reader finds no

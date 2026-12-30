@@ -3119,6 +3119,70 @@ fn clicking_the_open_archive_in_files_clears_the_selection_without_reopening() {
     assert!(workspace.current.is_none());
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_files_path_hint_waits_for_pointer_motion_after_a_context_menu() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    context.all_styles_mut(|style| {
+        style.interaction.tooltip_delay = 0.0;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
+    workspace.set_native_context_menus(true);
+    workspace.show_sidebar = true;
+    workspace.favorites_rows = vec![FavoritesRow {
+        root_id: egui::Id::NULL,
+        path: fixture.path.clone(),
+        label: "Sample Archive".into(),
+        depth: 0,
+        kind: FavoritesRowKind::Archive,
+        status: None,
+    }];
+    let size = egui::vec2(1280.0, 620.0);
+    let frame = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let point = painted_text_rect(&frame, "Sample Archive")
+        .unwrap()
+        .0
+        .center();
+    let path = native_path::display(&fixture.path);
+    let hint = |workspace: &mut ArchiveWorkspace, start: u32, at: egui::Pos2| {
+        let mut visible = false;
+        for i in 0..15 {
+            let frame = native_workspace_frame(
+                &context,
+                workspace,
+                size,
+                start + i,
+                if i == 0 {
+                    vec![egui::Event::PointerMoved(at)]
+                } else {
+                    vec![]
+                },
+            );
+            visible |= painted_text_rect(&frame, &path).is_some();
+        }
+        visible
+    };
+    assert!(hint(&mut workspace, 2, point), "no hint before the menu");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        point,
+        egui::PointerButton::Secondary,
+        17,
+    );
+    workspace.take_context_menu().expect("native Files menu");
+    assert!(!hint(&mut workspace, 20, point), "path under the menu");
+    workspace.answer_context_menu(None, &context);
+    assert!(
+        !hint(&mut workspace, 35, point),
+        "path returned without motion"
+    );
+    assert!(hint(&mut workspace, 50, point + egui::vec2(5.0, 0.0)));
+}
+
 #[test]
 fn files_secondary_click_opens_a_menu_for_the_clicked_row_without_clearing_archive_selection() {
     let fixture = Fixture::new(b"guide.txt");

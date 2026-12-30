@@ -69,7 +69,9 @@ sidebar as a top-level location, and toggle the archive counts. **Unpin Folder**
 removes the saved location from the sidebar. An archive can be opened from its
 menu. For the archive already open, **Show Archive Info** clears the file
 selection. Its rename and Trash actions follow the same save and cancellation
-flow as the toolbar commands.
+flow as the toolbar commands. On macOS, the path hint in Files stays hidden
+while the menu or a confirmation is open. Move the pointer after dismissal
+to see the hint again.
 
 ### Sort and configure the archive list
 
