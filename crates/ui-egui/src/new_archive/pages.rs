@@ -1816,7 +1816,9 @@ impl ArchiveWorkspace {
     /// Apply what the user did in the window.
     pub(crate) fn apply_new_archive_event(&mut self, event: FormEvent, context: &egui::Context) {
         #[cfg(target_os = "macos")]
-        if self.appkit_forms() && self.handle_preset_question(&event, context) {
+        let native = self.appkit_forms();
+        #[cfg(target_os = "macos")]
+        if native && self.handle_preset_question(&event, context) {
             return;
         }
         let Some(creation) = &mut self.new_archive else {
@@ -1853,6 +1855,12 @@ impl ArchiveWorkspace {
                 }
         );
         if !looks {
+            // After a change, the last saved preset may no longer describe
+            // the draft. Merely switching pages keeps the confirmation.
+            #[cfg(target_os = "macos")]
+            if native {
+                creation.view.preset_saved = None;
+            }
             creation.touched = true;
             // Create waited for the files, and this is another answer than
             // the one that it was pressed for.

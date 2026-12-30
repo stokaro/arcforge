@@ -160,6 +160,15 @@ fn macos_save_preset_is_a_separate_question_in_the_archive_draft() {
         assert!(window.form().row(key::PRESET_NAME).is_none());
     }
     assert_eq!(window.workspace.presets.items().len(), 2);
+    let confirmation = "Saved as “At Home”.";
+    assert_eq!(window.row(Step::Save, key::SAVE_PRESET).label, confirmation);
+    window.send(FormEvent::Detail(false));
+    assert_eq!(window.row(Step::Save, key::SAVE_PRESET).label, confirmation);
+    window.choose(Step::Purpose, key::PURPOSE, "A backup that can be repaired");
+    assert_eq!(
+        window.row(Step::Save, key::SAVE_PRESET).label,
+        "Keep these choices for other archives"
+    );
     assert_eq!(std::fs::read_dir(folder).unwrap().count(), 2);
 }
 
