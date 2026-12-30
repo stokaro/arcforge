@@ -184,7 +184,7 @@ func disposableWorkspaceReplay() -> Bool {
     guard environment["ARCFORGE_DISPOSABLE_MAC"] == "1", CommandLine.arguments.count == 4,
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-toolbar", "--workspace-search", "--workspace-context",
-           "--workspace-navigation", "--workspace-filter", "--workspace-keychain"].contains(CommandLine.arguments[2])
+           "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
     var virtual: Int32 = 0
     var size = MemoryLayout<Int32>.size
@@ -1384,12 +1384,23 @@ func checkAssistedWindow(_ document: String) throws {
 // Full Keyboard Access changes of the longer audit out of this route.
 // Use a fresh archive and portable home for each operation. A failed view
 // or motion check must not suppress the extraction and save replays.
-func startFieldNotes(range: Bool) throws -> URL {
-    let source = fixtures.appendingPathComponent("Field notes.zip")
+func projectSettings(_ project: URL, appearance: String) -> String {
+    let path = project.path.utf8.map { String(format: "%02x", $0) }.joined()
+    return #"{"appearance":"\#(appearance)","favorite_places":[{"label":"Projects","path":{"encoding":"unix-bytes-hex","value":"\#(path)"}}]}"#
+}
+
+func startFieldNotes(range: Bool, project: URL? = nil) throws -> URL {
+    let original = fixtures.appendingPathComponent("Field notes.zip")
+    let source = project?.appendingPathComponent(original.lastPathComponent) ?? original
     let appearance = assisted ? "dark" : "light"
     if auditTool != "--workspace-recovery" || !FileManager.default.fileExists(atPath: preferences.path) {
         try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
-        try Data(#"{"appearance":"\#(appearance)"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+        var settings = #"{"appearance":"\#(appearance)"}"#
+        if let project {
+            try FileManager.default.copyItem(at: original, to: source)
+            settings = projectSettings(project, appearance: appearance)
+        }
+        try Data(settings.utf8).write(to: preferences.appendingPathComponent("settings.json"))
     }
     report["input"] = "Quartz keyboard and AppKit accessibility actions"
     report["appearance"] = appearance
@@ -5109,6 +5120,143 @@ func reviewSelectedOutputs(_ expected: [String], scene: String) throws {
     try pressFormButton("Cancel", on: restored)
 }
 
+func contextMenu(at point: CGPoint) -> AXUIElement? {
+    var hit: AXUIElement?
+    guard AXUIElementCopyElementAtPosition(appElement, Float(point.x + 18), Float(point.y + 15), &hit) == .success,
+          var current = hit else { return nil }
+    for _ in 0..<4 {
+        if text(current, "AXRole") == "AXMenu" && !children(current).isEmpty { return current }
+        guard let parent = element(current, "AXParent") else { return nil }
+        current = parent
+    }
+    return nil
+}
+
+// B13 and B14. All changes are confined to a pinned copy of the fixture.
+// Finder must reveal the original file, even with an archive member selected.
+func checkWorkspaceFiles() throws {
+    let project = fixtures.deletingLastPathComponent().appendingPathComponent("Projects", isDirectory: true)
+    try FileManager.default.createDirectory(at: project, withIntermediateDirectories: false)
+    let source = try startFieldNotes(range: false, project: project)
+    let before = try Data(contentsOf: source)
+    let extra = project.appendingPathComponent("Letters.zip")
+    let letter = try Data(contentsOf: fixtures.appendingPathComponent("Delivery.zip"))
+    _ = try sizeWorkspace(compact: false)
+    guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("No document") }
+    report["input"] = "Quartz Control-click and keyboard input with AppKit accessibility actions"
+    report["window_points"] = [area.width, area.height]
+    let name = source.lastPathComponent
+    let image = "Alpine lake.png"
+    let reveal = "Reveal in Finder"
+    let folderCommands = [reveal, "Refresh Folder", "Unpin Folder"]
+    let moves = ["Rename Archive…", "Move to Trash"]
+    let fileCommands = [reveal, "Show Archive Info"] + moves
+    func row(_ title: String) -> AXUIElement? {
+        guard let tree = filesTree() else { return nil }
+        return descendants(tree).first {
+            text($0, "AXRole") == "AXRow" && label($0)?.hasPrefix(title) == true
+        }
+    }
+    func choose(_ title: String, on target: String, scene: String? = nil) throws {
+        guard active(win), sheets().isEmpty, let tree = filesTree().flatMap(bounds),
+              let rect = row(target).flatMap(bounds) else { throw Failure("No Files row for \(target)") }
+        let point = CGPoint(x: rect.minX + 68, y: rect.midY)
+        try require(tree.contains(point) && rect.contains(point), "Control-click would miss \(target)")
+        keyLog.append("Control-click \(target)")
+        try clickArchive(point, flags: .maskControl)
+        let menu = try awaitState("No native menu for \(target)", timeout: 4) { contextMenu(at: point) }
+        let enabled = children(menu).filter { ["1", "true"].contains(text($0, "AXEnabled") ?? "") }
+        let titles = enabled.compactMap { text($0, "AXTitle") }
+        let folder = target == "Projects"
+        let required = folder ? folderCommands : fileCommands
+        let excluded = folder ? moves + ["Show Archive Info"] : ["Unpin Folder", "Refresh Folder", "Open Archive"]
+        guard required.allSatisfy(titles.contains), excluded.allSatisfy({ !titles.contains($0) }),
+              let item = enabled.first(where: { text($0, "AXTitle") == title }) else {
+            throw Failure("Wrong Files menu for \(target) or missing \(title): \(titles)")
+        }
+        if let scene { capture(scene, frame: area) }
+        _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+        _ = try awaitState("Menu remained open after \(title)") { contextMenu(at: point) == nil ? true : nil }
+    }
+    func unchanged() throws {
+        try require(try Data(contentsOf: source) == before && Data(contentsOf: extra) == letter,
+                    "The files in Projects changed")
+    }
+    func revealInFinder(_ target: URL) throws -> [String] {
+        try choose(reveal, on: target.lastPathComponent)
+        let (_, selected) = try awaitState("Finder did not select \(target.lastPathComponent)") {
+            finderBatchSelection(target.deletingLastPathComponent(), outputs: [target])
+        }
+        _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+        _ = try awaitState("Returning from Finder lost the selected member") {
+            active(win) && selectedArchiveLabels() == [image] ? true : nil
+        }
+        return selected
+    }
+    try step("B13 refresh the pinned folder and preserve the archive selection") {
+        try choose("Expand Folder", on: "Projects")
+        _ = try awaitState("The open archive did not appear in Projects") { row(name) }
+        try require(row("Letters.zip") == nil, "The extra file was already listed")
+        try letter.write(to: extra, options: .withoutOverwriting)
+        try choose("Refresh Folder", on: "Projects", scene: "B13")
+        _ = try awaitState("Refresh lost the selection or did not list the new archive") {
+            row("Letters.zip") != nil && row(name) != nil && selectedArchiveLabels() == [image] ? true : nil
+        }
+        try unchanged()
+        let selected = try revealInFinder(project)
+        return ["appeared": "Letters.zip", "selection": selectedArchiveLabels(), "finder": selected]
+    }
+    try step("B14 reveal the whole ZIP and then show Archive Info") {
+        let selected = try revealInFinder(source)
+        try choose("Show Archive Info", on: name, scene: "B14")
+        _ = try awaitState("Archive Info did not clear the selected member") {
+            selectedArchiveLabels().isEmpty && formText(win).contains("Archive info") && shown(image) ? true : nil
+        }
+        capture("B14-info", frame: area)
+        try unchanged()
+        return ["finder": selected, "selection": selectedArchiveLabels()]
+    }
+    try step("B14 cancel both whole-file actions before losing a staged deletion") {
+        try clickArchiveRow(image)
+        _ = try awaitState("Could not select the image") {
+            archiveHasKeyboard() && selectedArchiveLabels() == [image] ? true : nil
+        }
+        try key(Key.backspace, name: "Delete")
+        func staged() -> Bool { !shown(image) && shown("Blue hour.png") && formText(win).contains("1 pending deletion") }
+        _ = try awaitState("Delete did not stage one removal") { staged() ? true : nil }
+        for title in moves {
+            try choose(title, on: name)
+            let question = try awaitState("\(title) bypassed the save question") {
+                sheet(withButton: ["Save"])
+            }
+            try require(formText(question).contains { $0.contains("save the changes") && $0.contains(name) },
+                        "The question did not name the ZIP")
+            if title == moves[0] { capture("B14-save", frame: area) }
+            try pressFormButton("Cancel", on: question)
+            _ = try awaitState("\(title) lost the staged change") {
+                active(win) && sheets().isEmpty && staged() && row(name) != nil ? true : nil
+            }
+            try unchanged()
+        }
+        try key(6, .maskCommand, name: "Command-Z")
+        _ = try awaitState("Undo did not restore the member") {
+            shown(image) && !formText(win).contains("1 pending deletion") ? true : nil
+        }
+        return ["canceled": moves, "restored": image]
+    }
+    try step("B13 unpin Projects without moving the folder or closing its archive") {
+        try choose("Unpin Folder", on: "Projects")
+        _ = try awaitState("Unpin left the folder visible or closed its archive") {
+            row("Projects") == nil && row(name) == nil && row("Letters.zip") == nil &&
+                active(win) && shown(image) && windowTitle().hasPrefix(name) ? true : nil
+        }
+        try unchanged()
+        capture("B13-unpinned", frame: area)
+        return ["unpinned": "Projects", "intact": [name, "Letters.zip"]]
+    }
+    report["untouched"] = true
+}
+
 // Control-click acts on the range when the pointer is over one of its
 // rows. Moving outside the range temporarily targets just the other row.
 func checkWorkspaceContext() throws {
@@ -5121,16 +5269,7 @@ func checkWorkspaceContext() throws {
     let images = ["Alpine lake.png", "Blue hour.png", "First light.png"]
     var anchor: CGPoint?
     func popup() -> AXUIElement? {
-        guard let point = anchor else { return nil }
-        var hit: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(appElement, Float(point.x + 18), Float(point.y + 15), &hit) == .success,
-              var current = hit else { return nil }
-        for _ in 0..<4 {
-            if text(current, "AXRole") == "AXMenu" && !children(current).isEmpty { return current }
-            guard let parent = element(current, "AXParent") else { return nil }
-            current = parent
-        }
-        return nil
+        anchor.flatMap(contextMenu(at:))
     }
     func open(_ name: String?, scene: String) throws -> AXUIElement {
         guard active(win), sheets().isEmpty, popup() == nil,
@@ -5867,8 +6006,7 @@ func checkWorkspace(_ appearance: String) throws {
         try FileManager.default.copyItem(at: fixtures.appendingPathComponent(archive),
                                          to: project.appendingPathComponent(title))
     }
-    let path = project.path.utf8.map { String(format: "%02x", $0) }.joined()
-    let settings = #"{"appearance":"\#(appearance)","favorite_places":[{"label":"Projects","path":{"encoding":"unix-bytes-hex","value":"\#(path)"}}]}"#
+    let settings = projectSettings(project, appearance: appearance)
     try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
     try Data(settings.utf8).write(to: preferences.appendingPathComponent("settings.json"))
     report["input"] = "Quartz keyboard events. View can use AXPress if Control-F2 also fails in TextEdit."
@@ -6616,7 +6754,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
     "--workspace-names", "--workspace-tools", "--workspace-recovery", "--workspace-repair", "--workspace-folders"].contains(auditTool) {
@@ -6651,6 +6789,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceFilter()
         } else if auditTool == "--workspace-context" {
             try checkWorkspaceContext()
+        } else if auditTool == "--workspace-files" {
+            try checkWorkspaceFiles()
         } else if auditTool == "--workspace-folders" {
             try checkWorkspaceFolders()
         } else if auditTool == "--workspace-repair" {

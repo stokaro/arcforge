@@ -214,6 +214,29 @@ check_opening() (
   ' "$run/replay.json"
 )
 
+check_files() (
+  set -e
+  local run="$output/workspace-files"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-files "$run"
+  python3 -B scripts/macos_workspace.py before "$REPLAY_FIXTURES"
+  cmp "$REPLAY_FIXTURES/Field notes.zip" "$REPLAY_FIXTURES/../Projects/Field notes.zip"
+  cmp "$REPLAY_FIXTURES/Delivery.zip" "$REPLAY_FIXTURES/../Projects/Letters.zip"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and all(.steps[]; .ok == true)
+    and [.steps[].detail] == [
+      {"appeared":"Letters.zip","selection":["Alpine lake.png"],"finder":["Projects"]},
+      {"finder":["Field notes.zip"],"selection":[]},
+      {"canceled":["Rename Archive…","Move to Trash"],"restored":"Alpine lake.png"},
+      {"unpinned":"Projects","intact":["Field notes.zip","Letters.zip"]}
+    ]
+    and (["B13","B14","B14-info","B14-save","B13-unpinned"] - .frames == [])
+  ' "$run/replay.json"
+)
+
 check_filter_selection() (
   set -e
   local run="$output/workspace-filter"
@@ -684,6 +707,8 @@ check_search
 check_result "$?" "Collapse a branch, clear an empty search and review a single result"
 check_context
 check_result "$?" "Control-click a file, a range, an unselected file and blank space"
+check_files
+check_result "$?" "Refresh and unpin a folder, reveal the original ZIP and cancel both whole-file actions"
 check_navigation
 check_result "$?" "Restore the archive lead and scroll position across visits and sort by a hidden column"
 check_filter_selection
