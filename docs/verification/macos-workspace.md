@@ -1050,7 +1050,9 @@ Use `--workspace-toolbar` with `ARCFORGE_DISPOSABLE_MAC=1` and
 `REPLAY_SOURCE` set to the Full package revision in a fresh VirtualMac
 guest. AppKit saves customizations outside the portable profile.
 Keep Alpine lake.png selected. Compare command order and availability
-across the three display modes and use Option-Command-T twice.
+across the three display modes. In Text Only require separate Collect
+and Direct Mode titles and a checkmark for the open Inspector.
+Use Option-Command-T twice.
 In Customize Toolbar, drag Archive past Files, then remove Archive.
 Run Test Archive from its menu and restore the standard set from the
 palette. Require the exact entry count, selection and original ZIP bytes.

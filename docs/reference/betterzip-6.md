@@ -204,6 +204,10 @@ whether it is enabled. A click and the View menu use the same command.
 Existing custom layouts keep their order and can still use the combined
 Inspector and Share group. Share is momentary in both layouts. The system
 picker offers services for the saved file URL and owns dismissal.
+In Text Only, AppKit shows one label for a segmented control. Give
+Collect and Direct Mode separate native text buttons and mark active
+toggles with a checkmark. Restore the selected segments when symbols
+return. Both representations keep the same customization identifiers.
 
 The separate inspector uses AppKit's large
 segmented control with the system-selected appearance. Overview places the

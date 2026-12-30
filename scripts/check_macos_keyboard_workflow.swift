@@ -2848,6 +2848,7 @@ func checkWorkspaceToolbar() throws {
                 guard let title = label(node), let rect = bounds(node), frame.contains(rect),
                       text(node, "AXEnabled") != nil else { return false }
                 return title == name || (name == "Share" && title == "Share the saved archive")
+                    || (name == "Inspector" && title == "✓ Inspector")
             }), let rect = bounds(item), rect.midX > previous else {
                 throw Failure("Missing or misplaced \(name) in \(nodes.compactMap(label))")
             }
@@ -2878,6 +2879,9 @@ func checkWorkspaceToolbar() throws {
         for (style, name) in [(styles[1], "B22"), (styles[2], "B23"), (styles[0], "B02-restored")] {
             try displayMode(style)
             try require(try readToolbar() == initial, "Availability changed in \(style)")
+            if style == styles[2] {
+                try require(tool("✓ Inspector") != nil, "Text Only lost the open Inspector state")
+            }
             capture(name, frame: area)
         }
         return ["order": commands, "enabled": initial, "modes": styles]

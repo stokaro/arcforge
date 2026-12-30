@@ -16,6 +16,7 @@ pub(crate) const TESTS: &[Test] = &[
         "the_default_toolbar_follows_the_archive_actions",
         default_toolbar,
     ),
+    ("text_toolbar_keeps_both_mode_actions", text_toolbar),
     (
         "share_requires_a_saved_archive_and_keeps_inspector_state",
         share,
@@ -199,6 +200,82 @@ fn default_toolbar(mtm: MainThreadMarker) {
     assert!(!layout().iter().any(|id| id.ends_with(".share")));
     shell.update_offers(&|_| true);
     assert_eq!(layout(), customized);
+}
+
+fn text_toolbar(mtm: MainThreadMarker) {
+    use super::pictures;
+    use arcforge_platform_macos::NativeShell;
+    use objc2_app_kit::{
+        NSAppearanceNameAqua, NSApplication, NSToolbarDisplayMode, NSToolbarItemGroup,
+        NSToolbarItemGroupSelectionMode,
+    };
+    use raw_window_handle::WindowHandle;
+
+    // SAFETY: AppKit's appearance name is immutable on the main thread.
+    let window = pictures::owner(mtm, unsafe { NSAppearanceNameAqua });
+    // SAFETY: The owner retains this view until the shell is dropped.
+    let handle = unsafe { WindowHandle::borrow_raw(pictures::handle(&window)) };
+    let shell = NativeShell::attach_document(&handle, Edition::default(), false, || {}).unwrap();
+    let toolbar = window.toolbar().unwrap();
+    install_default_items(&toolbar);
+    let mode_group = || {
+        toolbar
+            .items()
+            .iter()
+            .find(|item| item.itemIdentifier().to_string().ends_with(".mode"))
+            .unwrap()
+            .downcast::<NSToolbarItemGroup>()
+            .unwrap()
+    };
+    let mut state = State {
+        can_toggle_collect: true,
+        can_toggle_direct_mode: true,
+        direct_mode: true,
+        ..State::default()
+    };
+    toolbar.setDisplayMode(NSToolbarDisplayMode::LabelOnly);
+    shell.update(&state, [0., 0.]);
+    let group = mode_group();
+    let items = group.subitems();
+    assert_eq!(items.count(), 2);
+    assert_eq!(items.objectAtIndex(0).label().to_string(), "Collect");
+    assert_eq!(items.objectAtIndex(1).label().to_string(), "✓ Direct Mode");
+    let app = NSApplication::sharedApplication(mtm);
+    let _ = shell.drain_commands();
+    for (item, expected) in items
+        .into_iter()
+        .zip([Command::ToggleCollectMode, Command::ToggleDirectMode])
+    {
+        assert!(item.isEnabled());
+        let action = item.action().unwrap();
+        assert_eq!(action, objc2::sel!(runToolbarCommand:));
+        // SAFETY: The live shell owns the target and its checked selector.
+        assert!(unsafe { app.sendAction_to_from(action, item.target().as_deref(), Some(&item)) });
+        assert_eq!(shell.drain_commands(), [expected]);
+    }
+    state.direct_mode = false;
+    state.collecting = true;
+    state.can_toggle_direct_mode = false;
+    shell.update(&state, [0., 0.]);
+    assert_eq!(
+        group.subitems().objectAtIndex(0).label().to_string(),
+        "✓ Collect"
+    );
+    assert_eq!(
+        group.subitems().objectAtIndex(1).label().to_string(),
+        "Direct Mode"
+    );
+    assert!(!group.subitems().objectAtIndex(1).isEnabled());
+    toolbar.setDisplayMode(NSToolbarDisplayMode::IconAndLabel);
+    shell.update(&state, [0., 0.]);
+    let restored = mode_group();
+    assert_eq!(
+        restored.selectionMode(),
+        NSToolbarItemGroupSelectionMode::SelectAny
+    );
+    assert!(restored.isSelectedAtIndex(0));
+    assert!(!restored.isSelectedAtIndex(1));
+    assert!(!restored.subitems().objectAtIndex(1).isEnabled());
 }
 
 fn share(mtm: MainThreadMarker) {

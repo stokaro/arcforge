@@ -1992,6 +1992,40 @@ impl ShellTarget {
         toolbar.setAutosavesConfiguration(autosave);
     }
 
+    // AppKit renders a segmented control as one inert group label in
+    // Text Only. Replace just those groups with individually routed titles.
+    // The toolbar context menu can also change the display mode.
+    fn refresh_toggle_style(&self, toolbar: &NSToolbar) {
+        let autosave = toolbar.autosavesConfiguration();
+        toolbar.setAutosavesConfiguration(false);
+        for (index, item) in toolbar.items().to_vec().into_iter().enumerate() {
+            let id = item.itemIdentifier();
+            if !matches!(
+                id.to_string().as_str(),
+                MODE_GROUP | INSPECTOR_GROUP | INSPECTOR
+            ) {
+                continue;
+            }
+            // Discard the old overflow validators as well as their buttons.
+            let retired = if let Some(group) = item.downcast_ref::<NSToolbarItemGroup>() {
+                group.subitems().to_vec()
+            } else {
+                vec![item]
+            };
+            let menus: Vec<_> = retired
+                .iter()
+                .filter_map(|button| button.menuFormRepresentation())
+                .collect();
+            self.ivars()
+                .menu_items
+                .borrow_mut()
+                .retain(|(_, item)| !menus.contains(item));
+            toolbar.removeItemAtIndex(index as isize);
+            toolbar.insertItemWithItemIdentifier_atIndex(&id, index as isize);
+        }
+        toolbar.setAutosavesConfiguration(autosave);
+    }
+
     /// The toolbar items of `identifiers` with at least one button that the
     /// edition has. `group` takes the single buttons out.
     fn offered_identifiers(&self, identifiers: &NSArray<NSString>) -> Retained<NSArray<NSString>> {
@@ -2302,7 +2336,12 @@ impl ShellTarget {
                 )
             })
             .collect();
-        let Some(images) = images.filter(|images| !images.is_empty()) else {
+        let text_only = self
+            .ivars()
+            .toolbar
+            .get()
+            .is_some_and(|toolbar| toolbar.displayMode() == NSToolbarDisplayMode::LabelOnly);
+        let Some(images) = images.filter(|images| !images.is_empty() && !text_only) else {
             let buttons: Vec<_> = segments
                 .iter()
                 .map(|s| {
@@ -2311,7 +2350,19 @@ impl ShellTarget {
                     item
                 })
                 .collect();
-            return self.group(identifier, title, &buttons);
+            if identifier == INSPECTOR {
+                let item = buttons
+                    .into_iter()
+                    .next()
+                    .expect("Inspector has one action");
+                item.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
+                return item;
+            }
+            let group = self.group(identifier, title, &buttons);
+            if identifier == INSPECTOR_GROUP {
+                group.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
+            }
+            return group;
         };
         let selector = if identifier == MODE_GROUP {
             sel!(toggleGroupedMode:)
@@ -3906,6 +3957,27 @@ fn update_toolbar_item(item: &NSToolbarItem, state: &State) {
         return;
     }
     if let Some(action) = Action::from_tag(item.tag()) {
+        // Standalone text buttons have no selection property. Mark the
+        // active choice in its label, keeping the overflow title stable.
+        if matches!(
+            action,
+            Action::Collect | Action::DirectMode | Action::Inspector
+        ) && item.action() == Some(sel!(runToolbarCommand:))
+        {
+            let (title, checked) = match action {
+                Action::Collect => ("Collect", state.collecting),
+                Action::DirectMode => ("Direct Mode", state.direct_mode),
+                _ => ("Inspector", state.inspector_visible),
+            };
+            let label = if checked {
+                format!("✓ {title}")
+            } else {
+                title.to_owned()
+            };
+            if item.label().to_string() != label {
+                item.setLabel(&NSString::from_str(&label));
+            }
+        }
         if matches!(action, Action::ShareArchive) {
             let hint = if state.dirty {
                 "Save changes before sharing the archive."
@@ -4386,6 +4458,7 @@ pub struct NativeShell {
     tab_monitor: Option<Retained<AnyObject>>,
     window: Retained<NSWindow>,
     toolbar: Retained<NSToolbar>,
+    text_toolbar: Cell<bool>,
     split_controller: Retained<WorkspaceSplitController>,
     favorites_split_item: Retained<AnyObject>,
     inspector_split_item: Retained<AnyObject>,
@@ -4872,6 +4945,7 @@ impl NativeShell {
             swipe_monitor,
             tab_monitor,
             window,
+            text_toolbar: Cell::new(false),
             toolbar,
             split_controller,
             favorites_split_item,
@@ -5764,6 +5838,12 @@ impl NativeShell {
         let subtitle = crate::window_subtitle(state);
         if self.window.subtitle().to_string() != subtitle {
             self.window.setSubtitle(&NSString::from_str(subtitle));
+        }
+        let text_only = self.toolbar.displayMode() == NSToolbarDisplayMode::LabelOnly;
+        if !self.toolbar.customizationPaletteIsRunning()
+            && self.text_toolbar.replace(text_only) != text_only
+        {
+            self.target.refresh_toggle_style(&self.toolbar);
         }
         for item in self.toolbar.items() {
             update_toolbar_item(&item, state);
