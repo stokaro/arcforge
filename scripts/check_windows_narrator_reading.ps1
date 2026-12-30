@@ -140,16 +140,6 @@ try {
                 # focused button. Its text carries the same output facts.
                 Send-Chord $AppId 'Insert+B'
                 Start-Sleep -Seconds 18
-                # Read backwards from Done in the owned result dialog.
-                # Preserve the original live region assertion in this run.
-                if ($env:ARCFORGE_NARRATOR_READ_REPORT -eq '1' -and $SceneName -eq 'dark-complete') {
-                    Send-Chord $AppId 'Insert+Tab'
-                    Start-Sleep -Seconds 4
-                    foreach ($delay in @(10, 28, 12, 12)) {
-                        Send-Chord $AppId 'Insert+Left'
-                        Start-Sleep -Seconds $delay
-                    }
-                }
             } else {
                 Start-Sleep -Milliseconds 1800
             }

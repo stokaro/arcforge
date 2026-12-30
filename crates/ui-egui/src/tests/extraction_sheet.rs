@@ -2386,6 +2386,64 @@ fn apple_double_members_kept_as_files_are_written() {
 }
 
 #[test]
+fn windows_extraction_publishes_the_live_result_before_the_native_report() {
+    use egui::accesskit::{Live, Role};
+    use std::{cell::Cell, rc::Rc};
+
+    let fixture = archive(&[(b"Note.txt", b"Archive contents")]);
+    for (windows, accessible) in [(true, true), (true, false), (false, true)] {
+        let context = egui::Context::default();
+        if accessible {
+            context.enable_accesskit();
+        }
+        let mut workspace = open(&fixture);
+        workspace.windows_workspace = windows;
+        let result = extraction_report(ExtractionStatus::Completed);
+        let status = crate::extraction_job::report_status(&result);
+        workspace.status.clone_from(&status);
+        workspace.extraction = ExtractionDialog {
+            open: true,
+            destination: fixture.directory.clone(),
+            state: ExtractionState::Finished(Ok(Box::new(result))),
+            ..Default::default()
+        };
+        let presented = Rc::new(Cell::new(0));
+        let count = presented.clone();
+        workspace.set_native_alerts(Box::new(move |alert, _| {
+            assert_eq!(alert.question, "Extraction complete");
+            count.set(count.get() + 1);
+            Box::pin(std::future::pending())
+        }));
+        let mut render = || {
+            let mut output = context.run_ui(Default::default(), |ui| {
+                workspace.show(ui);
+                workspace.service_native_picker(&NoNativeParent, ui.ctx());
+            });
+            output.textures_delta.clear();
+            output
+        };
+        let output = render();
+        if windows && accessible {
+            let update = output.platform_output.accesskit_update.unwrap();
+            assert!(update.nodes.iter().any(|(_, node)| {
+                node.role() == Role::Status
+                    && node.live() == Some(Live::Polite)
+                    && node.label() == Some(status.as_str())
+            }));
+            assert_eq!(
+                presented.get(),
+                0,
+                "the native dialog took focus before the live update"
+            );
+            drop(render());
+        }
+        assert_eq!(presented.get(), 1);
+        drop(render());
+        assert_eq!(presented.get(), 1);
+    }
+}
+
+#[test]
 fn completed_extraction_opens_an_owned_native_report_with_its_destination() {
     let fixture = archive(&[(b"Note.txt", b"Archive contents")]);
     let context = egui::Context::default();

@@ -244,6 +244,16 @@ impl ArchiveWorkspace {
         if !self.extraction_native_report_pending() || self.memory_prompt_on_screen() {
             return;
         }
+        // The Windows task dialog moves focus away from the owner. Let
+        // eframe publish this frame's live region first, including across
+        // repeated layout passes. An already open report must keep polling.
+        if self.windows_workspace
+            && matches!(self.extraction.report_presentation, Presentation::Pending)
+            && self.status_announcement.live_change_pending(context)
+        {
+            context.request_repaint();
+            return;
+        }
         if matches!(self.extraction.report_presentation, Presentation::Pending)
             && let Some(alert) = self.extraction_report_alert()
         {

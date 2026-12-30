@@ -219,8 +219,10 @@ fn windows_extraction_and_direct_mode_keep_contrast_text() {
     let fixture = Fixture::new(b"contrast-guide.txt");
     let target = Folder::new();
     let context = egui::Context::default();
-    let mut workspace = ArchiveWorkspace::default();
-    workspace.windows_workspace = true;
+    let mut workspace = ArchiveWorkspace {
+        windows_workspace: true,
+        ..Default::default()
+    };
     workspace.set_system_contrast(Some(dark_contrast()));
     workspace.open(fixture.path.clone(), &context);
     finish_job(&mut workspace);

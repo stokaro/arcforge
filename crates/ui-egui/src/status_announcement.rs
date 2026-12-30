@@ -19,6 +19,7 @@ struct SearchAnnouncement {
 pub(super) struct StatusAnnouncement {
     message: String,
     last_sample: f64,
+    live_change_frame: Option<u64>,
     job: Option<Ticket>,
     error: bool,
     error_revision: u64,
@@ -59,6 +60,10 @@ impl StatusAnnouncement {
         }
     }
 
+    pub(super) fn live_change_pending(&self, context: &egui::Context) -> bool {
+        self.live_change_frame == Some(context.cumulative_frame_nr())
+    }
+
     pub(super) fn repeat_error(&mut self) {
         // Native adapters suppress an update with an unchanged label and priority.
         self.error_revision = self.error_revision.wrapping_add(1);
@@ -94,6 +99,7 @@ impl StatusAnnouncement {
             id,
             egui::Sense::hover(),
         );
+        let mut live_change = false;
         let next_sample = ui.ctx().accesskit_node_builder(id, |node| {
             let remaining = PROGRESS_INTERVAL_SECONDS - (now - self.last_sample);
             let mut next_sample = None;
@@ -101,8 +107,12 @@ impl StatusAnnouncement {
             // immediately. Only sample updates within the same running job.
             if error.is_some() || self.error || job.is_none() || job != self.job || remaining <= 0.0
             {
+                let message = error.unwrap_or(status);
+                live_change = !message.is_empty()
+                    && (self.message != message || self.error != error.is_some())
+                    && (error.is_some() || (!quiet && delay.is_none()));
                 self.message.clear();
-                self.message.push_str(error.unwrap_or(status));
+                self.message.push_str(message);
                 self.last_sample = now;
                 self.job = job;
                 self.error = error.is_some();
@@ -126,6 +136,9 @@ impl StatusAnnouncement {
             }
             next_sample
         });
+        if live_change {
+            self.live_change_frame = Some(ui.ctx().cumulative_frame_nr());
+        }
         if let Some(Some(delay)) = next_sample {
             ui.ctx().request_repaint_after(delay);
         }
