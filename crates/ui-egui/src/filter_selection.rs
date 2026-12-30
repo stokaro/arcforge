@@ -78,6 +78,10 @@ impl ArchiveWorkspace {
         }
         self.query.clear();
         if self.folder.take().is_some() {
+            #[cfg(target_os = "macos")]
+            {
+                self.positions = super::folder_positions::Positions::default();
+            }
             self.history.visit(None);
             self.levels.visited();
         }
@@ -88,7 +92,12 @@ impl ArchiveWorkspace {
         self.expanded_folders.extend(preview.open().iter().cloned());
         self.clear_selection();
         let preview: Arc<Preview> = preview.into();
-        self.filter_and_select(Some(preview.clone()), context);
+        self.filter_and_select(
+            Some(preview.clone()),
+            context,
+            #[cfg(target_os = "macos")]
+            None,
+        );
         self.selecting = Some(Selecting {
             preview,
             request: self.request,

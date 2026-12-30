@@ -217,6 +217,14 @@ impl ArchiveWorkspace {
         let width = ui.available_width();
         self.icon_columns = ((width / ICON_CELL_WIDTH).floor() as usize).max(1);
         let columns = self.icon_columns;
+        // The layout knows the new grid width only after resizing the pane.
+        #[cfg(target_os = "macos")]
+        if let Some((old_columns, index)) = self.positions.grid.take()
+            && columns != old_columns
+            && self.reveal_keyboard_row.is_none()
+        {
+            self.reveal_keyboard_row = Some(index);
+        }
         let rows = self.rows.len().div_ceil(columns);
         if rows == 0 {
             ui.weak(if self.applied_query.is_empty() {
@@ -227,6 +235,11 @@ impl ArchiveWorkspace {
         }
         let scroll =
             self.contents_scroll_area(ui, egui::ScrollArea::vertical(), "archive_icon_grid");
+        #[cfg(target_os = "macos")]
+        let scroll = match self.positions.restore.take() {
+            Some(offset) => scroll.vertical_scroll_offset(offset),
+            None => scroll,
+        };
         let reveal = self.spatial_reveal_index();
         let scroll = if let Some(index) = reveal {
             scroll.vertical_scroll_offset(
@@ -291,6 +304,10 @@ impl ArchiveWorkspace {
         });
         if let Some(thumbnails) = &mut self.thumbnails {
             thumbnails.finish();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            self.positions.offset = output.state.clamped_offset().y;
         }
         self.list_rect = Some(output.inner_rect);
         self.set_marquee_lane_viewport(output.inner_rect.intersect(ui.clip_rect()));

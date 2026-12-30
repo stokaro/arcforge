@@ -52,6 +52,8 @@ mod filter_preview;
 mod filter_rules;
 mod filter_selection;
 mod folder_list;
+#[cfg(target_os = "macos")]
+mod folder_positions;
 mod forms;
 pub mod gtk_alert;
 mod held_extraction;
@@ -876,6 +878,7 @@ struct PendingPreview {
 struct PendingLayout {
     ticket: Ticket,
     visit: bool,
+    navigation: Option<folder_positions::Movement>,
     preview: Option<(EntryId, egui::Context)>,
     search: Option<egui::Context>,
 }
@@ -1093,6 +1096,8 @@ pub struct ArchiveWorkspace {
     applied_expanded_folders: BTreeSet<String>,
     /// The folders the current level has shown (#54 keeps one per level).
     history: FolderHistory,
+    #[cfg(target_os = "macos")]
+    positions: folder_positions::Positions,
     /// The levels behind the current one when it is an archive inside
     /// another, and the child Forward opens again (#54).
     levels: Levels<KeptLevel>,
@@ -1694,6 +1699,8 @@ impl ArchiveWorkspace {
             applied_show_changes: false,
             applied_expanded_folders: BTreeSet::new(),
             history: FolderHistory::default(),
+            #[cfg(target_os = "macos")]
+            positions: folder_positions::Positions::default(),
             levels: Levels::default(),
             nested_opening: None,
             last_document_token: 0,
@@ -3477,6 +3484,7 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::OpenSelectedFolder => {
                 if let Some(folder) = self.selected_folder_to_open().map(str::to_owned) {
+                    #[cfg(not(target_os = "macos"))]
                     self.clear_selection();
                     self.navigate(Some(folder), context);
                 } else if self.can_browse_folders()
@@ -3487,6 +3495,7 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::GoToEnclosingFolder => {
                 if let Some(parent) = self.folder.as_deref().map(enclosing_archive_folder) {
+                    #[cfg(not(target_os = "macos"))]
                     self.clear_selection();
                     self.navigate(parent, context);
                 } else if self.can_browse_folders() {
@@ -5233,6 +5242,13 @@ impl ArchiveWorkspace {
                         .map_or(0, |document| document.totals.entries as usize),
                     !query.is_empty(),
                 );
+                #[cfg(target_os = "macos")]
+                if let Some(movement) = layout
+                    .as_ref()
+                    .and_then(|change| change.navigation.as_ref())
+                {
+                    self.record_departure(movement, &folder);
+                }
                 self.replace_rows(rows, mode);
                 #[cfg(target_os = "macos")]
                 if (self.testing.reveal.take() == Some(reply.ticket)
@@ -5251,6 +5267,7 @@ impl ArchiveWorkspace {
                 #[cfg(target_os = "macos")]
                 if !self.list_order.show_hidden && self.applied_list_order.show_hidden {
                     self.history.hide_private_folders();
+                    self.positions = folder_positions::Positions::default();
                 }
                 self.applied_folder = folder.clone();
                 self.folder = folder;
@@ -5261,14 +5278,20 @@ impl ArchiveWorkspace {
                 self.expanded_folders = expanded;
                 #[cfg(target_os = "macos")]
                 if let Some(change) = layout {
+                    let navigating = change.navigation.is_some();
+                    if let Some(movement) = change.navigation {
+                        self.restore_visit(movement);
+                    }
                     if change.visit {
+                        self.positions = folder_positions::Positions::default();
                         self.history.visit(self.folder.clone());
                         self.levels.visited();
                     }
                     if let Some(context) = change.search {
                         self.follow_search_selection(&context);
                     }
-                    if let Some((entry, context)) = change.preview
+                    if !navigating
+                        && let Some((entry, context)) = change.preview
                         && self.selected == Some(entry)
                         && self.selected_entries.contains(&entry)
                     {
@@ -5619,6 +5642,10 @@ impl ArchiveWorkspace {
         self.expanded_folders.clear();
         self.applied_expanded_folders.clear();
         self.history = FolderHistory::default();
+        #[cfg(target_os = "macos")]
+        {
+            self.positions = folder_positions::Positions::default();
+        }
         self.error = None;
         self.source_changed = false;
     }
@@ -5938,6 +5965,10 @@ impl ArchiveWorkspace {
         self.expanded_folders.clear();
         self.applied_expanded_folders.clear();
         self.history = FolderHistory::default();
+        #[cfg(target_os = "macos")]
+        {
+            self.positions = folder_positions::Positions::default();
+        }
         self.forget_extraction_preset();
         if !self.extraction.background_review {
             self.extraction = ExtractionDialog::default();
@@ -6028,6 +6059,10 @@ impl ArchiveWorkspace {
         self.applied_show_changes = false;
         self.applied_folder = None;
         self.history = FolderHistory::default();
+        #[cfg(target_os = "macos")]
+        {
+            self.positions = folder_positions::Positions::default();
+        }
         self.expanded_folders.clear();
         self.applied_expanded_folders.clear();
         self.policy = FilenamePolicy::default();
@@ -6170,8 +6205,22 @@ impl ArchiveWorkspace {
         if self.cancel_nested_open() {
             return;
         }
+        #[cfg(target_os = "macos")]
+        let resume = self
+            .pending_layout
+            .as_mut()
+            .filter(|change| self.current == Some(change.ticket) && change.navigation.is_some())
+            .and_then(|change| change.preview.take());
         self.cancel_and_restore_view();
         self.status = "Operation canceled; the archive was not changed.".into();
+        #[cfg(target_os = "macos")]
+        if let Some((entry, context)) = resume
+            && !self.source_changed
+            && self.selected == Some(entry)
+            && self.selected_entries.contains(&entry)
+        {
+            self.preview_selected(&context);
+        }
     }
 
     // The superseded worker may have been filtering the visible archive.
@@ -6185,7 +6234,20 @@ impl ArchiveWorkspace {
     }
 
     fn filter(&mut self, context: &egui::Context) {
-        self.filter_and_select(None, context);
+        #[cfg(target_os = "macos")]
+        let navigation = self
+            .pending_layout
+            .as_ref()
+            .filter(|change| {
+                self.current == Some(change.ticket) && self.folder != self.applied_folder
+            })
+            .and_then(|change| change.navigation.clone());
+        self.filter_and_select(
+            None,
+            context,
+            #[cfg(target_os = "macos")]
+            navigation,
+        );
     }
 
     /// Make the list again, and find the rows in it of what a filter takes.
@@ -6193,6 +6255,7 @@ impl ArchiveWorkspace {
         &mut self,
         select: Option<Arc<filter_preview::Preview>>,
         context: &egui::Context,
+        #[cfg(target_os = "macos")] navigation: Option<folder_positions::Movement>,
     ) {
         if self.edit_pending
             || self.transition.is_some()
@@ -6291,7 +6354,7 @@ impl ArchiveWorkspace {
             None => (folder, false),
         };
         #[cfg(target_os = "macos")]
-        let layout_only = layout_only || searching;
+        let layout_only = layout_only || searching || navigation.is_some();
         let keep_column_folder = self.view_mode == ViewMode::Columns
             && self.applied_view_mode == ViewMode::Columns
             && query.is_empty()
@@ -6332,6 +6395,7 @@ impl ArchiveWorkspace {
                 ticket,
                 visit,
                 preview: interrupted,
+                navigation,
                 search: searching.then(|| context.clone()),
             });
         }
@@ -6348,7 +6412,9 @@ impl ArchiveWorkspace {
         self.list_order = self.applied_list_order;
         self.show_changes = self.applied_show_changes;
         self.expanded_folders = self.applied_expanded_folders.clone();
-        self.history.seek(&self.folder);
+        if !cfg!(target_os = "macos") || self.history.current() != self.folder.as_deref() {
+            self.history.seek(&self.folder);
+        }
     }
 
     #[cfg(test)]
@@ -9097,12 +9163,18 @@ impl ArchiveWorkspace {
         if self.folder == folder || !self.workspace_idle() {
             return;
         }
-        // Session navigation remains bounded, independent of archive size.
-        self.history.visit(folder.clone());
-        // The child this level left is no longer ahead.
-        self.levels.visited();
-        self.folder = folder;
-        self.filter(context);
+        #[cfg(target_os = "macos")]
+        {
+            self.folder = folder;
+            self.filter_and_select(None, context, Some(folder_positions::Movement::Visit));
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.history.visit(folder.clone());
+            self.levels.visited();
+            self.folder = folder;
+            self.filter(context);
+        }
     }
 
     /// Go > Open has a folder to show or a file to open.
@@ -12162,6 +12234,10 @@ impl ArchiveWorkspace {
                             egui::ScrollArea::vertical(),
                             "contents_rows",
                         );
+                        #[cfg(target_os = "macos")]
+                        if let Some(offset) = self.positions.restore.take() {
+                            scrolling = scrolling.vertical_scroll_offset(offset);
+                        }
                         if let Some(index) = self
                             .inline_rename
                             .as_mut()
@@ -12725,6 +12801,10 @@ impl ArchiveWorkspace {
                             background,
                             table_stripes(ui, scrolling.inner_rect, content_origin_y, row_height),
                         );
+                        #[cfg(target_os = "macos")]
+                        {
+                            self.positions.offset = scrolling.state.clamped_offset().y;
+                        }
                         let list = scrolling.inner_rect;
                         self.set_marquee_lane_viewport(list.intersect(ui.clip_rect()));
                         // The empty space below the rows takes a drop into the

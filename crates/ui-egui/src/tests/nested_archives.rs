@@ -168,6 +168,41 @@ fn conversion_names_the_nested_archive_and_reviews_its_own_entries() {
     assert_eq!(names(&workspace), ["child.txt"]);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_back_and_forward_keep_the_child_after_an_ancestor_path_click() {
+    let inner = stored_zip_entries(&[(b"a.txt", b"alpha")]);
+    let fixture = outer_fixture(&[(b"docs/inner.zip", &inner)]);
+    for cancel in [false, true] {
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.navigate(Some("docs/".into()), &context);
+        finish_job(&mut workspace);
+        let id = entry_id(&workspace, "docs/inner.zip");
+        select(&mut workspace, id, &context);
+        workspace.open_file(id, &context);
+        finish_job(&mut workspace);
+        assert_eq!(workspace.levels.depth(), 1);
+        workspace.go_to_path(0, None, &context);
+        assert_eq!(workspace.levels.depth(), 0);
+        assert!(workspace.current.is_some());
+        if cancel {
+            workspace.cancel();
+        } else {
+            finish_job(&mut workspace);
+            assert_eq!(workspace.applied_folder, None);
+            assert_eq!(workspace.selection_count(), 0);
+            workspace.dispatch_command(WorkspaceCommand::GoBack, &context);
+        }
+        finish_job(&mut workspace);
+        assert_eq!(
+            shown(&workspace),
+            (Some("docs/".into()), Some(id), vec![id])
+        );
+        assert_eq!(workspace.keyboard_row_key(), Some(RowKey::Entry(id)));
+    }
+}
+
 #[test]
 fn an_archive_opens_in_the_window_and_back_returns_to_its_folder_with_it_selected() {
     let context = egui::Context::default();

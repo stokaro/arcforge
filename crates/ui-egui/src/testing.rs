@@ -913,6 +913,16 @@ impl ArchiveWorkspace {
         if target == self.folder {
             self.filter(context);
         } else {
+            #[cfg(target_os = "macos")]
+            {
+                self.folder = target;
+                self.filter_and_select(
+                    None,
+                    context,
+                    Some(super::folder_positions::Movement::Reveal),
+                );
+            }
+            #[cfg(not(target_os = "macos"))]
             self.navigate(target, context);
         }
     }

@@ -226,6 +226,14 @@ folder once to navigate to it, or click the archive name to go to its root.
 The mouse's Back and Forward buttons follow the same folder history as the
 navigation arrows.
 
+On macOS, use Command-Down to open a selected folder and Command-Up
+to go to its parent. Command-[ and Command-] revisit earlier and later
+locations. Each visit remembers the keyboard row and scroll position
+in the unfiltered view. Returning selects only the lead item if it
+was selected and is still visible. A focus-only row stays unselected.
+If the layout changed, ArcForge brings the surviving item into view.
+Canceling a move leaves the current history step in place.
+
 On macOS, the Inspector's first tab shows the preview below the selected
 file's name. If ArcForge reads the file but cannot render its contents, the tab shows its system icon with a **View in Hex** link. The link
 opens the **Hex** tab using the verified bytes already in memory. A file

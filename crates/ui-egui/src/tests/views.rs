@@ -3,6 +3,243 @@
 use super::*;
 
 #[cfg(target_os = "macos")]
+#[test]
+fn macos_back_and_forward_resume_an_interrupted_preview_on_cancel() {
+    let context = egui::Context::default();
+    let (_fixture, mut workspace) = selected_child(&context);
+    workspace.dispatch_command(WorkspaceCommand::GoForward, &context);
+    assert!(workspace.blocks_selection);
+    workspace.cancel();
+    finish_job(&mut workspace);
+    assert_eq!(workspace.history.index(), 0);
+    assert_eq!(workspace.selected, Some(1));
+    assert_eq!(
+        workspace.preview.as_ref().map(|p| p.preview.entry_id),
+        Some(1)
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_back_and_forward_reveal_a_lead_after_the_icon_grid_narrows() {
+    let fixture = Fixture::new(b"unused.txt");
+    let names = (0..80)
+        .map(|id| format!("Survey/{id:02}.txt"))
+        .collect::<Vec<_>>();
+    let entries = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"text".as_slice()))
+        .collect::<Vec<_>>();
+    fs::write(&fixture.path, stored_zip_entries(&entries)).unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::Icons, &context);
+    finish_job(&mut workspace);
+    workspace.navigate(Some("Survey/".into()), &context);
+    finish_job(&mut workspace);
+    workspace.select_row_key(&RowKey::Entry(72), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.reveal_keyboard_row = Some(72);
+    for tick in 0..2 {
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            egui::vec2(1680.0, 490.0),
+            tick,
+            vec![],
+        );
+    }
+    let columns = workspace.icon_columns;
+    assert!(workspace.visible_rows.contains(&72));
+    workspace.dispatch_command(WorkspaceCommand::GoBack, &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::GoForward, &context);
+    finish_job(&mut workspace);
+    for tick in 2..4 {
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            egui::vec2(900.0, 490.0),
+            tick,
+            vec![],
+        );
+    }
+    assert!(workspace.icon_columns < columns);
+    assert_eq!(workspace.selected, Some(72));
+    assert!(
+        workspace.visible_rows.contains(&72),
+        "{:?}",
+        workspace.visible_rows
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_back_and_forward_wait_for_a_pending_step() {
+    let fixture = Fixture::new(b"A/B/notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    for path in ["A/", "A/B/"] {
+        workspace.navigate(Some(path.into()), &context);
+        finish_job(&mut workspace);
+    }
+    workspace.dispatch_command(WorkspaceCommand::GoBack, &context);
+    let request = workspace.current.expect("first filter");
+    assert!(!workspace.toolbar_state().can_go_back);
+    assert!(!workspace.toolbar_state().can_go_forward);
+    workspace.dispatch_command(WorkspaceCommand::GoBack, &context);
+    assert_eq!(workspace.current, Some(request));
+    finish_job(&mut workspace);
+    assert_eq!(workspace.applied_folder.as_deref(), Some("A/"));
+    assert!(workspace.toolbar_state().can_go_back);
+    assert!(workspace.toolbar_state().can_go_forward);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_back_and_forward_keep_the_archive_test_result_in_its_own_folder() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"A/file", b"first"), (b"B/file", b"second")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::Icons, &context);
+    finish_job(&mut workspace);
+    workspace.navigate(Some("A/".into()), &context);
+    finish_job(&mut workspace);
+    workspace.reveal_tested(&[1], &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.applied_folder.as_deref(), Some("B/"));
+    assert_eq!(workspace.selected, Some(1));
+    assert_eq!(workspace.selected_entries, BTreeSet::from([1]));
+    assert_eq!(workspace.reveal_keyboard_row, Some(0));
+    workspace.dispatch_command(WorkspaceCommand::GoBack, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.applied_folder.as_deref(), Some("A/"));
+    assert_eq!(workspace.selection_count(), 0);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_back_and_forward_skip_canceled_moves_on_a_repeated_path() {
+    let fixture = Fixture::new(b"A/notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.navigate(Some("A/".into()), &context);
+    finish_job(&mut workspace);
+    workspace.navigate(None, &context);
+    finish_job(&mut workspace);
+    for _ in 0..2 {
+        workspace.dispatch_command(WorkspaceCommand::GoBack, &context);
+        finish_job(&mut workspace);
+    }
+    let folder = RowKey::Folder("A/".into());
+    workspace.select_row_key(&folder, egui::Modifiers::NONE, &context);
+    let history = workspace.history.clone();
+    assert_eq!(history.index(), 0);
+    workspace.dispatch_command(WorkspaceCommand::OpenSelectedFolder, &context);
+    assert!(workspace.current.is_some());
+    workspace.cancel();
+    finish_job(&mut workspace);
+    assert_eq!(workspace.history, history);
+    assert_eq!(workspace.keyboard_row_key(), Some(folder));
+    assert_eq!(workspace.applied_folder, None);
+    workspace.dispatch_command(WorkspaceCommand::GoForward, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.history.index(), 1);
+    assert_eq!(workspace.applied_folder.as_deref(), Some("A/"));
+    assert!(workspace.history.peek(false).is_some());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_back_and_forward_restore_each_visits_lead_and_visible_rows() {
+    let fixture = Fixture::new(b"unused.txt");
+    let names = (0..80)
+        .map(|id| format!("Survey/{id:02}.txt"))
+        .collect::<Vec<_>>();
+    let entries = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"text".as_slice()))
+        .collect::<Vec<_>>();
+    fs::write(&fixture.path, stored_zip_entries(&entries)).unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::Outline, &context);
+    finish_job(&mut workspace);
+    workspace.toggle_folder("Survey/".into(), &context);
+    finish_job(&mut workspace);
+    let folder = RowKey::Folder("Survey/".into());
+    let size = egui::vec2(1280.0, 446.0);
+    let draw = |workspace: &mut ArchiveWorkspace, frame| {
+        for tick in frame..frame + 2 {
+            native_workspace_frame(&context, workspace, size, tick, vec![]);
+        }
+    };
+    workspace.select_row_key(&folder, egui::Modifiers::NONE, &context);
+    draw(&mut workspace, 0);
+    let root = workspace.visible_rows.clone();
+    workspace.dispatch_command(WorkspaceCommand::OpenSelectedFolder, &context);
+    finish_job(&mut workspace);
+    workspace.select_row_key(&RowKey::Entry(72), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.reveal_keyboard_row = Some(68);
+    draw(&mut workspace, 2);
+    let visible = workspace.visible_rows.clone();
+    assert!(visible.contains(&72) && visible.start > 0);
+    workspace.dispatch_command(WorkspaceCommand::GoBack, &context);
+    finish_job(&mut workspace);
+    draw(&mut workspace, 4);
+    assert_eq!(workspace.keyboard_row_key(), Some(folder));
+    assert_eq!(workspace.selection_count(), 1);
+    assert_eq!(workspace.selected, None);
+    assert!(workspace.preview.is_none());
+    assert_eq!(workspace.visible_rows, root);
+    workspace.dispatch_command(WorkspaceCommand::GoForward, &context);
+    finish_job(&mut workspace);
+    draw(&mut workspace, 6);
+    assert_eq!(workspace.keyboard_row_key(), Some(RowKey::Entry(72)));
+    assert_eq!(workspace.selection_anchor, Some(RowKey::Entry(72)));
+    assert_eq!(workspace.preview.as_ref().unwrap().preview.entry_id, 72);
+    assert_eq!(workspace.visible_rows, visible);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_back_and_forward_distinguish_repeated_visits_and_duplicate_records() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"A/note", b"first"), (b"A/note", b"second")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    for id in [0, 1] {
+        workspace.navigate(Some("A/".into()), &context);
+        finish_job(&mut workspace);
+        workspace.select_row_key(&RowKey::Entry(id), egui::Modifiers::NONE, &context);
+        finish_job(&mut workspace);
+        workspace.dispatch_command(WorkspaceCommand::GoToEnclosingFolder, &context);
+        finish_job(&mut workspace);
+    }
+    for id in [1, 0] {
+        workspace.dispatch_command(WorkspaceCommand::GoBack, &context);
+        finish_job(&mut workspace);
+        assert_eq!(workspace.selected, Some(id));
+        assert_eq!(workspace.preview.as_ref().unwrap().preview.entry_id, id);
+        workspace.dispatch_command(WorkspaceCommand::GoBack, &context);
+        finish_job(&mut workspace);
+        assert_eq!(workspace.selection_count(), 0);
+    }
+}
+
+#[cfg(target_os = "macos")]
 fn selected_child(context: &egui::Context) -> (Fixture, ArchiveWorkspace) {
     let fixture = Fixture::new(b"unused.txt");
     fs::write(

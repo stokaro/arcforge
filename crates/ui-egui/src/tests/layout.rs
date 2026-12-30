@@ -1725,6 +1725,12 @@ fn the_portable_path_identifies_the_selected_entry_and_opens_a_parent_on_click()
         );
     }
     assert_eq!(workspace.folder.as_deref(), Some("Documents/Notes/"));
+    #[cfg(target_os = "macos")]
+    {
+        assert_eq!(workspace.history.steps(), [None]);
+        finish_job(&mut workspace);
+        assert_eq!(workspace.applied_folder, workspace.folder);
+    }
     assert_eq!(
         workspace.history.steps(),
         [None, Some("Documents/Notes/".into())]

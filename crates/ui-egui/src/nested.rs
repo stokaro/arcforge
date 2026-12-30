@@ -38,6 +38,8 @@ pub(super) struct KeptLevel {
     #[cfg(target_os = "macos")]
     scroll_generation: u64,
     #[cfg(target_os = "macos")]
+    positions: super::folder_positions::Positions,
+    #[cfg(target_os = "macos")]
     visible_rows: std::ops::Range<usize>,
     rows: Vec<ViewRow>,
     selected: Option<EntryId>,
@@ -554,6 +556,8 @@ impl ArchiveWorkspace {
             #[cfg(target_os = "macos")]
             scroll_generation: self.contents_view_generation,
             #[cfg(target_os = "macos")]
+            positions: std::mem::take(&mut self.positions),
+            #[cfg(target_os = "macos")]
             visible_rows: self.visible_rows.clone(),
             rows: std::mem::take(&mut self.rows),
             selected: self.selected,
@@ -692,6 +696,7 @@ impl ArchiveWorkspace {
         #[cfg(target_os = "macos")]
         {
             self.contents_view_generation = kept.scroll_generation;
+            self.positions = kept.positions;
         }
         self.policy = kept.policy;
         self.source_changed = kept.source_changed || changed;
@@ -788,6 +793,7 @@ impl ArchiveWorkspace {
                 return;
             }
             if self.folder != folder {
+                #[cfg(not(target_os = "macos"))]
                 self.clear_selection();
                 self.navigate(folder, context);
             }
@@ -817,6 +823,12 @@ impl ArchiveWorkspace {
 
     /// Whether Back or Forward leads anywhere from here.
     pub(super) fn can_step(&self, back: bool) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.pending_layout.as_ref().is_some_and(|change| {
+            self.current == Some(change.ticket) && change.navigation.is_some()
+        }) {
+            return false;
+        }
         if back {
             self.levels.back(&self.history).is_some()
         } else {
@@ -837,6 +849,19 @@ impl ArchiveWorkspace {
         };
         match step {
             Some(Step::Folder) => {
+                #[cfg(target_os = "macos")]
+                if let Some(folder) = self.history.peek(back) {
+                    self.folder = folder.clone();
+                    self.filter_and_select(
+                        None,
+                        context,
+                        Some(super::folder_positions::Movement::Step {
+                            back,
+                            context: context.clone(),
+                        }),
+                    );
+                }
+                #[cfg(not(target_os = "macos"))]
                 if let Some(folder) = self.history.step(back) {
                     self.folder = folder;
                     self.filter(context);

@@ -901,6 +901,10 @@ impl ArchiveWorkspace {
         self.history
             .retain(|path| document.folders.binary_search(path).is_ok());
         self.history.settle(&folder);
+        #[cfg(target_os = "macos")]
+        {
+            self.positions = super::folder_positions::Positions::default();
+        }
         self.folder = folder.clone();
         self.applied_folder = folder;
         self.expanded_folders = expanded.clone();
