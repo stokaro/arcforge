@@ -12,6 +12,8 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output, [script
         input_sha256 = $hash
         frames = [ordered]@{}
     }
+    $hiddenSelection = $ObserveSpeech -and $env:ARCFORGE_NARRATOR_SELECTION -eq '1'
+    if ($hiddenSelection) { $manifest.selection = [ordered]@{} }
     function Focus-ConflictChoice([string]$Chord, [string]$ControlId) {
         # A visible summary can precede WM_INITDIALOG finishing. With Narrator
         # running, wait for the intended Win32 combo before typing a choice.
@@ -57,6 +59,19 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output, [script
             dpi = [ArcForgeDesktop]::GetDpiForWindow($window)
             pixels = [ArcForgeDesktop]::Capture($window, $process.Id, (Join-Path $Output "$Scene.png"))
         }
+        if ($hiddenSelection) {
+            $manifest.selection[$Scene] = [ordered]@{
+                title = [ArcForgeDesktop]::Title($window)
+                focus = Describe-Element (Get-Focused $process.Id)
+                images = @(Get-VisibleNames $window @('Alpine lake.png', 'Blue hour.png', 'First light.png', 'Pine valley.png'))
+                selected = @(Get-Rows $window | Where-Object { Test-Selected $window $_.Current.Name } |
+                    ForEach-Object { $_.Current.Name })
+                buttons = @(foreach ($label in @('Extract all', 'Extract 1 file', 'Extract results')) {
+                    $button = Find-Typed $window $label ([System.Windows.Automation.ControlType]::Button)
+                    if ($button) { @{ name = $label; enabled = $button.Current.IsEnabled } }
+                })
+            }
+        }
         if ($ObserveSpeech) { & $ObserveSpeech $Scene $process.Id }
     }
     function Press-Control([string]$Name) {
@@ -64,7 +79,8 @@ function Save-FieldNotesWorkspace([string]$Application, [string]$Output, [script
             $button = Find-Typed $window $Name ([System.Windows.Automation.ControlType]::Button)
             if ($button -and (Test-Shown $button) -and $button.Current.IsEnabled) { $button }
         }
-        if ($theme -eq 'dark') {
+        # Reuse the disclosure click from the light run when testing hidden selections.
+        if ($theme -eq 'dark' -and -not $hiddenSelection) {
             $trail = Move-FocusTo $process.Id @($Name.TrimEnd('…')) -Maximum 90
             $manifest.dark_keys.Add(@{ button = $Name; focus = @($trail) })
             Send-Chord $process.Id 'Space'
@@ -391,6 +407,16 @@ with zipfile.ZipFile(sys.argv[1]) as outer, zipfile.ZipFile(sys.argv[2]) as copy
                 -not (Test-Selected $window 'Alpine lake.png') -and -not (Find-NamesContaining $window 'pending change')
         }
         Save-Scene 'expanded-after-delete'
+        if ($hiddenSelection) {
+            $manifest.final_sha256 = (Get-FileHash -LiteralPath $archive).Hash
+            if ($manifest.final_sha256 -cne $hash -or [ArcForgeDesktop]::Title($window).StartsWith('*')) {
+                throw 'The selection run changed the archive or staged a change.'
+            }
+            foreach ($state in 'search-cleared-selection', 'collapsed-delete', 'expanded-after-delete') {
+                if ($manifest.selection[$state].selected.Count) { throw "A selection survived at $state." }
+            }
+            return
+        }
         $rect = (Find-Row $window 'Alpine lake.png').Current.BoundingRectangle
         [ArcForgeDesktop]::ClickAt($window, ($rect.Left + 108), ($rect.Top + $rect.Height / 2))
         Test-ImageRename 'image'
@@ -439,7 +465,8 @@ with zipfile.ZipFile(sys.argv[1]) as outer, zipfile.ZipFile(sys.argv[2]) as copy
             $front = [ArcForgeDesktop]::GetForegroundWindow()
             [ArcForgeDesktop]::Owner($front) -eq $window -and [ArcForgeDesktop]::Title($front) -eq 'Save ZIP As'
         }
-        $null = Enter-DialogPath $process.Id $copy
+        $inputPath = Enter-DialogPath $process.Id $copy -RetryInput:($null -ne $ObserveSpeech)
+        $manifest.save_path_attempts = $inputPath.attempts
         Send-Chord $process.Id 'Enter'
         $null = Wait-For 'clean title after opening the saved archive' {
             [ArcForgeDesktop]::Title($window) -ceq 'Braies.zip - ArcForge' -and
@@ -534,8 +561,8 @@ print(json.dumps(expected, ensure_ascii=True))
                 throw 'The workspace frame does not fit on the test desktop.'
             }
             Save-Scene "$theme-open"
-            # The entire dark run uses Tab, arrows, shortcuts and typed text.
-            # UI Automation only reads state and focus.
+            # The dark keyboard run uses Tab, arrows, shortcuts and typed text.
+            # The separate hidden selection check also clicks disclosure buttons.
             if ($theme -eq 'dark') {
                 $manifest.dark_keys = [Collections.Generic.List[object]]::new()
                 Send-Chord $process.Id 'Ctrl+F'
@@ -548,6 +575,10 @@ print(json.dumps(expected, ensure_ascii=True))
                     (Find-Row $window 'Pine valley.png') -and -not (Find-Row $window 'Notes.txt')
                 }
                 Save-Scene 'keys-search'
+                if ($hiddenSelection) {
+                    Test-FieldNotesEdits
+                    break
+                }
             }
             $null = Select-ArchiveRow $process.Id 'Illustrations'
             if (-not (Find-Row $window 'Alpine lake.png')) {
@@ -802,6 +833,6 @@ print(json.dumps(expected, ensure_ascii=True))
             $process.Dispose()
             $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $Output 'field-notes.json')
         }
-        if ($ObserveSpeech) { break } # Only the keyboard workflow runs under Narrator.
+        if ($ObserveSpeech) { break } # Narrator runs a single contrast scenario.
     }
 }

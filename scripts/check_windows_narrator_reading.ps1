@@ -113,9 +113,21 @@ try {
         1..12 | ForEach-Object { Start-Sleep -Seconds 1; Clear-NarratorWindows }
         $report.stage = 'keyboard search, extraction, retry, rename and reopening'
         $report.speech = [ordered]@{}
+        $selectionCheck = $env:ARCFORGE_NARRATOR_SELECTION -eq '1'
+        if ($selectionCheck) {
+            $report.stage = 'filter and collapse a selection with Narrator'
+            $report.expected = [ordered]@{
+                'search-selected' = 'Alpine lake.png, 2 of 5 level 2, selected'
+                'search-cleared-selection' = '0 visible rows · 12 archive entries · Search active'
+                'collapsed-delete' = 'Illustrations, 2 of 9 level 1, collapsed, non-selected'
+                'expanded-after-delete' = 'Illustrations, 2 of 13 level 1, expanded, non-selected'
+            }
+        }
         $observe = {
             param([string]$SceneName, [int]$AppId)
-            if ($SceneName -notin @('dark-three', 'dark-options', 'dark-complete', 'conflicts-partial',
+            if ($selectionCheck) {
+                if (-not $report.expected.Contains($SceneName)) { return }
+            } elseif ($SceneName -notin @('dark-three', 'dark-options', 'dark-complete', 'conflicts-partial',
                 'conflicts-late', 'conflicts-complete', 'keys-sorted', 'keys-redo', 'keys-reopened')) { return }
             $owner = [ArcForgeDesktop]::GetForegroundWindow()
             if ([ArcForgeDesktop]::ProcessOf($owner) -ne $AppId) { throw "Lost the active document at $SceneName." }
@@ -158,6 +170,30 @@ try {
             throw "Narrator exposed no Speech recap text at $SceneName."
         }
         Save-FieldNotesWorkspace $Application $Output -ObserveSpeech $observe
+        if ($selectionCheck) {
+            # Speech recap is cumulative. A previous selection must never
+            # satisfy the next check, even when both refer to the same folder.
+            $report.stage = 'count new speech for each selection change'
+            $report.intervals = [ordered]@{}
+            $report.counts = [ordered]@{}
+            $previous = ''
+            foreach ($state in $report.expected.Keys) {
+                $lines = ($report.speech[$state].text | Sort-Object Length -Descending | Select-Object -First 1).Trim()
+                if (-not $lines.StartsWith($previous, [StringComparison]::Ordinal)) {
+                    throw "Narrator history changed at $state."
+                }
+                $spoken = $lines.Substring($previous.Length).Trim()
+                $report.intervals[$state] = $spoken
+                $report.counts[$state] = [regex]::Matches($spoken, [regex]::Escape($report.expected[$state])).Count
+                if (-not $report.counts[$state]) { throw "Missing speech at $state." }
+                $previous = $lines
+            }
+            if ($report.counts['search-cleared-selection'] -ne 1) {
+                throw 'Narrator repeated the zero-row count during a single search.'
+            }
+            $report.status = 'passed'
+            return
+        }
         $report.stage = 'check spoken names, scope, conflict, result and edited archive'
         $report.heard = [ordered]@{}
         $expected = [ordered]@{

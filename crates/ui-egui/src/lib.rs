@@ -5113,6 +5113,8 @@ impl ArchiveWorkspace {
                         .map_or(0, |document| document.totals.entries as usize),
                     !query.is_empty(),
                 );
+                self.status_announcement
+                    .search_finished(reply.ticket, &self.status);
                 self.replace_rows(rows, mode);
                 self.applied_query = query.clone();
                 self.query = query;
@@ -9275,7 +9277,15 @@ impl ArchiveWorkspace {
             .search_composition
             .after_edit(ui.ctx(), id, &mut self.query, &frame, edit.changed())
         {
+            let previous = self.current;
             self.filter(ui.ctx());
+            if self.windows_workspace
+                && let Some(ticket) = self.current
+                && Some(ticket) != previous
+            {
+                self.status_announcement
+                    .search_edited(ticket, ui.input(|input| input.time));
+            }
         }
         if edit.has_focus() {
             self.focused_search = Some(pane_focus::Pane::Archive);
