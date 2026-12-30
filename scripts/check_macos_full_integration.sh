@@ -855,6 +855,27 @@ check_mail() (
   python3 -B scripts/macos_workspace.py mail "$REPLAY_FIXTURES"
 )
 
+check_direct() (
+  set -e
+  local run="$output/workspace-direct"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-direct "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Field notes.zip" and (.steps | length == 4 and all(.ok == true))
+    and .steps[0].detail == {"direct":false,"staged":"Braies.png","unchanged":true}
+    and .steps[1].detail == {"canceled":true,"reverted":true,"unchanged":true}
+    and .steps[2].detail == {"canceled":true,"direct":true,"unchanged":true}
+    and .steps[3].detail == {"direct_on_reopen":false,"same_process":true,"reopened_name":"Braies.png",
+      "images":["Blue hour.png","Braies.png","First light.png"],
+      "members":89,"name":"Braies.png","redo":false,"undo":false}
+    and .frames == ["G08-pending","G16","G08","G21","G21-reopened"]
+    and ((.direct_labels + [.direct_subtitle]) | index("Direct Mode: each change is saved at once") != null)
+  ' "$run/replay.json"
+)
+
 check_creation() (
   set -e
   local run="$output/workspace-creation"
@@ -947,6 +968,8 @@ check_protection
 check_result "$?" "Protect the source and its alias when resolving conflicts"
 bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" save light
 check_result "$?" "Save As after revalidating the staged rename"
+check_direct
+check_result "$?" "Confirm Direct Mode, revert a staged rename and verify the saved ZIP after reopening"
 check_recovery
 check_result "$?" "Recover or discard an interrupted verified replacement"
 check_creation

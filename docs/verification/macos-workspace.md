@@ -397,6 +397,31 @@ the native windows, motion preference and keyboard in both appearances.
   Cancel and reopen a reviewed replacement. Test Archive must verify
   all 89 entries. Python checks the revised ZIP and the other writer's
   original independently.
+- G08, G16 and G21 use `--workspace-direct` and a private copy of
+  Field notes.zip in Projects. Rename Alpine lake.png to Braies.png.
+  Cancel enabling Direct Mode, then cancel Revert. Require the new
+  name, enabled Undo and identical archive bytes after both attempts.
+  Confirm Revert and check that Undo and Redo are unavailable. Cancel
+  the clean document warning once before turning the mode on.
+  Repeat the rename. Check the [document and alerts](../../screenshots/macos-workspace/README.md#direct-mode-on-macos-27),
+  the selected row in sorted order, the File checkmark, both Edit
+  commands and the full subtitle through accessibility. Compare every
+  name and payload with the original using Python's ZIP reader.
+  Switch to a new window and back. Close the saved document and reopen
+  it in the same window without quitting. Expand Illustrations and
+  verify the new name and the absence of the old one before checking
+  that Direct Mode is off.
+- G09 uses a controlled ZIP writer in the [Direct Mode tests](../../crates/ui-egui/src/tests/direct_mode.rs).
+  Run `cargo test --locked -p arcforge-ui-egui --lib -- tests::direct_mode::`
+  on macOS. Pause when writing begins and again in a separate run
+  when checking the written files. Dispatch the cancel command while
+  the document is still edited. Check the original bytes and the
+  pending edit. Another frame must not repeat the write. Cancel the
+  prompt to turn the mode off, then test Save, Revert and a second edit
+  independently. The last case must publish both changes together.
+  This controls the worker timing and does not send Command-Period.
+  The [Revert tests](../../crates/ui-egui/src/tests.rs) check a failed
+  reload with the previous history still usable.
 - G12–G13 use `--workspace-nested`. Open Field notes.zip inside
   Delivery.zip with Command-Down. Rename README.txt to Revised.txt.
   Cancel Save As and confirm the edit remains. Use Command-S to
@@ -422,6 +447,12 @@ the native windows, motion preference and keyboard in both appearances.
   check up to 32 files at a time before accepting a group, requesting just
   process and descriptor numbers. Every descriptor must be accounted for.
   Hold one of 33 files open, then close it and recover the full set.
+  Also offer one changed file alongside a retained, unchanged copy.
+  On direct macOS builds a separate reader must prevent disposal.
+  After it exits, require both original payloads on every fresh offer
+  until the decision succeeds. Only the explicit busy-file response
+  allows a new offer in this test, for up to five seconds.
+  The application never retries the discard by itself.
   Recovery verifies each independent copy and checks ownership again
   before removing each working name, with a separate deadline per file.
   After the first move, create a sibling, replace an offered one or have

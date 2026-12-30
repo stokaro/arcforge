@@ -30,7 +30,8 @@ class ReplayStatusTest(unittest.TestCase):
             if call.startswith(("check_", "bash scripts/check_macos_workspace_operation.sh ")):
                 self.assertTrue(calls[index + 1].strip().startswith('check_result "$?" "'), call)
                 checked.add(call)
-        expected = {"check_flat", "check_empty_folder", "check_extraction_presets", "check_protection", "check_creation"}
+        expected = {"check_flat", "check_empty_folder", "check_extraction_presets",
+                    "check_protection", "check_creation", "check_direct"}
         self.assertTrue(expected <= checked)
 
 

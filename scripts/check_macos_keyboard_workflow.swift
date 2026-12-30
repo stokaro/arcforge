@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-budgets|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
@@ -187,7 +187,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+           "--workspace-direct", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
@@ -6595,6 +6595,207 @@ func checkWorkspaceRecovery() throws {
     report["untouched"] = true
 }
 
+// G08, G16 and G21. Work on a private copy. Even a successful Direct
+// Mode save must leave the fixture used by the other replays intact.
+func checkWorkspaceDirect() throws {
+    let source = fixtures.appendingPathComponent("Field notes.zip")
+    let original = try Data(contentsOf: source)
+    let project = fixtures.deletingLastPathComponent().appendingPathComponent("Projects", isDirectory: true)
+    try FileManager.default.createDirectory(at: project, withIntermediateDirectories: false)
+    let document = try startFieldNotes(range: false, project: project)
+    try sizeWorkflowDocument()
+    let first = "Alpine lake.png", renamed = "Braies.png"
+    let mode = "Direct Mode"
+    let subtitle = "Direct Mode: each change is saved at once"
+    func choose(_ command: String) throws {
+        try operation("File")
+        let item = try awaitState("Missing File > \(command)") {
+            menuItems(of: menuBarItem("File")).first {
+                text($0, "AXTitle") == command && ["true","1"].contains(text($0, "AXEnabled") ?? "")
+            }
+        }
+        keyLog.append("AXPress (\(command))")
+        _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+    }
+    func verifyMode(_ enabled: Bool) throws {
+        try operation("File")
+        let mark = marks(menuItems(of: menuBarItem("File")))[mode]
+        try require(mark != nil && (mark != "") == enabled, "File > Direct Mode mark \(mark ?? "missing")")
+        try closeMenus()
+    }
+    func history(undo: Bool) throws {
+        try operation("Edit")
+        let items = menuItems(of: menuBarItem("Edit"))
+        for (command, wanted) in [("Undo", undo), ("Redo", false)] {
+            guard let item = items.first(where: { text($0, "AXTitle")?.hasPrefix(command) == true }),
+                  let state = text(item, "AXEnabled") else { throw Failure("No \(command) command") }
+            try require(["1","true"].contains(state) == wanted, "Unexpected \(command) state \(state)")
+        }
+        try closeMenus()
+    }
+    func rename() throws {
+        try require(isSelected(first), "Expected Alpine lake.png before renaming")
+        try key(Key.returnKey, name: "Return (rename)")
+        _ = try awaitState("Missing inline editor") { textFromFocus() == first ? true : nil }
+        try type("Braies", name: "Braies")
+        _ = try awaitState("Expected Braies.png") { textFromFocus() == renamed ? true : nil }
+        try key(Key.returnKey, name: "Return (confirm)")
+        _ = try awaitState("The new member is not selected") {
+            !focusIsTextField() && isSelected(renamed) && !shown(first) ? true : nil
+        }
+    }
+    try step("G08 cancel switching with a pending rename") {
+        try rename()
+        try choose(mode)
+        let alert = try awaitState("Missing pending edit question") { sheet(withButton: ["Save"]) }
+        let choices = Set(buttons(alert).map { $0.replacingOccurrences(of: "’", with: "'") })
+        try require(choices.isSuperset(of: ["Save","Don't Save","Cancel"])
+                    && formText(alert).contains { $0.contains("before turning on Direct Mode") },
+                    "Pending edits have no resolution: \(choices)")
+        capture("G08-pending")
+        try pressFormButton("Cancel", on: alert) { sheets().isEmpty && isSelected(renamed) }
+        try verifyMode(false)
+        try history(undo: true)
+        try require(try Data(contentsOf: document) == original, "Cancel wrote the change")
+        return ["staged": renamed, "direct": false, "unchanged": true]
+    }
+    try step("G16 cancel Revert once and then confirm") {
+        for answer in ["Cancel", "Revert"] {
+            try choose("Revert to Saved")
+            let alert = try awaitState("No confirmation for Revert") { sheet(withButton: ["Revert"]) }
+            try require(formText(alert).contains { $0.contains("Field notes.zip") && $0.contains("version on disk") },
+                        "Revert did not name the archive and version")
+            if answer == "Cancel" { capture("G16") }
+            try pressFormButton(answer, on: alert) { sheets().isEmpty }
+            if answer == "Cancel" {
+                try require(isSelected(renamed), "Cancel lost the rename")
+                try history(undo: true)
+            } else {
+                _ = try awaitState("Revert did not load the saved document") { shown("README.txt") && !shown(renamed) ? true : nil }
+                try history(undo: false)
+            }
+            try require(try Data(contentsOf: document) == original, "Revert wrote to the archive")
+        }
+        return ["canceled":true, "reverted":true, "unchanged":true]
+    }
+    try step("G08 confirm Direct Mode only on the second attempt") {
+        for answer in ["Cancel", "Turn On"] {
+            try choose(mode)
+            let question = try awaitState("No Direct Mode question") { sheet(withButton: ["Turn On"]) }
+            let message = formText(question).joined(separator: " ")
+            try require(message.contains("Field notes.zip") && message.contains("same checks as Save")
+                        && message.contains("Undo is not available"), "The Direct Mode warning is incomplete")
+            if answer == "Turn On" { capture("G08") }
+            try pressFormButton(answer, on: question) { sheets().isEmpty }
+            try verifyMode(answer == "Turn On")
+            try require(try Data(contentsOf: document) == original, "The question wrote to the archive")
+        }
+        return ["canceled":true, "direct":true, "unchanged":true]
+    }
+    try step("G21 publish just the rename and keep Direct Mode scoped to this document") {
+        if !isSelected(first) {
+            for _ in 0..<8 where !isSelected("Illustrations") {
+                try key(Key.up, name: "Up (Illustrations)")
+                if isSelected("Documents") { try key(Key.down, name: "Down (Illustrations)") }
+            }
+            try require(isSelected("Illustrations"), "Missing Illustrations after Revert")
+            if !shown(first) { try key(Key.right, name: "Right (open Illustrations)") }
+            _ = try awaitState("Alpine lake.png is missing after Revert") { shown(first) ? true : nil }
+            try key(Key.down, name: "Down (Alpine lake.png)")
+            _ = try awaitState("Missing Alpine lake selection") { isSelected(first) ? true : nil }
+        }
+        try rename()
+        _ = try awaitState("Direct Mode did not publish the renamed archive", timeout: 30) {
+            guard let written = try? Data(contentsOf: document), written != original,
+                  isSelected(renamed), !shown(first), sheets().isEmpty else { return nil as Bool? }
+            return true
+        }
+        let images = rowOrder().filter { $0.hasSuffix(".png") }
+        try require(images == ["Blue hour.png", renamed, "First light.png"], "Unexpected order \(images)")
+        try verifyMode(true)
+        try history(undo: false)
+        let window = try awaitState("No archive after the write") { archiveWindow() }
+        report["direct_subtitle"] = text(window, "AXSubTitle") ?? ""
+        report["direct_labels"] = formText(window).filter { $0.contains(mode) }
+        try require(text(window, "AXSubTitle") == subtitle || formText(window).contains(subtitle),
+                    "The document no longer identifies Direct Mode")
+        capture("G21")
+        let count = try python("""
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1]) as old, zipfile.ZipFile(sys.argv[2]) as new:
+            before, after = old.namelist(), new.namelist()
+            assert old.testzip() is None and new.testzip() is None
+            assert len(before) == len(set(before)) == len(after) == len(set(after)) == 89
+            source, target = 'Illustrations/Alpine lake.png', 'Illustrations/Braies.png'
+            assert source in before and target not in before
+            assert set(after) == (set(before) - {source}) | {target}
+            for name in before:
+                assert old.read(name) == new.read(target if name == source else name)
+            print(len(after))
+        """, [source.path, document.path])
+        try require(count == "89" && (try? Data(contentsOf: source)) == original, "The original fixture changed")
+        // Keep another window alive to distinguish closing a document
+        // from quitting the process or resetting its portable home.
+        let pid = application.processIdentifier
+        try key(45, [.maskCommand, .maskAlternate], name: "Option-Command-N")
+        let empty = try awaitState("Missing the second window") {
+            guard let front = element(appElement, "AXFocusedWindow"), !CFEqual(front, window),
+                  active(front), buttons(front).contains("Open Archive…") else { return nil as AXUIElement? }
+            return front
+        }
+        try operation("Window")
+        let titles = menuItems(of: menuBarItem("Window")).compactMap { text($0, "AXTitle") }
+        let expected = ["\(document.lastPathComponent) (\(subtitle))", "\(document.lastPathComponent) – \(subtitle)"]
+        guard let title = titles.first(where: expected.contains) else {
+            throw Failure("The Window menu did not identify the document in Direct Mode: \(titles)")
+        }
+        _ = try moveHighlight(to: title, key: Key.down, name: "Down") {
+            menuItems(of: menuBarItem("Window"))
+        }
+        try key(Key.returnKey, name: "Return (back to Field notes)")
+        _ = try awaitState("Direct Mode lost the selection after a window change") {
+            active(window) && isSelected(renamed) ? true : nil
+        }
+        try verifyMode(true)
+        try key(Key.w, .maskCommand, name: "Command-W")
+        // File > Close Archive clears the document in place. Reuse
+        // that very window, keeping the other one idle throughout.
+        _ = try awaitState("Close Archive did not clear the original document") {
+            active(window) && windowTitle() == "Untitled" && buttons(window).contains("Open Archive…")
+                && !shown("README.txt") && buttons(empty).contains("Open Archive…") ? true : nil
+        }
+        try key(Key.o, .maskCommand, name: "Command-O")
+        _ = try awaitState("Missing Open") { sheet(withButton: ["Open"]) }
+        pause(0.5)
+        _ = try goTo(document.path, name: "Field notes.zip", then: "open the published ZIP")
+        try key(Key.returnKey, name: "Return (Open)")
+        _ = try awaitState("The saved document did not reopen in the same process") {
+            active(window) && application.processIdentifier == pid && sheets().isEmpty && shown("README.txt") ? true : nil
+        }
+        // The untouched fixture has exactly the same document title and
+        // README. Identify the published copy by the changed entry.
+        if !shown(renamed) {
+            for _ in 0..<4 where !isSelected("Illustrations") {
+                let before = selectedArchiveLabels()
+                try key(Key.down, name: "Down (reopened ZIP)")
+                _ = try awaitState("The reopened list did not advance") {
+                    selectedArchiveLabels() != before ? true : nil
+                }
+            }
+            try require(isSelected("Illustrations"), "No Illustrations in the reopened document")
+            try key(Key.right, name: "Right (verify the saved rename)")
+        }
+        _ = try awaitState("The reopened ZIP does not contain the published rename") {
+            active(window) && shown(renamed) && !shown(first) && rowOrder().filter { $0.hasSuffix(".png") } == images ? true : nil
+        }
+        try verifyMode(false)
+        capture("G21-reopened")
+        return ["members":89, "name":renamed, "images":images, "undo":false, "redo":false,
+                "same_process":true, "reopened_name":renamed, "direct_on_reopen":false]
+    }
+    report["untouched"] = try Data(contentsOf: source) == original
+}
+
 func checkWorkspaceSave() throws {
     let source = try startFieldNotes(range: false)
     let original = try Data(contentsOf: source)
@@ -9996,7 +10197,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -10012,7 +10213,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+            "--workspace-files", "--workspace-direct", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
@@ -10047,6 +10248,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         } else if ["--workspace-split", "--workspace-split-stop",
             "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large"].contains(auditTool) {
             try checkWorkspaceSplit()
+        } else if auditTool == "--workspace-direct" {
+            try checkWorkspaceDirect()
         } else if auditTool == "--workspace-flat" {
             try checkWorkspaceFlat()
         } else if auditTool == "--workspace-creation" || auditTool == "--workspace-create-free" {

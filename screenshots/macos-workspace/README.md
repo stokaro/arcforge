@@ -1025,6 +1025,28 @@ Two names were taken. Use Free Name chose Alpine prints (2).zip.
 The 1092 × 666 point document captures include the native title bar and
 toolbar. The 743 × 384 point Finder capture shows the content area only.
 
+## Direct Mode on macOS 27
+
+Use the [Direct Mode replay](../../docs/verification/macos-workspace.md)
+with `--workspace-direct` and Field notes.zip. The ad hoc signed Full
+debug app came from `9c51f7ac25fa603458713a8053a751f39860fe38`.
+The disposable Apple silicon guest ran macOS 27.3 (26C62), Light at
+1×. Each 1092 × 666 point capture includes native chrome.
+
+1. [G08 with pending edits](G08-pending.png) offers Save, Don't Save
+   and Cancel. Cancel keeps the renamed row and the pending change.
+2. [G16](G16.png) names the document and the version that will replace
+   the edits. Cancel keeps Undo available. Revert clears the history.
+3. [G08 with a clean archive](G08.png) explains immediate writes and
+   the loss of Undo. Turn On applies only after confirmation.
+4. [G21](G21.png) shows Braies.png between Blue hour.png and First
+   light.png, with its preview. The narrow title area clips the
+   subtitle. The complete text is available through accessibility.
+   The ZIP contains 89 unique members. Only the name changed.
+5. [Reopen in the same window](G21-reopened.png). The published name
+   distinguishes this ZIP from the untouched fixture. The File menu
+   checkmark and document subtitle have cleared without quitting.
+
 ## G02 on macOS 15
 
 The [App Store update job](https://github.com/stokaro/arcforge/actions/runs/52746100089/job/163265137062)
