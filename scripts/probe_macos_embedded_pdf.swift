@@ -357,11 +357,45 @@ func replay() throws {
               try Data(contentsOf: path) == original else { throw ReplayFailure("reload replaced the PDF") }
         print("Reload Quick Look painted the page with the same verified file.")
     }
+    func checkSecondPage(advance: Bool) throws {
+        guard original.count >= 8192 else { throw ReplayFailure("missing the second 4 KiB page") }
+        func button(_ name: String) throws -> CGPoint {
+            try wait(name) {
+                focused(desktop).flatMap { elements($0, named: name).compactMap(center).first }
+            }
+        }
+        if advance {
+            click(try button("Next"))
+            let _: Bool = try wait("the second byte page") {
+                guard let owner = focused(desktop),
+                      elements(owner, named: "Previous").contains(where: {
+                          (attr($0, kAXEnabledAttribute) as? NSNumber)?.boolValue == true
+                      }) else { return nil }
+                return true
+            }
+        }
+        let board = NSPasteboard.general
+        let initial = board.changeCount
+        click(try button("Copy Page"))
+        let copied = try wait("copied byte page") { board.changeCount != initial ? board.string(forType: .string) : nil }
+        let rows = copied.split(separator: "\n")
+        guard rows.count == 256 else { throw ReplayFailure("expected a full 4 KiB page") }
+        for (index, row) in rows.enumerated() {
+            let offset = 4096 + index * 16
+            let bytes = original[offset..<(offset + 16)].map { String(format: "%02x", $0) }.joined(separator: " ")
+            guard row.hasPrefix(String(format: "%08x  ", offset) + bytes + "  ") else {
+                throw ReplayFailure("the byte page did not preserve the offset or original contents")
+            }
+        }
+    }
     for pass in 1...3 {
         let hex = try wait("Hex representation") {
             focused(desktop).flatMap { elements($0, named: "Hex").compactMap(center).first }
         }
         click(hex)
+        // Wait for the outgoing native document to finish fading out.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.45))
+        if large { try checkSecondPage(advance: pass == 1) }
         let _: Bool = try wait("Hex in the same window on pass \(pass)") {
             guard let owner = focused(desktop), let name = title(owner), windowID(pid: pid, title: name) == id,
                   elements(owner, named: "Use Built-In Viewer").isEmpty,
@@ -401,6 +435,22 @@ func replay() throws {
         return actualSize
     }
     print("Resized the same preview from \(normalSize) to \(resized) points.")
+    if changeViewerSetting {
+        let fallback = try wait("Use Built-In Viewer in the active preview") {
+            focused(desktop).flatMap { elements($0, named: "Use Built-In Viewer").compactMap(center).first }
+        }
+        click(fallback)
+        let _: Bool = try wait("built-in PDF in the same window and release of the private copy") {
+            guard let window = focused(desktop), let name = title(window), windowID(pid: pid, title: name) == id,
+                  elements(window, named: "Use Built-In Viewer").isEmpty,
+                  !elements(window, named: "PDF").isEmpty, !elements(window, named: "Hex").isEmpty,
+                  files(in: scratch, named: scratchName).isEmpty,
+                  let bitmap = capture(id, to: output.appendingPathComponent("07-manual-built-in.png")),
+                  showsRedPage(bitmap) else { return nil }
+            return true
+        }
+        print("Use Built-In Viewer kept the preview window and released the system copy.")
+    }
     try closePreview(id, archiveWindowID: archiveWindowID)
     if large && viewerEvents() != ["attached", "detached", "attached", "detached"] {
         throw ReplayFailure("Hex replaced the viewer or closing left it attached")

@@ -389,7 +389,11 @@ the native windows, motion preference and keyboard in both appearances.
   same preview window, private file identity, permissions and bytes. If
   the initial page has not appeared after 60 seconds, keep the last frame
   and try Reload. A successful manual recovery still fails the first-page
-  check. Only the next-launch test reuses preferences.
+  check. On each of three visits to Hex, copy page two and compare
+  all 4096 bytes and offsets. For the small PDF, also switch to the
+  built-in viewer without leaving the preview or changing preferences.
+  See the [Full captures](../../screenshots/macos-workspace/README.md#c21-to-c23-and-c26-on-macos-27).
+  Only the next-launch test reuses preferences.
   Confirm the built-in renderer in that process without a temporary
   document. Each directory has a separate exit code.
 - M08 and M16 run [VoiceOver](../../scripts/check_macos_voiceover_row.swift)

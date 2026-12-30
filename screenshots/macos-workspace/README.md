@@ -703,6 +703,32 @@ The replay compared the ZIP and Projects against the initial fixture.
 This capture predates the follow-up changes to discard queued archive
 queries and wait 250 ms after an archive edit or rule change.
 
+## C21 to C23 and C26 on macOS 27
+
+Run the [four document modes](../../scripts/check_macos_workspace_documents.sh)
+on a disposable Mac with the [generated PDFs and RTF](../../scripts/macos_workspace.py)
+in matching Stored ZIPs. The guest ran macOS 27.3 (26C62), Apple silicon,
+Light, 1920 × 1080 at 1×. The clean ad hoc Full direct build came from
+`ef129ca821885ae40df563fc9ae321d2feacb003`. The [driver](../../scripts/probe_macos_embedded_pdf.swift)
+captures the preview window with its native title bar at 780 × 572 points,
+or 652 × 476 after resizing.
+
+- [Quick Look](C21.png) shows Pages.pdf beside Hex. [Use Built-In Viewer](C22.png)
+  in the resized window kept that window and removed the private file.
+  Turning off system previews in Settings also persisted on
+  [the next launch](C22-relaunch.png).
+- [Formatted RTF](C23.png) shows the heading and emphasis. Text and Hex
+  remain available. The read-only copy matched all 253 original bytes.
+- [Reload Quick Look](C26.png) is available after preparing the large PDF.
+  A new native view replaced the old one in the same window, using the
+  same read-only file. [Hex](C26-bytes.png) returned to byte offset 4096
+  on page two. All 256 rows matched the next 4096 original bytes on three
+  visits. Moving between tabs did not replace the viewer. The [smaller
+  window](C26-resized.png) still showed the red page. Closing released
+  the file and returned focus to the archive. The first page rendered
+  before Reload here. This run does not demonstrate recovery from an
+  actual system viewer timeout.
+
 ## D14 on macOS 27
 
 Use the [Surveys.7z recipe](../../docs/verification/macos-workspace.md#regression-cases)
