@@ -636,8 +636,11 @@ the native windows, motion preference and keyboard in both appearances.
   rendered heading with VO-Shift-F5. Require a single heading in the
   Inspector and the words “Morning ferry” without the Markdown marker,
   URL or hidden script. Confirm the file is still selected and compare
-  the ZIP with the copy from before launch. The report retains the
-  outcome without recording speech from the desktop.
+  the ZIP with the copy from before launch. The heading can be the
+  static text value or its name when no value is exposed. The report
+  distinguishes document focus, row selection, number of Inspectors,
+  presence of Load preview, heading count and containment. It records
+  no unrelated labels or speech from the desktop.
 - The manual workflow also repeats the late collision, cancellation and
   Save As runs with VoiceOver active in a dark 900 × 580 point window.
   Look for `workspace-voiceover-cancel`, `workspace-voiceover-extract`

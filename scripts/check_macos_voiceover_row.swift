@@ -610,6 +610,16 @@ func selectedBlueHour(_ phrases: [String]) -> Bool {
         && speech.split(whereSeparator: { !$0.isLetter }).contains("selected")
 }
 
+// A static text control can expose its text as AXValue alongside a
+// generic description. The visible string has to match in full.
+func renderedHeading(_ name: String?, _ value: String?) -> Bool {
+    let expected = "Morning ferry"
+    guard (value ?? name) == expected else { return false }
+    let description = name?.lowercased() ?? ""
+    return !description.contains("#") && !description.contains("fixture.invalid")
+        && !description.contains("hidden script")
+}
+
 func readWorkspaceRange(_ app: AXUIElement) {
     let names = ["Alpine lake.png", "Blue hour.png", "First light.png"]
     report["source_commit"] = environment["GITHUB_SHA"]
@@ -1012,22 +1022,33 @@ func readWorkspaceRange(_ app: AXUIElement) {
             event?.post(tap: .cghidEventTap)
             pause(0.1)
         }
+        // Keep only counts and fixture checks. An unrelated AX label or
+        // phrase from another window does not belong in the report.
+        var observed: [String: Any] = [:]
         func heading() -> CGRect? {
-            guard currentDocument(), selection(app) == [entry],
-                  let group = tree(window).first(where: { string($0, "AXRole") == "AXGroup" && name($0) == "Inspector" }),
-                  let bounds = frame(group) else { return nil }
-            let labels = tree(group).filter {
-                string($0, "AXRole") == "AXStaticText"
-                    && (name($0) ?? string($0, "AXValue")) == "Morning ferry"
-            }
-            guard labels.count == 1, let box = frame(labels[0]),
-                  box.width > 1, box.height > 1, bounds.contains(box) else { return nil }
+            let focused = currentDocument(), selected = selection(app) == [entry]
+            observed = ["document": focused, "selected": selected]
+            guard focused, selected else { return nil }
+            let groups = tree(window).filter { string($0, "AXRole") == "AXGroup" && name($0) == "Inspector" }
+            observed["inspectors"] = groups.count
+            guard groups.count == 1, let bounds = frame(groups[0]) else { return nil }
+            let nodes = tree(groups[0])
+            let text = nodes.filter { string($0, "AXRole") == "AXStaticText" }
+            let labels = text.filter { renderedHeading(name($0), string($0, "AXValue")) }
+            observed["static_text"] = text.count
+            observed["load_preview"] = nodes.contains { name($0) == "Load preview" }
+            observed["headings"] = labels.count
+            guard labels.count == 1, let box = frame(labels[0]) else { return nil }
+            observed["contained"] = bounds.contains(box)
+            guard box.width > 1, box.height > 1, bounds.contains(box) else { return nil }
             return box
         }
         guard waitFor({ heading() != nil }), let field = heading() else {
+            note("Rendered Markdown heading", observed)
             problems.append("Expected one rendered heading in the Inspector.")
             return
         }
+        note("Rendered Markdown heading", observed)
         let location = CGPoint(x: field.midX, y: field.midY)
         CGWarpMouseCursorPosition(location)
         CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: location, mouseButton: .left)?
