@@ -1,0 +1,127 @@
+[
+  {
+    "run": "https://github.com/stokaro/arcforge/actions/runs/52800265340/attempts/1",
+    "product": {
+      "application_sha256": "0c567feac474936e4004de16e86a9da5d6bae325d6173b7ced2afb928be51dfe",
+      "driver_commit": "93ebfbde8a00f6d6c02e4a0f50aaaf6bc2c027bb",
+      "product_commit": "93ebfbde8a00f6d6c02e4a0f50aaaf6bc2c027bb"
+    },
+    "status": "failed",
+    "reason": "The replayed application lost the foreground before a key press: ShellUXFrameWindowClass | Narrator updates",
+    "heard": {},
+    "completion": {},
+    "source_sha256": {
+      "narrator.json": "da5efb10d50cc1c52b42b4f70887b0f00a2ab976b1244e50dcf0216981fca1a8"
+    }
+  },
+  {
+    "run": "https://github.com/stokaro/arcforge/actions/runs/52800265340/attempts/2",
+    "product": {
+      "application_sha256": "37da5a813ef9220d863b1e917d8dd7b554c7b836ee5f9c00fde955c05a296a39",
+      "driver_commit": "93ebfbde8a00f6d6c02e4a0f50aaaf6bc2c027bb",
+      "product_commit": "93ebfbde8a00f6d6c02e4a0f50aaaf6bc2c027bb",
+      "target": "x86_64-pc-windows-msvc"
+    },
+    "desktop": {
+      "product": "Windows Server 2025 Datacenter",
+      "display_version": "24H2",
+      "build": "26100.34034",
+      "architecture": "X64",
+      "runner_image": "win25-vs2026",
+      "runner_image_version": "20261213.340.1",
+      "screen": [
+        1024,
+        768
+      ]
+    },
+    "narrator_version": "10.0.26100.34029 (WinBuild.160101.0800)",
+    "status": "passed",
+    "reason": null,
+    "heard": {
+      "dark-three": true,
+      "dark-options": true,
+      "dark-complete": true,
+      "conflicts-partial": true,
+      "conflicts-late": true,
+      "conflicts-complete": true,
+      "keys-sorted": true,
+      "keys-redo": true,
+      "keys-reopened": true
+    },
+    "empty_recaps": {},
+    "completion": {
+      "dark-complete": {
+        "summary_count": 1,
+        "summary_before_done": true,
+        "excerpt": [
+          "More options, button, ",
+          "Extract, button, ",
+          "Space",
+          "Preview tab item, Inspector, region, ",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "ArcForge dialog, ",
+          "ArcForge dialog, Done, button, ",
+          "Extraction complete, text, read-only, ",
+          "cap D",
+          "Done, button,"
+        ]
+      },
+      "conflicts-complete": {
+        "summary_count": 2,
+        "summary_before_done": true,
+        "excerpt": [
+          "y",
+          "Back, button, Alt+ b, ",
+          "Extract, button, ",
+          "Field notes.zip - ArcForge region, Inspector, region, ",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "ArcForge dialog, Done, button, ",
+          "Extraction complete, text, read-only, ",
+          "cap D",
+          "Done, button,"
+        ]
+      }
+    },
+    "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+    "written": {
+      "Alpine lake.png": "25C3E67F6302D037785A5E09632DFC60CFD51F07813FBCA366C1292E9BFBB6ED",
+      "Blue hour.png": "86B4832AEAAD326A3117EEC29F253F4413F84BE819717AC112977143D1441CFE",
+      "First light.png": "8C9A95467F168FAC41072A005867E124CE42435AF6F5BB7614D9A540C3FE99E4"
+    },
+    "keyboard_sha256": "757C54B644EBB31D40FA5AFBF9A4FF0C516C6FE8EB24A585594B4C210DFB7107",
+    "source_sha256": {
+      "narrator.json": "3abea935d790e6f4a9313e0b5c608fc05e4f42e0a0277d14fca78fa442089ddf",
+      "field-notes.json": "fddb2a5c589a7c25c2456c33c92ad912e7d1ed29937c3bb40d62527ca0b48e1e",
+      "Braies.zip": "757c54b644ebb31d40fa5afbf9a4ff0c516c6fe8eb24a585594b4c210dfb7107"
+    },
+    "frames": {
+      "dark-complete": {
+        "pixels": [
+          960,
+          727
+        ],
+        "dpi": 96,
+        "sha256": "956790136ce6547b565be40517b54ec6e5733d5319ac794736e5495e71bca707"
+      },
+      "conflicts-complete": {
+        "pixels": [
+          960,
+          727
+        ],
+        "dpi": 96,
+        "sha256": "f9d81f4769f3e2617c6186382563a7dc013ff528c966c350b5eda726913b2e40"
+      },
+      "keys-reopened": {
+        "pixels": [
+          960,
+          727
+        ],
+        "dpi": 96,
+        "sha256": "6110b3975f764241584fc7b3a640aec2f4c065569f48a8ede6c6c124eb00a4e0"
+      }
+    },
+    "alternate_editor_reads": [],
+    "observer": "Original"
+  }
+]
