@@ -431,6 +431,7 @@ func replay() throws {
         }
     }
     var stalled = false
+    var reloadFailure: Error?
     do {
         try checkPage(renderedFrame)
         print("First rendered page after verifying the copy in \(Date().timeIntervalSince(startRendering)) s")
@@ -459,17 +460,19 @@ func replay() throws {
         let reloadStart = Date()
         do {
             try checkPage("05-reloaded-pdf.png")
+            print("Reloaded page rendered in \(Date().timeIntervalSince(reloadStart)) s")
         } catch {
             print("Quick Look events before the reloaded page timed out: \(viewerEvents())")
-            throw error
+            // Still exercise the user's way back to verified bytes. A
+            // working Hex tab cannot turn a renderer timeout into a pass.
+            reloadFailure = error
         }
-        print("Reloaded page rendered in \(Date().timeIntervalSince(reloadStart)) s")
         let current = try FileManager.default.attributesOfItem(atPath: path.path)
         guard files(in: scratch, named: scratchName) == [path],
               (current[.systemFileNumber] as? NSNumber) == number,
               (current[.posixPermissions] as? NSNumber)?.intValue == 0o400,
               try Data(contentsOf: path) == original else { throw ReplayFailure("reload replaced the PDF") }
-        print("Reload Quick Look painted the page with the same verified file.")
+        print("Reload Quick Look kept the same verified file.")
     }
     for pass in 1...3 {
         let hex = try wait("Hex representation") {
@@ -488,6 +491,15 @@ func replay() throws {
             return true
         }
         guard try Data(contentsOf: path) == original else { throw ReplayFailure("the verified copy changed") }
+        if let reloadFailure {
+            try closePreview(id, archiveWindowID: archiveWindowID)
+            guard viewerEvents() == ["attached", "detached", "attached", "detached"],
+                  try Data(contentsOf: archive) == sourceArchive else {
+                throw ReplayFailure("closing after a stalled reload left a viewer or changed the source")
+            }
+            print("After failed reload, verified Hex page two, the original ZIP, cleanup and archive focus.")
+            throw reloadFailure
+        }
         let documentControl = try wait("\(representation) representation") {
             focused(desktop).flatMap { elements($0, named: representation).compactMap(center).first }
         }

@@ -680,9 +680,13 @@ the native windows, motion preference and keyboard in both appearances.
   built-in viewer without leaving the preview or changing preferences.
   Both PDF sizes have the same 60-second first-page deadline. The RTF
   limit remains 30 seconds. Record time to first paint for the initial
-  view and its replacement separately. On either timeout, record only
-  the viewer's attach and detach events. A first-page failure also means the run never
-  reached the Settings step needed for the next-launch comparison.
+  view and its replacement separately. On either timeout, retain the
+  viewer's attach and detach events without the private log. If Reload
+  stalls on the large PDF, check the same file identity, permissions and
+  contents. Verify the second Hex page and close the preview. Require
+  cleanup, archive focus and an unchanged ZIP. The timeout still fails
+  the replay. A first-page failure on the small PDF also means the run
+  never reached the Settings step needed for the next-launch comparison.
   See the [Full captures](../../screenshots/macos-workspace/README.md#c21-to-c23-and-c26-on-macos-27).
   Only the next-launch test reuses preferences.
   Confirm the built-in renderer in that process without a temporary
@@ -690,8 +694,11 @@ the native windows, motion preference and keyboard in both appearances.
   In the [macOS 26 replay on `15bff0d57`](https://github.com/stokaro/arcforge/actions/runs/52772859257/job/163341821469),
   the large PDF appeared in one second. Reload attached its replacement,
   which still showed a spinner at the deadline. The new view joins its
-  window before it receives the item. A successful rerun alone cannot
-  establish why the earlier renderer stalled.
+  window before it receives the item. With this order, the
+  [Intel run on `b2d8fd34b`](https://github.com/stokaro/arcforge/actions/runs/52823474413/job/163514861086)
+  showed the first page in 0.22 seconds and a spinner after Reload.
+  [Apple silicon](https://github.com/stokaro/arcforge/actions/runs/52823474413/job/163514861397)
+  showed both pages on the same revision. The cause remains open.
 - M08 and M16 run [VoiceOver](../../scripts/check_macos_voiceover_row.swift)
   on the same package in a fresh process. Expand Illustrations, extend
   the selection through First light.png and start VoiceOver. If the reader
