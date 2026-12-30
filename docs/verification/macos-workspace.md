@@ -727,6 +727,12 @@ the native windows, motion preference and keyboard in both appearances.
   [image test](../../crates/ui-egui/src/tests/macos_preview.rs) uses a
   reduced raster and the original dimensions. See the
   [Mac captures](../../screenshots/macos-workspace/README.md#c01-to-c03-on-macos-27).
+- C29 ends this replay. Enable Keyboard navigation for the run and restore
+  the previous setting afterward. In Overview, focus the image row, move to
+  the Inspector and use Tab twice. Return on Open Preview Window must open
+  the selected image. Escape must restore focus to the button. The next Tab
+  must leave it with the original member and ZIP intact. See the
+  [focused button and Preview](../../screenshots/macos-workspace/README.md#c29-on-macos-27).
 - C19 continues in Information. Open Filename and Archive Metadata
   and compare the entire saved path and every byte with the name in
   the ZIP local header. Open Filename Encoding from the Inspector,
@@ -1295,7 +1301,7 @@ unlock, the E04 waiting job and the Store sandbox separately.
 | [C24](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c24 "A PDF beyond the normal preview limit") [C25](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c25 "Prepare the original for Quick Look") [C26](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c26 "Return to a prepared PDF") | Existing | Prepare once and return to the previous byte page | [probe macos pdf ranges](../../scripts/probe_macos_pdf_ranges.swift) | [macos large pdf quick look](../../screenshots/macos-large-pdf-quick-look/) |
 | [C27](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c27 "Verified content with no renderer") | Existing | Distinguish a missing renderer from archive damage | [damaged images](../../crates/ui-egui/src/tests/damaged_images.rs) | [preview integrity](../../screenshots/preview-integrity/) |
 | [C28](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c28 "An external open with related files") | Deferred | Companion files remain excluded by #885 | [open with](../../crates/ui-egui/src/tests/open_with.rs) | [temporary copies](../../screenshots/temporary-copies/) |
-| [C29](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c29 "Keyboard access to the preview button") | Existing | Focus the preview action without a pointer | [keyboard](../../crates/ui-egui/src/tests/keyboard.rs) | [macos compact preview control](../../screenshots/macos-compact-preview-control/) |
+| [C29](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/C.md#c29 "Keyboard access to the preview button") | Existing | Tab to Preview, press Return and return with Escape | [keyboard workflow](../../scripts/check_macos_keyboard_workflow.swift) | [button and image](../../screenshots/macos-workspace/README.md#c29-on-macos-27) |
 
 ## D · Plan extraction
 

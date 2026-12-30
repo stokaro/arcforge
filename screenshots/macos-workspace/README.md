@@ -815,6 +815,21 @@ directory bytes, then cancel. Shift-Command-E opens the same review.
 Escape returns to the selected image. The test compares the ZIP with
 its contents before inspection.
 
+## C29 on macOS 27
+
+Continue the [checksum replay](../../scripts/check_macos_keyboard_workflow.swift)
+with Keyboard navigation on. After closing Filename Encoding, switch to
+Overview and focus Alpine lake.png in Field notes.zip. Press
+Option-Command-Right and Tab twice to reach
+[Open Preview Window](C29.png). Press Return to open
+[the image](C29-preview.png). Escape restores the button and Tab
+moves on with the same file selected.
+
+The 1092 × 666 point document and the 780 × 572 point preview include
+native chrome. The debug app at `71713b9467eedaa35411ae108f587a4435d66b3e` ran on a
+disposable macOS 27.3 (26C62) Apple silicon guest in Light appearance,
+1920 × 1080 at 1×. Use the [standard setup](../../docs/verification/macos-workspace.md#reproduce-the-first-route).
+
 ## C04 and C05 on macOS 27
 
 Use the [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)

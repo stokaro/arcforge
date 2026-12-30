@@ -3690,6 +3690,52 @@ func checkWorkspaceChecksum() throws {
         try require(try Data(contentsOf: source) == before, "Reviewing the name wrote to the ZIP")
         return ["path": path, "original_bytes": rows.joined(separator: " "), "reviews_canceled": 2]
     }
+    try step("C29 open the selected image from the focused Inspector button") {
+        _ = try chooseInspectorPage("Overview")
+        func sameImage() -> Bool {
+            active(win) && sheets().isEmpty && selectedArchiveLabels() == [name]
+        }
+        func focusedPreviewButton() -> Bool {
+            guard sameImage(), let node = focused(), let box = bounds(node) else { return false }
+            return text(node, "AXRole") == "AXButton" && label(node) == "Open Preview Window"
+                && area.contains(box) && box.width > 1 && box.height > 1
+        }
+        _ = try awaitState("Overview did not return to Alpine lake.png") {
+            sameImage() && archiveHasKeyboard() && selectedPage(appKitControls()) == "Overview" ? true : nil
+        }
+        // Review can leave the keyboard in the Inspector. Start at the selected archive row.
+        try clickArchiveRow(name)
+        _ = try awaitState("The selected image did not take focus") {
+            sameImage() && focusPlace() == "archive list" ? true : nil
+        }
+        try key(Key.right, [.maskAlternate,.maskCommand], name: "Option-Command-Right")
+        _ = try awaitState("Missing Inspector group") { focusPlace() == "AXGroup: Inspector" ? true : nil }
+        try key(Key.tab, name: "Tab (Overview)")
+        _ = try awaitState("Tab did not reach Overview") {
+            sameImage() && focusPlace() == "AXRadioButton: Overview" ? true : nil
+        }
+        try key(Key.tab, name: "Tab (Open Preview Window)")
+        _ = try awaitState("No labeled preview button") { focusedPreviewButton() ? true : nil }
+        capture("C29", frame: area)
+        try key(Key.returnKey, name: "Return (Open Preview Window)")
+        let preview = try awaitState("Return did not open the selected image", timeout: 12) {
+            guard let current = element(appElement, "AXFocusedWindow"), !CFEqual(current, win),
+                  text(current, "AXTitle") == name + " — Preview" else { return nil as AXUIElement? }
+            return current
+        }
+        pause(0.65)
+        if let frame = bounds(preview) { capture("C29-preview", frame: frame) }
+        try key(Key.escape, name: "Escape (Preview)")
+        _ = try awaitState("Closing the image did not return to its button") {
+            focusedPreviewButton() && !children(appElement, "AXWindows").contains { CFEqual($0, preview) } ? true : nil
+        }
+        try key(Key.tab, name: "Tab (next control)")
+        _ = try awaitState("Tab did not leave Preview or changed the selected member") {
+            sameImage() && focused() != nil && !focusedPreviewButton() ? true : nil
+        }
+        try require(try Data(contentsOf: source) == before, "Previewing the image changed its archive")
+        return ["member": name, "opened_with_return": true, "tab_advanced": true]
+    }
     report["untouched"] = true
 }
 

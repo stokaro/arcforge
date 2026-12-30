@@ -379,13 +379,30 @@ check_search() (
   ' "$run/replay.json"
 )
 
+enable_keyboard_navigation() {
+  keyboard_mode=$(defaults read -g AppleKeyboardUIMode 2>/dev/null || true)
+  restore_keyboard() {
+    if [[ -n "$keyboard_mode" ]]; then
+      defaults write -g AppleKeyboardUIMode -int "$keyboard_mode"
+    else
+      defaults delete -g AppleKeyboardUIMode
+    fi
+    test "$(defaults read -g AppleKeyboardUIMode 2>/dev/null || true)" = "$keyboard_mode"
+  }
+  trap restore_keyboard EXIT
+  defaults write -g AppleKeyboardUIMode -int 2
+}
+
 check_checksum() (
   set -e
-  local run="$output/workspace-checksum"
+  local run="$output/workspace-checksum" keyboard_mode
   isolate_recovery
   mkdir "$run"
   prepare_private_fixture
+  enable_keyboard_navigation
   REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-checksum "$run"
+  restore_keyboard
+  trap - EXIT
   python3 -B scripts/macos_workspace.py before "$REPLAY_FIXTURES"
   jq -e --arg sha "$PACKAGE_COMMIT" '
     .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
@@ -394,9 +411,10 @@ check_checksum() (
       {"member":"Alpine lake.png","dimensions":"960 × 640","recorded_crc":"692b4356"},
       {"verified_digits":64},
       {"path":"Illustrations/Alpine lake.png","reviews_canceled":2,
-       "original_bytes":"49 6C 6C 75 73 74 72 61 74 69 6F 6E 73 2F 41 6C 70 69 6E 65 20 6C 61 6B 65 2E 70 6E 67"}
+       "original_bytes":"49 6C 6C 75 73 74 72 61 74 69 6F 6E 73 2F 41 6C 70 69 6E 65 20 6C 61 6B 65 2E 70 6E 67"},
+      {"member":"Alpine lake.png","opened_with_return":true,"tab_advanced":true}
     ]
-    and .frames == ["C01-recorded", "C01-menu", "C01", "C02-result", "C03", "C19", "C19-review"]
+    and .frames == ["C01-recorded", "C01-menu", "C01", "C02-result", "C03", "C19", "C19-review", "C29", "C29-preview"]
   ' "$run/replay.json"
 )
 
@@ -618,17 +636,7 @@ check_columns() (
   isolate_recovery
   mkdir "$run"
   prepare_private_fixture
-  keyboard_mode=$(defaults read -g AppleKeyboardUIMode 2>/dev/null || true)
-  restore_keyboard() {
-    if [[ -n "$keyboard_mode" ]]; then
-      defaults write -g AppleKeyboardUIMode -int "$keyboard_mode"
-    else
-      defaults delete -g AppleKeyboardUIMode
-    fi
-    test "$(defaults read -g AppleKeyboardUIMode 2>/dev/null || true)" = "$keyboard_mode"
-  }
-  trap restore_keyboard EXIT
-  defaults write -g AppleKeyboardUIMode -int 2
+  enable_keyboard_navigation
   REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-columns "$run"
   restore_keyboard
   trap - EXIT
