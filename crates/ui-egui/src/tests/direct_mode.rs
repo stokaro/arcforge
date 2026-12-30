@@ -393,6 +393,159 @@ fn a_failed_direct_save_says_the_archive_is_unchanged_and_keeps_the_change() {
     assert_eq!(fs::read(&fixture.path).unwrap(), replaced);
 }
 
+// G09. Hold the actual ZIP writer at a phase boundary. Stop must reach
+// the same token that controls publication, even during verification.
+#[cfg(target_os = "macos")]
+fn stop_direct_save(
+    workspace: &mut ArchiveWorkspace,
+    context: &egui::Context,
+    phase: arcforge_core::archive::WorkPhase,
+) {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let (worker, requests, replies) = Worker::test_channels();
+    let live = workspace.worker.replace(worker);
+    workspace.service_direct_save(context);
+    let request = requests.try_recv().unwrap();
+    assert!(matches!(
+        request.task,
+        Task::Save {
+            destination: SaveDestination::ReplaceSource,
+            ..
+        }
+    ));
+    let (reached, waiting) = mpsc::channel();
+    let held = std::sync::atomic::AtomicBool::new(false);
+    let report: jobs::ReportProgress = Arc::new(move |sample| {
+        if let jobs::JobProgress::Work { progress, .. } = sample
+            && progress.phase == phase
+            && !held.swap(true, Ordering::Relaxed)
+        {
+            let (resume, paused) = mpsc::channel();
+            reached.send(resume).unwrap();
+            paused.recv_timeout(Duration::from_secs(30)).unwrap();
+        }
+    });
+    let writer = std::thread::spawn(move || jobs::Reply {
+        ticket: request.ticket,
+        result: jobs::execute(&request, &report),
+    });
+    let resume = waiting.recv_timeout(Duration::from_secs(30)).unwrap();
+    assert!(workspace.toolbar_state().dirty);
+    workspace.dispatch_command(WorkspaceCommand::CancelOperation, context);
+    resume.send(()).unwrap();
+    let reply = writer.join().unwrap();
+    assert!(matches!(reply.result, Err(ArchiveError::Cancelled)));
+    replies.send(reply).unwrap();
+    finish_job(workspace);
+    workspace.worker = live;
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_stopping_direct_save_leaves_the_edit_for_an_explicit_decision() {
+    use arcforge_core::archive::WorkPhase::{CheckingWritten, Writing};
+
+    enum Next {
+        Save,
+        Revert,
+        AnotherEdit,
+    }
+    for (phase, next) in [
+        (Writing, Next::Save),
+        (CheckingWritten, Next::Revert),
+        (CheckingWritten, Next::AnotherEdit),
+    ] {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        let mut workspace = opened(&fixture, &context);
+        let original = fs::read(&fixture.path).unwrap();
+        turn_on(&mut workspace, &context);
+        select_entry(&mut workspace, 0);
+        workspace.edit(
+            super::edits::EditAction::Rename {
+                key: RowKey::Entry(0),
+                name: "renamed.txt".into(),
+            },
+            &context,
+        );
+        finish_job(&mut workspace);
+        stop_direct_save(&mut workspace, &context, phase);
+        assert_eq!(
+            workspace.status,
+            format!("Save canceled. {}", direct_mode::NOT_SAVED)
+        );
+        workspace.service_direct_save(&context);
+        assert!(
+            workspace.saving.is_none(),
+            "must not restart on the next frame"
+        );
+        let state = workspace.toolbar_state();
+        assert!(state.dirty && state.direct_mode && state.can_save && !state.can_undo);
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+        workspace.dispatch_command(WorkspaceCommand::ToggleDirectMode, &context);
+        assert_eq!(
+            asked(&workspace),
+            Some((
+                Transition::DirectMode(false),
+                Prompt::SaveBeforeDirectMode { entering: false }
+            ))
+        );
+        workspace.answer_transition(Decision::Cancel, &context);
+        assert!(workspace.toolbar_state().direct_mode && workspace.has_staged_edits());
+        match next {
+            Next::Save => {
+                workspace.dispatch_command(WorkspaceCommand::Save, &context);
+                finish_job(&mut workspace);
+                assert_eq!(names_on_disk(&fixture), ["renamed.txt", "drop.txt"]);
+            }
+            Next::Revert => {
+                workspace.dispatch_command(WorkspaceCommand::ReopenArchive, &context);
+                assert!(matches!(
+                    asked(&workspace),
+                    Some((
+                        _,
+                        Prompt::Revert {
+                            source_changed: false
+                        }
+                    ))
+                ));
+                workspace.answer_transition(Decision::Proceed, &context);
+                finish_job(&mut workspace);
+                assert_eq!(fs::read(&fixture.path).unwrap(), original);
+                let document = workspace.document.as_ref().unwrap();
+                assert_eq!(document.snapshot.path(), fixture.path);
+                let mut visible: Vec<_> = workspace
+                    .rows
+                    .iter()
+                    .map(|row| {
+                        document.snapshot.entries[row.entry.unwrap()]
+                            .name
+                            .display
+                            .as_str()
+                    })
+                    .collect();
+                visible.sort_unstable();
+                assert_eq!(visible, ["drop.txt", "proof.txt"]);
+                assert!(!document.edits.is_dirty());
+                assert!(workspace.toolbar_state().direct_mode);
+            }
+            Next::AnotherEdit => {
+                select_entry(&mut workspace, 1);
+                workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+                finish_job(&mut workspace);
+                workspace.service_direct_save(&context);
+                finish_job(&mut workspace);
+                assert_eq!(names_on_disk(&fixture), ["renamed.txt"]);
+            }
+        }
+        assert!(!workspace.toolbar_state().dirty, "{}", workspace.status);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        assert_eq!(fs::read_dir(&fixture.directory).unwrap().count(), 1);
+    }
+}
+
 #[test]
 fn direct_mode_waits_while_work_runs_and_ends_with_the_archive() {
     let fixture = Fixture::new(b"unused.txt");
