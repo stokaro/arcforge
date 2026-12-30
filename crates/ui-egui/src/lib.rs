@@ -10232,6 +10232,7 @@ impl ArchiveWorkspace {
                                 * (self.favorites_rows.len() + self.recent_archives.len().min(5))
                                     as f32;
                 let show_tools = !collapse_tools
+                    || self.selected_favorite_index().is_some()
                     || self.favorite_label_edit.is_some()
                     || self.files_search_focus_pending
                     || !self.favorites_query.is_empty()
@@ -10717,7 +10718,12 @@ impl ArchiveWorkspace {
                             }
                             let left = rect.left() + favorites_indent(row.depth, prioritize_names);
                             let icon_size = METRICS.sidebar_icon;
+                            // A flat list saves the tree gutter. As soon as the
+                            // tree has focus or is expanded, leave the chevrons
+                            // clear of the row outline and the folder icons.
                             let root_location = self.windows_workspace
+                                && !files_focused
+                                && self.expanded_places.is_empty()
                                 && row.depth == 0
                                 && !prioritize_names
                                 && appearance::system_contrast(ui.ctx()).is_none();
@@ -10780,7 +10786,7 @@ impl ArchiveWorkspace {
                                             egui::Rect::from_center_size(
                                                 egui::pos2(
                                                     if root_location {
-                                                        left + 2.
+                                                        left + 4.
                                                     } else {
                                                         left + DISCLOSURE_WIDTH / 2.0
                                                     },
