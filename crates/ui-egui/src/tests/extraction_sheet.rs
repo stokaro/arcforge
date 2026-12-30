@@ -2398,15 +2398,7 @@ fn windows_extraction_publishes_the_live_result_before_the_native_report() {
         }
         let mut workspace = open(&fixture);
         workspace.windows_workspace = windows;
-        let result = extraction_report(ExtractionStatus::Completed);
-        let status = crate::extraction_job::report_status(&result);
-        workspace.status.clone_from(&status);
-        workspace.extraction = ExtractionDialog {
-            open: true,
-            destination: fixture.directory.clone(),
-            state: ExtractionState::Finished(Ok(Box::new(result))),
-            ..Default::default()
-        };
+        workspace.extraction.destination = fixture.directory.clone();
         let presented = Rc::new(Cell::new(0));
         let count = presented.clone();
         workspace.set_native_alerts(Box::new(move |alert, _| {
@@ -2414,31 +2406,51 @@ fn windows_extraction_publishes_the_live_result_before_the_native_report() {
             count.set(count.get() + 1);
             Box::pin(std::future::pending())
         }));
-        let mut render = || {
-            let mut output = context.run_ui(Default::default(), |ui| {
+        let render = |workspace: &mut ArchiveWorkspace, time| {
+            let input = egui::RawInput {
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
                 workspace.show(ui);
                 workspace.service_native_picker(&NoNativeParent, ui.ctx());
             });
             output.textures_delta.clear();
-            output
+            output.platform_output.accesskit_update.and_then(|tree| {
+                tree.nodes.into_iter().find_map(|(id, node)| {
+                    (node.role() == Role::Status
+                        && node.live() == Some(Live::Polite)
+                        && node.label() == Some(workspace.status.as_str()))
+                    .then_some(id)
+                })
+            })
         };
-        let output = render();
+        workspace.status = "Extracting files".into();
+        let progress = render(&mut workspace, 0.0);
+        let ticket = Ticket {
+            generation: workspace.generation,
+            request: 1,
+        };
+        let report = extraction_report(ExtractionStatus::Completed);
+        workspace.apply_extraction_result(ticket, Ok(Completed::Extraction(Box::new(report))));
+        let result = render(&mut workspace, 1.0);
         if windows && accessible {
-            let update = output.platform_output.accesskit_update.unwrap();
-            assert!(update.nodes.iter().any(|(_, node)| {
-                node.role() == Role::Status
-                    && node.live() == Some(Live::Polite)
-                    && node.label() == Some(status.as_str())
-            }));
+            assert_ne!(
+                progress.unwrap(),
+                result.unwrap(),
+                "queued progress must not repeat the result"
+            );
             assert_eq!(
                 presented.get(),
                 0,
                 "the native dialog took focus before the live update"
             );
-            drop(render());
+            assert_eq!(render(&mut workspace, 1.05), result);
+            assert_eq!(presented.get(), 0);
+            assert_eq!(render(&mut workspace, 1.5), result);
         }
         assert_eq!(presented.get(), 1);
-        drop(render());
+        render(&mut workspace, 2.0);
         assert_eq!(presented.get(), 1);
     }
 }

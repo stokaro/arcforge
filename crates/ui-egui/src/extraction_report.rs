@@ -20,6 +20,10 @@ use super::{
     format_bytes, native_path, sentences,
 };
 
+// Opening a Windows TaskDialog immediately takes focus from the live
+// region. A single frame was insufficient for Narrator on Server 2025 x64.
+const REPORT_ANNOUNCEMENT_SECONDS: f64 = 0.25;
+
 #[derive(Default)]
 pub(super) enum Presentation {
     #[default]
@@ -244,14 +248,16 @@ impl ArchiveWorkspace {
         if !self.extraction_native_report_pending() || self.memory_prompt_on_screen() {
             return;
         }
-        // The Windows task dialog moves focus away from the owner. Let
-        // eframe publish this frame's live region first, including across
-        // repeated layout passes. An already open report must keep polling.
         if self.windows_workspace
             && matches!(self.extraction.report_presentation, Presentation::Pending)
-            && self.status_announcement.live_change_pending(context)
+            && matches!(self.extraction.state, ExtractionState::Finished(Ok(_)))
+            && let Some(since) = self.status_announcement.live_status_since(&self.status)
         {
-            return;
+            let remaining = since + REPORT_ANNOUNCEMENT_SECONDS - context.input(|i| i.time);
+            if remaining > 0.0 {
+                context.request_repaint_after(std::time::Duration::from_secs_f64(remaining));
+                return;
+            }
         }
         if matches!(self.extraction.report_presentation, Presentation::Pending)
             && let Some(alert) = self.extraction_report_alert()

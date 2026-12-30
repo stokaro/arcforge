@@ -19,7 +19,7 @@ struct SearchAnnouncement {
 pub(super) struct StatusAnnouncement {
     message: String,
     last_sample: f64,
-    live_change_at: Option<std::time::Instant>,
+    live_status_since: Option<f64>,
     job: Option<Ticket>,
     error: bool,
     error_revision: u64,
@@ -61,18 +61,16 @@ impl StatusAnnouncement {
         }
     }
 
-    pub(super) fn live_change_pending(&self, context: &egui::Context) -> bool {
-        let age = self.live_change_at.map(|at| at.elapsed());
-        let Some(delay) = age.and_then(|t| Duration::from_millis(250).checked_sub(t)) else {
-            eprintln!("report probe: presenting after {age:?}");
-            return false;
-        };
-        context.request_repaint_after(delay);
-        true
+    /// When the current text first appeared as a live status in AccessKit.
+    pub(super) fn live_status_since(&self, status: &str) -> Option<f64> {
+        self.live_status_since.filter(|_| self.message == status)
     }
 
+    // Narrator can resolve queued progress events after the job ends.
+    // Give the result its own node so those events cannot read its text.
     pub(super) fn begin_report(&mut self) {
         self.status_revision = self.status_revision.wrapping_add(1);
+        self.live_status_since = None;
     }
 
     pub(super) fn repeat_error(&mut self) {
@@ -81,7 +79,11 @@ impl StatusAnnouncement {
     }
 
     fn node_id(&self, ui: &egui::Ui, is_error: bool) -> egui::Id {
-        let revision = if is_error { self.error_revision } else { self.status_revision };
+        let revision = if is_error {
+            self.error_revision
+        } else {
+            self.status_revision
+        };
         ui.scope_id()
             .with(("archive-status-announcement", is_error, revision))
     }
@@ -110,7 +112,6 @@ impl StatusAnnouncement {
             id,
             egui::Sense::hover(),
         );
-        let mut live_change = false;
         let next_sample = ui.ctx().accesskit_node_builder(id, |node| {
             let remaining = PROGRESS_INTERVAL_SECONDS - (now - self.last_sample);
             let mut next_sample = None;
@@ -119,9 +120,9 @@ impl StatusAnnouncement {
             if error.is_some() || self.error || job.is_none() || job != self.job || remaining <= 0.0
             {
                 let message = error.unwrap_or(status);
-                live_change = !message.is_empty()
-                    && (self.message != message || self.error != error.is_some())
-                    && (error.is_some() || (!quiet && delay.is_none()));
+                if self.message != message || self.error != error.is_some() {
+                    self.live_status_since = None;
+                }
                 self.message.clear();
                 self.message.push_str(message);
                 self.last_sample = now;
@@ -142,16 +143,12 @@ impl StatusAnnouncement {
                     node.set_role(Role::Status);
                     if !quiet && delay.is_none() {
                         node.set_live(Live::Polite);
+                        self.live_status_since.get_or_insert(now);
                     }
                 }
             }
             next_sample
         });
-        if live_change {
-            self.live_change_at = Some(std::time::Instant::now());
-            eprintln!("report probe: live event on frame {} for {} characters",
-                ui.ctx().cumulative_frame_nr(), self.message.len());
-        }
         if let Some(Some(delay)) = next_sample {
             ui.ctx().request_repaint_after(delay);
         }
