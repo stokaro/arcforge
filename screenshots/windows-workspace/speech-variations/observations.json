@@ -1,0 +1,200 @@
+{
+  "finalA": {
+    "artifact": "https://github.com/stokaro/arcforge/actions/runs/52673085098/artifacts/18209635192",
+    "product": {
+      "application_sha256": "5f24fd058c13013e9a2590d0b9579ae59c08354c8a8f8d4b741429d7271ea9ef",
+      "driver_commit": "6eb48e1e9e5935035a0c46305de35496370457b7",
+      "product_commit": "90f62442369e64cbeffb13988e20b72bb3f6ac96",
+      "source_dirty": false,
+      "target": "aarch64-pc-windows-msvc"
+    },
+    "desktop": {
+      "product": "Windows 10 Enterprise",
+      "display_version": "25H2",
+      "build": "26200.10251",
+      "architecture": "Arm64",
+      "runner_image": "win11-vs2026-arm64",
+      "runner_image_version": "20261213.244.1",
+      "screen": [
+        1024,
+        768
+      ]
+    },
+    "narrator_version": "10.0.26100.10075 (WinBuild.160101.0800)",
+    "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+    "stage": "speech at keys-redo",
+    "status": "failed",
+    "reason": "Timed out waiting for the typed path in the dialog.",
+    "reports": {
+      "field-notes.json": "4053ed2f1aca73c56466cfcb6ec147f664feb78912dfaea39aa93a92d622b5ee",
+      "narrator.json": "2408fc940e2e4469280f33421c1fa8fe78c668313d26746b4bc3a6dcc16db1a9"
+    },
+    "first_dialogue": "Space\rArcForge dialog, Done, button, \rArcForge dialog, \rArcForge dialog, Extraction complete, text, read-only, \rExtracted 3 files · 7.6 MiB · Source archive unchanged, \rExtracted 3 files · 7.6 MiB · Source archive unchanged, \rcap A\rArcForge dialog, ",
+    "heard": {},
+    "frame": "finalA-picker.png"
+  },
+  "retryA": {
+    "artifact": "https://github.com/stokaro/arcforge/actions/runs/52673085098/artifacts/18209636078",
+    "product": {
+      "application_sha256": "5f24fd058c13013e9a2590d0b9579ae59c08354c8a8f8d4b741429d7271ea9ef",
+      "driver_commit": "6eb48e1e9e5935035a0c46305de35496370457b7",
+      "product_commit": "90f62442369e64cbeffb13988e20b72bb3f6ac96",
+      "source_dirty": false,
+      "target": "aarch64-pc-windows-msvc"
+    },
+    "desktop": {
+      "product": "Windows 10 Enterprise",
+      "display_version": "25H2",
+      "build": "26200.10251",
+      "architecture": "Arm64",
+      "runner_image": "win11-vs2026-arm64",
+      "runner_image_version": "20261213.244.1",
+      "screen": [
+        1024,
+        768
+      ]
+    },
+    "narrator_version": "10.0.26100.10075 (WinBuild.160101.0800)",
+    "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+    "stage": "speech at keys-redo",
+    "status": "failed",
+    "reason": "Timed out waiting for the typed path in the dialog.",
+    "reports": {
+      "field-notes.json": "4d6b7de97202cee6679ddb207250ce1dc27beb5640c7bdac141e18c9f5ae1c84",
+      "narrator.json": "856bdbbec6fb4a1638585cf08b4d5dff0d54f4df732d8dfedc40045ff9ab602b"
+    },
+    "first_dialogue": "Space\rArcForge dialog, Done, button, \rArcForge dialog, \rArcForge dialog, Extraction complete, text, read-only, \rExtracted 3 files · 7.6 MiB · Source archive unchanged, \rcap A\rArcForge dialog, ",
+    "heard": {},
+    "frame": "retryA-picker.png"
+  },
+  "repeatX": {
+    "artifact": "https://github.com/stokaro/arcforge/actions/runs/52674325290/artifacts/18209890642",
+    "product": {
+      "application_sha256": "ea84fbc0d86e04112d235928fec17120fd867a88db151422ab1fe23a5d99acd7",
+      "driver_commit": "e684c537a928cb5c64e5c984bd29c3646a7d344e",
+      "product_commit": "90f62442369e64cbeffb13988e20b72bb3f6ac96",
+      "source_dirty": false,
+      "target": "x86_64-pc-windows-msvc"
+    },
+    "desktop": {
+      "product": "Windows Server 2025 Datacenter",
+      "display_version": "24H2",
+      "build": "26100.34034",
+      "architecture": "X64",
+      "runner_image": "win25-vs2026",
+      "runner_image_version": "20261213.340.1",
+      "screen": [
+        1024,
+        768
+      ]
+    },
+    "narrator_version": "10.0.26100.34029 (WinBuild.160101.0800)",
+    "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+    "stage": "check spoken names, scope, conflict, result and edited archive",
+    "status": "failed",
+    "reason": "Missing speech at dark-complete.",
+    "reports": {
+      "field-notes.json": "2b053261c0966bc0a989e80ad67b97204b3f9c0484e029063c6426af400f7413",
+      "narrator.json": "90e9707001999b26c91211d60cff7a2162e933693f80431bfebd71e575b33399"
+    },
+    "first_dialogue": "Space\rArcForge dialog, Done, button, \rExtraction complete, text, read-only, \rArcForge dialog, \rArcForge dialog, Done, button, \rExtraction complete, text, read-only, \rcap D\rDone, button, ",
+    "heard": {
+      "dark-three": true,
+      "dark-options": true,
+      "dark-complete": false,
+      "conflicts-partial": true,
+      "conflicts-late": true,
+      "conflicts-complete": true,
+      "keys-sorted": true,
+      "keys-redo": true,
+      "keys-reopened": true
+    },
+    "frame": "repeatX-complete.png"
+  },
+  "finalX": {
+    "artifact": "https://github.com/stokaro/arcforge/actions/runs/52673085098/artifacts/18208846963",
+    "product": {
+      "application_sha256": "ea84fbc0d86e04112d235928fec17120fd867a88db151422ab1fe23a5d99acd7",
+      "driver_commit": "6eb48e1e9e5935035a0c46305de35496370457b7",
+      "product_commit": "90f62442369e64cbeffb13988e20b72bb3f6ac96",
+      "source_dirty": false,
+      "target": "x86_64-pc-windows-msvc"
+    },
+    "desktop": {
+      "product": "Windows Server 2025 Datacenter",
+      "display_version": "24H2",
+      "build": "26100.34034",
+      "architecture": "X64",
+      "runner_image": "win25-vs2026",
+      "runner_image_version": "20261213.340.1",
+      "screen": [
+        1024,
+        768
+      ]
+    },
+    "narrator_version": "10.0.26100.34029 (WinBuild.160101.0800)",
+    "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+    "stage": "check spoken names, scope, conflict, result and edited archive",
+    "status": "passed",
+    "reason": null,
+    "reports": {
+      "field-notes.json": "8e2c8c6f6fce7509a2f75d0ce9551d14e86930a64875688113e507c34083d5d8",
+      "narrator.json": "9cc08ac367d2401f0412d4432b92426bfeac35dc6b083fdb272e4345ce1319df"
+    },
+    "first_dialogue": "Space\rArcForge dialog, Done, button, \rExtraction complete, text, read-only, \rExtracted 3 files · 7.6 MiB · Source archive unchanged, \rArcForge dialog, \rArcForge dialog, Done, button, \rExtraction complete, text, read-only, \rcap D\rDone, button, ",
+    "heard": {
+      "dark-three": true,
+      "dark-options": true,
+      "dark-complete": true,
+      "conflicts-partial": true,
+      "conflicts-late": true,
+      "conflicts-complete": true,
+      "keys-sorted": true,
+      "keys-redo": true,
+      "keys-reopened": true
+    }
+  },
+  "repeatA": {
+    "artifact": "https://github.com/stokaro/arcforge/actions/runs/52674325290/artifacts/18209257147",
+    "product": {
+      "application_sha256": "5f24fd058c13013e9a2590d0b9579ae59c08354c8a8f8d4b741429d7271ea9ef",
+      "driver_commit": "e684c537a928cb5c64e5c984bd29c3646a7d344e",
+      "product_commit": "90f62442369e64cbeffb13988e20b72bb3f6ac96",
+      "source_dirty": false,
+      "target": "aarch64-pc-windows-msvc"
+    },
+    "desktop": {
+      "product": "Windows 10 Enterprise",
+      "display_version": "25H2",
+      "build": "26200.10251",
+      "architecture": "Arm64",
+      "runner_image": "win11-vs2026-arm64",
+      "runner_image_version": "20261213.244.1",
+      "screen": [
+        1024,
+        768
+      ]
+    },
+    "narrator_version": "10.0.26100.10075 (WinBuild.160101.0800)",
+    "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+    "stage": "check spoken names, scope, conflict, result and edited archive",
+    "status": "passed",
+    "reason": null,
+    "reports": {
+      "field-notes.json": "3dd5783f7f332ce4de31c15e9b2ff0aae3d871f695fe331d55bfd01ca44731e4",
+      "narrator.json": "84be71b994a3d3e9ad5bf78008408406a8637c1d43e1ec7643f372f20e626ccc"
+    },
+    "first_dialogue": "Space\rExtracted 3 files · 7.6 MiB · Source archive unchanged, \rArcForge dialog, \rArcForge dialog, Extraction complete, text, read-only, \rExtraction complete, text, read-only, \rExtracted 3 files · 7.6 MiB · Source archive unchanged, \rcap A\rArcForge dialog, ",
+    "heard": {
+      "dark-three": true,
+      "dark-options": true,
+      "dark-complete": true,
+      "conflicts-partial": true,
+      "conflicts-late": true,
+      "conflicts-complete": true,
+      "keys-sorted": true,
+      "keys-redo": true,
+      "keys-reopened": true
+    }
+  }
+}

@@ -1,0 +1,229 @@
+{
+  "product": {
+    "application_sha256": "9cf2997baa33913731f2e8836e5d79b6d9a601dcd675eb4130c091af5c7b8596",
+    "driver_commit": "e684c537a928cb5c64e5c984bd29c3646a7d344e",
+    "product_commit": "e684c537a928cb5c64e5c984bd29c3646a7d344e",
+    "target": "x86_64-pc-windows-msvc"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+  "frames": {
+    "dark-open": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "keys-search": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "search-selected": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "search-cleared-selection": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "collapsed-delete": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    },
+    "expanded-after-delete": {
+      "dpi": 96,
+      "pixels": [
+        960,
+        727
+      ]
+    }
+  },
+  "selection": {
+    "dark-open": {
+      "title": "Field notes.zip - ArcForge",
+      "focus": {
+        "name": "Archive contents",
+        "control_type": "Tree",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "images": [],
+      "selected": [],
+      "buttons": [
+        {
+          "name": "Extract all",
+          "enabled": true
+        }
+      ]
+    },
+    "keys-search": {
+      "title": "Field notes.zip - ArcForge",
+      "focus": {
+        "name": "Search archive",
+        "control_type": "Edit",
+        "automation_id": "",
+        "value": ".png",
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "images": [
+        "Alpine lake.png",
+        "Blue hour.png",
+        "First light.png",
+        "Pine valley.png"
+      ],
+      "selected": [],
+      "buttons": [
+        {
+          "name": "Extract results",
+          "enabled": true
+        }
+      ]
+    },
+    "search-selected": {
+      "title": "Field notes.zip - ArcForge",
+      "focus": {
+        "name": "Alpine lake.png",
+        "control_type": "TreeItem",
+        "automation_id": "",
+        "value": null,
+        "selected": true,
+        "keyboard_focus": true
+      },
+      "images": [
+        "Alpine lake.png",
+        "Blue hour.png",
+        "First light.png",
+        "Pine valley.png"
+      ],
+      "selected": [
+        "Alpine lake.png"
+      ],
+      "buttons": [
+        {
+          "name": "Extract 1 file",
+          "enabled": true
+        }
+      ]
+    },
+    "search-cleared-selection": {
+      "title": "Field notes.zip - ArcForge",
+      "focus": {
+        "name": "Search archive",
+        "control_type": "Edit",
+        "automation_id": "",
+        "value": "missing.png",
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "images": [],
+      "selected": [],
+      "buttons": [
+        {
+          "name": "Extract results",
+          "enabled": false
+        }
+      ]
+    },
+    "collapsed-delete": {
+      "title": "Field notes.zip - ArcForge",
+      "focus": {
+        "name": "Illustrations",
+        "control_type": "TreeItem",
+        "automation_id": "",
+        "value": null,
+        "selected": false,
+        "keyboard_focus": true
+      },
+      "images": [],
+      "selected": [],
+      "buttons": [
+        {
+          "name": "Extract all",
+          "enabled": true
+        }
+      ]
+    },
+    "expanded-after-delete": {
+      "title": "Field notes.zip - ArcForge",
+      "focus": {
+        "name": "Illustrations",
+        "control_type": "TreeItem",
+        "automation_id": "",
+        "value": null,
+        "selected": false,
+        "keyboard_focus": true
+      },
+      "images": [
+        "Alpine lake.png",
+        "Blue hour.png",
+        "First light.png",
+        "Pine valley.png"
+      ],
+      "selected": [],
+      "buttons": [
+        {
+          "name": "Extract all",
+          "enabled": true
+        }
+      ]
+    }
+  },
+  "dark-launch-ms": 1276,
+  "dark_keys": [],
+  "after_collapse": {
+    "name": "Illustrations",
+    "control_type": "TreeItem",
+    "automation_id": "",
+    "value": null,
+    "selected": false,
+    "keyboard_focus": true
+  },
+  "final_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+  "recap_counts": {
+    "search-selected": {
+      "Alpine lake.png, 2 of 5 level 2, selected": 2
+    },
+    "search-cleared-selection": {
+      "0 visible rows · 12 archive entries · Search active": 1,
+      "Search archive, edit, missing.png": 1
+    },
+    "collapsed-delete": {
+      "Illustrations, 2 of 9 level 1, collapsed, non-selected": 2
+    },
+    "expanded-after-delete": {
+      "Illustrations, 2 of 13 level 1, expanded, non-selected": 1
+    }
+  },
+  "narrator_version": "10.0.26100.34029 (WinBuild.160101.0800)",
+  "original_reports": {
+    "field-notes.json": "5aed9e0a5c069bbaa1937a7d8d9a61d8eb369a800c7e40b8afcb238bc80829b2",
+    "narrator.json": "2160a60a7c6b50e84e19faa411b192ae7dda1c0ad878187643e056ec93558d8c"
+  }
+}
