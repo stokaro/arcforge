@@ -19,9 +19,11 @@ struct SearchAnnouncement {
 pub(super) struct StatusAnnouncement {
     message: String,
     last_sample: f64,
+    live_status_since: Option<f64>,
     job: Option<Ticket>,
     error: bool,
     error_revision: u64,
+    status_revision: u64,
     search: Option<SearchAnnouncement>,
 }
 
@@ -59,15 +61,31 @@ impl StatusAnnouncement {
         }
     }
 
+    /// When the current text first appeared as a live status in AccessKit.
+    pub(super) fn live_status_since(&self, status: &str) -> Option<f64> {
+        self.live_status_since.filter(|_| self.message == status)
+    }
+
+    // Narrator can resolve queued progress events after the job ends.
+    // Give the result its own node so those events cannot read its text.
+    pub(super) fn begin_report(&mut self) {
+        self.status_revision = self.status_revision.wrapping_add(1);
+        self.live_status_since = None;
+    }
+
     pub(super) fn repeat_error(&mut self) {
         // Native adapters suppress an update with an unchanged label and priority.
         self.error_revision = self.error_revision.wrapping_add(1);
     }
 
     fn node_id(&self, ui: &egui::Ui, is_error: bool) -> egui::Id {
-        let revision = if is_error { self.error_revision } else { 0 };
+        let revision = if is_error {
+            self.error_revision
+        } else {
+            self.status_revision
+        };
         ui.scope_id()
-            .with(("archive-status-announcement", revision))
+            .with(("archive-status-announcement", is_error, revision))
     }
 
     /// A `quiet` status is in the tree, but screen readers do not say it when
@@ -101,8 +119,12 @@ impl StatusAnnouncement {
             // immediately. Only sample updates within the same running job.
             if error.is_some() || self.error || job.is_none() || job != self.job || remaining <= 0.0
             {
+                let message = error.unwrap_or(status);
+                if self.message != message || self.error != error.is_some() {
+                    self.live_status_since = None;
+                }
                 self.message.clear();
-                self.message.push_str(error.unwrap_or(status));
+                self.message.push_str(message);
                 self.last_sample = now;
                 self.job = job;
                 self.error = error.is_some();
@@ -121,6 +143,7 @@ impl StatusAnnouncement {
                     node.set_role(Role::Status);
                     if !quiet && delay.is_none() {
                         node.set_live(Live::Polite);
+                        self.live_status_since.get_or_insert(now);
                     }
                 }
             }

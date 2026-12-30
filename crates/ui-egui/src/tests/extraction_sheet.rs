@@ -2386,6 +2386,76 @@ fn apple_double_members_kept_as_files_are_written() {
 }
 
 #[test]
+fn windows_extraction_publishes_the_live_result_before_the_native_report() {
+    use egui::accesskit::{Live, Role};
+    use std::{cell::Cell, rc::Rc};
+
+    let fixture = archive(&[(b"Note.txt", b"Archive contents")]);
+    for (windows, accessible) in [(true, true), (true, false), (false, true)] {
+        let context = egui::Context::default();
+        if accessible {
+            context.enable_accesskit();
+        }
+        let mut workspace = open(&fixture);
+        workspace.windows_workspace = windows;
+        workspace.extraction.destination = fixture.directory.clone();
+        let presented = Rc::new(Cell::new(0));
+        let count = presented.clone();
+        workspace.set_native_alerts(Box::new(move |alert, _| {
+            assert_eq!(alert.question, "Extraction complete");
+            count.set(count.get() + 1);
+            Box::pin(std::future::pending())
+        }));
+        let render = |workspace: &mut ArchiveWorkspace, time| {
+            let input = egui::RawInput {
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                workspace.show(ui);
+                workspace.service_native_picker(&NoNativeParent, ui.ctx());
+            });
+            output.textures_delta.clear();
+            output.platform_output.accesskit_update.and_then(|tree| {
+                tree.nodes.into_iter().find_map(|(id, node)| {
+                    (node.role() == Role::Status
+                        && node.live() == Some(Live::Polite)
+                        && node.label() == Some(workspace.status.as_str()))
+                    .then_some(id)
+                })
+            })
+        };
+        workspace.status = "Extracting files".into();
+        let progress = render(&mut workspace, 0.0);
+        let ticket = Ticket {
+            generation: workspace.generation,
+            request: 1,
+        };
+        let report = extraction_report(ExtractionStatus::Completed);
+        workspace.apply_extraction_result(ticket, Ok(Completed::Extraction(Box::new(report))));
+        let result = render(&mut workspace, 1.0);
+        if windows && accessible {
+            assert_ne!(
+                progress.unwrap(),
+                result.unwrap(),
+                "queued progress must not repeat the result"
+            );
+            assert_eq!(
+                presented.get(),
+                0,
+                "the native dialog took focus before the live update"
+            );
+            assert_eq!(render(&mut workspace, 1.05), result);
+            assert_eq!(presented.get(), 0);
+            assert_eq!(render(&mut workspace, 1.5), result);
+        }
+        assert_eq!(presented.get(), 1);
+        render(&mut workspace, 2.0);
+        assert_eq!(presented.get(), 1);
+    }
+}
+
+#[test]
 fn completed_extraction_opens_an_owned_native_report_with_its_destination() {
     let fixture = archive(&[(b"Note.txt", b"Archive contents")]);
     let context = egui::Context::default();
