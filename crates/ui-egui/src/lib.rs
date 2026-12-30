@@ -1551,6 +1551,8 @@ pub struct ArchiveWorkspace {
     preview_request: Option<PendingPreview>,
     #[cfg(target_os = "macos")]
     pending_layout: Option<PendingLayout>,
+    #[cfg(target_os = "macos")]
+    after_delete: Option<(Ticket, RowKey, egui::Context)>,
     /// The last preview started with a selection and not because the user
     /// asked for it.
     preview_automatic: bool,
@@ -2034,6 +2036,8 @@ impl ArchiveWorkspace {
             preview_request: None,
             #[cfg(target_os = "macos")]
             pending_layout: None,
+            #[cfg(target_os = "macos")]
+            after_delete: None,
             range_preview: None,
             preview_automatic: false,
             save_request: None,
@@ -5039,6 +5043,11 @@ impl ArchiveWorkspace {
             .pending_layout
             .take()
             .filter(|change| change.ticket == reply.ticket);
+        #[cfg(target_os = "macos")]
+        let after_delete = self
+            .after_delete
+            .take()
+            .filter(|(ticket, _, _)| *ticket == reply.ticket);
         let conversion = self.conversion.running.take();
         let saving = self.saving.take().is_some();
         if saving {
@@ -5281,6 +5290,24 @@ impl ArchiveWorkspace {
                 self.created_folder = created;
                 self.select_copies(copies);
                 self.keep_visible_selection();
+                #[cfg(target_os = "macos")]
+                if let Some((_, key, context)) = after_delete
+                    && let Some(index) = self.document.as_ref().and_then(|document| {
+                        self.rows
+                            .iter()
+                            .position(|row| row_is(document, *row, &key))
+                    })
+                {
+                    self.keyboard_row = None;
+                    // A second Delete must never reach an entire folder
+                    // through a focus change, including hidden descendants.
+                    if matches!(key, RowKey::Folder(_)) {
+                        self.keyboard_row = Some(key);
+                    } else {
+                        self.select_row_for_browsing(index, egui::Modifiers::NONE, &context);
+                    }
+                    self.reveal_keyboard_row = Some(index);
+                }
                 // Direct Mode saves the change once its new name, if any,
                 // is typed (#102).
                 self.direct_save_due = self.direct_mode && !revalidating;
@@ -5719,14 +5746,30 @@ impl ArchiveWorkspace {
                 if let Some(rename) = renamed {
                     self.reopen_rename(rename);
                     #[cfg(target_os = "macos")]
-                    if let Some(editor) = &mut self.inline_rename
-                        && let ArchiveError::PathCollision { path, .. } = &error
-                    {
-                        let name = native_path::bounded_label(&escape_display(path));
-                        let message =
-                            format!("\"{name}\" is already in use. Choose a different name.");
-                        editor.collision = Some(message.clone());
-                        self.error = Some(message);
+                    if let Some(editor) = &mut self.inline_rename {
+                        let help = match &error {
+                            ArchiveError::PathCollision { path, .. } => {
+                                let name = native_path::bounded_label(&escape_display(path));
+                                Some(format!(
+                                    "\"{name}\" is already in use. Choose a different name."
+                                ))
+                            }
+                            // A new folder has no pair of physical entry IDs.
+                            // Keep the planner's reason with the rejected text.
+                            ArchiveError::Unsupported(reason) if editor.first_name => {
+                                let mut message =
+                                    native_path::bounded_label(&escape_display(reason));
+                                if let Some(first) = message.get_mut(..1) {
+                                    first.make_ascii_uppercase();
+                                }
+                                Some(message)
+                            }
+                            _ => None,
+                        };
+                        if let Some(message) = help {
+                            editor.collision = Some(message.clone());
+                            self.error = Some(message);
+                        }
                     }
                 }
             }
@@ -6227,6 +6270,7 @@ impl ArchiveWorkspace {
         #[cfg(target_os = "macos")]
         {
             self.recent_after_job = None;
+            self.after_delete = None;
         }
         self.opening_rows = None;
         if self.file_job_active() {

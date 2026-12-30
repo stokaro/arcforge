@@ -562,6 +562,43 @@ fn editor_save_stages_the_approved_bytes_for_one_entry_and_can_be_undone() {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_delete_restores_the_staged_replacement_and_its_selection() {
+    let fixture = Fixture::new(b"unused.txt");
+    let original = stored_zip_entries(&[(b"B.txt", b"second"), (b"C.txt", b"third")]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(0)]);
+    let path = open_first_file(&mut workspace, &context);
+    let mut now = Instant::now();
+    fs::write(&path, b"edited").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(staged_bytes(&workspace).unwrap(), b"edited");
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    for (command, id) in [
+        (WorkspaceCommand::DeleteSelected, 1),
+        (WorkspaceCommand::Undo, 0),
+        (WorkspaceCommand::Redo, 1),
+    ] {
+        workspace.dispatch_command(command, &context);
+        finish_job(&mut workspace);
+        assert_eq!(workspace.selected, Some(id));
+        assert_eq!(workspace.keyboard_row_key(), Some(RowKey::Entry(id)));
+        assert_eq!(
+            staged_bytes(&workspace),
+            (id == 0).then(|| b"edited".to_vec())
+        );
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    }
+}
+
 #[test]
 fn editor_follows_a_folder_rename_and_preserves_its_copy_after_deletion() {
     let fixture = Fixture::new(b"unused.txt");

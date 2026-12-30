@@ -484,6 +484,33 @@ fn mac_canceling_composition_after_a_collision_restores_the_explanation() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn mac_folder_name_collision_keeps_the_explanation_with_the_editor() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.dispatch_command(WorkspaceCommand::NewFolder, &context);
+    finish_job(&mut workspace);
+    let folder = workspace.created_folder.take().unwrap();
+    workspace.name_created_folder(&folder, &context);
+    workspace.inline_rename.as_mut().unwrap().text = "notes.txt".into();
+    workspace.finish_inline_rename(&context, true);
+    finish_job(&mut workspace);
+    let editor = workspace.inline_rename.as_ref().unwrap();
+    assert_eq!(editor.text, "notes.txt");
+    let explanation = editor.collision.as_ref().expect("folder collision help");
+    assert!(explanation.contains("notes.txt"));
+    assert_eq!(workspace.error.as_ref(), Some(explanation));
+    workspace.finish_inline_rename(&context, false);
+    assert!(workspace.error.is_none());
+    assert!(workspace.has_staged_edits());
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.has_staged_edits());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn mac_collision_explains_the_problem_on_the_editor_until_corrected() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();

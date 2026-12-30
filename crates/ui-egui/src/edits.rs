@@ -70,6 +70,20 @@ pub(super) enum EditAction {
     Revalidate,
 }
 
+#[cfg(target_os = "macos")]
+impl EditAction {
+    fn deleted_member(&self) -> Option<EntryId> {
+        match self {
+            Self::Delete {
+                ids,
+                folders,
+                staged,
+            } if ids.len() == 1 && folders.is_empty() && staged.is_empty() => ids.first().copied(),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub(super) struct EditHistory {
     pub removed: BTreeSet<EntryId>,
@@ -154,7 +168,13 @@ impl<K: Ord + Clone, V: Clone + Eq> MapChange<K, V> {
 
 #[derive(Clone)]
 enum ChangeBatch {
-    Delete(Arc<[EntryId]>),
+    Delete {
+        ids: Arc<[EntryId]>,
+        // A single Delete can also remove an editor replacement. Conversely
+        // a sync or cleanup can remove one record without a Delete command.
+        #[cfg(target_os = "macos")]
+        member: Option<EntryId>,
+    },
     Convert(Arc<[ConvertedEntry]>),
     Rename {
         names: Arc<[RenamedEntry]>,
@@ -534,9 +554,18 @@ impl EditHistory {
         ids: BTreeSet<EntryId>,
         new_folders: NewFolders,
         mut files: StagedFiles,
+        #[cfg(target_os = "macos")] action: &EditAction,
     ) {
         files.replaced.retain(|id, _| !ids.contains(id));
         if let Some(batch) = self.file_edit(&ids, new_folders, &files) {
+            #[cfg(target_os = "macos")]
+            let batch = {
+                let mut batch = batch;
+                if let ChangeBatch::Delete { member, .. } = &mut batch.change {
+                    *member = action.deleted_member();
+                }
+                batch
+            };
             self.record(batch);
         }
     }
@@ -557,7 +586,11 @@ impl EditHistory {
             + folders.as_ref().map_or(0, |(_, bytes)| *bytes)
             + staged.as_ref().map_or(0, |(_, bytes)| *bytes);
         Some(EditBatch {
-            change: ChangeBatch::Delete(added),
+            change: ChangeBatch::Delete {
+                ids: added,
+                #[cfg(target_os = "macos")]
+                member: None,
+            },
             folders: folders.map(|(folders, _)| folders),
             files: staged.map(|(files, _)| files),
             bytes,
@@ -657,7 +690,7 @@ impl EditHistory {
                 }
                 None
             }
-            ChangeBatch::Delete(ids) => {
+            ChangeBatch::Delete { ids, .. } => {
                 if forward {
                     self.removed.extend(ids.iter().copied());
                 } else {
@@ -761,6 +794,42 @@ fn saved_status(name: &str, report: &EditReport) -> String {
 }
 
 impl ArchiveWorkspace {
+    /// Resolve the neighbor before rebuilding the list. A sorted or filtered
+    /// view can put consecutive physical records arbitrarily far apart.
+    #[cfg(target_os = "macos")]
+    fn after_member_delete(
+        &self,
+        document: &PreparedDocument,
+        action: &EditAction,
+    ) -> Option<RowKey> {
+        if self.direct_mode {
+            return None;
+        }
+        let single_deleted = |batch: &EditBatch| match &batch.change {
+            ChangeBatch::Delete { member, .. } => *member,
+            _ => None,
+        };
+        let id = match action {
+            EditAction::Undo => {
+                return single_deleted(document.edits.undo.back()?).map(RowKey::Entry);
+            }
+            EditAction::Redo => single_deleted(document.edits.redo.last()?)?,
+            _ => action.deleted_member()?,
+        };
+        if self.selection_count() != 1 || !self.selected_entries.contains(&id) {
+            return None;
+        }
+        let index = self
+            .rows
+            .iter()
+            .position(|row| super::row_is(document, *row, &RowKey::Entry(id)))?;
+        let neighbor = self
+            .rows
+            .get(index + 1)
+            .or_else(|| self.rows.get(index.checked_sub(1)?))?;
+        Some(super::row_key(document, *neighbor))
+    }
+
     pub(super) fn has_staged_edits(&self) -> bool {
         self.document
             .as_ref()
@@ -816,6 +885,8 @@ impl ArchiveWorkspace {
         if !self.next_generation() {
             return;
         }
+        #[cfg(target_os = "macos")]
+        let next = self.after_member_delete(&document, &action);
         self.submit(
             Task::Edit {
                 document,
@@ -831,6 +902,13 @@ impl ArchiveWorkspace {
             context,
         );
         self.edit_pending = self.current.is_some();
+        #[cfg(target_os = "macos")]
+        {
+            self.after_delete = self
+                .current
+                .zip(next)
+                .map(|(ticket, key)| (ticket, key, context.clone()));
+        }
     }
 
     pub(super) fn apply_edit(

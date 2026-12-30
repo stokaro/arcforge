@@ -575,6 +575,16 @@ Current headless tests cover stale read/preview completions, newer requests, can
 
 A staged edit uses original entry IDs and rebuilds the active view off-thread. A rename projects the effective name onto the view while retaining the source snapshot for verification and streaming. Undo and Redo move bounded rename, deletion, conversion or archive-comment batches between history stacks. Folder renames remap the selected folder, expanded paths and the folder history. Extraction expands the selection against the edited view and passes exact IDs to the core. Save and Save As reserve the exclusive worker ticket through publication and report their terminal result before the workspace adopts the clean saved snapshot. The writer shares the destination capability checks and CRC stream verifier with extraction. Its publication boundary and format limits are described in [the ZIP contract](zip-browser.md#staged-editing-save-and-save-as).
 
+On macOS, deleting a selected file in a staged document records its
+original entry ID with the history step. The workspace finds the next
+row in display order, or the preceding one at the end of the list.
+Only a successful reply to that edit ticket may follow the row and
+start its normal preview. A neighboring folder takes keyboard focus
+without becoming a target for another Delete. Undo follows the restored
+ID if it is visible, including when removal also discarded a pending
+editor replacement. Synchronization and cleanup can remove entries too,
+so a difference in the number of records cannot identify the command.
+
 ### Queued operations
 
 Work that a user starts and that can take long runs as an operation of the window's `queue::JobQueue` (#46): Test Archive, every extraction with its destination check and its review, the writing of a reviewed conversion, and the writing of a new archive. The reviews before a conversion or a new archive, saves, edits and opens stay on the worker. Each operation is a job with a thread of its own, so the window, its worker and its previews keep answering while it runs, and two unrelated operations run at once. The core's `jobs::Scheduler` decides when a job starts. It knows nothing of the UI: a job has a stable `JobId`, a kind, the paths it reads and writes (`Claims`) and a state (`Queued`, `Running`, `WaitingForInput`, `Cancelling` or one of the terminal outcomes). A terminal state is final, so a Stop that arrives after the result changes nothing.

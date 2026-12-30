@@ -3580,7 +3580,13 @@ pub(super) fn execute(
                     document.snapshot.check_deletion(&removed)?;
                     let kept = document.new_folders_outside(ids, folders);
                     let files = document.files_outside(ids, folders, staged);
-                    edits.delete(removed, kept, files);
+                    edits.delete(
+                        removed,
+                        kept,
+                        files,
+                        #[cfg(target_os = "macos")]
+                        action,
+                    );
                     None
                 }
                 EditAction::Rename { key, name } => {
@@ -3743,7 +3749,13 @@ pub(super) fn execute(
                     let mut newly_removed = edits.removed.clone();
                     let mut files = edits.files().clone();
                     plan.stage(&mut newly_removed, &mut files);
-                    edits.delete(newly_removed, edits.new_folders().clone(), files);
+                    edits.delete(
+                        newly_removed,
+                        edits.new_folders().clone(),
+                        files,
+                        #[cfg(target_os = "macos")]
+                        action,
+                    );
                     None
                 }
                 EditAction::Comment(comment) => {

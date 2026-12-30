@@ -187,6 +187,107 @@ fn a_collapsed_folder_shows_that_it_holds_a_change() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn macos_delete_follows_visible_order_and_undo_restores_the_original_record() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    // The physical IDs run in the opposite direction from the display.
+    let mut workspace = three_entry_workspace(
+        &fixture,
+        &context,
+        &[
+            (b"Charlie.txt", b"third"),
+            (b"Bravo.txt", b"middle"),
+            (b"Alpha.txt", b"first"),
+        ],
+    );
+    let original = fs::read(&fixture.path).unwrap();
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    for (command, id, bytes, remaining) in [
+        (WorkspaceCommand::DeleteSelected, 0, "third", 2),
+        (WorkspaceCommand::Undo, 1, "middle", 3),
+        (WorkspaceCommand::Redo, 0, "third", 2),
+        (WorkspaceCommand::DeleteSelected, 2, "first", 1),
+        (WorkspaceCommand::Undo, 0, "third", 2),
+        (WorkspaceCommand::Undo, 1, "middle", 3),
+    ] {
+        workspace.dispatch_command(command, &context);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        let document = workspace.document.as_deref().unwrap();
+        assert_eq!(document.totals.entries, remaining);
+        assert_eq!(document.edits.removed.len(), 3 - remaining as usize);
+        assert_eq!(workspace.selected, Some(id));
+        assert_eq!(workspace.keyboard_row_key(), Some(RowKey::Entry(id)));
+        assert_eq!(workspace.selection_anchor, Some(RowKey::Entry(id)));
+        assert_eq!(workspace.selected_entries, BTreeSet::from([id]));
+        assert_eq!(workspace.selection_count(), 1);
+        let preview = &workspace.preview.as_ref().unwrap().preview;
+        assert_eq!(preview.entry_id, id);
+        assert_eq!(preview.bytes.as_slice(), bytes.as_bytes());
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_delete_never_selects_a_folder_containing_hidden_siblings() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = three_entry_workspace(
+        &fixture,
+        &context,
+        &[
+            (b"Docs/.keep", b"hidden"),
+            (b"Docs/only.txt", b"visible"),
+            (b"Docs/", b""),
+        ],
+    );
+    workspace.toggle_folder("Docs/".into(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.rows.len(), 2);
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.keyboard_row_key(),
+        Some(RowKey::Folder("Docs/".into()))
+    );
+    assert_eq!(workspace.selection_count(), 0);
+    assert!(!workspace.toolbar_state().can_delete);
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().edits.removed,
+        BTreeSet::from([1])
+    );
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.selected, Some(1));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_delete_last_row_clears_the_preview_until_undo() {
+    let fixture = Fixture::new(b"last.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.rows.is_empty());
+    assert!(workspace.selected.is_none() && workspace.preview.is_none());
+    assert!(workspace.keyboard_row_key().is_none());
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.selected, Some(0));
+    assert_eq!(workspace.preview.as_ref().unwrap().preview.entry_id, 0);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn macos_staged_filter_follows_the_selected_record_through_undo_and_redo() {
     let fixture = Fixture::new(b"unused.txt");
     let context = egui::Context::default();
