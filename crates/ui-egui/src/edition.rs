@@ -167,6 +167,7 @@ impl MenuCommand {
             Self::Workspace(WorkspaceCommand::Paste) => edition.has(EditionFeature::Editing),
             Self::Workspace(WorkspaceCommand::Copy) => !is_unpacker(edition),
             Self::Workspace(command) => command.offered_in(edition),
+            Self::ReviewPreset(_) => edition.has(EditionFeature::Automation),
             Self::SetAutomaticEditorSaves { .. } => edition.has(EditionFeature::EditorChanges),
             Self::OpenFolder(_)
             | Self::RevisitFolder { .. }

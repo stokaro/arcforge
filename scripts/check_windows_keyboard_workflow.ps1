@@ -704,7 +704,7 @@ try {
         Save-Frame $workspace '13-files-f10'
     }
     Press 'Home'
-    $tree.home = Wait-FilesItem 'Desktop'
+    $tree.home = Wait-FilesItem 'Downloads' 'Collapsed'
     Press 'End'
     $tree.end = Wait-For 'the last Files item' {
         $item = Get-FocusedFilesItem $app.Id
@@ -712,7 +712,12 @@ try {
     }
     if ($tree.home.position_in_set -ne 1 -or $tree.home.level -ne 1) { throw 'Home did not reach the first Files item at level 1.' }
     Press 'Home'
-    $null = Wait-FilesItem 'Desktop'
+    $null = Wait-FilesItem 'Downloads' 'Collapsed'
+    Press 'Down'
+    $tree.desktop = Wait-FilesItem 'Desktop' 'Collapsed'
+    if (-not $tree.desktop.selected -or $tree.desktop.position_in_set -ne 2) {
+        throw 'Down did not select Desktop immediately after Downloads.'
+    }
     # Moving selects a folder and opens nothing.
     Press 'Down'
     $tree.moved = Wait-FilesItem 'Documents' 'Collapsed'
@@ -870,7 +875,7 @@ try {
     Save-Frame $workspace '13-pinned-folders'
     $pins.stop = (Move-FocusToList $app.Id 'files' -Maximum 60).stop
     Press 'Home'
-    $null = Wait-FilesItem 'Desktop'
+    $null = Wait-FilesItem 'Downloads'
     Move-FilesTo 'ArcForge replay'
     Press 'Right'
     $null = Wait-For 'the archive in ArcForge replay' {

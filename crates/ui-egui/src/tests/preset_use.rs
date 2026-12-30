@@ -1543,3 +1543,63 @@ fn windows_output_filters_can_only_narrow_an_extraction_preset() {
     assert_eq!(fs::read(target.join("notes.txt")).unwrap(), b"keep");
     assert_eq!(fs::read_dir(target).unwrap().count(), 1);
 }
+
+#[test]
+fn windows_review_changes_the_preset_without_broadening_the_scope_or_writing_files() {
+    let mut stage = Stage::new(|settings, _| {
+        add(
+            settings,
+            "Flat",
+            Preset::Extract(ExtractPreset {
+                flat: Some(true),
+                ..Default::default()
+            }),
+        );
+    });
+    let archive = stage.folder.path().join("notes.zip");
+    fs::write(
+        &archive,
+        stored_zip_records(
+            &[(b"Part/one.txt", b"one", 0), (b"other.txt", b"two", 0)],
+            None,
+        ),
+    )
+    .unwrap();
+    let w = &mut stage.workspace;
+    w.windows_workspace = true;
+    w.open(archive, &stage.context);
+    finish_job(w);
+    w.selected_entries.insert(0);
+    w.present_extraction(
+        ExtractionScope::Selected,
+        stage.folder.path().to_owned(),
+        false,
+    );
+    let initial = w.extraction_defaults.flatten;
+    let original = w.extraction.parent();
+    let selection = w.selected_entries.clone();
+    w.run_menu_command(
+        MenuCommand::ReviewPreset(PresetChoice::Listed(0)),
+        &stage.context,
+    );
+    assert!(w.extraction_defaults.flatten);
+    assert!(w.confirmed_selection().is_none());
+    assert_eq!(w.extraction.parent(), original);
+    assert_eq!(w.extraction.scope, ExtractionScope::Selected);
+    assert_eq!(w.selected_entries, selection);
+    assert!(w.extraction.preset.is_some());
+    w.run_menu_command(
+        MenuCommand::ReviewPreset(PresetChoice::Nothing),
+        &stage.context,
+    );
+    assert!(w.extraction.preset.is_none());
+    assert_eq!(w.extraction_defaults.flatten, initial);
+    w.selected_entries.clear();
+    w.run_menu_command(
+        MenuCommand::ReviewPreset(PresetChoice::Listed(0)),
+        &stage.context,
+    );
+    assert!(w.extraction.preset.is_none());
+    assert!(!stage.folder.path().join("one.txt").exists());
+    assert!(!stage.folder.path().join("other.txt").exists());
+}

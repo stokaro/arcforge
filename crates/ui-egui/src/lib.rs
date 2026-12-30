@@ -1158,7 +1158,7 @@ pub struct ArchiveWorkspace {
     #[cfg(windows)]
     windows_menu_bar_attached: bool,
     #[cfg(windows)]
-    windows_title_bar: Option<[f32; 2]>,
+    windows_title_bar: Option<[f32; 3]>,
     #[cfg(windows)]
     windows_title_menu_right: f32,
     caption_search: Option<egui::Rect>,
@@ -2298,7 +2298,9 @@ impl ArchiveWorkspace {
                 if self.files_cursor.is_none() {
                     self.selected_place = Some(place.path.clone());
                 }
-                if place.list {
+                // Windows keeps the selected root available to Tab without
+                // opening an unsolicited tree over the recent archives.
+                if place.list && !self.windows_workspace {
                     self.expanded_places.insert(place.path.clone());
                     if let Err(error) = browser.request(place.path) {
                         self.filesystem_error = Some(error);
@@ -2912,7 +2914,8 @@ impl ArchiveWorkspace {
     }
 
     #[cfg(windows)]
-    pub fn set_windows_title_bar(&mut self, metrics: Option<[f32; 2]>) {
+    /// Title band height, system controls width and system controls height, in points.
+    pub fn set_windows_title_bar(&mut self, metrics: Option<[f32; 3]>) {
         self.windows_workspace = true;
         self.windows_title_bar = metrics;
         self.caption_search = None;
@@ -4144,7 +4147,7 @@ impl ArchiveWorkspace {
                     .send_viewport_cmd(egui::ViewportCommand::CancelClose);
             }
             #[cfg(windows)]
-            if let Some([height, buttons]) = self.windows_title_bar {
+            if let Some([height, buttons, _]) = self.windows_title_bar {
                 self.windows_title_menu_right = self.show_windows_title_bar(ui, height, buttons);
             }
             self.show_settings_page(ui);
@@ -4483,7 +4486,7 @@ impl ArchiveWorkspace {
             }
         }
         #[cfg(windows)]
-        let show_menu_bar = if let Some([height, caption_buttons]) = self.windows_title_bar {
+        let show_menu_bar = if let Some([height, caption_buttons, _]) = self.windows_title_bar {
             self.windows_title_menu_right =
                 self.show_windows_title_bar(ui, height, caption_buttons);
             false
@@ -9268,27 +9271,35 @@ impl ArchiveWorkspace {
         let frame = self
             .search_composition
             .before_edit(ui.ctx(), id, &self.query);
-        let edit = ui.add_enabled(
-            self.document.is_some() && idle && !self.source_changed,
-            egui::TextEdit::singleline(&mut self.query)
-                .text_color_opt(appearance::editor_color(ui))
-                .id(id)
-                .font(typography::regular(METRICS.body))
-                .hint_text("Search archive")
-                .margin(if self.caption_search.is_some() {
-                    egui::Margin {
-                        left: 10,
-                        right: 28,
-                        top: 5,
-                        bottom: 5,
-                    }
-                } else {
-                    egui::Margin::symmetric(4, 2)
-                })
-                .desired_width(width)
-                // Return may confirm an input method candidate; see below.
-                .return_key(None),
-        );
+        let styled = self.windows_workspace
+            && self.caption_search.is_some()
+            && !ui.visuals().dark_mode
+            && appearance::system_contrast(ui.ctx()).is_none();
+        let enabled = self.document.is_some() && idle && !self.source_changed;
+        let editor = egui::TextEdit::singleline(&mut self.query)
+            .text_color_opt(appearance::editor_color(ui))
+            .id(id)
+            .font(typography::regular(METRICS.body))
+            .hint_text("Search archive")
+            .desired_width(width)
+            // Return may confirm an input method candidate; see below.
+            .return_key(None);
+        let editor = if styled {
+            editor.frame(windows_workspace::search_frame())
+        } else if self.caption_search.is_some() {
+            editor.margin(egui::Margin {
+                left: 10,
+                right: 28,
+                top: 5,
+                bottom: 5,
+            })
+        } else {
+            editor.margin(egui::Margin::symmetric(4, 2))
+        };
+        let edit = ui.add_enabled(enabled, editor);
+        if styled {
+            windows_workspace::search_edge(ui, &edit);
+        }
         // The hint is not exposed to screen readers (#676).
         ui.ctx()
             .accesskit_node_builder(id, |node| node.set_label("Search archive"));
@@ -9773,12 +9784,17 @@ impl ArchiveWorkspace {
 
     fn status_bar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::bottom("status")
+            .show_separator_line(!self.windows_workspace)
             .frame(
                 egui::Frame::NONE
                     .fill(chrome_color(ui))
-                    .inner_margin(egui::Margin::symmetric(10, 5)),
+                    .inner_margin(if self.windows_workspace {egui::Margin{left:15,right:15,top:5,bottom:6}}else{egui::Margin::symmetric(10,5)}),
             )
             .show(ui, |ui| {
+                if self.windows_workspace {
+                    let rect=ui.max_rect().expand2(egui::vec2(15.,5.));
+                    side_pane::paint_horizontal_hairline(ui, rect.top(), rect.x_range(), false);
+                }
                 if self.newer_settings_notice_visible() {
                     let now = std::time::Instant::now();
                     let deadline = self.settings_notice_deadline.get_or_insert_with(|| {
@@ -10188,162 +10204,215 @@ impl ArchiveWorkspace {
                 let mut move_favorite = 0;
                 let mut apply_label = false;
                 let mut cancel_label = false;
-                footer.show(ui, |ui| {
-                    if let Some((_, label)) = &mut self.favorite_label_edit {
-                        ui.label("Location name");
-                        let edit = ui.add(
-                            egui::TextEdit::singleline(label)
-                                .text_color_opt(appearance::editor_color(ui))
-                                .font(typography::regular(METRICS.body))
-                                .desired_width(ui.available_width()),
-                        );
-                        appearance::editor_outline(ui, &edit);
-                        if edit.lost_focus()
-                            && ui.input(|input| input.key_pressed(egui::Key::Enter))
-                        {
-                            apply_label = true;
-                        }
-                        ui.horizontal_wrapped(|ui| {
-                            apply_label |= ui.small_button("Save").clicked();
-                            cancel_label |= ui.small_button("Cancel").clicked();
-                        });
-                        return;
-                    }
-                    if native_footer {
-                        let (bounds, _) = ui.allocate_exact_size(
-                            egui::vec2(ui.available_width(), 26.0),
-                            egui::Sense::hover(),
-                        );
-                        // The AppKit controls are outside egui's clip. Place
-                        // them only once the slide exposes their full hit area.
-                        if ui.clip_rect().contains_rect(bounds) {
-                            self.native_files_controls = Some(bounds);
-                            if self.reaches_native_stop(ui, NativeControl::FilesSearch, bounds) {
-                                self.files_search_focus_pending = true;
-                            }
-                            if self.selected_place.is_some() {
-                                self.native_stop(ui, NativeControl::FilesRefresh, bounds);
-                            }
-                        }
-                    } else {
-                        let controls = |ui: &mut egui::Ui| {
-                            let available = ui.available_width() - if compact { 0.0 } else { 38.0 };
-                            let edit = ui
-                                .add_sized(
-                                    [available, 0.0],
-                                    egui::TextEdit::singleline(&mut self.favorites_query)
-                                        .id(egui::Id::unique("files_search"))
-                                        .text_color_opt(appearance::editor_color(ui))
-                                        .hint_text(if compact { "Search" } else { "Search Files" })
-                                        .font(typography::regular(METRICS.body))
-                                        .desired_width(available),
-                                )
-                                .on_hover_text("Search Files");
-                            ui.ctx().accesskit_node_builder(edit.id, |node| {
-                                node.set_label("Search Files");
-                            });
-                            appearance::editor_outline(ui, &edit);
-                            if self.files_search_focus_pending
-                                && ui.clip_rect().contains_rect(edit.rect)
-                            {
-                                edit.request_focus();
-                                self.files_search_focus_pending = false;
-                            }
-                            if edit.changed() {
-                                self.rebuild_favorites_rows();
-                            }
-                            if edit.has_focus() {
-                                self.focused_search = Some(pane_focus::Pane::Files);
-                            }
-                            if !compact
-                                && icon_button(
-                                    ui,
-                                    LineIcon::Refresh,
-                                    "Refresh folder",
-                                    self.selected_place.is_some(),
-                                    false,
-                                )
-                                .clicked()
-                                && let Some(path) = self.selected_place.clone()
-                            {
-                                self.refresh_place(path);
-                            }
-                        };
-                        if compact {
-                            ui.vertical(controls);
-                        } else {
-                            ui.horizontal(controls);
-                        }
-                    }
-                    let selected = self.selected_favorite_index();
-                    let can_manage = self.workspace_idle() && !self.native_picker_pending();
-                    let search = self.native_files_controls;
-                    if compact {
-                        let actions = files_footer_button(
-                            ui,
-                            LineIcon::More,
-                            "Files actions",
-                            can_manage || self.selected_place.is_some(),
-                            None,
-                            search,
-                        );
-                        if actions.clicked() {
-                            self.open_compact_files_menu(actions.rect.left_bottom());
-                        }
-                        return;
-                    }
-                    // A busy window turns all of them off and needs no reason.
-                    let needs_pin = (can_manage && selected.is_none())
-                        .then_some("Select a pinned folder first.");
-                    let action = |ui: &mut egui::Ui, icon, label, enabled| {
-                        files_footer_button(ui, icon, label, enabled, needs_pin, search)
-                    };
-                    let spacing = ui.spacing().item_spacing.x;
-                    let compact_spacing = ((ui.available_width() - 5.0 * ICON_BUTTON_WIDTH) / 4.0)
-                        .clamp(0.0, spacing);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = compact_spacing;
-                        add_favorite |=
-                            action(ui, LineIcon::NewFolder, "Pin Folder to Sidebar", can_manage)
-                                .clicked();
-                        remove_favorite |= action(
-                            ui,
-                            LineIcon::Delete,
-                            "Unpin Folder",
-                            can_manage && selected.is_some(),
-                        )
-                        .clicked();
-                        rename_favorite |= action(
-                            ui,
-                            LineIcon::Edit,
-                            "Rename Pinned Folder",
-                            can_manage && selected.is_some(),
-                        )
-                        .clicked();
-                        if action(
-                            ui,
-                            LineIcon::Up,
-                            "Move Location Up",
-                            can_manage && selected.is_some_and(|index| index > 0),
-                        )
-                        .clicked()
-                        {
-                            move_favorite = -1;
-                        }
-                        if action(
-                            ui,
-                            LineIcon::Down,
-                            "Move Location Down",
-                            can_manage
-                                && selected
-                                    .is_some_and(|index| index + 1 < self.favorite_places.len()),
-                        )
-                        .clicked()
-                        {
-                            move_favorite = 1;
-                        }
+                // When the toolbar would displace recent documents, keep it
+                // behind the Files heading. Tab and Search Files reveal it
+                // before tab stops are registered. Retain the tools throughout
+                // a keyboard visit, text edit, context menu or pin operation.
+                let tools_id = ui.make_persistent_id("files-tools");
+                let tab_visit = tools_id.with("tab");
+                if ui.memory(|m| m.has_focus(pane_focus::Pane::Archive.id())) {
+                    ui.data_mut(|d| d.remove::<bool>(tab_visit));
+                }
+                let collapse_tools = self.windows_workspace
+                    && self.document.is_some()
+                    && appearance::system_contrast(ui.ctx()).is_none()
+                    && !prioritize_names
+                    && !self.recent_archives.is_empty()
+                    && self.filesystem_error.is_none()
+                    && self.favorites_rows.len() <= 6
+                    && ui.available_height()
+                        < 182.
+                            + 33.
+                                * (self.favorites_rows.len() + self.recent_archives.len().min(5))
+                                    as f32;
+                let show_tools = !collapse_tools
+                    || self.favorite_label_edit.is_some()
+                    || self.files_search_focus_pending
+                    || !self.favorites_query.is_empty()
+                    || self.files_scroll_to_cursor
+                    || self.native_picker_pending()
+                    || ui.memory(|m| {
+                        m.has_focus(pane_focus::Pane::Files.id())
+                            || m.has_focus(egui::Id::unique("files_search"))
+                    })
+                    || ui.data(|d| {
+                        d.get_temp::<bool>(tools_id).unwrap_or_default()
+                            || d.get_temp::<bool>(tab_visit).unwrap_or_default()
                     });
-                });
+                let tab_pressed = ui.input(|i| i.key_pressed(egui::Key::Tab));
+                if collapse_tools && tab_pressed {
+                    ui.data_mut(|d| d.insert_temp(tab_visit, true));
+                }
+                if show_tools || tab_pressed {
+                    footer.show(ui, |ui| {
+                        if let Some((_, label)) = &mut self.favorite_label_edit {
+                            ui.label("Location name");
+                            let edit = ui.add(
+                                egui::TextEdit::singleline(label)
+                                    .text_color_opt(appearance::editor_color(ui))
+                                    .font(typography::regular(METRICS.body))
+                                    .desired_width(ui.available_width()),
+                            );
+                            appearance::editor_outline(ui, &edit);
+                            if edit.lost_focus()
+                                && ui.input(|input| input.key_pressed(egui::Key::Enter))
+                            {
+                                apply_label = true;
+                            }
+                            ui.horizontal_wrapped(|ui| {
+                                apply_label |= ui.small_button("Save").clicked();
+                                cancel_label |= ui.small_button("Cancel").clicked();
+                            });
+                            return;
+                        }
+                        if native_footer {
+                            let (bounds, _) = ui.allocate_exact_size(
+                                egui::vec2(ui.available_width(), 26.0),
+                                egui::Sense::hover(),
+                            );
+                            // The AppKit controls are outside egui's clip. Place
+                            // them only once the slide exposes their full hit area.
+                            if ui.clip_rect().contains_rect(bounds) {
+                                self.native_files_controls = Some(bounds);
+                                if self.reaches_native_stop(ui, NativeControl::FilesSearch, bounds)
+                                {
+                                    self.files_search_focus_pending = true;
+                                }
+                                if self.selected_place.is_some() {
+                                    self.native_stop(ui, NativeControl::FilesRefresh, bounds);
+                                }
+                            }
+                        } else {
+                            let controls = |ui: &mut egui::Ui| {
+                                let available =
+                                    ui.available_width() - if compact { 0.0 } else { 38.0 };
+                                let edit = ui
+                                    .add_sized(
+                                        [available, 0.0],
+                                        egui::TextEdit::singleline(&mut self.favorites_query)
+                                            .id(egui::Id::unique("files_search"))
+                                            .text_color_opt(appearance::editor_color(ui))
+                                            .hint_text(if compact {
+                                                "Search"
+                                            } else {
+                                                "Search Files"
+                                            })
+                                            .font(typography::regular(METRICS.body))
+                                            .desired_width(available),
+                                    )
+                                    .on_hover_text("Search Files");
+                                ui.ctx().accesskit_node_builder(edit.id, |node| {
+                                    node.set_label("Search Files");
+                                });
+                                appearance::editor_outline(ui, &edit);
+                                if self.files_search_focus_pending
+                                    && ui.clip_rect().contains_rect(edit.rect)
+                                {
+                                    edit.request_focus();
+                                    self.files_search_focus_pending = false;
+                                }
+                                if edit.changed() {
+                                    self.rebuild_favorites_rows();
+                                }
+                                if edit.has_focus() {
+                                    self.focused_search = Some(pane_focus::Pane::Files);
+                                }
+                                if !compact
+                                    && icon_button(
+                                        ui,
+                                        LineIcon::Refresh,
+                                        "Refresh folder",
+                                        self.selected_place.is_some(),
+                                        false,
+                                    )
+                                    .clicked()
+                                    && let Some(path) = self.selected_place.clone()
+                                {
+                                    self.refresh_place(path);
+                                }
+                            };
+                            if compact {
+                                ui.vertical(controls);
+                            } else {
+                                ui.horizontal(controls);
+                            }
+                        }
+                        let selected = self.selected_favorite_index();
+                        let can_manage = self.workspace_idle() && !self.native_picker_pending();
+                        let search = self.native_files_controls;
+                        if compact {
+                            let actions = files_footer_button(
+                                ui,
+                                LineIcon::More,
+                                "Files actions",
+                                can_manage || self.selected_place.is_some(),
+                                None,
+                                search,
+                            );
+                            if actions.clicked() {
+                                self.open_compact_files_menu(actions.rect.left_bottom());
+                            }
+                            return;
+                        }
+                        // A busy window turns all of them off and needs no reason.
+                        let needs_pin = (can_manage && selected.is_none())
+                            .then_some("Select a pinned folder first.");
+                        let action = |ui: &mut egui::Ui, icon, label, enabled| {
+                            files_footer_button(ui, icon, label, enabled, needs_pin, search)
+                        };
+                        let spacing = ui.spacing().item_spacing.x;
+                        let compact_spacing = ((ui.available_width() - 5.0 * ICON_BUTTON_WIDTH)
+                            / 4.0)
+                            .clamp(0.0, spacing);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = compact_spacing;
+                            add_favorite |= action(
+                                ui,
+                                LineIcon::NewFolder,
+                                "Pin Folder to Sidebar",
+                                can_manage,
+                            )
+                            .clicked();
+                            remove_favorite |= action(
+                                ui,
+                                LineIcon::Delete,
+                                "Unpin Folder",
+                                can_manage && selected.is_some(),
+                            )
+                            .clicked();
+                            rename_favorite |= action(
+                                ui,
+                                LineIcon::Edit,
+                                "Rename Pinned Folder",
+                                can_manage && selected.is_some(),
+                            )
+                            .clicked();
+                            if action(
+                                ui,
+                                LineIcon::Up,
+                                "Move Location Up",
+                                can_manage && selected.is_some_and(|index| index > 0),
+                            )
+                            .clicked()
+                            {
+                                move_favorite = -1;
+                            }
+                            if action(
+                                ui,
+                                LineIcon::Down,
+                                "Move Location Down",
+                                can_manage
+                                    && selected.is_some_and(|index| {
+                                        index + 1 < self.favorite_places.len()
+                                    }),
+                            )
+                            .clicked()
+                            {
+                                move_favorite = 1;
+                            }
+                        });
+                    });
+                }
                 if add_favorite {
                     self.request_add_favorite();
                 }
@@ -10394,18 +10463,30 @@ impl ArchiveWorkspace {
                 let mut focus_item = None;
                 let native_titlebar = native_footer && self.native_titlebar_inset > 0.0;
                 let heading_start = native_titlebar.then(|| side_pane::next_paint_shape(ui));
-                ui.add_space(6.0);
+                ui.add_space(if self.windows_workspace { 3. } else { 6. });
                 if self.windows_workspace {
                     ui.horizontal(|ui| {
                         ui.add_space(8.);
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new("Pinned folders")
-                                    .font(typography::semibold(13.))
-                                    .color(quiet_color(ui)),
-                            )
-                            .truncate(),
-                        );
+                        let heading = egui::RichText::new("Pinned folders")
+                            .font(typography::semibold(13.))
+                            .color(quiet_color(ui));
+                        if collapse_tools {
+                            let button = ui.add(egui::Button::new(heading).frame(false).truncate());
+                            let tip = if show_tools {
+                                "Hide Files tools"
+                            } else {
+                                "Show Files tools (Ctrl+Shift+F to search)"
+                            };
+                            if button.on_hover_text(tip).clicked() {
+                                ui.data_mut(|d| {
+                                    d.remove::<bool>(tab_visit);
+                                    d.insert_temp(tools_id, !show_tools);
+                                });
+                                ui.ctx().request_discard("Files toolbar visibility");
+                            }
+                        } else {
+                            ui.add(egui::Label::new(heading).truncate());
+                        }
                     });
                     if !self.recent_archives.is_empty() {
                         self.windows_recents(ui, self.favorites_rows.len());
@@ -10420,7 +10501,9 @@ impl ArchiveWorkspace {
                         .truncate(),
                     );
                 }
-                ui.add_space(8.0);
+                if !self.windows_workspace {
+                    ui.add_space(8.0);
+                }
                 if let Some(error) = self.filesystem_error.as_deref().or_else(|| {
                     self.filesystem
                         .as_ref()
@@ -10610,13 +10693,24 @@ impl ArchiveWorkspace {
                             } else {
                                 typography::regular(METRICS.body)
                             };
-                            if selected {
+                            if selected
+                                && (!self.windows_workspace
+                                    || files_focused
+                                    || self.document.is_none()
+                                    || self.favorite_index(&row.path).is_some()
+                                    || appearance::system_contrast(ui.ctx()).is_some())
+                            {
                                 ui.painter()
                                     .rect_filled(rect, 6, sidebar_selection_color(ui));
                             }
                             let left = rect.left() + favorites_indent(row.depth, prioritize_names);
                             let icon_size = METRICS.sidebar_icon;
-                            let icon_left = left + DISCLOSURE_WIDTH;
+                            let root_location = self.windows_workspace
+                                && row.depth == 0
+                                && !prioritize_names
+                                && appearance::system_contrast(ui.ctx()).is_none();
+                            let icon_left =
+                                left + if root_location { 7. } else { DISCLOSURE_WIDTH };
                             // Deep folders may widen the scrollable content, but
                             // counts belong to the visible row's trailing edge.
                             let trailing_inset = if prioritize_names { 2.0 } else { 6.0 };
@@ -10664,21 +10758,31 @@ impl ArchiveWorkspace {
                             );
                             match row.kind {
                                 FavoritesRowKind::Directory { expanded, count } => {
-                                    paint_disclosure(
-                                        ui.painter(),
-                                        egui::Rect::from_center_size(
-                                            egui::pos2(
-                                                left + DISCLOSURE_WIDTH / 2.0,
-                                                rect.center().y,
+                                    if !root_location
+                                        || expanded
+                                        || files_focused
+                                        || ui.rect_contains_pointer(rect)
+                                    {
+                                        paint_disclosure(
+                                            ui.painter(),
+                                            egui::Rect::from_center_size(
+                                                egui::pos2(
+                                                    if root_location {
+                                                        left + 2.
+                                                    } else {
+                                                        left + DISCLOSURE_WIDTH / 2.0
+                                                    },
+                                                    rect.center().y,
+                                                ),
+                                                egui::vec2(DISCLOSURE_WIDTH, DISCLOSURE_WIDTH),
                                             ),
-                                            egui::vec2(DISCLOSURE_WIDTH, DISCLOSURE_WIDTH),
-                                        ),
-                                        expanded,
-                                        self.native_workspace_colors
-                                            .as_ref()
-                                            .map_or(color, |colors| colors.disclosure),
-                                        self.native_disclosure_icons.as_ref(),
-                                    );
+                                            expanded,
+                                            self.native_workspace_colors
+                                                .as_ref()
+                                                .map_or(color, |colors| colors.disclosure),
+                                            self.native_disclosure_icons.as_ref(),
+                                        );
+                                    }
                                     let known_location = !prioritize_names
                                         && self.windows_workspace
                                         && row.depth == 0
@@ -10811,7 +10915,7 @@ impl ArchiveWorkspace {
                             } else if matches!(row.kind, FavoritesRowKind::Notice) {
                                 icon_left
                             } else {
-                                icon_left + icon_size
+                                icon_left + icon_size + if root_location { 4. } else { 0. }
                             };
                             let text_rect = egui::Rect::from_min_max(
                                 egui::pos2(label_left, rect.top()),
@@ -11728,7 +11832,7 @@ impl ArchiveWorkspace {
                         egui::vec2(
                             width,
                             if self.windows_workspace {
-                                self.archive_line_height(ui).max(40.)
+                                self.archive_line_height(ui).max(38.)
                             } else {
                                 self.archive_line_height(ui)
                             },
@@ -11745,6 +11849,9 @@ impl ArchiveWorkspace {
                         );
                     } else {
                         ui.painter().rect_filled(header, 0, chrome_color(ui));
+                    }
+                    if self.windows_workspace {
+                        ui.add_space(3.);
                     }
                     let mut x = header.left();
                     const RESIZE_HANDLE: f32 = 4.0;
@@ -11984,7 +12091,7 @@ impl ArchiveWorkspace {
                                         } else if ui.visuals().dark_mode {
                                             egui::Color32::from_rgb(28, 66, 92)
                                         } else {
-                                            egui::Color32::from_rgb(226, 240, 252)
+                                            egui::Color32::from_rgb(228, 241, 252)
                                         }
                                     } else if selected {
                                         native_colors.map_or_else(
@@ -12005,10 +12112,27 @@ impl ArchiveWorkspace {
                                         rect
                                     };
                                     if selected && accent_row {
-                                        ui.painter().rect_filled(fill_rect.shrink(0.5), 4, fill);
+                                        ui.painter().rect_filled(fill_rect, 4, fill);
+                                        if active_row
+                                            .as_ref()
+                                            .is_some_and(|(_, active)| *active == key)
+                                            && ui.memory(|m| {
+                                                m.has_focus(pane_focus::Pane::Archive.id())
+                                            })
+                                        {
+                                            ui.painter().rect_stroke(
+                                                fill_rect.expand(0.5),
+                                                5,
+                                                egui::Stroke::new(
+                                                    1.0,
+                                                    appearance::strong_color(ui),
+                                                ),
+                                                egui::StrokeKind::Inside,
+                                            );
+                                        }
                                         let bounds = egui::Rect::from_center_size(
                                             egui::pos2(fill_rect.left() + 2.0, rect.center().y),
-                                            egui::vec2(3.0, (rect.height() - 12.0).max(4.0)),
+                                            egui::vec2(2.5, (rect.height() - 14.0).max(4.0)),
                                         );
                                         ui.painter().rect_filled(
                                             bounds,
@@ -12130,9 +12254,14 @@ impl ArchiveWorkspace {
                                                     }));
                                         }
                                     }
+                                    let extra = if self.windows_workspace && columns[0].1 >= 156. {
+                                        4.
+                                    } else {
+                                        0.
+                                    };
                                     let icon_rect = egui::Rect::from_min_size(
                                         egui::pos2(
-                                            disclosure_rect.right() + 2.0,
+                                            disclosure_rect.right() + 2.0 + extra,
                                             rect.center().y - icon_size / 2.0,
                                         ),
                                         egui::vec2(icon_size, icon_size),
@@ -12193,7 +12322,10 @@ impl ArchiveWorkspace {
                                         );
                                     }
                                     let name_rect = egui::Rect::from_min_max(
-                                        egui::pos2(icon_rect.right() + LABEL_GAP - 6.0, rect.top()),
+                                        egui::pos2(
+                                            icon_rect.right() + LABEL_GAP + extra * 0.5 - 6.0,
+                                            rect.top(),
+                                        ),
                                         egui::pos2(rect.left() + columns[0].1, rect.bottom()),
                                     );
                                     let editing_name = self.rename_cell(ui, &key, name_rect);
@@ -12237,7 +12369,11 @@ impl ArchiveWorkspace {
                                         );
                                         let _text = paint_cell(
                                             ui,
-                                            cell,
+                                            if self.windows_workspace {
+                                                cell.shrink2(egui::vec2(5., 0.))
+                                            } else {
+                                                cell
+                                            },
                                             &value,
                                             metadata_color,
                                             column.right_aligned(),
@@ -12801,7 +12937,7 @@ impl ArchiveWorkspace {
             egui::Frame::NONE
                 .inner_margin(egui::Margin::symmetric(
                     if compact { 5 } else { 8 },
-                    if windows_tabs { 1 } else { 6 },
+                    if windows_tabs { 0 } else { 6 },
                 ))
                 .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -12903,7 +13039,7 @@ impl ArchiveWorkspace {
                     .clamp(0.0, if self.windows_workspace { 16.0 } else { 12.0 })
                     .round() as i8;
                 egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(margin, 16))
+                    .inner_margin(egui::Margin::symmetric(margin, if self.windows_workspace {10} else {16}))
                     .show(ui, |ui| match self.inspector_tab {
                         0 => self.inspector_overview(ui, document),
                         _ => {
@@ -13236,10 +13372,12 @@ impl ArchiveWorkspace {
                 .and_then(|folder| document.folders.binary_search(folder).ok())
                 .map(|folder| document.folder_totals[folder]);
             let has_preview = self.uses_inspector_tabs() && !entry.is_directory && totals.is_none();
-            let windows_preview = self.windows_workspace
-                && has_preview
-                && self.windows_preview_header(ui, document, entry);
-            if !windows_preview {
+            let windows_preview = if self.windows_workspace && has_preview {
+                self.windows_preview_header(ui, document, entry)
+            } else {
+                None
+            };
+            if windows_preview.is_none() {
                 self.inspector_file_heading(ui, entry, has_preview);
             }
             if let Some(input) = document.edits.files().replaced.get(&entry.id) {
@@ -13298,12 +13436,14 @@ impl ArchiveWorkspace {
             // preview.
             #[cfg(feature = "native-capture")]
             let mut capture_file_tab = None;
+            #[cfg(feature = "native-capture")]
+            let mut windows_details = None;
             // The room the split kept for the metadata section, and the
             // tab's height it was a share of.
             let mut section_room: Option<(f32, f32)> = None;
             // The File tab of an AppleDouble file shows its metadata in
             // place of a preview; the Hex tab keeps its bytes (#554).
-            if !windows_preview
+            if windows_preview.is_none()
                 && let Some(card) = &card
                 && self.selected_preview_entry(document).is_some()
                 && !apple_double_view::replaces_preview(document, entry)
@@ -13351,12 +13491,16 @@ impl ArchiveWorkspace {
                     preview(ui);
                 }
             }
-            if !windows_preview {
+            if windows_preview.is_none() {
                 ui.add_space(22.);
             }
-            if windows_preview {
-                self.windows_preview_properties(ui, document, entry, &rows);
-            } else if let Some(card) = card.filter(|_| !self.windows_workspace) {
+            if let Some(_preview) = windows_preview {
+                let _details = self.windows_preview_properties(ui, document, entry, &rows);
+                #[cfg(feature = "native-capture")]
+                {
+                    windows_details = Some((_preview, _details));
+                }
+            } else if let Some(card) = card {
                 card.show(ui, &rows, property_height);
             } else {
                 self.inspector_properties(ui, &rows, property_height);
@@ -13463,6 +13607,26 @@ impl ArchiveWorkspace {
             {
                 self.capture_filename_disclosure =
                     Some((_metadata.header_response.rect, ui.clip_rect()));
+            }
+            #[cfg(feature = "native-capture")]
+            if let Some((preview, details)) = windows_details {
+                // In the reading layout one expandable row replaces the old
+                // card. Measure the actual viewport and both disclosures.
+                let visible = ui.clip_rect();
+                let text = self.preview.as_ref().is_some_and(|p| p.image.is_none());
+                self.capture_file_tab = Some(native_capture::InspectorLayout::new(
+                    visible.bottom() - preview.top(),
+                    preview.height(),
+                    if text {
+                        windows_workspace::TEXT_PREVIEW_FLOOR
+                    } else {
+                        64.
+                    },
+                    details.height(),
+                    1,
+                    details.union(_metadata.header_response.rect),
+                    visible,
+                ));
             }
             #[cfg(feature = "native-capture")]
             if let Some((available, preview, floor)) = capture_file_tab {
@@ -14766,6 +14930,10 @@ fn configure_style(context: &egui::Context) {
         style.visuals.widgets.active.corner_radius = egui::CornerRadius::same(5);
         style.visuals.window_corner_radius = egui::CornerRadius::same(9);
         let palette = Palette::of(style.visuals.dark_mode);
+        if cfg!(windows) && !style.visuals.dark_mode {
+            style.visuals.widgets.noninteractive.bg_stroke.color =
+                egui::Color32::from_rgb(224, 226, 231);
+        }
         style.visuals.widgets.noninteractive.fg_stroke.color = palette.text;
         style.visuals.widgets.inactive.fg_stroke.color = palette.control_text;
         style.visuals.panel_fill = palette.panel;
@@ -14907,10 +15075,10 @@ fn palette(ui: &egui::Ui) -> Palette {
                     colors.chrome = egui::Color32::from_rgb(35, 35, 37);
                     colors.sidebar = egui::Color32::from_rgb(32, 32, 34);
                 } else {
-                    colors.chrome = egui::Color32::from_rgb(246, 247, 249);
+                    colors.chrome = egui::Color32::from_rgb(245, 247, 249);
                     colors.sidebar = egui::Color32::from_rgb(243, 246, 250);
                     colors.sidebar_selection = egui::Color32::from_rgb(233, 236, 240);
-                    colors.quiet = egui::Color32::from_rgb(84, 90, 100);
+                    colors.quiet = egui::Color32::from_rgb(79, 85, 95);
                 }
             }
             colors
@@ -15906,7 +16074,12 @@ fn table_columns(
                     let preferred = if cfg!(windows) && can_fit && column == Column::Modified {
                         // Start with a compact date. A wide viewport can give
                         // Modified the exact local time after Name fits.
-                        (108. * scale).round().max(content)
+                        (102. * scale).round().max(content)
+                    } else if cfg!(windows)
+                        && can_fit
+                        && matches!(column, Column::Size | Column::Packed)
+                    {
+                        (77. * scale).round().max(content)
                     } else if can_fit && undated {
                         content
                     } else {
@@ -16151,7 +16324,19 @@ fn paint_cell(
     color: egui::Color32,
     right: bool,
 ) -> egui::Rect {
-    paint_elided_cell(ui, rect, text, color, right, Elision::End)
+    paint_elided_cell(
+        ui,
+        rect,
+        text,
+        color,
+        right,
+        Elision::End,
+        if cfg!(windows) {
+            METRICS.small
+        } else {
+            METRICS.body
+        },
+    )
 }
 
 /// A file name in its cell, cut as the platform's file list cuts it.
@@ -16161,7 +16346,7 @@ fn paint_name_cell(
     text: &str,
     color: egui::Color32,
 ) -> egui::Rect {
-    paint_elided_cell(ui, rect, text, color, false, NAME_ELISION)
+    paint_elided_cell(ui, rect, text, color, false, NAME_ELISION, METRICS.body)
 }
 
 fn paint_elided_cell(
@@ -16171,6 +16356,7 @@ fn paint_elided_cell(
     color: egui::Color32,
     right: bool,
     elision: Elision,
+    size: f32,
 ) -> egui::Rect {
     let rect = rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0));
     let text = elide(ui, text, rect.width(), elision);
@@ -16188,7 +16374,7 @@ fn paint_elided_cell(
                 egui::Align2::LEFT_CENTER
             },
             text,
-            typography::regular(METRICS.body),
+            typography::regular(size),
             color,
         )
 }
@@ -16312,16 +16498,40 @@ fn paint_sort_mark(ui: &egui::Ui, mut rect: egui::Rect, descending: bool) -> egu
             center - egui::vec2(0.0, y),
             center + egui::vec2(3.0, y),
         ],
-        egui::Stroke::new(1.0, appearance::strong_color(ui)),
+        egui::Stroke::new(
+            1.0,
+            if cfg!(windows) {
+                quiet_color(ui)
+            } else {
+                appearance::strong_color(ui)
+            },
+        ),
     );
     rect.max.x -= 13.0;
     rect
 }
 
 fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, column: Column, sort: Option<columns::Sort>) {
-    let mut rect = rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0));
+    let inset = if cfg!(windows) {
+        11.
+    } else {
+        CELL_HORIZONTAL_INSET
+    };
+    let mut rect = rect.shrink2(egui::vec2(inset, 0.0));
     let right = column.right_aligned();
     if let Some(sort) = sort {
+        if cfg!(windows) && !right {
+            let width = ui
+                .painter()
+                .layout_no_wrap(
+                    column.title().into(),
+                    typography::regular(METRICS.header),
+                    quiet_color(ui),
+                )
+                .size()
+                .x;
+            rect.max.x = rect.max.x.min(rect.left() + width + 15.);
+        }
         rect = paint_sort_mark(ui, rect, sort.descending);
     }
     let font = if !cfg!(windows) && (column == Column::Name || sort.is_some()) {
@@ -16643,7 +16853,11 @@ impl InspectorCardLayout {
         } else {
             egui::Color32::from_rgba_unmultiplied(218, 216, 214, 118)
         };
-        ui.painter().rect_filled(rect, 12.0, fill);
+        // Preserve the measured compact row heights and the disclosure's
+        // space in short windows. Windows uses a flat property list.
+        if !cfg!(windows) {
+            ui.painter().rect_filled(rect, 12.0, fill);
+        }
 
         let divider = if ui.visuals().dark_mode {
             egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22)

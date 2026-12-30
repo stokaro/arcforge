@@ -2,6 +2,12 @@
 
 [191 design states and linked evidence](SCENES.md) · [Regression scenarios](../../docs/verification/windows-workspace.md#regression-scenarios) · [Narrator and keyboard workflow](#narrator-through-conflicts-and-save-as)
 
+## Original window dimensions
+
+[Five native frames with source and hashes](design-reference-x64/README.md) · [B02 measurements](design-reference-x64/dimensions.md) · [Run 52828143753](https://github.com/stokaro/arcforge/actions/runs/52828143753)
+
+[Archive](design-reference-x64/B01.png) · [Selected image](design-reference-x64/B02.png) · [Text](design-reference-x64/C05.png) · [Checked member](design-reference-x64/H01.png) · [Extraction review](design-reference-x64/D03.png)
+
 ## Windows visual comparison
 
 [Windows 11 Enterprise ARM64](design-arm64/README.md) · [Windows Server 2025 x64](design-x64/README.md) · [Native desktop run](https://github.com/stokaro/arcforge/actions/runs/52811594385)

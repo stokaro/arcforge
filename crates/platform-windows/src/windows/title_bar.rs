@@ -6,8 +6,10 @@ use std::ptr::null_mut;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
-    DWMWA_CAPTION_BUTTON_BOUNDS, DWMWA_EXTENDED_FRAME_BOUNDS, DwmDefWindowProc,
+    DWMSBT_AUTO, DWMSBT_MAINWINDOW, DWMWA_CAPTION_BUTTON_BOUNDS, DWMWA_CAPTION_COLOR,
+    DWMWA_COLOR_DEFAULT, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_SYSTEMBACKDROP_TYPE, DwmDefWindowProc,
     DwmExtendFrameIntoClientArea, DwmGetWindowAttribute, DwmIsCompositionEnabled,
+    DwmSetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient,
@@ -40,6 +42,7 @@ use crate::OwnerWindow;
 pub struct TitleBarMetrics {
     pub height_px: i32,
     pub caption_buttons_px: i32,
+    pub caption_height_px: i32,
 }
 
 struct State {
@@ -153,6 +156,7 @@ pub struct TitleBar {
     window: HWND,
     state: Box<State>,
     startup_restore_pending: Cell<bool>,
+    tinted: Cell<bool>,
 }
 
 impl TitleBar {
@@ -200,10 +204,15 @@ impl TitleBar {
             extend_top(window, 0);
             return None;
         }
+        // The system resolves Mica against the active theme and substitutes
+        // a solid backdrop when effects are unavailable. Older DWM versions
+        // reject this attribute and keep their original extended frame.
+        set_backdrop(window, DWMSBT_MAINWINDOW);
         let band = Self {
             window,
             state,
             startup_restore_pending: Cell::new(maximized),
+            tinted: Cell::new(false),
         };
         if !band.refresh_frame() {
             return None;
@@ -233,6 +242,30 @@ impl TitleBar {
         correct_maximized_restore_bounds(self.window)
     }
 
+    /// Match the edge of the light document band without painting over
+    /// any part of the window controls. DWM owns the entire button group.
+    pub fn set_light_caption(&self, light: bool) {
+        if !self.state.live.get() || self.tinted.replace(light) == light {
+            return;
+        }
+        // DWM expects a COLORREF in 0x00bbggrr order.
+        let color = if light {
+            0x00f7_ebed
+        } else {
+            DWMWA_COLOR_DEFAULT
+        };
+        // SAFETY: The owner thread holds the live window. The color is a
+        // four-byte input value that DWM copies during this call.
+        unsafe {
+            DwmSetWindowAttribute(
+                self.window,
+                DWMWA_CAPTION_COLOR as u32,
+                (&raw const color).cast(),
+                size_of::<u32>() as u32,
+            );
+        }
+    }
+
     pub fn metrics(&self) -> TitleBarMetrics {
         if self.state.live.get() {
             let size = metrics(self.window);
@@ -240,10 +273,12 @@ impl TitleBar {
             if self.state.height.replace(size.height_px) != size.height_px {
                 extend_top(self.window, size.height_px);
             }
+            return size;
         }
         TitleBarMetrics {
             height_px: self.state.height.get(),
             caption_buttons_px: self.state.buttons.get(),
+            caption_height_px: self.state.height.get(),
         }
     }
 
@@ -308,9 +343,24 @@ impl TitleBar {
     }
 }
 
+fn set_backdrop(window: HWND, backdrop: i32) {
+    // SAFETY: The subclass is live on this thread. DWM copies this 32-bit
+    // attribute synchronously and never retains the pointer.
+    unsafe {
+        DwmSetWindowAttribute(
+            window,
+            DWMWA_SYSTEMBACKDROP_TYPE as u32,
+            (&raw const backdrop).cast(),
+            size_of::<i32>() as u32,
+        );
+    }
+}
+
 impl Drop for TitleBar {
     fn drop(&mut self) {
         if self.state.live.get() {
+            self.set_light_caption(false);
+            set_backdrop(self.window, DWMSBT_AUTO);
             // SAFETY: Remove the callback before releasing its borrowed state.
             unsafe { RemoveWindowSubclass(self.window, Some(window_message), 0) };
             extend_top(self.window, 0);
@@ -401,6 +451,11 @@ fn metrics(window: HWND) -> TitleBarMetrics {
         let width = bounds.right - bounds.left;
         TitleBarMetrics {
             height_px: minimum.max(bounds.bottom - bounds.top),
+            caption_height_px: if result >= 0 && width > 0 && bounds.bottom > bounds.top {
+                bounds.bottom - bounds.top
+            } else {
+                minimum
+            },
             caption_buttons_px: if result >= 0 && width > 0 {
                 width
             } else {

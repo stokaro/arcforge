@@ -640,6 +640,50 @@ fn windows_short_dates_preserve_unknown_values() {
 }
 
 #[test]
+fn windows_reading_layout_scales_with_the_available_height_and_keeps_long_notes_bounded() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        windows_workspace: true,
+        show_inspector: true,
+        document: Some(fixture.document()),
+        selected: Some(0),
+        selected_entries: BTreeSet::from([0]),
+        ..Default::default()
+    };
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    for lines in [360, 600] {
+        workspace.preview = Some(
+            PreparedPreview::new(
+                EntryPreviewPayload {
+                    entry_id: 0,
+                    bytes: Arc::new("one line of notes\n".repeat(lines).into_bytes()),
+                    crc32_verified: true,
+                },
+                None,
+                None,
+                &CancellationToken::new(),
+            )
+            .unwrap(),
+        );
+        let output = frame(&context, &mut workspace, Some(egui::Theme::Light));
+        let subtitle = painted_text_rect(
+            &output,
+            &format!("Text (UTF-8) · {}", format_bytes(18 * lines as u64)),
+        );
+        assert_eq!(subtitle.is_some(), lines == 360);
+        if let Some((r, _)) = subtitle {
+            let (title, _) = painted_text_rects(&output, "guide.txt")
+                .into_iter()
+                .find(|(t, _)| (t.left() - r.left()).abs() < 2.)
+                .unwrap();
+            assert!(r.top() - title.bottom() <= 9., "{title:?} {r:?}");
+        }
+    }
+}
+
+#[test]
 fn windows_inspector_discards_the_verification_badge_when_the_source_changes() {
     let fixture = Fixture::new(b"guide.png");
     let context = egui::Context::default();
@@ -754,6 +798,17 @@ fn windows_text_preview_has_a_left_heading_reading_area_and_current_verdict() {
         };
         let subtitle = pos("Text (UTF-8) · 2 B");
         let body = pos("hi");
+        #[cfg(feature = "native-capture")]
+        {
+            let layout = workspace
+                .capture_file_tab
+                .expect("a measured text viewport");
+            assert!(layout.preview_height >= layout.preview_floor && layout.preview_floor >= 100);
+            assert!(
+                layout.property_row_height > 0 && layout.disclosure_in_view,
+                "{layout:?}"
+            );
+        }
         assert!(
             painted_text_rects(&output, "guide.txt")
                 .iter()
