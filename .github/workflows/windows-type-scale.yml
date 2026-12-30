@@ -260,18 +260,32 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 1b06ef24c893d20a3695e1bc3881d7fdf0ce457c
+          ref: 82f38708290d7320693a860c5a00b98fa66b1f0d
           persist-credentials: false
           sparse-checkout: |
             scripts
             tests/fixtures
+      - name: Read only the pinned edition checker and its expected declines from PR 1201
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 6bc7af3bd2186970984c9d7ea987eb434a7c7f84
+          persist-credentials: false
+          path: observer
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/check_macos_quicklook.py
+            /tests/fixtures/quicklook-free-declines.txt
+      - run: |
+          cp observer/scripts/check_macos_quicklook.py scripts/
+          cp observer/tests/fixtures/quicklook-free-declines.txt tests/fixtures/
+          shasum -a 256 scripts/check_macos_quicklook.py tests/fixtures/quicklook-free-declines.txt
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: arcforge-${{ inputs.macos_comparison }}
-          run-id: 52644369954
+          run-id: 52685371893
           github-token: ${{ github.token }}
           path: dist-free
-      - name: Trace the original Quick Look check outside the build job
+      - name: Check the PR package with the separate Free edition expectations
         shell: bash
         run: |
           set -euo pipefail
@@ -284,20 +298,25 @@ jobs:
           ditto -x -k "${archives[0]}" "$bundle"
           options=(--automation --open-in-app)
           if [[ "$TARGET" == x86_64-* ]]; then options+=(--corpus); fi
-          python3 -Bu - --app "$bundle"/arcforge-[0-9]*-"$TARGET"*/ArcForge.app \
-            --output "$RUNNER_TEMP/arcforge-quicklook" "${options[@]}" <<'PYTHON'
-          import sys, runpy, time
-          sys.path.insert(0, "scripts")
-          watch={"warm_up","finder_quick_look","previewed","open_in_app","corpus_scenes"}
-          start=time.monotonic()
-          def show(frame, event, result):
-              if event not in {"call","return"} or frame.f_code.co_name not in watch:
-                  return
-              name=frame.f_locals.get("png")
-              print(round(time.monotonic()-start,1), frame.f_code.co_name, event, getattr(name, "name", ""), flush=True)
-          sys.setprofile(show)
-          runpy.run_path("scripts/check_macos_quicklook.py", run_name="__main__")
+          app=("$bundle"/arcforge-[0-9]*-"$TARGET"*/ArcForge.app)
+          test "${#app[@]}" = 1
+          export INFO="${app[0]}/Contents/Resources/BUILD-INFO.json"
+          python3 -B - <<'PYTHON'
+          import json,os
+          d=json.load(open(os.environ['INFO']))
+          print(d)
+          assert d['variant']=='free' and d['target']==os.environ['TARGET']
+          assert d['source_commit']=='4ebc9adb9135f0693552be96a825c6438cc35be6' and d['source_dirty'] is False
           PYTHON
+          python3 -Bu scripts/check_macos_quicklook.py --app "${app[0]}" --output "$RUNNER_TEMP/arcforge-quicklook" "${options[@]}"
+      - name: Keep build identity alongside the report
+        if: always() && !cancelled()
+        run: |
+          out="$RUNNER_TEMP/arcforge-quicklook"
+          mkdir -p "$out"
+          cp "$RUNNER_TEMP"/arcforge-quicklook-bundle/arcforge-[0-9]*-"$TARGET"*/ArcForge.app/Contents/Resources/BUILD-INFO.json "$out/"
+          sw_vers > "$out/host.txt"
+          shasum -a 256 scripts/check_macos_quicklook.py tests/fixtures/quicklook-free-declines.txt > "$out/checksums.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
