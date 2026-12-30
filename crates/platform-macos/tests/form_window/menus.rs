@@ -485,8 +485,28 @@ fn archive_search(mtm: MainThreadMarker) {
     state.search_query.clear();
     shell.update(&state, [0., 0.]);
     assert_eq!(field.stringValue().to_string(), ".png");
+    super::drive::send(&field);
+    assert_eq!(
+        shell.drain_commands(),
+        [Command::SearchQuery(".png".into())]
+    );
+    // Queue the archive edit on both sides of an unrelated Files query.
+    // SAFETY: The retained window owns its frame view and Files controls.
+    let frame = unsafe { window.contentView().unwrap().superview().unwrap() };
+    let files = frame
+        .subviews()
+        .iter()
+        .find_map(|view| view.downcast::<objc2_app_kit::NSSearchField>().ok())
+        .expect("Files search");
+    super::drive::send(&field);
+    super::drive::search(&files, "notes");
+    super::drive::send(&field);
     shell.clear_archive_search();
     assert_eq!(field.stringValue().to_string(), "");
+    assert_eq!(
+        shell.drain_commands(),
+        [Command::FilesSearchQuery("notes".into())]
+    );
     assert!(window.makeFirstResponder(None));
     for command in shell.drain_commands() {
         if let arcforge_platform_macos::Command::SearchQuery(query) = command {

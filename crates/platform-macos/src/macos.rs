@@ -6234,6 +6234,13 @@ impl NativeShell {
     /// An applied filter supersedes the active edit. Clear the editor
     /// before returning focus so end editing cannot send the old query.
     pub fn clear_archive_search(&self) {
+        // The last edit may already be queued for the next frame.
+        // Keep Files searches and all other commands in their order.
+        self.target
+            .ivars()
+            .queue
+            .borrow_mut()
+            .retain(|command| !matches!(command, Command::SearchQuery(_)));
         if let Some(field) = search_field(&self.toolbar) {
             field.setStringValue(&NSString::new());
         }
