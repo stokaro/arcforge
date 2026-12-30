@@ -721,3 +721,14 @@ On the original [Windows 11 release ZIP](https://github.com/stokaro/arcforge/blo
 The [diagnostic run](https://github.com/stokaro/arcforge/actions/runs/52702580766) used the same renderer as 1298542. Both archives retained the expected 12 names and contents after renaming Alpine lake.png to Braies.png. The three extracted file hashes matched the inputs. All nine speech intervals matched on ARM64. On x64 the [first report](contrast-review-x64/dark-complete.png) included “Extraction complete” and “Done” in Speech recap but lacked the detailed live status. The other eight intervals matched, including the later extraction after handling conflicts. The original observation files retain this failure.
 
 On Debian x64 with Rust 1.100.1, the new rendered-text assertion failed on Destination before the fix. The foreground matched selected text (#231d2a) instead of window text (#faf5ef) in the test palette. After the fix, `cargo test --locked -p arcforge-ui-egui --lib tests::appearance::` passed all 12 tests, including the headings and Direct Mode warning. The test uses a mock desktop so the pane offers actions after extraction.
+
+## Announcing the extraction result
+
+In two [earlier](https://github.com/stokaro/arcforge/actions/runs/52702580766) [runs](https://github.com/stokaro/arcforge/actions/runs/52704204168) on Windows Server 2025 x64, Narrator skipped the first extraction summary. The status was visible behind the dialog. Giving the dialog just [one frame](https://github.com/stokaro/arcforge/actions/runs/52783990931) did not restore the missing words. Waiting [250 ms with the same node](https://github.com/stokaro/arcforge/actions/runs/52788659985) allowed the words through but repeated them six times after conflict review on each desktop.
+
+With a separate node for the completed report, the [first run](https://github.com/stokaro/arcforge/actions/runs/52793357582) recorded the first summary once and the result after conflict review twice on each desktop. Both results preceded the focused Done button. The counts come from new Speech recap text between checkpoints. Each link below includes the actual windows, speech excerpts and reproduction commands.
+
+- [Windows 11 Enterprise ARM64](announcement-arm64/README.md)
+- [Windows Server 2025 x64](announcement-x64/README.md)
+
+In the [repeat](https://github.com/stokaro/arcforge/actions/runs/52795766663/attempts/1), x64 again matched all nine intervals. On ARM64 the first result was present but the Speech recap window returned no text twice at the late conflict. The [ARM64 retry](https://github.com/stokaro/arcforge/actions/runs/52795766663/attempts/2) completed the replay with eight of nine intervals. The first detailed status was missing after focus returned to the Preview tab. All three extracted hashes and twelve saved names and payloads matched on both completed replays. The timing change alone did not guarantee delivery.

@@ -214,3 +214,16 @@ The Windows workspace keeps the archive available as the window shrinks. Below 6
 The [before and after captures and replay commands](../../screenshots/windows-workspace/README.md#speech-after-hiding-a-selection) cover both search and collapse with Narrator. The test types into the real caption search. The status remains readable during the pause. The regression test first failed because every result was live. On Debian x64, `cargo test --locked -p arcforge-ui-egui --lib -- status_announcement:: windows_search_announces_the_settled_count` passed three tests including a stale reply, a replacement job and an immediate picker error. The Windows x64 cross-target Clippy command passed with warnings denied.
 
 On Debian x64, Rust 1.100.1, `cargo xtask check` passed with 6,947 tests passed, 38 ignored and none failed on the Rust sources at 558b16e. The [updated keyboard observer](../../screenshots/windows-workspace/README.md#keyboard-input-between-speech-recap-reads) at 80d1b7e was also exercised against both full Windows ZIPs. Its Save As input change is confined to the disposable Narrator run.
+
+### Announcing the extraction result before the report
+
+On Windows, the native completion dialog takes focus away from the work area. The x64 debug application sometimes skipped the detailed result and spoke only the dialog title and its focused button. Reusing the progress node could also repeat the latest text for earlier progress events.
+
+At b65d51c the completed report received a new AccessKit status node. When the result is published as a polite live status, the first presentation of the native dialog allows 250 ms for Narrator to pick it up. The event loop continues to run. The delay does not apply to a pending error, to a workspace without an active live status or to another platform. See the [original windows and Speech recap intervals](../../screenshots/windows-workspace/README.md#announcing-the-extraction-result).
+
+At [b65d51c](https://github.com/stokaro/arcforge/commit/b65d51ccb385bb1eeba2e5f293830669ab133f2c), Debian x64, Rust 1.100.1, the regression test advances egui time and checks both node identity and the number of native presentations. Before the fix the dialog opened on the first frame. Deferring it alone still reused the progress ID. Both commands below passed, with 90 tests in the first command.
+
+```sh
+cargo test --locked -p arcforge-ui-egui --lib -- tests::extraction_sheet:: status_announcement::
+CARGO_INCREMENTAL=0 cargo clippy --locked --tests --target x86_64-pc-windows-msvc -p arcforge-ui-egui -p arcforge-platform-windows -p arcforge-platform-fs -p arcforge --features arcforge/native-capture --target-dir ../scratch/target-win -j 2 -- -D warnings
+```

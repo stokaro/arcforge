@@ -1,0 +1,290 @@
+[
+  {
+    "run": "https://github.com/stokaro/arcforge/actions/runs/52793357582",
+    "product": {
+      "application_sha256": "99c0033b4fddd06916cd1b81871de5db50ea882f0166d2dd56106a5203608e1d",
+      "driver_commit": "a9b9c8d135334aef948fdc843beedbf54fb3e505",
+      "product_commit": "a9b9c8d135334aef948fdc843beedbf54fb3e505",
+      "target": "aarch64-pc-windows-msvc"
+    },
+    "desktop": {
+      "product": "Windows 10 Enterprise",
+      "display_version": "25H2",
+      "build": "26200.10251",
+      "architecture": "Arm64",
+      "runner_image": "win11-vs2026-arm64",
+      "runner_image_version": "20261213.244.1",
+      "screen": [
+        1024,
+        768
+      ]
+    },
+    "narrator_version": "10.0.26100.10075 (WinBuild.160101.0800)",
+    "status": "passed",
+    "reason": null,
+    "heard": {
+      "dark-three": true,
+      "dark-options": true,
+      "dark-complete": true,
+      "conflicts-partial": true,
+      "conflicts-late": true,
+      "conflicts-complete": true,
+      "keys-sorted": true,
+      "keys-redo": true,
+      "keys-reopened": true
+    },
+    "empty_recaps": {},
+    "completion": {
+      "dark-complete": {
+        "summary_count": 1,
+        "summary_before_done": true,
+        "excerpt": [
+          "Keep folder structure check box checked, ",
+          "More options, button, ",
+          "Extract, button, ",
+          "Space",
+          "Preview tab item, Inspector, region, ",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "ArcForge dialog, Done, button, ",
+          "Extraction complete, text, read-only, ",
+          "cap D",
+          "Done, button,"
+        ]
+      },
+      "conflicts-complete": {
+        "summary_count": 2,
+        "summary_before_done": true,
+        "excerpt": [
+          "For all items, Keep both, combo box, collapsed, Alt+ a, ",
+          "y",
+          "Back, button, Alt+ b, ",
+          "Extract, button, ",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "ArcForge dialog, Done, button, ",
+          "Extraction complete, text, read-only, ",
+          "cap D",
+          "Done, button,"
+        ]
+      }
+    },
+    "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+    "written": {
+      "Alpine lake.png": "25C3E67F6302D037785A5E09632DFC60CFD51F07813FBCA366C1292E9BFBB6ED",
+      "Blue hour.png": "86B4832AEAAD326A3117EEC29F253F4413F84BE819717AC112977143D1441CFE",
+      "First light.png": "8C9A95467F168FAC41072A005867E124CE42435AF6F5BB7614D9A540C3FE99E4"
+    },
+    "keyboard_sha256": "757C54B644EBB31D40FA5AFBF9A4FF0C516C6FE8EB24A585594B4C210DFB7107",
+    "source_sha256": {
+      "narrator.json": "c8d757b6529f00a73a75e67f2bd22a28bff3156ff52e43bf16477dbc2a5ee453",
+      "field-notes.json": "024ef65c3f01eba0eb52a8818b2a539b4d4a6e1bb38ef5ab57aa9418239f6b3f",
+      "Braies.zip": "757c54b644ebb31d40fa5afbf9a4ff0c516c6fe8eb24a585594b4c210dfb7107"
+    },
+    "frames": {
+      "dark-complete": {
+        "dpi": 96,
+        "pixels": [
+          960,
+          686
+        ],
+        "sha256": "07b53091136a7b60967582b588825a297bab4ff51126681359bf3734cd7744b1"
+      },
+      "conflicts-complete": {
+        "dpi": 96,
+        "pixels": [
+          960,
+          686
+        ],
+        "sha256": "2ed576f0f837320f70c972ebcbfbebe0853d3fe058bcfa1049e102691559165f"
+      },
+      "keys-reopened": {
+        "dpi": 96,
+        "pixels": [
+          960,
+          686
+        ],
+        "sha256": "8b4362ba0c550a1c3bd27484b584929672bb3466ad98adb7983daa4596ec9060"
+      }
+    }
+  },
+  {
+    "run": "https://github.com/stokaro/arcforge/actions/runs/52795766663/attempts/1",
+    "product": {
+      "application_sha256": "9cd1b26c91cdcadc6f73a7bbc800a15223dcdce4842675234a7abc8c6159a598",
+      "driver_commit": "159261630a9302ad0a61a83acfa86f354eb8d331",
+      "product_commit": "159261630a9302ad0a61a83acfa86f354eb8d331",
+      "target": "aarch64-pc-windows-msvc"
+    },
+    "desktop": {
+      "product": "Windows 10 Enterprise",
+      "display_version": "25H2",
+      "build": "26200.10251",
+      "architecture": "Arm64",
+      "runner_image": "win11-vs2026-arm64",
+      "runner_image_version": "20261213.244.1",
+      "screen": [
+        1024,
+        768
+      ]
+    },
+    "narrator_version": "10.0.26100.10075 (WinBuild.160101.0800)",
+    "status": "failed",
+    "reason": "Narrator exposed no Speech recap text at conflicts-late.",
+    "heard": {},
+    "empty_recaps": {
+      "conflicts-late": {
+        "recap_window": "Speech recap",
+        "text": [],
+        "foreground": "Speech recap",
+        "attempts": 2
+      }
+    },
+    "completion": {
+      "dark-complete": {
+        "summary_count": 1,
+        "summary_before_done": true,
+        "excerpt": [
+          "Keep folder structure check box checked, ",
+          "More options, button, ",
+          "Extract, button, ",
+          "Space",
+          "Preview tab item, Inspector, region, ",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "ArcForge dialog, Done, button, ",
+          "Extraction complete, text, read-only, ",
+          "cap D",
+          "Done, button,"
+        ]
+      }
+    },
+    "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+    "written": {
+      "Alpine lake.png": "25C3E67F6302D037785A5E09632DFC60CFD51F07813FBCA366C1292E9BFBB6ED",
+      "Blue hour.png": "86B4832AEAAD326A3117EEC29F253F4413F84BE819717AC112977143D1441CFE",
+      "First light.png": "8C9A95467F168FAC41072A005867E124CE42435AF6F5BB7614D9A540C3FE99E4"
+    },
+    "keyboard_sha256": null,
+    "source_sha256": {
+      "narrator.json": "6703a70b3a9496d2e40653555a56bcc3430882436a0540b9aa61ba038b21193e",
+      "field-notes.json": "0cda53d2373e87b2aedba1df4967b0d561554487dcf83909444c398c03382244"
+    },
+    "frames": {
+      "dark-complete": {
+        "dpi": 96,
+        "pixels": [
+          960,
+          686
+        ],
+        "sha256": "2734c2c3363274ea341405b870caedacc7274af43487ae8f7d82a68c7d0d30cd"
+      }
+    }
+  },
+  {
+    "run": "https://github.com/stokaro/arcforge/actions/runs/52795766663/attempts/2",
+    "product": {
+      "application_sha256": "a12e39214c588d0993b879a74bfa07627c5c83575ea11d3ec6cc4f0dc8abc66d",
+      "driver_commit": "159261630a9302ad0a61a83acfa86f354eb8d331",
+      "product_commit": "159261630a9302ad0a61a83acfa86f354eb8d331",
+      "target": "aarch64-pc-windows-msvc"
+    },
+    "desktop": {
+      "product": "Windows 10 Enterprise",
+      "display_version": "25H2",
+      "build": "26200.10251",
+      "architecture": "Arm64",
+      "runner_image": "win11-vs2026-arm64",
+      "runner_image_version": "20261213.244.1",
+      "screen": [
+        1024,
+        768
+      ]
+    },
+    "narrator_version": "10.0.26100.10075 (WinBuild.160101.0800)",
+    "status": "failed",
+    "reason": "Missing speech at dark-complete.",
+    "heard": {
+      "dark-three": true,
+      "dark-options": true,
+      "dark-complete": false,
+      "conflicts-partial": true,
+      "conflicts-late": true,
+      "conflicts-complete": true,
+      "keys-sorted": true,
+      "keys-redo": true,
+      "keys-reopened": true
+    },
+    "empty_recaps": {},
+    "completion": {
+      "dark-complete": {
+        "summary_count": 0,
+        "summary_before_done": false,
+        "excerpt": [
+          "Create a subfolder check box unchecked, ",
+          "Keep folder structure check box checked, ",
+          "More options, button, ",
+          "Extract, button, ",
+          "Space",
+          "Preview tab item, Inspector, region, ",
+          "ArcForge dialog, Done, button, ",
+          "Extraction complete, text, read-only, ",
+          "cap D",
+          "Done, button,"
+        ]
+      },
+      "conflicts-complete": {
+        "summary_count": 2,
+        "summary_before_done": true,
+        "excerpt": [
+          "y",
+          "Back, button, Alt+ b, ",
+          "Extract, button, ",
+          "Field notes.zip - ArcForge region, Inspector, region, ",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "Extracted 3 files · 7.6 MiB · Source archive unchanged, ",
+          "ArcForge dialog, Done, button, ",
+          "Extraction complete, text, read-only, ",
+          "cap D",
+          "Done, button,"
+        ]
+      }
+    },
+    "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+    "written": {
+      "Alpine lake.png": "25C3E67F6302D037785A5E09632DFC60CFD51F07813FBCA366C1292E9BFBB6ED",
+      "Blue hour.png": "86B4832AEAAD326A3117EEC29F253F4413F84BE819717AC112977143D1441CFE",
+      "First light.png": "8C9A95467F168FAC41072A005867E124CE42435AF6F5BB7614D9A540C3FE99E4"
+    },
+    "keyboard_sha256": "757C54B644EBB31D40FA5AFBF9A4FF0C516C6FE8EB24A585594B4C210DFB7107",
+    "source_sha256": {
+      "narrator.json": "f25f29ce057991092dd25a205786a206e6cad0c5589b5febafac2d40bf5fe1d8",
+      "field-notes.json": "75728d2d2f32bfe6596d15c91a1b41d6939bcf7f3a079a935765d9c192e9f37d",
+      "Braies.zip": "757c54b644ebb31d40fa5afbf9a4ff0c516c6fe8eb24a585594b4c210dfb7107"
+    },
+    "frames": {
+      "dark-complete": {
+        "dpi": 96,
+        "pixels": [
+          960,
+          686
+        ],
+        "sha256": "93b0b0972acc1d1c566e32a683d789479b87b7f667f636dc074ebc9aa6ee64fe"
+      },
+      "conflicts-complete": {
+        "dpi": 96,
+        "pixels": [
+          960,
+          686
+        ],
+        "sha256": "2d94afe0a2acfca90d13059a337bff6230504a5e50463f094c525cd629a316a6"
+      },
+      "keys-reopened": {
+        "dpi": 96,
+        "pixels": [
+          960,
+          686
+        ],
+        "sha256": "8b4362ba0c550a1c3bd27484b584929672bb3466ad98adb7983daa4596ec9060"
+      }
+    }
+  }
+]
