@@ -7238,6 +7238,10 @@ fn modifier_and_range_selection_include_synthetic_folders_without_checkboxes() {
 }
 
 fn frame(workspace: &mut ArchiveWorkspace) -> String {
+    frame_at_size(workspace, egui::vec2(1100.0, 680.0))
+}
+
+fn frame_at_size(workspace: &mut ArchiveWorkspace, size: egui::Vec2) -> String {
     fn collect(shape: &egui::epaint::Shape, text: &mut String) {
         match shape {
             egui::epaint::Shape::Text(value) => {
@@ -7262,10 +7266,7 @@ fn frame(workspace: &mut ArchiveWorkspace) -> String {
     for frame_index in 0..3 {
         let mut output = context.run_ui(
             egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1100.0, 680.0),
-                )),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
                 time: Some(f64::from(frame_index) * 0.1),
                 ..Default::default()
             },
@@ -15273,6 +15274,22 @@ fn file_tab_layout(
         native_workspace_frame(context, workspace, size, frame, vec![]);
     }
     workspace.capture_file_tab.expect("the File tab's layout")
+}
+
+// The Windows gallery uses the extended title row and a 22 point
+// compact property row. Other hosts use their own title and 28 point rows.
+#[cfg(all(windows, feature = "native-capture"))]
+#[test]
+fn windows_rar_metadata_header_fits_under_the_csv_at_gallery_size() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = rar_file_tab(&context, &fixture);
+    workspace.set_windows_title_bar(Some([48., 144., 30.]));
+    let layout = file_tab_layout(&context, &mut workspace, egui::vec2(960., 640.));
+    assert!(
+        layout.preview_height >= layout.preview_floor && layout.disclosure_in_view,
+        "{layout:?}"
+    );
 }
 
 #[cfg(feature = "native-capture")]

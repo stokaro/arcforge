@@ -133,6 +133,7 @@ struct Plan {
     top_level: Option<extract_into::TopLevel>,
     selection: ExtractionSelection,
     paths: Vec<String>,
+    can_summarize_paths: bool,
     files: usize,
     folders: usize,
     bytes: u64,
@@ -253,6 +254,11 @@ fn calculate(
     Ok(Checked::Ready(Plan {
         top_level,
         selection: filtered,
+        can_summarize_paths: preview.items.is_empty()
+            && preview.blocked == 0
+            && warnings.is_empty()
+            && folders == 0
+            && paths.len() == files,
         paths,
         files,
         folders,
@@ -524,6 +530,31 @@ impl ArchiveWorkspace {
             && !self.extraction.background_review
     }
 
+    /// Only replace an idle status with a measured count. A stale selection,
+    /// filter or skipped output must never describe a different set of files.
+    pub(super) fn reviewed_selection_summary(&self) -> Option<String> {
+        let pane = self.extraction.pane.as_ref()?;
+        if !self.inline_extraction()
+            || pane.scope.choice != ExtractionScope::Selected
+            || pane.stale
+            || pane.editing.is_some()
+            || !pane.scope.folders.is_empty()
+            || !pane.scope.current(self)
+            || pane.target.as_ref() != Some(&self.pane_target(pane))
+        {
+            return None;
+        }
+        let plan = pane.plan.as_ref()?.as_ref().ok()?;
+        if plan.files != pane.scope.entries.len() || plan.folders != 0 || plan.conflicts != 0 {
+            return None;
+        }
+        Some(format!(
+            "{} selected · {}",
+            counted(plan.files as u64, "file", "files"),
+            format_bytes(plan.bytes)
+        ))
+    }
+
     pub(super) fn has_result_scope(&self) -> bool {
         !self.query.is_empty()
             || !self.applied_query.is_empty()
@@ -633,22 +664,42 @@ impl ArchiveWorkspace {
     fn review_preset_picker(&mut self, ui: &mut egui::Ui, stale: bool) {
         use arcforge_core::archive::preset::PresetKind;
         let choices = self.preset_menu(PresetKind::Extract);
-        if choices.titles.is_empty() {
-            return;
-        }
         let current = self.extraction.preset.as_ref().map_or_else(
             || "Default".to_owned(),
             |p| super::bounded_display(&p.used.name),
         );
         ui.horizontal_wrapped(|ui| {
-            ui.label("Preset");
+            let label = ui.label("Preset");
+            let remaining = ui.available_size_before_wrap().x;
+            let indent = (65. - label.rect.width()).clamp(0., (remaining - 134.).max(0.));
+            if indent > 0. {
+                ui.add_space(indent);
+            }
             let width = (ui.available_size_before_wrap().x - 1.).max(60.);
+            if choices.titles.is_empty() {
+                ui.add_sized([width, 31.], egui::Label::new(&current).truncate())
+                    .on_hover_text("Add extraction presets in Settings");
+                return;
+            }
             let button = ui.add_enabled(
                 !stale,
-                egui::Button::new(&current)
+                review_button(ui, &current)
                     .truncate()
                     .min_size(egui::vec2(width, 31.)),
             );
+            if width
+                > ui.painter()
+                    .layout_no_wrap(
+                        current.clone(),
+                        super::typography::regular(super::METRICS.body),
+                        ui.visuals().text_color(),
+                    )
+                    .size()
+                    .x
+                    + 54.
+            {
+                chevron(ui, button.rect.right_center() - egui::vec2(16., 0.), false);
+            }
             if button.clicked() {
                 let item = |name: &str, choice| {
                     super::row_menu::named_item(
@@ -847,10 +898,11 @@ impl ArchiveWorkspace {
                         );
                         if pinned {
                             let places = ui.add(
-                                egui::Button::new("⌄")
+                                egui::Button::new("")
                                     .frame(false)
                                     .min_size(egui::vec2(20., 21.)),
                             );
+                            chevron(ui, places.rect.center(), false);
                             places.widget_info(|| {
                                 egui::WidgetInfo::labeled(
                                     egui::Role::Button,
@@ -875,7 +927,7 @@ impl ArchiveWorkspace {
                     path,
                 );
                 browse = ui
-                    .add(egui::Button::new("Browse…").min_size(egui::vec2(82., 31.)))
+                    .add(review_button(ui, "Browse…").min_size(egui::vec2(82., 31.)))
                     .clicked();
             });
         } else {
@@ -883,6 +935,111 @@ impl ArchiveWorkspace {
             browse = ui.button("Browse…").clicked();
         }
         browse
+    }
+
+    fn output_review(
+        &mut self,
+        ui: &mut egui::Ui,
+        pane: &mut Draft,
+        title: &str,
+        measured: bool,
+    ) -> (bool, &'static str) {
+        let mut action = "Extract";
+        let mut allowed = false;
+        ui.set_min_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 5.;
+        if appearance::system_contrast(ui.ctx()).is_none() {
+            ui.visuals_mut().hyperlink_color = super::windows_workspace::accent(ui);
+        }
+        let grouped =
+            matches!(&pane.plan, Some(Ok(plan)) if common_output_parent(&plan.paths).is_some());
+        ui.horizontal_wrapped(|ui| {
+            ui.label(appearance::window_text(
+                ui,
+                egui::RichText::new("Output preview").font(super::typography::semibold(13.)),
+            ));
+            if grouped {
+                let text = if pane.show_all {
+                    "Show fewer"
+                } else {
+                    "Show all"
+                };
+                let remaining = ui.available_size_before_wrap().x;
+                let width = ui
+                    .painter()
+                    .layout_no_wrap(
+                        text.into(),
+                        super::typography::regular(super::METRICS.body),
+                        super::quiet_color(ui),
+                    )
+                    .size()
+                    .x;
+                if remaining > width + 12. {
+                    ui.add_space(remaining - width - 8.);
+                }
+                if ui.link(text).clicked() {
+                    pane.show_all = !pane.show_all;
+                }
+            }
+        });
+        if pane.stale {
+            ui.label("Choose a scope above to see the new paths.");
+        } else if let Some(reason) = self.extraction.input_error(self.archive_selection_count()) {
+            pane.invalidate();
+            ui.label(reason);
+        } else {
+            if pane.target.is_none() && pane.running.is_none() {
+                ui.ctx().request_repaint();
+            }
+            match &pane.plan {
+                None => {
+                    ui.label("Checking paths…");
+                }
+                Some(Err(message)) => {
+                    ui.label(message);
+                    if pane.locked.is_some() {
+                        action = "Unlock…";
+                        allowed = true;
+                    } else if ui.button("Check again").clicked() {
+                        pane.invalidate();
+                        ui.ctx().request_repaint();
+                    }
+                }
+                Some(Ok(plan)) => {
+                    allowed = plan.has_output();
+                    // A selection count can include filtered or skipped
+                    // entries. Always report the actual number to write
+                    // when it differs from the primary action.
+                    let files = counted(plan.files as u64, "file", "files");
+                    if !measured || !grouped || pane.show_all {
+                        ui.label(format!("{} · {}", files, format_bytes(plan.bytes)));
+                    } else if title != format!("Extract {files}") {
+                        ui.label(files);
+                    }
+                    if plan.folders != 0 {
+                        ui.label(counted(plan.folders as u64, "folder", "folders"));
+                    }
+                    if !plan.has_output() {
+                        ui.label("The current layout and filters produce no output.");
+                    }
+                    if plan.conflicts != 0 {
+                        ui.label(counted(plan.conflicts, "conflict", "conflicts"));
+                        action = "Review conflicts…";
+                    }
+                    for warning in &plan.warnings {
+                        ui.label(warning);
+                    }
+                    show_plan_paths(
+                        ui,
+                        &mut self.file_icons,
+                        &plan.paths,
+                        plan.can_summarize_paths,
+                        &mut pane.show_all,
+                    );
+                }
+            }
+        }
+        (allowed, action)
     }
 
     pub(super) fn show_extraction_pane(&mut self, ui: &mut egui::Ui) {
@@ -921,7 +1078,10 @@ impl ArchiveWorkspace {
                         // Clearing the last rule also restores the normal
                         // placement proposal unless the user chose one.
                         if !filter.active()
-                            && pane.target.as_ref().is_some_and(|target| target.filter.is_some())
+                            && pane
+                                .target
+                                .as_ref()
+                                .is_some_and(|target| target.filter.is_some())
                         {
                             self.extraction.proposed_for = None;
                             self.refresh_extraction_proposal();
@@ -930,10 +1090,13 @@ impl ArchiveWorkspace {
                         match &pane.plan {
                             Some(Ok(plan)) => {
                                 allowed = plan.has_output();
-                                ui.label(appearance::strong(ui, format!(
-                                    "{} to extract",
-                                    counted(plan.files as u64, "file", "files")
-                                )));
+                                ui.label(appearance::strong(
+                                    ui,
+                                    format!(
+                                        "{} to extract",
+                                        counted(plan.files as u64, "file", "files")
+                                    ),
+                                ));
                                 ui.label(format_bytes(plan.bytes));
                                 if plan.folders != 0 {
                                     ui.label(counted(plan.folders as u64, "folder", "folders"));
@@ -942,8 +1105,12 @@ impl ArchiveWorkspace {
                                     ui.label(warning);
                                 }
                             }
-                            Some(Err(message)) => { ui.label(message); }
-                            None => { ui.label("Checking paths…"); }
+                            Some(Err(message)) => {
+                                ui.label(message);
+                            }
+                            None => {
+                                ui.label("Checking paths…");
+                            }
                         }
                         appearance::reveal_focus(ui);
                         return;
@@ -954,25 +1121,66 @@ impl ArchiveWorkspace {
                         ExtractionScope::Results => "Extract results",
                     };
                     let primary = self.primary_extraction();
-                    let title=if !pane.stale && primary.choice == pane.scope.choice {primary.label.as_str()}else{label};
+                    let title = if !pane.stale && primary.choice == pane.scope.choice {
+                        primary.label.as_str()
+                    } else {
+                        label
+                    };
                     ui.horizontal(|ui| {
-                        ui.add(egui::Label::new(appearance::window_text(ui, egui::RichText::new(title).font(super::typography::semibold(17.)))).wrap());
+                        ui.add(
+                            egui::Label::new(appearance::window_text(
+                                ui,
+                                egui::RichText::new(title).font(super::typography::semibold(17.)),
+                            ))
+                            .wrap(),
+                        );
                         if ui.available_width() > 30. {
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                let close = ui.add(egui::Button::new(egui::RichText::new("×").font(super::typography::regular(19.))).frame(false).min_size(egui::vec2(24.,24.)));
-                                close.widget_info(||egui::WidgetInfo::labeled(egui::Role::Button,close.enabled(),"Close extraction review"));
+                                let close = ui.add(
+                                    egui::Button::new(
+                                        egui::RichText::new("×").font(super::typography::regular(19.)),
+                                    )
+                                    .frame(false)
+                                    .min_size(egui::vec2(24., 24.)),
+                                );
+                                close.widget_info(|| {
+                                    egui::WidgetInfo::labeled(
+                                        egui::Role::Button,
+                                        close.enabled(),
+                                        "Close extraction review",
+                                    )
+                                });
                                 cancel |= close.on_hover_text("Cancel (Esc)").clicked();
                             });
                         }
                     });
-                    let measured = pane.target.as_ref().is_some_and(|target| *target == self.pane_target(&pane));
+                    ui.add_space(-7.);
+                    // Read a completed plan once before laying out its scope
+                    // and rows. A result arriving later must not enable an
+                    // action underneath a header from a different frame.
+                    if !pane.stale
+                        && self
+                            .extraction
+                            .input_error(self.archive_selection_count())
+                            .is_none()
+                    {
+                        pane.poll(self, ui.ctx());
+                    }
+                    let measured = pane
+                        .target
+                        .as_ref()
+                        .is_some_and(|target| *target == self.pane_target(&pane));
                     if measured && let Some(Ok(plan)) = &pane.plan {
                         let scope = match pane.scope.choice {
                             ExtractionScope::Selected => "Selection",
                             ExtractionScope::All => "Entire archive",
                             ExtractionScope::Results => "Results",
                         };
-                        ui.label(egui::RichText::new(format!("{scope} · {}",format_bytes(plan.bytes))).font(super::typography::regular(13.)).color(super::quiet_color(ui)));
+                        ui.label(
+                            egui::RichText::new(format!("{scope} · {}", format_bytes(plan.bytes)))
+                                .font(super::typography::regular(13.))
+                                .color(super::quiet_color(ui)),
+                        );
                     }
                     if pane.stale {
                         ui.label("The scope changed. Choose what to extract.");
@@ -995,12 +1203,16 @@ impl ArchiveWorkspace {
                         });
                     }
                     ui.add_space(4.);
-                    ui.label(appearance::strong(ui, "Destination"));
+                    ui.label(appearance::window_text(
+                        ui,
+                        egui::RichText::new("Destination"),
+                    ));
                     let parent = self.extraction.parent();
                     let full = native_path::display(&parent);
                     browse = self.review_destination(ui, &full);
                     let mut wrapper = self.extraction.placement == Placement::NewDirectory;
-                    if ui.checkbox(&mut wrapper, "Create a subfolder").changed() {
+                    ui.add_space(4.);
+                    if review_checkbox(ui, &mut wrapper, "Create a subfolder") {
                         self.extraction.placement_chosen = true;
                         self.extraction.placement = if wrapper {
                             Placement::NewDirectory
@@ -1021,7 +1233,7 @@ impl ArchiveWorkspace {
                         }
                     }
                     let mut keep = !self.extraction_defaults.flatten;
-                    if ui.checkbox(&mut keep, "Keep folder structure").changed() {
+                    if review_checkbox(ui, &mut keep, "Keep folder structure") {
                         self.extraction_defaults.flatten = !keep;
                     }
                     self.refresh_extraction_proposal();
@@ -1043,95 +1255,48 @@ impl ArchiveWorkspace {
                     {
                         ui.label("Save first to include staged file contents.");
                     }
-                    let fill=super::chrome_color(ui);
-                    egui::Frame::NONE.inner_margin(10).corner_radius(6).fill(fill).show(ui,|ui|{
-                    ui.set_min_width(ui.available_width());
-                    ui.spacing_mut().item_spacing.y=5.;
-                    let grouped = matches!(&pane.plan, Some(Ok(plan)) if common_output_parent(&plan.paths).is_some());
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(appearance::window_text(ui, egui::RichText::new("Output preview").font(super::typography::semibold(13.))));
-                        if grouped {
-                            let text=if pane.show_all {"Show fewer"} else {"Show all"};
-                            let remaining = ui.available_size_before_wrap().x;
-                            let width = ui.painter().layout_no_wrap(text.into(),super::typography::regular(super::METRICS.body),super::quiet_color(ui)).size().x;
-                            if remaining > width + 12. {
-                                ui.add_space(remaining - width - 8.);
-                            }
-                            if ui.link(text).clicked(){pane.show_all = !pane.show_all;}
-                        }
-                    });
-                    if pane.stale {
-                        ui.label("Choose a scope above to see the new paths.");
-                    } else if let Some(reason) =
-                        self.extraction.input_error(self.archive_selection_count())
-                    {
-                        pane.invalidate();
-                        ui.label(reason);
-                    } else {
-                        pane.poll(self, ui.ctx());
-                        if !measured && matches!(&pane.plan, Some(Ok(_))) {
-                            ui.ctx().request_discard("New measured extraction plan");
-                        }
-                        match &pane.plan {
-                            None => {
-                                ui.label("Checking paths…");
-                            }
-                            Some(Err(message)) => {
-                                ui.label(message);
-                                if pane.locked.is_some() {
-                                    action = "Unlock…";
-                                    allowed = true;
-                                } else if ui.button("Check again").clicked() {
-                                    pane.invalidate();
-                                    ui.ctx().request_repaint();
-                                }
-                            }
-                            Some(Ok(plan)) => {
-                                allowed = plan.has_output();
-                                // A selection count can include filtered or skipped
-                                // entries. Always report the actual number to write
-                                // when it differs from the primary action.
-                                let files = counted(plan.files as u64, "file", "files");
-                                if !measured || !grouped {
-                                    ui.label(format!("{} · {}", files, format_bytes(plan.bytes)));
-                                } else if title != format!("Extract {files}") {
-                                    ui.label(files);
-                                }
-                                if plan.folders != 0 {
-                                    ui.label(counted(plan.folders as u64, "folder", "folders"));
-                                }
-                                if !plan.has_output() {
-                                    ui.label("The current layout and filters produce no output.");
-                                }
-                                if plan.conflicts != 0 {
-                                    ui.label(counted(plan.conflicts, "conflict", "conflicts"));
-                                    action = "Review conflicts…";
-                                }
-                                for warning in &plan.warnings {
-                                    ui.label(warning);
-                                }
-                                show_plan_paths(ui, &plan.paths, &mut pane.show_all);
-                            }
-                        }
-                    }
-                    });
-                    self.review_preset_picker(ui,pane.stale);
+                    (allowed, action) = egui::Frame::NONE
+                        .inner_margin(12)
+                        .corner_radius(6)
+                        .fill(super::chrome_color(ui))
+                        .show(ui, |ui| self.output_review(ui, &mut pane, title, measured))
+                        .inner;
+                    ui.add_space(5.);
+                    self.review_preset_picker(ui, pane.stale);
                     let expanded = self.extraction.expanded;
-                    let title=if expanded {"Fewer options"}else{"More options"};
+                    let title = if expanded {
+                        "Fewer options"
+                    } else {
+                        "More options"
+                    };
                     let mut disclosure = egui::Button::new(title);
                     if appearance::system_contrast(ui.ctx()).is_none() {
-                        disclosure=egui::Button::new(egui::RichText::new(title).color(super::windows_workspace::accent(ui))).frame_when_inactive(false);
+                        disclosure = egui::Button::new(
+                            egui::RichText::new(title).color(super::windows_workspace::accent(ui)),
+                        )
+                        .frame_when_inactive(false);
                     }
-                    if ui.add(disclosure).clicked()
-                    {
-                        self.extraction.expanded = !expanded;
+                    ui.horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(egui::vec2(13., 20.), egui::Sense::hover());
+                        chevron(ui, r.center(), expanded);
+                        if ui.add(disclosure).clicked() {
+                            self.extraction.expanded = !expanded;
+                        }
+                    });
+                    if self.extraction.expanded && ui.button("Copy path").clicked() {
+                        ui.ctx().copy_text(full);
                     }
-                    if self.extraction.expanded && ui.button("Copy path").clicked() { ui.ctx().copy_text(full); }
                     if self.extraction.expanded
-                        && ui.add_enabled(
-                            !pane.stale && self.extraction.input_error(self.archive_selection_count()).is_none(),
-                            egui::Button::new("Filters…"),
-                        ).clicked()
+                        && ui
+                            .add_enabled(
+                                !pane.stale
+                                    && self
+                                        .extraction
+                                        .input_error(self.archive_selection_count())
+                                        .is_none(),
+                                egui::Button::new("Filters…"),
+                            )
+                            .clicked()
                     {
                         pane.edit_filter();
                         ui.ctx().request_repaint();
@@ -1174,16 +1339,13 @@ impl ArchiveWorkspace {
                             ExtractionPolicy::ExistingFolder,
                             ExtractionPolicy::DuplicateName,
                         ] {
-                            if policy.is_visible(
-                                self.extraction.placement,
-                                self.extraction_defaults.flatten,
-                            ) {
+                            if policy
+                                .is_visible(self.extraction.placement, self.extraction_defaults.flatten)
+                            {
                                 ui.label(policy.title());
-                                if let Some(button) = extract_into::option_picker(
-                                    ui,
-                                    policy,
-                                    &self.extraction_defaults,
-                                ) {
+                                if let Some(button) =
+                                    extract_into::option_picker(ui, policy, &self.extraction_defaults)
+                                {
                                     self.open_extraction_policy_menu(policy, &button);
                                 }
                             }
@@ -1234,25 +1396,45 @@ impl ArchiveWorkspace {
             ui.horizontal_wrapped(|ui| {
                 if pane.editing.is_some() {
                     if ui
-                        .add_enabled(allowed, egui::Button::new("Apply").min_size(egui::vec2(98., 30.)))
+                        .add_enabled(
+                            allowed,
+                            egui::Button::new("Apply").min_size(egui::vec2(98., 30.)),
+                        )
                         .clicked()
                     {
                         pane.apply_filter();
                         ui.ctx().request_repaint();
                     }
-                    back = ui.add_sized([80., 30.], egui::Button::new("Back")).clicked();
+                    back = ui
+                        .add_sized([80., 30.], egui::Button::new("Back"))
+                        .clicked();
                     return;
                 }
                 let ready = allowed && !browse && self.can_run_extraction();
-                let space = ((ui.available_width()-ui.spacing().item_spacing.x-1.)*0.5).max(0.);
-                let mut primary=egui::Button::new(action);
+                let space =
+                    ((ui.available_width() - ui.spacing().item_spacing.x - 1.) * 0.5).max(0.);
+                let mut primary = egui::Button::new(action);
                 if ready && appearance::system_contrast(ui.ctx()).is_none() {
-                    let foreground=if ui.visuals().dark_mode {egui::Color32::BLACK} else {egui::Color32::WHITE};
-                    primary=egui::Button::new(egui::RichText::new(action).font(super::typography::semibold(super::METRICS.body)).color(foreground))
-                        .fill(super::windows_workspace::accent(ui));
+                    let foreground = if ui.visuals().dark_mode {
+                        egui::Color32::BLACK
+                    } else {
+                        egui::Color32::WHITE
+                    };
+                    primary = egui::Button::new(
+                        egui::RichText::new(action)
+                            .font(super::typography::semibold(super::METRICS.body))
+                            .color(foreground),
+                    )
+                    .fill(super::windows_workspace::accent(ui))
+                    .stroke(egui::Stroke::NONE)
+                    .corner_radius(4);
                 }
-                start=ui.add_enabled(ready,primary.min_size(egui::vec2(space,31.))).clicked();
-                cancel|=ui.add(egui::Button::new("Cancel").min_size(egui::vec2(space,31.))).clicked();
+                start = ui
+                    .add_enabled(ready, primary.min_size(egui::vec2(space, 31.)))
+                    .clicked();
+                cancel |= ui
+                    .add(review_button(ui, "Cancel").min_size(egui::vec2(space, 31.)))
+                    .clicked();
             });
         });
         let locked = pane.locked;
@@ -1299,7 +1481,72 @@ fn common_output_parent(paths: &[String]) -> Option<&str> {
         .then_some(parent)
 }
 
-fn show_plan_paths(ui: &mut egui::Ui, paths: &[String], all: &mut bool) {
+fn review_button<'a>(ui: &egui::Ui, text: &'a str) -> egui::Button<'a> {
+    let button = egui::Button::new(text).corner_radius(4);
+    if appearance::system_contrast(ui.ctx()).is_some() || ui.visuals().dark_mode {
+        button
+    } else {
+        button.fill(super::content_color(ui))
+    }
+}
+
+fn chevron(ui: &egui::Ui, center: egui::Pos2, expanded: bool) {
+    let dy = if expanded { -2. } else { 2. };
+    let fg = ui.visuals().text_color();
+    ui.painter().add(egui::Shape::line(
+        vec![
+            center + egui::vec2(-4., -dy),
+            center + egui::vec2(0., dy),
+            center + egui::vec2(4., -dy),
+        ],
+        egui::Stroke::new(1., fg),
+    ));
+}
+
+fn review_checkbox(ui: &mut egui::Ui, value: &mut bool, title: &str) -> bool {
+    ui.scope(|ui| {
+        ui.spacing_mut().icon_width = 16.;
+        ui.spacing_mut().icon_width_inner = 10.;
+        ui.spacing_mut().icon_spacing = 9.;
+        ui.spacing_mut().interact_size.y = ui.spacing().interact_size.y.max(25.);
+        if appearance::system_contrast(ui.ctx()).is_some() {
+            return ui.checkbox(value, title).changed();
+        }
+        let fg = ui.visuals().text_color();
+        let background = super::content_color(ui);
+        let accent = super::windows_workspace::accent(ui);
+        let check = if ui.visuals().dark_mode {
+            egui::Color32::BLACK
+        } else {
+            egui::Color32::WHITE
+        };
+        let normal = &mut ui.visuals_mut().widgets.inactive;
+        normal.corner_radius = 3.into();
+        normal.bg_fill = if *value { accent } else { background };
+        normal.bg_stroke = egui::Stroke::new(
+            1.,
+            if *value {
+                accent
+            } else {
+                fg.gamma_multiply(0.72)
+            },
+        );
+        if *value {
+            normal.fg_stroke = egui::Stroke::new(1.5, check);
+        }
+        ui.checkbox(value, egui::RichText::new(title).color(fg))
+            .changed()
+    })
+    .inner
+}
+
+fn show_plan_paths(
+    ui: &mut egui::Ui,
+    icons: &mut Option<super::file_icons::FileIcons>,
+    paths: &[String],
+    simple: bool,
+    all: &mut bool,
+) {
     let Some(parent) = common_output_parent(paths) else {
         return show_paths(ui, paths, all);
     };
@@ -1309,23 +1556,50 @@ fn show_plan_paths(ui: &mut egui::Ui, paths: &[String], all: &mut bool) {
         }
         return;
     }
-    ui.add(egui::Label::new(parent).wrap().selectable(true));
-    ui.indent("output-children", |ui| {
-        for path in paths {
+    // Never collapse a path that carries a decision or a warning.
+    let limit = if simple { 2 } else { paths.len() };
+    let icon = |ui: &mut egui::Ui,
+                icons: &mut Option<super::file_icons::FileIcons>,
+                name: Option<&str>| {
+        let (r, _) = ui.allocate_exact_size(egui::vec2(14., 14.), egui::Sense::hover());
+        super::paint_file_type_icon(icons, ui, r, name, None, false, ui.visuals().text_color());
+    };
+    ui.horizontal(|ui| {
+        icon(ui, icons, None);
+        ui.add(egui::Label::new(parent).wrap().selectable(true));
+    });
+    for (index, path) in paths.iter().take(limit).enumerate() {
+        ui.horizontal(|ui| {
+            ui.add_space(14.);
+            let name = &path[parent.len()..];
+            icon(ui, icons, Some(name));
+            let more = index + 1 == limit && paths.len() > limit;
+            let width = (ui.available_width() - if more { 62. } else { 0. }).max(40.);
             let item = ui
-                .add(
-                    egui::Label::new(&path[parent.len()..])
-                        .wrap()
-                        .selectable(true),
+                .allocate_ui_with_layout(
+                    egui::vec2(width, 18.),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        ui.set_min_width(width);
+                        ui.add(egui::Label::new(name).wrap().selectable(true))
+                            .on_hover_text(path)
+                    },
                 )
-                .on_hover_text(path);
+                .inner;
+            if more {
+                ui.label(
+                    egui::RichText::new(format!("+ {} more", paths.len() - limit))
+                        .font(super::typography::regular(13.))
+                        .color(super::quiet_color(ui)),
+                );
+            }
             // Give a screen reader the entire absolute path and any decision,
             // including when it visits a row without visiting the parent first.
             // UI Automation derives a text element's Name from its value.
             ui.ctx()
                 .accesskit_node_builder(item.id, |node| node.set_value(path.as_str()));
-        }
-    });
+        });
+    }
 }
 
 fn show_paths(ui: &mut egui::Ui, paths: &[String], show_all: &mut bool) {
@@ -1406,7 +1680,7 @@ mod tests {
         context.enable_accesskit();
         let mut expanded = false;
         let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-            super::show_plan_paths(ui, &paths, &mut expanded)
+            super::show_plan_paths(ui, &mut None, &paths, false, &mut expanded)
         });
         output.textures_delta.clear();
         let tree = output.platform_output.accesskit_update.unwrap();

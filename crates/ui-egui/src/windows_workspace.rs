@@ -33,6 +33,7 @@ pub(super) fn surface(ui: &Ui) -> Color32 {
 
 /// Only the light title region has the blue-to-lilac material. Native
 /// caption buttons, system menus and non-client hit tests stay with DWM.
+#[cfg(any(windows, test))]
 pub(super) fn caption_surface(ui: &Ui, mut band: Rect, controls: egui::Vec2) {
     if ui.visuals().dark_mode || appearance::system_contrast(ui.ctx()).is_some() {
         return;
@@ -325,8 +326,9 @@ impl ArchiveWorkspace {
         let height = (ui.text_style_height(&egui::TextStyle::Body) + 10.).max(33.);
         let available = ui.available_height();
         let visible = self.recent_archives.len().min(5);
-        // Keep the tree scrollable when pins are expanded or text is large.
-        let tree_height = height * (rows.clamp(2, 9) as f32 + 0.2);
+        // Give expanded folders the available height. Recent archives
+        // remain available through their menu when a full section cannot fit.
+        let tree_height = height * (rows.max(2) as f32 + 0.2);
         let free = (available - tree_height - height - 15.).max(0.);
         let count = visible.min((free / height) as usize);
         if count == 0 || ui.available_width() < 100. {
@@ -392,7 +394,7 @@ impl ArchiveWorkspace {
                             if ui.visuals().dark_mode {
                                 Color32::from_white_alpha(17)
                             } else {
-                                Color32::from_black_alpha(12)
+                                Color32::from_black_alpha(9)
                             },
                         );
                     }
@@ -679,10 +681,29 @@ impl ArchiveWorkspace {
         if self.archive_folders.can_cancel() {
             return false;
         }
-        if self
+        let tested = self
             .verified_test_summary(&document)
-            .is_some_and(|(summary, _)| summary == self.status)
+            .is_some_and(|(summary, _)| summary == self.status);
+        if (tested
+            || self.status_is_automatic_preview()
+            || self.status
+                == super::view_status(self.rows.len(), document.totals.entries as usize, false))
+            && let Some(summary) = self.reviewed_selection_summary()
         {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(summary)
+                            .font(typography::regular(13.))
+                            .color(quiet_color(ui)),
+                    )
+                    .truncate(),
+                )
+                .on_hover_text(&self.status);
+            });
+            return true;
+        }
+        if tested {
             test_status(ui, &self.status);
             return true;
         }
@@ -892,7 +913,7 @@ impl ArchiveWorkspace {
                 })
                 .response
                 .rect;
-            ui.add_space(7.);
+            ui.add_space(6.);
             self.windows_member_title(ui, entry, true);
             ui.add_space(-6.);
             ui.label(
@@ -931,9 +952,9 @@ impl ArchiveWorkspace {
                 })
                 .inner;
         }
-        ui.add_space(9.);
-        horizontal_hairline(ui);
         ui.add_space(7.);
+        horizontal_hairline(ui);
+        ui.add_space(6.);
         Some(preview)
     }
 

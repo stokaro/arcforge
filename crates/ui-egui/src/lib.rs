@@ -1157,7 +1157,7 @@ pub struct ArchiveWorkspace {
     native_toolbar_attached: bool,
     #[cfg(windows)]
     windows_menu_bar_attached: bool,
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     windows_title_bar: Option<[f32; 3]>,
     #[cfg(windows)]
     windows_title_menu_right: f32,
@@ -1723,7 +1723,7 @@ impl ArchiveWorkspace {
             native_toolbar_attached: false,
             #[cfg(windows)]
             windows_menu_bar_attached: false,
-            #[cfg(windows)]
+            #[cfg(any(windows, test))]
             windows_title_bar: None,
             #[cfg(windows)]
             windows_title_menu_right: 0.0,
@@ -2872,7 +2872,13 @@ impl ArchiveWorkspace {
         ui.painter().rect_filled(ghost, 3, ui.visuals().window_fill);
         ui.painter()
             .rect_filled(ghost, 3, workspace_selection_color(ui).gamma_multiply(0.25));
-        paint_header_cell(ui, ghost, dragged.column, None);
+        let padding = archive_cell_padding(self.windows_workspace, self.column_mask);
+        paint_header_cell(
+            ui,
+            ghost.shrink2(egui::vec2(padding, 0.)),
+            dragged.column,
+            None,
+        );
         let gap = before.map_or_else(
             || {
                 headings
@@ -10576,9 +10582,15 @@ impl ArchiveWorkspace {
                     );
                 }
                 let sidebar_row = if self.windows_workspace {
-                    METRICS
-                        .sidebar_row
-                        .max(tree.text_style_height(&egui::TextStyle::Body) + 6.0)
+                    // Expanded directory listings use the denser Explorer
+                    // spacing. Never compress enlarged text to make it fit.
+                    let preferred =
+                        if self.favorites_rows.len() > 9 && !self.expanded_places.is_empty() {
+                            METRICS.sidebar_row.min(28.)
+                        } else {
+                            METRICS.sidebar_row
+                        };
+                    preferred.max(tree.text_style_height(&egui::TextStyle::Body) + 6.0)
                 } else {
                     METRICS.sidebar_row
                 };
@@ -11817,9 +11829,11 @@ impl ArchiveWorkspace {
                             }
                         }
                     }
+                    let padding = archive_cell_padding(self.windows_workspace, self.column_mask);
                     let compact_date = self.windows_workspace
                         && columns.iter().any(|&(column, width)| {
-                            column == Column::Modified && width < full_timestamp_width(ui)
+                            column == Column::Modified
+                                && width < full_timestamp_width(ui) + 2. * padding
                         });
                     let width = columns
                         .iter()
@@ -11893,7 +11907,7 @@ impl ArchiveWorkspace {
                                 column.title(),
                             )
                         });
-                        paint_header_cell(ui, rect, column, sort);
+                        paint_header_cell(ui, rect.shrink2(egui::vec2(padding, 0.)), column, sort);
                         if response.has_focus() && response.interact_rect.is_positive() {
                             focused_column_header =
                                 Some((response.id, column, response.interact_rect.left_bottom()));
@@ -12369,11 +12383,7 @@ impl ArchiveWorkspace {
                                         );
                                         let _text = paint_cell(
                                             ui,
-                                            if self.windows_workspace {
-                                                cell.shrink2(egui::vec2(5., 0.))
-                                            } else {
-                                                cell
-                                            },
+                                            cell.shrink2(egui::vec2(padding, 0.)),
                                             &value,
                                             metadata_color,
                                             column.right_aligned(),
@@ -13039,7 +13049,9 @@ impl ArchiveWorkspace {
                     .clamp(0.0, if self.windows_workspace { 16.0 } else { 12.0 })
                     .round() as i8;
                 egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(margin, if self.windows_workspace {10} else {16}))
+                    .inner_margin(if self.windows_workspace {
+                        egui::Margin {left: margin, right:(margin-1).max(0), top:11, bottom:10}
+                    } else { egui::Margin::symmetric(margin,16) })
                     .show(ui, |ui| match self.inspector_tab {
                         0 => self.inspector_overview(ui, document),
                         _ => {
@@ -13441,6 +13453,15 @@ impl ArchiveWorkspace {
             // The room the split kept for the metadata section, and the
             // tab's height it was a share of.
             let mut section_room: Option<(f32, f32)> = None;
+            // The compact tab already separates the heading, preview and
+            // property rows. Budget the actual gaps used below, leaving
+            // room for the disclosure even with eleven RAR properties.
+            let compact_tab = self.windows_workspace && windows_preview.is_none() && has_preview;
+            let (before_preview, before_card, before_details) = if compact_tab {
+                (2., 4., 2.)
+            } else {
+                (12., 22., 10.)
+            };
             // The File tab of an AppleDouble file shows its metadata in
             // place of a preview; the Hex tab keeps its bytes (#554).
             if windows_preview.is_none()
@@ -13448,7 +13469,7 @@ impl ArchiveWorkspace {
                 && self.selected_preview_entry(document).is_some()
                 && !apple_double_view::replaces_preview(document, entry)
             {
-                ui.add_space(12.0);
+                ui.add_space(before_preview);
                 let prepared = self
                     .preview
                     .as_ref()
@@ -13460,8 +13481,8 @@ impl ArchiveWorkspace {
                 if prepared {
                     // Leave room for the card, its margins and the closed
                     // metadata header. Expanded details can extend the scroll area.
-                    let reserve = 22.0
-                        + 10.0
+                    let reserve = before_card
+                        + before_details
                         + 3.0 * ui.spacing().item_spacing.y
                         + ui.spacing().interact_size.y;
                     let floor = file_preview_floor(ui);
@@ -13492,7 +13513,7 @@ impl ArchiveWorkspace {
                 }
             }
             if windows_preview.is_none() {
-                ui.add_space(22.);
+                ui.add_space(before_card);
             }
             if let Some(_preview) = windows_preview {
                 let _details = self.windows_preview_properties(ui, document, entry, &rows);
@@ -13519,7 +13540,7 @@ impl ArchiveWorkspace {
                         .request_discard("the macOS metadata section changed height");
                 }
             }
-            ui.add_space(10.0);
+            ui.add_space(before_details);
             let issue = matches!(
                 entry.name.state,
                 NameState::Invalid | NameState::Conflict | NameState::Provisional
@@ -15078,7 +15099,7 @@ fn palette(ui: &egui::Ui) -> Palette {
                     colors.chrome = egui::Color32::from_rgb(245, 247, 249);
                     colors.sidebar = egui::Color32::from_rgb(243, 246, 250);
                     colors.sidebar_selection = egui::Color32::from_rgb(233, 236, 240);
-                    colors.quiet = egui::Color32::from_rgb(79, 85, 95);
+                    colors.quiet = egui::Color32::from_rgb(88, 94, 103);
                 }
             }
             colors
@@ -15947,6 +15968,17 @@ fn paint_disclosure(
 
 const CELL_HORIZONTAL_INSET: f32 = 6.0;
 
+/// The default Windows table has extra breathing room on either side.
+/// Custom column sets keep the tighter inset used for measurements
+/// and the drag handle next to the first metadata heading.
+fn archive_cell_padding(windows_workspace: bool, mask: u16) -> f32 {
+    if windows_workspace && mask == Column::WINDOWS_MASK {
+        5.
+    } else {
+        0.
+    }
+}
+
 fn full_timestamp_width(ui: &egui::Ui) -> f32 {
     ui.painter()
         .layout_no_wrap(
@@ -16071,6 +16103,9 @@ fn table_columns(
                     }
                     // If none of the rows has a date, give Name all the
                     // room left after the measured headers and values.
+                    if column != Column::Name && content > 0. {
+                        content += 2. * archive_cell_padding(cfg!(windows), mask);
+                    }
                     let preferred = if cfg!(windows) && can_fit && column == Column::Modified {
                         // Start with a compact date. A wide viewport can give
                         // Modified the exact local time after Name fits.
@@ -16148,7 +16183,7 @@ fn table_columns(
             .filter(|(col, _)| !matches!(col, Column::Name | Column::Modified))
             .map(|(_, w)| w)
             .sum();
-        let exact = full_timestamp_width(ui);
+        let exact = full_timestamp_width(ui) + 2. * archive_cell_padding(true, mask);
         let name = columns[0].1.max(280.);
         if viewport_width >= name + others + exact
             && let Some((_, width)) = columns.iter_mut().find(|(col, _)| *col == Column::Modified)
@@ -16512,12 +16547,7 @@ fn paint_sort_mark(ui: &egui::Ui, mut rect: egui::Rect, descending: bool) -> egu
 }
 
 fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, column: Column, sort: Option<columns::Sort>) {
-    let inset = if cfg!(windows) {
-        11.
-    } else {
-        CELL_HORIZONTAL_INSET
-    };
-    let mut rect = rect.shrink2(egui::vec2(inset, 0.0));
+    let mut rect = rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0));
     let right = column.right_aligned();
     if let Some(sort) = sort {
         if cfg!(windows) && !right {

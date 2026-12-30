@@ -793,8 +793,13 @@ impl ArchiveWorkspace {
                         .min(right - left - 140.0 * scale);
                     let x = (band.center().x - width / 2.0)
                         .clamp(left + 90.0 * scale, right - width - 48.0 * scale);
-                    let bounds =
-                        egui::Rect::from_min_size(pos2(x, band.top()), vec2(width, height));
+                    // The title area includes the single-pixel window edge.
+                    // Center the edit below it at all display scales.
+                    let inset = super::side_pane::hairline_width(ui.ctx().pixels_per_point());
+                    let bounds = egui::Rect::from_min_size(
+                        pos2(x, band.top() + inset),
+                        vec2(width, height - inset),
+                    );
                     self.caption_search = Some(bounds);
                     ui.scope_builder(
                         egui::UiBuilder::new()
@@ -847,7 +852,9 @@ impl ArchiveWorkspace {
                 }
                 if right - left > 36.0 * scale {
                     let color = caption_text.unwrap_or_else(|| {
-                        if focused {
+                        if self.windows_workspace && focused && !ui.visuals().dark_mode {
+                            egui::Color32::from_rgb(48, 52, 58)
+                        } else if focused {
                             ui.visuals().text_color()
                         } else {
                             ui.visuals().weak_text_color()

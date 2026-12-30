@@ -4,7 +4,9 @@
 
 ## Root, selection and Test layout
 
-[Original-size PNGs](../../screenshots/windows-workspace/design-reference-x64/README.md) · [B02 geometry](../../screenshots/windows-workspace/design-reference-x64/dimensions.md) · [Desktop replay](https://github.com/stokaro/arcforge/actions/runs/52828143753)
+[Latest control comparison](../../screenshots/windows-workspace/design-controls-x64/README.md) · [B02 geometry](../../screenshots/windows-workspace/design-controls-x64/dimensions.md) · [Windows desktop](https://github.com/stokaro/arcforge/actions/runs/52832999996)
+
+[Previous original-size PNGs](../../screenshots/windows-workspace/design-reference-x64/README.md) · [B02 geometry](../../screenshots/windows-workspace/design-reference-x64/dimensions.md) · [Desktop replay](https://github.com/stokaro/arcforge/actions/runs/52828143753)
 
 For a direct visual comparison, use an interactive Windows 11 desktop at 150% display scale, default text size, 100% app zoom and light appearance. Set the DWM window bounds to 1536 × 921 physical pixels (1536 × 936 for D03). Check the three caption glyphs against their Win32 hit tests before accepting the frame. The light material stops before the system button bounds. With a contrast theme the entire band uses the system colors. Visual acceptance requires inspecting the controls and their placement in addition to the unmasked full-window counts. These images still differ from the designs.
 

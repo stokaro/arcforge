@@ -355,8 +355,19 @@ pub(super) fn pane_limits(ui: &Ui, files_width: f32, inspector_width: f32) -> [P
     // Keep the inspector's existing maximum and the 3:5 split when both
     // preferred widths cannot fit. Only lend Files the unused part.
     let inspector_max = budget * (5.0 / 8.0);
+    // Initial Windows widths include the physical divider. Only adjust
+    // the initial split, never a user's saved width or drag position.
+    let rule = if cfg!(windows) {
+        hairline_width(ui.ctx().pixels_per_point())
+    } else {
+        0.
+    };
     let mut inspector = PaneLimits {
-        initial: if cfg!(windows) { 0.30 } else { 0.33 } * workspace,
+        initial: if cfg!(windows) {
+            0.30 * workspace - rule
+        } else {
+            0.33 * workspace
+        },
         minimum: 280.0_f32.min(inspector_max),
         maximum: inspector_max,
         resting_max: inspector_max,
@@ -383,7 +394,7 @@ pub(super) fn pane_limits(ui: &Ui, files_width: f32, inspector_width: f32) -> [P
         limit
     });
     let files = PaneLimits {
-        initial: 0.18 * workspace,
+        initial: 0.18 * workspace - rule,
         minimum: 160.0_f32.min(files_max),
         maximum: files_max,
         resting_max,

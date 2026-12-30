@@ -2,6 +2,12 @@
 
 [191 design states and linked evidence](SCENES.md) · [Regression scenarios](../../docs/verification/windows-workspace.md#regression-scenarios) · [Narrator and keyboard workflow](#narrator-through-conflicts-and-save-as)
 
+## Comparing document controls
+
+[Application captures](design-controls-x64/README.md) · [Measurements](design-controls-x64/dimensions.md) · [Windows run](https://github.com/stokaro/arcforge/actions/runs/52832999996)
+
+The split button in [B02](design-controls-x64/B02.png) spans x 353–593 and y 86–131. The preview spans x 1098–1511. Its top edge is one pixel lower than in the reference. The system caption buttons remain 15 pixels higher. [D03](design-controls-x64/D03.png) shows the checkbox layout, common parent and file icons, collapsed output list and size of the three selected files. These are native desktop frames from the verification branch. The later change to expanded lists with more than nine Files rows is outside these scenes.
+
 ## Original window dimensions
 
 [Five native frames with source and hashes](design-reference-x64/README.md) · [B02 measurements](design-reference-x64/dimensions.md) · [Run 52828143753](https://github.com/stokaro/arcforge/actions/runs/52828143753)
