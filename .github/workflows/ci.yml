@@ -1389,6 +1389,8 @@ jobs:
           jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
             and .cancel_wrote_nothing_and_kept_the_answers and (.parts | length >= 4)
             and .parts_joined_by_another_program and .folder_stays_allowed_after_restart
+            and .import_preserved_restricted_action == true
+            and .remove_programs_kept_notification_after_save == true
             and .inputs_unchanged and .failures == []' "$output/report.json"
       - name: Open one archive of every format, and ask for the folder of a set
         if: startsWith(matrix.scene, 'formats') || matrix.scene == 'file-sets'

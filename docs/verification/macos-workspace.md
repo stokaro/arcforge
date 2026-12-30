@@ -1876,6 +1876,17 @@ and selected row after the refusal. Earlier
 [ZIP and TAR prompts](../../screenshots/settings-and-activity/README.md#macos)
 include both answers on macOS 26.
 
+J23 runs at the end of the packaged [App Store creation scene](../../scripts/capture_macos_settings_activity.swift)
+with a local StoreKit purchase. Wait for the new ZIP to open after
+restart. Import Print handoff with a notification and a program from
+outside the granted input folder. Check the warning before import and
+the selected preset afterward. In Afterward, require Remove Programs
+and no approval button. Cancel once and check that the program remains
+in the saved preset. Repeat and save. Check the notification, the
+absence of a saved program or approval and the original transfer bytes.
+The [preset tests](../../crates/ui-egui/src/tests/presets.rs) also check
+the restriction before Save. The package replay never runs a program.
+
 B02, B22, B23 and J02 share the [toolbar replay](../../scripts/check_macos_keyboard_workflow.swift).
 Use `--workspace-toolbar` with `ARCFORGE_DISPOSABLE_MAC=1` and
 `REPLAY_SOURCE` set to the Full package revision in a fresh VirtualMac

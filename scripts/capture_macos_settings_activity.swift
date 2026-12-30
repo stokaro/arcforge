@@ -4534,6 +4534,63 @@ func folderAccessQuestion(_ folder: URL, _ purpose: String) -> AXUIElement? {
     }
 }
 
+/// J23. Run only on the packaged App Store scene with a local test purchase.
+/// The transfer file lives outside the folder granted to New Archive.
+func checkSandboxPreset(_ place: URL) throws {
+    let file = place.appendingPathComponent("Studio presets.json")
+    let transfer = Data(#"{"version":1,"presets":[{"name":"Print handoff","preset":{"version":1,"kind":"create","after":{"version":1,"notify":true,"programs":[{"program":"/usr/bin/true","arguments":[]}]}}}]}"#.utf8)
+    try transfer.write(to: file, options: .withoutOverwriting)
+    let settings = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
+        "Library/Containers/com.stokaro.arcforge/Data/Library/Application Support/ArcForge/settings.json")
+    func saved(program: Bool) -> Bool {
+        guard let data = try? Data(contentsOf: settings),
+              let values = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let presets = values["presets"] as? [[String: Any]],
+              let item = presets.first(where: { $0["name"] as? String == "Print handoff" }),
+              let id = item["id"] as? String,
+              (values["approved_preset_programs"] as? [String: String])?[id] == nil,
+              let value = item["value"] as? [String: Any],
+              let after = value["after"] as? [String: Any], after["notify"] as? Bool == true
+        else { return false }
+        let programs = after["programs"] as? [[String: Any]] ?? []
+        return program ? programs.count == 1 && programs[0]["program"] as? String == "/usr/bin/true" : programs.isEmpty
+    }
+    let window = try openSettings()
+    _ = try select("Presets", in: window, table: "pages")
+    try pressButton("Import…", in: window)
+    try chooseCreationInput(file)
+    let review = try awaitState("Settings did not explain the App Store restriction") {
+        sheets(window).first { buttons($0).contains("Import") && texts($0).contains { $0.contains("cannot run programs") } }
+    }
+    try pressButton("Import", in: review)
+    _ = try awaitState("The program did not survive import or the wrong preset was selected") {
+        guard saved(program: true), let table = node("row.100", in: window),
+              let row = selected(table).first, cells(row).contains("Print handoff") else { return nil as Bool? }
+        return true
+    }
+    for cancel in [true, false] {
+        try pressButton("Edit…", in: window)
+        let editor = try awaitState("Missing the imported preset editor") { formWindow("ArcForgePreset") }
+        _ = try select("Afterward", in: editor, table: "pages")
+        _ = try awaitState("Missing Remove Programs") { buttons(editor).contains("Remove Programs") ? true : nil }
+        try require(!buttons(editor).contains("Allow These Programs"), "The sandbox offered program approval")
+        if cancel { try shoot("J23-restricted", window: editor) }
+        try pressButton("Remove Programs", in: editor)
+        _ = try awaitState("The draft still contains a program") {
+            buttons(editor).contains("Remove Programs") ? nil : true
+        }
+        try require(saved(program: true), "Removing a program bypassed Save")
+        if !cancel { try shoot("J23-removed", window: editor) }
+        try pressButton(cancel ? "Cancel" : "Save", in: editor)
+        _ = try awaitState("The saved program or notification did not match the editor decision") {
+            formWindow("ArcForgePreset") == nil && saved(program: cancel) ? true : nil
+        }
+    }
+    try require(try Data(contentsOf: file) == transfer, "Editing a preset overwrote the transfer file")
+    report["import_preserved_restricted_action"] = true
+    report["remove_programs_kept_notification_after_save"] = true
+}
+
 /// New Archive in the App Sandbox (#1124, #1125): the files come from the
 /// panel, so their folder is not allowed yet. Create asks for it once, and
 /// writes nothing without it. The folder stays allowed after a restart, and an
@@ -4693,6 +4750,11 @@ func captureAppStoreCreation() throws {
     report["folder_stays_allowed_after_restart"] = true
     try require(inputsUnchanged(), "Creating changed a file")
     report["inputs_unchanged"] = true
+    let output = try awaitState("The restarted app did not finish writing a ZIP", timeout: 40) {
+        (try? listed())?.first { !before.contains($0) && !$0.hasPrefix(".") && $0.hasSuffix(".zip") }
+    }
+    try closeArchive(named: String(output.dropLast(4)))
+    try checkSandboxPreset(place)
 }
 
 /// One small archive of every format in the App Sandbox, and the ones that keep
