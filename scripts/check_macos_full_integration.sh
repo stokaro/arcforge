@@ -278,6 +278,23 @@ check_flat() (
   ' "$run/replay.json"
 )
 
+check_split_zip() (
+  set -e
+  local run="$output/workspace-split"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-split "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and (.steps | length == 2 and all(.ok == true))
+    and .steps[0].detail == {"draft":"Alpine prints.zip", "selected":true, "untouched":true, "parts_and_save":true}
+    and .steps[1].detail == {"opening":"Alpine prints (3).zip", "companion":"Alpine prints (3).z01",
+                             "selected":[], "originals":true, "information":true, "clean_history":true, "text_history":true}
+    and .frames == ["F07", "F11", "F11-canceled", "F11-rechecked", "F23", "F23-history", "F23-information"]
+  ' "$run/replay.json"
+)
+
 check_navigation() (
   set -e
   local run="$output/workspace-navigation"
@@ -731,6 +748,8 @@ check_recovery
 check_result "$?" "Recover or discard an interrupted verified replacement"
 check_batch
 check_result "$?" "New Archive batch and Finder selection"
+check_split_zip
+check_result "$?" "Recheck split ZIP names and inspect both published parts"
 check_documents
 check_result "$?" "Matching archive names and a moved recent"
 check_search

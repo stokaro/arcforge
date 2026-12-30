@@ -56,6 +56,39 @@ fn check_selection(window: &mut Window, desktop: &Shows, expected: &[PathBuf]) {
 }
 
 #[test]
+fn mac_parts_and_save_name_even_a_single_numbered_piece() {
+    let mut window = parts(false, Arc::new(Shows::default()));
+    window.text(Step::Save, key::NAME, "Hill.zip");
+    window.text(Step::Parts, key::OWN_SIZE, "1 MiB");
+    for (kind, opening) in [
+        ("Numbered files (.zip.001)", "Hill.zip.001"),
+        ("Split ZIP (.z01, .z02, .zip)", "Hill.zip"),
+    ] {
+        window.choose(Step::Parts, key::CUT, kind);
+        for text in [
+            window.row(Step::Parts, key::PART_SIZE).detail,
+            window.row(Step::Save, key::SUMMARY).label,
+        ] {
+            assert!(text.contains(&format!("Open “{opening}”")), "{text}");
+            assert!(!text.contains(".002") && !text.contains(".z01"), "{text}");
+        }
+    }
+}
+
+#[test]
+fn mac_parts_and_save_drop_a_previous_estimate_when_the_size_is_invalid() {
+    let mut window = parts(false, Arc::new(Shows::default()));
+    window.text(Step::Parts, key::OWN_SIZE, "150 apples");
+    assert!(!window.can_create());
+    let summary = window.row(Step::Save, key::SUMMARY).label;
+    for stale in ["64 KiB", "Open “", "2 parts", ".z01"] {
+        assert!(!summary.contains(stale), "{summary}");
+    }
+    window.text(Step::Parts, key::OWN_SIZE, "64 KiB");
+    assert!(window.row(Step::Save, key::SUMMARY).label.contains(".z01"));
+}
+
+#[test]
 fn mac_parts_and_save_identify_the_opening_file_and_follow_the_current_split() {
     let mut window = parts(false, Arc::new(Shows::default()));
     window.text(Step::Save, key::NAME, "Alpine prints.zip");

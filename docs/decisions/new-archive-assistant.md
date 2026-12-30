@@ -156,6 +156,10 @@ and an own size. The line under it says how many parts there will be at most,
 and their names. A ZIP has **Kind of parts** too: the parts of the format
 (`.z01`), or one file cut into numbered pieces (`.zip.001`). With one archive
 for each item, every archive that is larger than the size is in parts.
+For a single ZIP on Mac, Parts and Save name the file to open. Use the
+last file of a native set and the first of a numbered set, even when
+there is only one piece. A custom size that cannot be parsed removes
+the previous estimate from Save.
 **If the Archive Gets Damaged** has the recovery data and the spare parts of a
 RAR.
 

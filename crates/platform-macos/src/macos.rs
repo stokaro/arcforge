@@ -1428,13 +1428,12 @@ define_class!(
             }
             if let Some(selector) = action.edit_selector() {
                 let app = NSApplication::sharedApplication(self.mtm());
-                let native_history = !matches!(action, Action::Undo | Action::Redo)
-                    || app.keyWindow().and_then(|window| window.firstResponder())
-                        .is_some_and(|responder| responder.downcast_ref::<NSTextView>().is_some());
-                if native_history {
+                let history = matches!(action, Action::Undo | Action::Redo);
+                if !history || app.keyWindow().is_some_and(|window| editing_text(&window)) {
                     // SAFETY: These are standard one-sender AppKit editing
                     // actions with the installed NSMenuItem as sender.
-                    if unsafe { app.sendAction_to_from(selector, None, Some(sender)) } {
+                    // A field with no undo stack must never undo a document edit.
+                    if unsafe { app.sendAction_to_from(selector, None, Some(sender)) } || history {
                         return;
                     }
                 }
@@ -1884,7 +1883,11 @@ impl ShellTarget {
         action.enabled(state)
             && (!matches!(
                 action,
-                Action::FilesSearch | Action::PreviousPane | Action::NextPane
+                Action::FilesSearch
+                    | Action::PreviousPane
+                    | Action::NextPane
+                    | Action::Undo
+                    | Action::Redo
             ) || self
                 .ivars()
                 .split_view
@@ -3090,6 +3093,14 @@ fn search_field(toolbar: &NSToolbar) -> Option<Retained<NSSearchField>> {
         .find(|item| item.tag() == Action::Search as isize)
         .and_then(|item| item.downcast::<NSSearchToolbarItem>().ok())
         .map(|item| item.searchField())
+}
+
+fn editing_text(window: &NSWindow) -> bool {
+    window.firstResponder().is_some_and(|responder| {
+        responder
+            .downcast_ref::<NSTextView>()
+            .is_some_and(NSTextView::isEditable)
+    })
 }
 
 /// Begin typing in the toolbar's search field, with its text selected.
@@ -5679,11 +5690,7 @@ impl NativeShell {
     }
 
     pub fn is_editing_text(&self) -> bool {
-        self.window.firstResponder().is_some_and(|responder| {
-            responder
-                .downcast_ref::<NSTextView>()
-                .is_some_and(NSTextView::isEditable)
-        })
+        editing_text(&self.window)
     }
 
     pub fn workspace_colors(&self) -> Option<crate::WorkspaceColors> {
@@ -5980,8 +5987,9 @@ impl NativeShell {
             && NSApplication::sharedApplication(self.target.mtm())
                 .keyWindow()
                 .is_some_and(|key| key.sheetParent().is_none());
-        // A sheet or a separate panel handles its own text commands.
-        let native_editing = !self.window.isKeyWindow() || self.is_editing_text();
+        let native_editing = NSApplication::sharedApplication(self.target.mtm())
+            .keyWindow()
+            .is_some_and(|key| editing_text(&key));
         for (action, item) in items {
             // Keep native text editing available in an Open sheet even while
             // the archive workspace itself cannot change its selection.

@@ -1221,6 +1221,13 @@ impl NewArchive {
             return String::new();
         };
         if estimate.volumes == 1 {
+            #[cfg(target_os = "macos")]
+            if matches!(options.format, CreateFormat::Zip)
+                && let Some(path) = options.volume_name(Path::new(&self.name()), 1, 1)
+            {
+                let opening = native_path::bounded(&path);
+                return format!("All files fit into one part. Open “{opening}”.");
+            }
             return "All files fit into one part.".into();
         }
         let name = self.name();
@@ -1508,7 +1515,10 @@ impl NewArchive {
             (true, false) => " Protected with a password.",
             (true, true) => " Protected with a password, names hidden.",
         });
-        if let Some(size) = draft.part_size() {
+        let part_size = draft.part_size();
+        #[cfg(target_os = "macos")]
+        let part_size = part_size.filter(|_| !matches!(self.view.own_size, Some((_, Some(_)))));
+        if let Some(size) = part_size {
             text.push_str(&format!(" In parts of {}.", size_name(draft, size)));
             #[cfg(target_os = "macos")]
             if draft.kind == ArchiveKind::Zip && !draft.each() && !self.needs_plan() {

@@ -1572,7 +1572,8 @@ estimated count, example part names and the file to open. Keep all the
 parts together. Open the last file (`.zip`) for native ZIP volumes or
 the first file (`.zip.001`) for numbered pieces. After the new archive
 opens, Edit disables Undo and Redo until there is an edit. Text fields
-keep their own undo history.
+keep their own undo history. Command-Z with About in front cannot
+change the document behind it.
 
 Files that cannot be packed are listed under **Left Out**, and the button
 says **Create Anyway** then. The ZIP write limits can refuse the files as a

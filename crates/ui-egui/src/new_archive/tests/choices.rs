@@ -274,6 +274,9 @@ fn a_size_that_is_refused_says_why_beside_it() {
         assert_eq!(window.state(Step::Parts), "Size not possible", "{text}");
     }
     let (size, own, status) = details(&mut window, "250 MB");
+    #[cfg(target_os = "macos")]
+    assert_eq!(size, "All files fit into one part. Open “notes.txt.zip”.");
+    #[cfg(not(target_os = "macos"))]
     assert_eq!(size, "All files fit into one part.");
     assert_eq!(
         (own.as_str(), status.as_str()),
