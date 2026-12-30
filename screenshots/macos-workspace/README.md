@@ -1048,6 +1048,20 @@ one ordinary file whose name starts with `._`.
   other two choices. Keep as ._ Files wrote five files. Leave Out wrote
   three. Both retained the unpaired file.
 
+## D13 on macOS 27
+
+Use `--workspace-empty` with a fresh [fixture root](../../docs/verification/macos-workspace.md#reproduce-the-first-route).
+The debug app at `6c22aeba25f0944ebb8046a6f16f87ab18410b2b` ran in Light on
+a disposable Apple silicon Mac with macOS 27.3 (26C62), 1920 × 1080 at
+1×. Each frame includes the 1092 × 666 point document and native chrome.
+
+Select Exports in Packages.zip and press Shift-Command-R. Choose Projects.
+Leaving out empty folders disables extraction and path review in the
+[expanded](D13-expanded.png) and [compact](D13.png) sheets. Include empty
+folders again. The [path review](D13-review.png) shows only Exports.
+The [report](D13-result.png) counts one directory and zero files. The
+driver checked both directories, the source ZIP and the absence of Keep.txt.
+
 ## D21 and D23 on macOS 27
 
 Run `--workspace-protection` with the [same fixtures and build](#d04-d05-d24-d27-and-d28-on-macos-27).

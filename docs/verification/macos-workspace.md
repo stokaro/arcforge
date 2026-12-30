@@ -886,6 +886,20 @@ the native windows, motion preference and keyboard in both appearances.
   also go back, change the destination, restore the folder hierarchy and
   cancel. Neither destination may contain new files. See the [Full
   capture](../../screenshots/macos-workspace/README.md#d10-on-macos-27).
+- D13 uses `--workspace-empty` with Packages.zip. Select only Exports,
+  leave out empty folders and check the explanation and disabled
+  buttons in [both sheets](../../screenshots/macos-workspace/README.md#d13-on-macos-27).
+  Include the folder again and compare the reviewed path, report and
+  destination. Only Projects/Exports should exist. The [sheet tests](../../crates/ui-egui/src/tests/extraction_sheet/macos_workspace.rs)
+  also exercise zero-byte files, inferred parents, directory records
+  in List, the selection summary limit and AppleDouble pairs.
+- D22 uses a [controlled report](../../crates/ui-egui/src/tests/activity/macos_history.rs)
+  after a real extraction. Simulate a failure to store the
+  download mark on the destination. Check the warning, the Activity entry and the
+  Finder selection. Replace the file and require the second request to
+  stop. The [external application tests](../../crates/ui-egui/src/tests/open_choice.rs)
+  check both default and chosen applications. A real share that cannot
+  store the mark still needs a packaged run.
 - D21 and D23 use `--workspace-protection` on an isolated Projects
   folder. Make a ZIP and a hard link to it. Check the file and folder
   menus separately. Hover over Replace if newer, dismiss it and then

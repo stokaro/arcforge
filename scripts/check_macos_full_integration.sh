@@ -302,6 +302,21 @@ check_protection() (
   ' "$run/replay.json"
 )
 
+check_empty_folder() (
+  set -e
+  local run="$output/workspace-empty"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-empty "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Packages.zip" and (.steps | length == 1) and .steps[0].ok == true
+    and .steps[0].detail == {"stopped":true,"blocked":true,"created":"Exports"}
+    and .frames == ["D13-expanded","D13","D13-review","D13-result"]
+  ' "$run/replay.json"
+)
+
 check_flat() (
   set -e
   local run="$output/workspace-flat"
@@ -872,6 +887,7 @@ check_result "$?" "Extract the reviewed files"
 check_metadata
 check_result "$?" "Review the download mark, permission changes and three choices for Mac metadata"
 check_flat
+check_empty_folder
 check_protection
 check_result "$?" "Review flattened paths and compare all three outputs with the original ZIP"
 bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" save light

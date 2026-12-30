@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-budgets|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-flat|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-flat|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
@@ -187,7 +187,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-flat", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+           "--workspace-flat", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
@@ -2174,6 +2174,91 @@ func checkWorkspaceProtection() throws {
         try require(text(control, "AXValue") == "Ask", "Replace leaked into the next extraction")
         try pressFormButton("Cancel", on: form)
         return ["policy":"Ask"]
+    }
+    try require(try Data(contentsOf: source) == original, "The original archive changed")
+    report["untouched"] = true
+}
+
+func checkWorkspaceEmptyFolder() throws {
+    let source = output.appendingPathComponent("Packages.zip")
+    let projects = fixtures.deletingLastPathComponent().appendingPathComponent("Projects", isDirectory: true)
+    let files = FileManager.default
+    try files.createDirectory(at: projects, withIntermediateDirectories: false)
+    try files.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    _ = try python("""
+    import sys, zipfile
+    with zipfile.ZipFile(sys.argv[1], "x") as z:
+        z.writestr("Exports/", b"")
+        z.writestr("Keep.txt", b"unchanged")
+    """, [source.path])
+    let original = try Data(contentsOf: source)
+    report["input"] = "Quartz keyboard and AppKit accessibility actions"
+    report["appearance"] = "light"
+    report["fixture"] = source.lastPathComponent
+    try start(source, showing: ["Exports", "Keep.txt"])
+    try sizeWorkflowDocument()
+    try step("D13 check only an empty folder") {
+        try clickArchiveRow("Exports")
+        _ = try awaitState("Could not select the empty folder") { isSelected("Exports") ? true : nil }
+        try key(Key.r, [.maskCommand, .maskShift], name: "Shift-Command-R")
+        let short = try openProjectsPlan(in: projects)
+        try require(formText(short).contains("Extract 1 Selected Item"), "The empty selection was lost")
+        try pressFormButton("More Options", on: short)
+        let expanded = try awaitState("Missing the expanded extraction sheet") { sheet(withButton: ["Fewer Options"]) }
+        guard let check = descendants(expanded).first(where: {
+            text($0, "AXRole") == "AXCheckBox" && label($0) == "Leave out empty folders"
+        }), text(check, "AXValue") == "0" else { throw Failure("Expected an unchecked empty folder option") }
+        try require(AXUIElementPerformAction(check, "AXPress" as CFString) == .success, "Cannot leave out empty folders")
+        _ = try awaitState("No change after skipping empty folders") { text(check, "AXValue") == "1" ? true : nil }
+        func enabled(_ name: String, on form: AXUIElement, _ value: Bool) -> Bool {
+            let expected = value ? ["1", "true"] : ["0", "false"]
+            return descendants(form).contains { text($0, "AXRole") == "AXButton" && label($0) == name
+                && expected.contains(text($0, "AXEnabled") ?? "") }
+        }
+        func checkDisabled(_ form: AXUIElement, _ action: String) throws {
+            _ = try awaitState("The layout leaves nothing to extract but the form still allows it") {
+                formText(form).contains(where: { $0.contains("Nothing to extract") && $0.contains("Leave out empty folders") })
+                    && enabled(action, on: form, false) && enabled("Show All…", on: form, false) ? true : nil
+            }
+        }
+        try checkDisabled(expanded, "Continue…")
+        capture("D13-expanded")
+        try pressFormButton("Fewer Options", on: expanded)
+        let compact = try awaitState("Missing the short form") { sheet(withButton: ["More Options"]) }
+        try checkDisabled(compact, "Extract")
+        try require(formText(compact).contains("Extract 1 Selected Item"), "The empty selection was lost")
+        capture("D13")
+        try pressFormButton("More Options", on: compact)
+        let restored = try awaitState("Missing the restored sheet") { sheet(withButton: ["Fewer Options"]) }
+        guard let skip = descendants(restored).first(where: {
+            text($0, "AXRole") == "AXCheckBox" && label($0) == "Leave out empty folders" && text($0, "AXValue") == "1"
+        }) else { throw Failure("Lost the selected empty folder policy") }
+        try require(try files.contentsOfDirectory(atPath: projects.path).isEmpty, "A draft wrote to Projects")
+        try require(AXUIElementPerformAction(skip, "AXPress" as CFString) == .success, "Cannot include empty folders")
+        _ = try awaitState("The empty folder cannot be restored") {
+            text(skip, "AXValue") == "0" && enabled("Show All…", on: restored, true) && enabled("Continue…", on: restored, true) ? true : nil
+        }
+        try pressFormButton("Show All…", on: restored, transition: { outputReview() != nil })
+        let panel = try showExtractionPaths(["Create folder · Exports  (entry 1)"], button: "Continue…", scene: "D13-review")
+        try require(try files.contentsOfDirectory(atPath: projects.path).isEmpty, "Review wrote to Projects")
+        try pressFormButton("Continue…", on: panel)
+        let question = try awaitState("No metadata choice") { sheet(withButton: ["Review Metadata…"]) }
+        try pressFormButton("Extract", on: question)
+        let done = try awaitState("Missing the folder result") { sheet(withButton: ["Done"]) }
+        let lines = formText(done).joined(separator: "\n")
+        try require(lines.contains("Extraction complete") && lines.contains("0 files · 1 directory · 0 B"),
+                    "The report did not count the empty folder separately")
+        capture("D13-result")
+        try pressFormButton("Done", on: done)
+        _ = try python("""
+        from pathlib import Path
+        import sys
+        root = Path(sys.argv[1])
+        target = root / "Exports"
+        assert list(root.iterdir()) == [target] and target.is_dir() and not target.is_symlink() and not list(target.iterdir())
+        """, [projects.path])
+        return ["stopped":true, "blocked":true, "created":"Exports"]
     }
     try require(try Data(contentsOf: source) == original, "The original archive changed")
     report["untouched"] = true
@@ -9129,7 +9214,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-flat", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -9145,7 +9230,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-flat", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+            "--workspace-files", "--workspace-flat", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
@@ -9182,6 +9267,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceSplit()
         } else if auditTool == "--workspace-flat" {
             try checkWorkspaceFlat()
+        } else if auditTool == "--workspace-empty" {
+            try checkWorkspaceEmptyFolder()
         } else if auditTool == "--workspace-protection" {
             try checkWorkspaceProtection()
         } else if auditTool == "--workspace-metadata" {
