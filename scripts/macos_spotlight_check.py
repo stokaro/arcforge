@@ -22,9 +22,10 @@ it changes and deletes archives, removes the importer as Remove Spotlight
 Importer… does, and checks that the names leave the index. Spotlight picks up
 a changed file on its own schedule, which right after indexing was turned on
 can take long, so the check asks it to index the folder again (`mdimport -i`)
-after the change, as it does at the start, and asks again for the changed
-archive once a minute: on macOS 15 a fresh VM once dropped the request and
-left the new file out of the index for ten minutes.
+after the change, as it does at the start. On a fresh index an archive can
+also disappear between two searches after installation. Request only missing
+archives once per minute and report each retry. Leave the checks before
+installation and after removal to the system.
 
 It refuses to run when an importer is already installed, and removes
 everything it created, the importer included, even when a check fails.
@@ -81,21 +82,23 @@ def search(folder, text):
     return sorted(Path(line).name for line in found if line)
 
 
-def wait_for(folder, text, expected, again=()):
-    """Wait until a search for `text` finds `expected`. Spotlight in a VM
-    that has just started indexing sometimes drops a request to import a
-    new file; the files in `again` are asked for once a minute."""
+def wait_for(folder, text, expected, *, retry_missing=False):
+    """Wait for the exact result set, even after an explicit indexing request."""
     deadline = time.monotonic() + WAIT
     asked = time.monotonic()
     while True:
         found = search(folder, text)
         if found == sorted(expected):
             return found
-        if again and time.monotonic() - asked > 60:
-            run("mdimport", "-i", *again)
-            asked = time.monotonic()
-        if time.monotonic() > deadline:
+        now = time.monotonic()
+        if now >= deadline:
             raise AssertionError(f"searching for {text!r} found {found}, expected {sorted(expected)}\n{state(folder, text)}")
+        if retry_missing and now - asked >= 60:
+            missing = sorted(set(expected) - set(found))
+            if missing:
+                print(f"Requesting indexing again for {', '.join(missing)}", flush=True)
+                run("mdimport", "-i", *(folder / name for name in missing))
+                asked = now
         time.sleep(5)
 
 
@@ -226,8 +229,9 @@ def main():
             time.sleep(2)
         run("mdimport", "-r", installed)
         extra = ["large.7z", "plain.7z", "plain.rar"] if full else ["second.tar.xz"]
-        found = wait_for(archives, token, ["plain.tar.xz", "plain.zip", *extra])
-        results = wait_for(archives, "Itinerary.txt", [name for name in found if name != "large.7z"])
+        found = wait_for(archives, token, ["plain.tar.xz", "plain.zip", *extra], retry_missing=True)
+        results = wait_for(archives, "Itinerary.txt", [name for name in found if name != "large.7z"],
+                           retry_missing=True)
         report.append(f"after install: {', '.join(found)}")
         if args.open_result:
             print("Opening the matching TAR.XZ and searching its members", flush=True)
@@ -289,7 +293,7 @@ def main():
         make(replacement, ["Reports", "notes.txt"], "--format", kind)
         (archives / "plain.tar.xz").unlink()
         run("mdimport", "-i", archives)
-        wait_for(archives, changed, [replacement], again=[archives / replacement])
+        wait_for(archives, changed, [replacement], retry_missing=True)
         wait_for(archives, token, ["large.7z", "plain.rar", "plain.zip"] if full else ["plain.zip"])
         report.append(f"changed {replacement} found by its new name only, deleted plain.tar.xz gone")
 
