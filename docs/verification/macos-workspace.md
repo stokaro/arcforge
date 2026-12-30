@@ -587,7 +587,8 @@ the native windows, motion preference and keyboard in both appearances.
   entire window frame, visible rows and lead offset after the transition.
   Up must select 70.txt. Enter full screen again, click the newly
   visible 50.txt and exit. The new selection must stay visible and
-  focused in the original window. In Illustrations, use View > Sort By to
+  focused in the original window. Compare the [M12 captures](../../screenshots/macos-workspace/README.md#m12-on-macos-27).
+  In Illustrations, use View > Sort By to
   order the images by the hidden CRC-32 key, reverse the order and
   restore Archive Order. Check the marks in the menu and the same
   selection after each command. The [view test](../../crates/ui-egui/src/tests/views.rs)

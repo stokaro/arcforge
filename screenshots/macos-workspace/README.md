@@ -703,6 +703,23 @@ The replay compared the ZIP and Projects against the initial fixture.
 This capture predates the follow-up changes to discard queued archive
 queries and wait 250 ms after an archive edit or rule change.
 
+## M12 on macOS 27
+
+Run `--workspace-navigation` with the [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
+from `46c81441e` and [Field notes.zip](../../docs/verification/macos-workspace.md#reproduce-the-first-route).
+The ad hoc Full direct package from `acb7589f7f9cc185c38bcdcaff8480fcb59a2c65`
+ran in a disposable macOS 27.3 (26C62) Apple silicon guest in Light
+appearance, 1920 × 1080 at 1×. The desktop frames include the title bar.
+For the [full-screen view](M12.png), the same driver ran on the ad hoc
+debug bundle built from the same commit in another guest with identical
+display settings. A Quick Look registration banner covered part of the
+Inspector in the full-screen capture from the packaged run.
+
+| Step | Result |
+| --- | --- |
+| [Return to the desktop](M12-restored.png) | Control-Command-F returned to the same 1092 × 666 point frame. The visible rows matched and 71.txt was 357 points below the top of the list before and after the round trip. Up selected 70.txt. |
+| [Click in full screen and return](M12-click.png) | Enter full screen again, click 50.txt and exit. The new selection remained visible with keyboard focus. Both transitions kept 79.txt visible in full screen. |
+
 ## B19 and B24 on macOS 27
 
 Use the [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
