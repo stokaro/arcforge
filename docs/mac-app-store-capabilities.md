@@ -194,10 +194,11 @@ The trial, Pro, Ultimate and the upgrade are bought inside of the application
 packaged application against the local test store of Apple, which needs no account
 and moves no money. It opens a RAR without a purchase and follows the alert to the
 prices and starts the trial. A second trial expires while the application
-runs. The replay buys Pro and its upgrade, then checks each refund order.
-After refunding Pro first, it relaunches the app and buys Pro again to complete
-the pair. The XCTest host checks a pending Ask to Buy request while the
-window stays at Pro. The app quits before the host declines the upgrade.
+runs. The replay tests a declined upgrade before either refund order.
+The XCTest host checks that the upgrade has no prior transaction in
+the test ledger or StoreKit 2. It then verifies a pending Ask to Buy
+request while the window stays at Pro. The app quits before the host
+declines the upgrade.
 Xcode 27.2 can report the same request as failed in StoreKitTest and as
 an active, verified purchase in StoreKit 2. The host waits up to ten
 seconds for the exact request to disappear or lose its confirmation flag.
@@ -209,7 +210,11 @@ launches. Each check requires the test ledger and two consecutive reads
 of all four products in StoreKit to agree within 30 seconds. Both reads
 must identify the same verified grants. In a separate Xcode test a new
 client briefly saw missing or stale grants while the ledger showed just
-Pro. ArcForge must reopen at Pro on the first attempt. A live decline
+Pro. ArcForge must reopen at Pro on the first attempt. The host checks
+the ledger and the active grants again after relaunch. The replay then
+buys Pro and its upgrade and checks both refund orders. After refunding
+Pro first, it relaunches the app and buys Pro again to complete the pair.
+A live decline
 still needs an Apple sandbox account. For a separate request, the replay
 clicks the same offer twice in one window and checks the informational
 response and outstanding request. Approval must dismiss that message

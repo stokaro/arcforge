@@ -78,6 +78,16 @@ final class Session: XCTestCase {
                     NSLocalizedDescriptionKey: "Expected purchases \(expected), found \(states)"
                 ])
             }
+        case "no-history":
+            // A cleared ledger alone cannot prove this is the first upgrade.
+            // Even a revoked or unverified earlier transaction spoils this fixture.
+            let product = try XCTUnwrap(words.last)
+            guard !session.allTransactions().contains(where: { $0.productIdentifier == product }),
+                  await Transaction.latest(for: product) == nil else {
+                throw NSError(domain: "StoreSession", code: 9, userInfo: [
+                    NSLocalizedDescriptionKey: "Expected no previous transaction for \(product)"
+                ])
+            }
         case "canceled":
             // The store was empty immediately before this attempt. macOS
             // 15 can keep the failed transaction in its history. Do not

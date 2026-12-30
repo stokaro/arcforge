@@ -5175,6 +5175,43 @@ func captureAppStorePurchases() throws {
     try checkToolbar("trial-ended")
     try require(toolbars["trial-ended"]!.count < toolbars["trial-after-start"]!.count, "The toolbar kept the commands of the trial: \(toolbars)")
 
+    // Ask to Buy can be declined without an update to the purchasing Mac.
+    // Exercise this before either refund order. Xcode can keep an earlier
+    // upgrade in StoreKit 2 after its test ledger has been cleared.
+    quit()
+    try store("clear")
+    try store("only")
+    try store("grants")
+    try store("buy \(pro) 60")
+    try store("only \(pro)")
+    try store("grants \(pro)")
+    try store("no-history \(upgrade)")
+    try restart()
+    try store("approval on")
+    try choose(upgradeButton)
+    try store("pending \(upgrade)")
+    try ready(upgradeButton)
+    try require(!said("waits for an approval") && said("Bought"), "A pending request changed Pro or left a waiting message")
+    // Keep the packaged app away from Xcode's synthetic verified update
+    // for a failed transaction. Real declines have no callback.
+    quit()
+    try store("decline \(upgrade)")
+    try store("approval off")
+    try store("only \(pro)")
+    // The test ledger can show just Pro before a new StoreKit process
+    // can read it. Finish setting up the fixture before launching the
+    // app. The package still has to show exactly Pro on its first launch.
+    try store("grants \(pro)")
+    try restart()
+    try ready(upgradeButton)
+    try require(!said("waits for an approval") && !said("Thank you") && said("Bought")
+                && button("Buy ArcForge Pro") == nil && button("Start 14-day Trial") != nil,
+                "The declined upgrade did not retain Pro on relaunch")
+    try store("only \(pro)")
+    try store("grants \(pro)")
+    try shoot("06-declined-upgrade", window: levels()!)
+    report["declined_upgrade_kept_pro"] = true
+
     // Pro, then the way to Ultimate for its owners, then the money back.
     quit()
     try store("clear")
@@ -5215,40 +5252,6 @@ func captureAppStorePurchases() throws {
     try choose("Buy ArcForge Pro")
     try shows("Thank you. You have ArcForge Ultimate.")
     report["pro_refund_kept_upgrade"] = true
-
-    // Ask to Buy can be declined without an update to the purchasing Mac.
-    // Check the request in the independent store, not a pending label.
-    quit()
-    try store("clear")
-    try store("only")
-    try store("grants")
-    try store("buy \(pro) 60")
-    try store("only \(pro)")
-    try store("grants \(pro)")
-    try restart()
-    try store("approval on")
-    try choose(upgradeButton)
-    try store("pending \(upgrade)")
-    try ready(upgradeButton)
-    try require(!said("waits for an approval") && said("Bought"), "A pending request changed Pro or left a waiting message")
-    // Keep the packaged app away from Xcode's synthetic verified update
-    // for a failed transaction. Real declines have no callback.
-    quit()
-    try store("decline \(upgrade)")
-    try store("approval off")
-    try store("only \(pro)")
-    // The test ledger can show just Pro before a new StoreKit process
-    // can read it. Finish setting up the fixture before launching the
-    // app. The package still has to show exactly Pro on its first launch.
-    try store("grants \(pro)")
-    try restart()
-    try ready(upgradeButton)
-    try require(!said("waits for an approval") && !said("Thank you") && said("Bought")
-                && button("Buy ArcForge Pro") == nil && button("Start 14-day Trial") != nil,
-                "The declined upgrade did not retain Pro on relaunch")
-    try store("only \(pro)")
-    try shoot("06-declined-upgrade", window: levels()!)
-    report["declined_upgrade_kept_pro"] = true
 
     // A purchase on another Mac arrives, and one that a parent has to allow.
     quit()
