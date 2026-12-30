@@ -841,6 +841,20 @@ the native windows, motion preference and keyboard in both appearances.
   A mixed ZIP with an excluded encrypted entry needs no password for its
   plain sibling. Check that the warning for a missing date survives
   extraction and that the Free edition refuses a filtered task.
+- D16–D18 and E13 use `--workspace-metadata` with a fresh fixture root
+  and a generated Catalog.zip. The driver sets the download mark and
+  asks about AppleDouble. Check the warning in both sizes of the sheet,
+  restore protection and cancel at the companion choice and again at
+  the metadata review. No files should appear. Then apply the two
+  resource forks. Compare the copied destination with the real folder
+  and check each file's data, timestamp, permissions and download mark.
+  Book.txt must lose its set-user-ID bit. Repeat with Keep as ._ Files
+  and Leave Out. Neither can apply a fork. Both must preserve the orphan.
+  The [sheet tests](../../crates/ui-egui/src/tests/extraction_sheet/macos_workspace.rs)
+  also exercise an opposing preset and an interrupted extraction. The
+  [reader tests](../../crates/core/src/archive/extraction_tests.rs)
+  use an oversized mark on ZIP and TAR. Review and execution must stop
+  before creating a destination even when the Mac would omit the mark.
 - D19 and D20 enable Finder for the two matching images and verify the
   summary after collapsing. Turn that action off again before E08 so
   the two Finder requests cannot mask one another. The [preset tests](../../crates/ui-egui/src/tests/preset_use.rs)
@@ -848,9 +862,23 @@ the native windows, motion preference and keyboard in both appearances.
   a trip through the destination picker and a preset set to move the
   original to the Trash. Selecting every record by hand must still
   preserve the archive.
-- D10 uses `--workspace-flat` with a separate Prints.zip. In the native
-  sheet choose Projects, expand More Options, leave out the archive's
-  folders and name the new folder Prints. Show All must pair North/View.png
+- D04, D05, D24, D28, D27 and D10 use `--workspace-flat` with a separate
+  Prints.zip and an empty Projects folder in the private fixture root.
+  Expand More Options, leave out the archive’s folders and type
+  `Print/Final`. The folder field must keep focus while both Continue
+  and Show All stay disabled. Correct the name to Prints. Restore the
+  folder hierarchy to hide the repetition policy, then flatten again.
+  Keep both must return. Cancel the metadata question and check both
+  fields in the expanded draft. No file may have appeared.
+  Open Limits. Compare the available space and reserve with Python’s
+  `os.statvfs` on Projects, check the 16 bytes recorded in the archive
+  and read the depth and path limits. Close Limits and verify the draft.
+  The [volume tests](../../crates/core/src/archive/free_space.rs)
+  also exercise the smaller reserve on a small volume. The [Mac sheet
+  tests](../../crates/ui-egui/src/tests/extraction_sheet/macos_workspace.rs)
+  change scope, hold a reply across a destination change, time out a
+  measurement and recover without creating a folder.
+  Show All must pair North/View.png
   with View.png and South/View.png with View (1).png. Keep the question
   mark in What's new?.txt. The review and metadata choice must leave
   Projects empty. Python compares each result with the original ZIP
@@ -858,6 +886,19 @@ the native windows, motion preference and keyboard in both appearances.
   also go back, change the destination, restore the folder hierarchy and
   cancel. Neither destination may contain new files. See the [Full
   capture](../../screenshots/macos-workspace/README.md#d10-on-macos-27).
+- E12 uses a [controlled job](../../crates/ui-egui/src/tests/operations.rs)
+  to check the native progress model before the total is known, once
+  the worker announces it and after it becomes unknown again. Stop and
+  Run in Background must remain available.
+- E14 uses the [post-action tests](../../crates/ui-egui/src/tests/post_actions.rs)
+  to substitute another folder at the destination of the archive move.
+  Closing the warning must leave the archive and extracted files in
+  place. After the original folder returns, Try Again may move the
+  archive only if the extracted file still matches. Check its identity,
+  timestamp and contents. In a separate run, edit the extracted file
+  before retrying. The archive must stay in place and the second warning
+  must identify the changed file. Check both Activity results and make
+  sure the notification is delivered only once.
 - D14 uses `--workspace-plan` with a separate Surveys.7z in the run
   directory. This optional replay needs a large archive so that the
   check is still running when the driver cancels it. Prepare the usual

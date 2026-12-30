@@ -1008,6 +1008,46 @@ at 1×. Run `--workspace-navigation` with Field notes.zip and the
   The new selection kept focus. The modified date truncates in the
   narrow column. Both transitions restored the original window bounds.
 
+## D04, D05, D24, D27 and D28 on macOS 27
+
+The [native replay](../../scripts/check_macos_keyboard_workflow.swift)
+creates Prints.zip and an empty Projects folder for `--workspace-flat`.
+These frames and the Catalog.zip set below come from the debug app at
+`76abc9e09bb6c2ed05a3c45cc6a131c2a3585d25` on a disposable Apple silicon
+Mac with macOS 27.3 (26C62), Light, 1920 × 1080 at 1×. The complete
+document window measures 1092 × 666 points including its native chrome.
+Start each run with its own [fixture root](../../docs/verification/macos-workspace.md#reproduce-the-first-route).
+
+- [Print/Final](D05.png) keeps keyboard focus and disables both buttons
+  that advance. Correct it to Prints. [Keeping the folders](D04.png)
+  removes the repetition rule. [Flattening again](D24.png) brings back
+  Keep both without resetting the new folder name.
+- Cancel [the metadata question](D28.png). Open [Limits](D27.png) to
+  see all three lines above the buttons. The driver compared the free
+  space and reserve with the volume containing Projects. It checked the
+  16 recorded bytes separately from the space available for writing.
+  Closing Limits kept the draft for [the path review](#d10-on-macos-27).
+
+## D16 to D18 and E13 on macOS 27
+
+Run `--workspace-metadata` with the same build and display settings.
+The driver prepares Catalog.zip with two paired metadata records and
+one ordinary file whose name starts with `._`.
+
+- The [download mark](D17.png) starts enabled. Turning it off produces
+  a warning in the [expanded](D17-warning.png) and [compact](D17-compact.png)
+  sheets. The driver turned the mark back on before writing.
+- [Choose how to handle two pairs](D18.png) and [inspect three sets of
+  times and permissions](D16.png). Neither review writes to Projects.
+  The mode for Book.txt drops the set-user-ID bit.
+- The [finished report](E13.png) shows three files, two applied pairs
+  and a retained download mark. Copy Destination matched the output
+  folder. After Done, Copy in [Activity](E13-activity.png) included the
+  same metadata results. Activity is a separate 720 × 512 point window
+  with its own title bar. The driver also checked the files from the
+  other two choices. Keep as ._ Files wrote five files. Leave Out wrote
+  three. Both retained the unpaired file.
+
 ## D10 on macOS 27
 
 The [output review](D10.png) shows North/View.png and South/View.png

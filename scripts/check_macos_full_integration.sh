@@ -264,17 +264,39 @@ check_filter_selection() (
   ' "$run/replay.json"
 )
 
+check_metadata() (
+  set -e
+  local run="$output/workspace-metadata"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-metadata "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Catalog.zip" and (.steps | length == 6 and all(.ok == true))
+    and .steps[0].detail == {"default_keep":true, "warned":true, "restored":true}
+    and .steps[1].detail == {"pairs":2, "canceled":true}
+    and .steps[2].detail == {"times":3, "permissions":3, "canceled":true}
+    and .steps[3].detail == {"files":3, "forks":2, "marked":4, "destination_verified":true, "copied_report":true}
+    and .steps[4].detail == {"choice":"Keep as ._ Files", "files":5, "orphan":true}
+    and .steps[5].detail == {"choice":"Leave Out", "files":3, "orphan":true}
+    and .frames == ["D17","D17-warning","D17-compact","D18","D16","E13","E13-activity"]
+  ' "$run/replay.json"
+)
+
 check_flat() (
   set -e
   local run="$output/workspace-flat"
   isolate_recovery
   mkdir "$run"
+  prepare_private_fixture
   REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-flat "$run"
   jq -e --arg sha "$PACKAGE_COMMIT" '
     .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
-    and (.steps | length == 1) and .steps[0].ok == true
-    and .steps[0].detail == {"north":"View.png", "south":"View (1).png", "other":"What\u0027s new?.txt", "verified":true}
-    and .frames == ["D10"]
+    and .fixture == "Prints.zip" and (.steps | length == 1) and .steps[0].ok == true
+    and .steps[0].detail == {"north":"View.png", "south":"View (1).png", "other":"What\u0027s new?.txt", "verified":true,
+                            "invalid_blocked":true, "restored":true, "limits":"matched"}
+    and .frames == ["D05","D04","D24","D28","D27","D10"]
   ' "$run/replay.json"
 )
 
@@ -829,6 +851,8 @@ bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" canc
 check_result "$?" "Cancel at the late conflict"
 bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" extract light
 check_result "$?" "Extract the reviewed files"
+check_metadata
+check_result "$?" "Review the download mark, permission changes and three choices for Mac metadata"
 check_flat
 check_result "$?" "Review flattened paths and compare all three outputs with the original ZIP"
 bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" save light
