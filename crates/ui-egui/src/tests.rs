@@ -8884,6 +8884,9 @@ fn windows_search_announces_the_settled_count_without_reading_every_keystroke() 
     let mut workspace = opened_workspace(&fixture, &context);
     workspace.windows_workspace = true;
     workspace.dispatch_command(WorkspaceCommand::FocusSearch, &context);
+    // The Windows caption owns the edit. On a Mac test host, suppress the
+    // fallback toolbar so a second edit cannot consume the same text event.
+    workspace.set_native_toolbar_attached(cfg!(target_os = "macos"));
     let frame = |workspace: &mut ArchiveWorkspace, time, input: &str| {
         let mut output = context.run_ui(
             egui::RawInput {
