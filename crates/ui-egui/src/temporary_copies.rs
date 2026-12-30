@@ -2018,11 +2018,15 @@ impl ArchiveWorkspace {
             }
             // Canceling the panel goes back to the question.
             (Prompt::Question(question), None) => self.temporary.questions.push_front(question),
+            #[cfg(target_os = "macos")]
+            (Prompt::Editor(offer), None) => self.temporary.editors.defer(*offer),
+            #[cfg(not(target_os = "macos"))]
+            (Prompt::Editor(_), None) => {}
             (Prompt::Recovery(recovery), Some(folder)) => {
                 self.temporary.spawn(Job::Recover(recovery, folder));
             }
             (Prompt::Recovery(recovery), None) => self.temporary.recovery = Some(recovery),
-            (Prompt::Blocked | Prompt::Editor(_) | Prompt::BeforeClose(_), _) => {}
+            (Prompt::Blocked | Prompt::BeforeClose(_), _) => {}
         }
         context.request_repaint();
     }

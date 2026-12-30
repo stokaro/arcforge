@@ -397,6 +397,21 @@ the native windows, motion preference and keyboard in both appearances.
   Cancel and reopen a reviewed replacement. Test Archive must verify
   all 89 entries. Python checks the revised ZIP and the other writer's
   original independently.
+- For G10 the [hosted TextEdit check](../../screenshots/macos-workspace/README.md#external-editor-on-macos-15)
+  opens a private working copy, writes new text in TextEdit and
+  accepts Update. Compare both entries after Save. This covers the
+  native save notification and ZIP update with text. Editing a photo
+  in Preview is a separate manual check.
+- For G10, G11, G26 and G27 run
+  `cargo test --locked -p arcforge-ui-egui --lib -- tests::temporary_copies::`
+  on macOS. These use a test opener, panel and alert replies with real
+  files. Check the original entry after a folder rename, Not Now, Stop
+  Watching and the next save. Change the source archive and keep the
+  checked edit elsewhere. After Save As, cancel Keep and require the
+  same original archive in the question. A newer settled edit during
+  the panel must be the one offered next. Compare the working copy
+  and both archives. Cover Update, Don’t Update and Cancel at Close.
+  Opt in per copy and require a completed save before automatic staging.
 - G23 and H19 also run in the packaged app with `--workspace-movement`.
   [Hold Notes.txt over Illustrations](../../screenshots/macos-workspace/README.md#moving-and-copying-on-macos-27)
   until the collapsed folder opens. Release to move. Repeat with

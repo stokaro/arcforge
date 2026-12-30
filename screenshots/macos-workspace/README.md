@@ -1025,6 +1025,20 @@ Two names were taken. Use Free Name chose Alpine prints (2).zip.
 The 1092 × 666 point document captures include the native title bar and
 toolbar. The 743 × 384 point Finder capture shows the content area only.
 
+## External editor on macOS 15
+
+The [App Store editor check](https://github.com/stokaro/arcforge/actions/runs/52746100089/job/163265137038)
+ran on macOS 15.8.3 (24H241) at 1× in Light appearance, 1024 × 768 points.
+The package and driver used `517a925a53a658df7efdc1d1ab1720cd847b046e`.
+Use the editor scene in the [native replay](../../scripts/capture_macos_settings_activity.swift).
+
+- [G10 with TextEdit](G10-textedit.png) includes the menu bar and
+  window chrome. TextEdit saved the private document. The original
+  ZIP was unchanged when ArcForge offered Update.
+- [After Save](G10-saved.png) shows the window with chrome. The
+  verified ZIP contains the 56-byte revision and unchanged second entry.
+  This run covers TextEdit. The photo edit in Preview remains unverified.
+
 ## Moving and copying on macOS 27
 
 Run the [movement check](../../docs/verification/macos-workspace.md)

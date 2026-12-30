@@ -778,6 +778,95 @@ fn external_archive_change_routes_editor_bytes_to_save_copy() {
     assert!(!workspace.toolbar_state().dirty);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_canceling_keep_after_save_as_returns_to_the_original_editor_decision() {
+    let fixture = Fixture::new(b"Notes.txt");
+    let original = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(0), NativeAlertAnswer::Action(0)],
+    );
+    let path = open_first_file(&mut workspace, &context);
+    let mut now = Instant::now();
+    fs::write(&path, b"first revision").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    settle(&mut workspace, &context);
+    assert!(workspace.has_staged_edits());
+    let saved = fixture.directory.join("Separate.zip");
+    workspace.start_save_as(saved.clone(), &context);
+    settle(&mut workspace, &context);
+    assert_eq!(workspace.document.as_ref().unwrap().snapshot.path(), saved);
+    let separate = fs::read(&saved).unwrap();
+    PANEL_ANSWER.with(|answer| *answer.borrow_mut() = None);
+    PANEL_REQUESTS.with(|requests| requests.borrow_mut().clear());
+    fs::write(&path, b"second revision").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    settle(&mut workspace, &context);
+    show_editor_offer(&mut workspace, &context);
+    let alerts = asked.lock().unwrap();
+    assert_eq!(alerts[1].actions[0].label, "Keep…", "{alerts:?}");
+    assert!(
+        alerts[1].question.contains("fixture.zip") || alerts[1].detail.contains("fixture.zip"),
+        "{alerts:?}"
+    );
+    PANEL_REQUESTS.with(|requests| assert_eq!(requests.borrow().len(), 1));
+    assert_eq!(alerts.len(), 3, "Cancel should restore the Keep decision");
+    assert_eq!(alerts[1].detail, alerts[2].detail);
+    assert_eq!(alerts[1].question, alerts[2].question);
+    drop(alerts);
+    settle(&mut workspace, &context);
+    assert_eq!(fs::read(path).unwrap(), b"second revision");
+    assert_eq!(fs::read(saved).unwrap(), separate);
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert!(!workspace.has_staged_edits());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_a_new_save_while_canceling_keep_replaces_the_old_offer() {
+    let fixture = Fixture::new(b"Notes.txt");
+    let original = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(0), NativeAlertAnswer::Action(0)],
+    );
+    let path = open_first_file(&mut workspace, &context);
+    let mut now = Instant::now();
+    workspace.source_changed = true;
+    PANEL_ANSWER.with(|answer| *answer.borrow_mut() = None);
+    PANEL_REQUESTS.with(|requests| requests.borrow_mut().clear());
+    fs::write(&path, b"old revision").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    show_editor_offer(&mut workspace, &context);
+    PANEL_REQUESTS.with(|requests| assert_eq!(requests.borrow().len(), 1));
+    // The first Save panel is waiting to return Cancel.
+    fs::write(&path, b"a later revision").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    let kept = fixture.directory.join("kept.txt");
+    PANEL_ANSWER.with(|answer| *answer.borrow_mut() = Some(kept.clone()));
+    settle(&mut workspace, &context);
+    PANEL_REQUESTS.with(|requests| assert_eq!(requests.borrow().len(), 2));
+    let alerts = asked.lock().unwrap();
+    assert_eq!(alerts.len(), 2);
+    assert!(alerts.iter().all(|alert| alert.actions[0].label == "Keep…"));
+    assert_eq!(fs::read(kept).unwrap(), b"a later revision");
+    assert_eq!(fs::read(path).unwrap(), b"a later revision");
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert!(!workspace.has_staged_edits());
+}
+
 #[test]
 fn a_new_editor_save_during_confirmation_gets_its_own_update_offer() {
     let fixture = Fixture::new(b"notes.txt");

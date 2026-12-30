@@ -878,7 +878,10 @@ file in an ArcForge-owned private folder. The normal edit worker
 stages that input by entry ID and the ordinary writer consumes it on Save or
 Save As. Undo history keeps the pinned input alive independently of the editor
 copy. Source or entry conflicts leave the external copy available to save
-separately. After an in-place Save, the review follows the entry into the
+separately. On macOS, canceling the Keep panel brings back that decision.
+If another save has settled in the meantime, the newer version takes
+precedence. Save As leaves this watch attached to the original archive.
+After an in-place Save, the review follows the entry into the
 saved archive: the new metadata revision and the ID of the one file at the
 entry's name after staged renames and moves. The version that Save wrote
 becomes the baseline, so the copy's original bytes count as a change. An
