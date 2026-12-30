@@ -1389,6 +1389,42 @@ fn discarding_a_changed_drag_copy_leaves_its_unchanged_sibling_in_use() {
     end_session(session);
 
     let next = Session::start(&scratch.root()).unwrap();
+    // macOS may still report a reader after the first process exits.
+    // Exercise that refusal deliberately, then make a new decision on
+    // a fresh scan. A busy file must never count as a successful discard.
+    #[cfg(target_os = "macos")]
+    if !crate::BuildVariant::CURRENT.is_sandboxed() {
+        let offered = drag_recovery_offers(&next);
+        let mut reader = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .stdin(fs::File::open(&edit_path).unwrap())
+            .spawn()
+            .unwrap();
+        let busy = offered().discard();
+        let _ = reader.kill();
+        reader.wait().unwrap();
+        let locked = "1 item(s) of an abandoned session could not be removed: another app still has the file open";
+        assert_eq!(busy.unwrap_err(), locked);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            assert_eq!(fs::read(&edit_path).unwrap(), b"saved by the editor");
+            assert_eq!(fs::read(&keep_path).unwrap(), b"unchanged");
+            let found = offered();
+            assert_eq!(found.copies.len(), 1);
+            assert_eq!(found.copies[0].file_name(), edit_path.file_name());
+            match found.discard() {
+                Ok(()) => break,
+                Err(reason) => {
+                    assert_eq!(reason, locked);
+                    assert!(std::time::Instant::now() < deadline, "{reason}");
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+            }
+        }
+        assert!(!edit_path.exists());
+        assert_eq!(fs::read(keep_path).unwrap(), b"unchanged");
+        return;
+    }
     let mut scan = next.scan(&ScanLimits::default(), &CancellationToken::new());
     let found = scan.sessions.pop().unwrap();
     assert_eq!(found.copies.len(), 1);
