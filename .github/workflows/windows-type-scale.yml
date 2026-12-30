@@ -58,53 +58,41 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: [original, boxed]
-    runs-on: windows-2025
+        include:
+          - target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2025
+    name: Search announcements and hidden selection (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    env:
+      TARGET: ${{ matrix.target }}
+      ARCFORGE_PRODUCT_COMMIT: ${{ github.sha }}
+      CARGO_PROFILE_DEV_DEBUG: 0
     defaults:
       run:
         shell: pwsh
-    env:
-      TARGET: x86_64-pc-windows-msvc
-      ARCFORGE_PRODUCT_COMMIT: ${{ matrix.version == 'original' && '0ab181b58c653be5ce816057564e8b84b51fbb2e' || github.sha }}
-      CARGO_INCREMENTAL: 0
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ env.ARCFORGE_PRODUCT_COMMIT }}
           persist-credentials: false
       - run: rustup toolchain install 1.100.1 --profile minimal --target $env:TARGET
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          key: ${{ env.TARGET }}
-          cache-on-failure: true
-      - name: Build the all-feature debug workspace as in the main workflow
-        run: cargo build --locked --workspace --all-features --target $env:TARGET
-      - name: Prepare the pinned software OpenGL driver
-        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Open West with North and South minimized
-        run: ./scripts/run_windows_native_desktop.ps1 -Check DocumentWindows -Output "$env:RUNNER_TEMP/evidence/first"
-      - name: Repeat on an independent desktop
-        if: always() && !cancelled() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH
-        run: ./scripts/run_windows_native_desktop.ps1 -Check DocumentWindows -Output "$env:RUNNER_TEMP/evidence/second"
-      - name: Measure the window and map payload types in a separate test binary
-        if: always() && !cancelled() && env.ARCFORGE_CAPTURE_GL_LIBRARY_PATH
-        run: |
-          @'
-
-          #[test]
-          fn record_child_bytes_for_document_replay() {
-              println!("Child bytes = {}, DesktopApp bytes = {}, workspace bytes = {}", std::mem::size_of::<Child>(), std::mem::size_of::<DesktopApp>(), std::mem::size_of::<arcforge_ui_egui::ArchiveWorkspace>());
-          }
-          '@ | Add-Content -LiteralPath apps/arcforge/src/document_windows.rs
-          cargo test --locked --target $env:TARGET --all-features -p arcforge --bin arcforge record_child_bytes_for_document_replay -- --nocapture
-      - name: Follow both searches and the Windows history lists in the packaged application
-        if: always() && !cancelled() && env.ARCFORGE_FIELD_NOTES_EXE
-        run: ./scripts/run_windows_native_desktop.ps1 -Check KeyboardWorkflow -Output "$env:RUNNER_TEMP/evidence/keyboard"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          key: ${{ env.TARGET }}-field-notes
+      - run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+      - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Record new speech in four selection states under contrast
+        env:
+          ARCFORGE_NARRATOR_CONTRAST: "1"
+          ARCFORGE_NARRATOR_FIELD_NOTES: "1"
+          ARCFORGE_NARRATOR_SELECTION: "1"
+        run: ./scripts/run_windows_native_desktop.ps1 -Check NarratorReading -Output "$env:RUNNER_TEMP/evidence/speech"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
-          name: windows-documents-${{ matrix.version }}
+          name: windows-selection-${{ matrix.target }}
           path: ${{ runner.temp }}/evidence
           retention-days: 14
 

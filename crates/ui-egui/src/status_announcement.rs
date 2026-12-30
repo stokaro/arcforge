@@ -7,6 +7,13 @@ use egui::accesskit::{Live, Role};
 use crate::jobs::Ticket;
 
 const PROGRESS_INTERVAL_SECONDS: f64 = 2.0;
+const SEARCH_PAUSE_SECONDS: f64 = 0.35;
+
+struct SearchAnnouncement {
+    ticket: Ticket,
+    deadline: f64,
+    result: Option<String>,
+}
 
 #[derive(Default)]
 pub(super) struct StatusAnnouncement {
@@ -15,9 +22,43 @@ pub(super) struct StatusAnnouncement {
     job: Option<Ticket>,
     error: bool,
     error_revision: u64,
+    search: Option<SearchAnnouncement>,
 }
 
 impl StatusAnnouncement {
+    // A fast filter can change the live region twice per key. Narrator can
+    // then read the same final count for every queued event. Keep the current
+    // text available to UI Automation and wait for a pause to make it live.
+    pub(super) fn search_edited(&mut self, ticket: Ticket, now: f64) {
+        self.search = Some(SearchAnnouncement {
+            ticket,
+            deadline: now + SEARCH_PAUSE_SECONDS,
+            result: None,
+        });
+    }
+
+    pub(super) fn search_finished(&mut self, ticket: Ticket, status: &str) {
+        if let Some(search) = &mut self.search
+            && search.ticket == ticket
+        {
+            search.result = Some(status.to_owned());
+        }
+    }
+
+    fn search_delay(&mut self, now: f64, job: Option<Ticket>, status: &str) -> Option<Duration> {
+        let search = self.search.as_ref()?;
+        let matches = match job {
+            Some(ticket) => ticket == search.ticket,
+            None => search.result.as_deref() == Some(status),
+        };
+        if matches && now < search.deadline {
+            Some(Duration::from_secs_f64(search.deadline - now))
+        } else {
+            self.search = None;
+            None
+        }
+    }
+
     pub(super) fn repeat_error(&mut self) {
         // Native adapters suppress an update with an unchanged label and priority.
         self.error_revision = self.error_revision.wrapping_add(1);
@@ -41,6 +82,13 @@ impl StatusAnnouncement {
     ) {
         let now = ui.input(|input| input.time);
         let id = self.node_id(ui, error.is_some());
+        if error.is_some() {
+            self.search = None;
+        }
+        let delay = self.search_delay(now, job, status);
+        if let Some(delay) = delay {
+            ui.ctx().request_repaint_after(delay);
+        }
         ui.interact(
             egui::Rect::from_min_size(ui.min_rect().min, egui::Vec2::ZERO),
             id,
@@ -71,7 +119,7 @@ impl StatusAnnouncement {
                     node.set_live(Live::Assertive);
                 } else {
                     node.set_role(Role::Status);
-                    if !quiet {
+                    if !quiet && delay.is_none() {
                         node.set_live(Live::Polite);
                     }
                 }

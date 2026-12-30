@@ -426,7 +426,10 @@ impl DocumentDesktop {
     /// Tell the windows that the session ends before they are asked to close:
     /// the system does not wait for their questions.
     fn note_session_end(&mut self) {
-        let windows = self.children.values_mut().map(|child| child.window.as_mut());
+        let windows = self
+            .children
+            .values_mut()
+            .map(|child| child.window.as_mut());
         let windows: Vec<_> = std::iter::once(&mut self.root).chain(windows).collect();
         let ending = windows
             .iter()

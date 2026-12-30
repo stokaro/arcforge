@@ -8875,6 +8875,72 @@ fn windows_f10_after_a_native_row_menu_does_not_depend_on_receiving_its_key_up()
 }
 
 #[test]
+fn windows_search_announces_the_settled_count_without_reading_every_keystroke() {
+    use egui::accesskit::{Live, Role};
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.dispatch_command(WorkspaceCommand::FocusSearch, &context);
+    let frame = |workspace: &mut ArchiveWorkspace, time, input: &str| {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1024., 720.),
+                )),
+                time: Some(time),
+                events: if input.is_empty() {
+                    vec![]
+                } else {
+                    vec![egui::Event::Text(input.into())]
+                },
+                ..Default::default()
+            },
+            |ui| {
+                workspace.show_windows_title_bar(ui, 32., 144.);
+                workspace.show(ui);
+            },
+        );
+        output.textures_delta.clear();
+        let tree = output.platform_output.accesskit_update.unwrap();
+        tree.nodes
+            .into_iter()
+            .filter(|(_, node)| {
+                matches!(node.role(), Role::Status | Role::Alert) && !node.is_hidden()
+            })
+            .map(|(_, node)| (node.label().unwrap_or_default().to_owned(), node.live()))
+            .collect::<Vec<_>>()
+    };
+    frame(&mut workspace, 0.0, "");
+    for (time, text) in [(0.1, "m"), (0.25, "is"), (0.4, "sing")] {
+        let typing = frame(&mut workspace, time, text);
+        finish_job(&mut workspace);
+        assert!(workspace.rows.is_empty());
+        let count = frame(&mut workspace, time + 0.05, "");
+        assert_eq!(count, vec![(view_status(0, 1, true), None)]);
+        assert!(
+            typing.iter().all(|(_, priority)| priority.is_none()),
+            "{typing:?}"
+        );
+    }
+    assert_eq!(workspace.query, "missing");
+    assert_eq!(
+        frame(&mut workspace, 0.8, ""),
+        vec![(view_status(0, 1, true), Some(Live::Polite))]
+    );
+    frame(&mut workspace, 0.9, ".");
+    finish_job(&mut workspace);
+    workspace.report_native_picker_failure("Picker unavailable");
+    let failure = frame(&mut workspace, 0.95, "");
+    assert_eq!(failure.len(), 1);
+    assert_eq!(failure[0].1, Some(Live::Assertive));
+    assert!(failure[0].0.contains("Picker unavailable"));
+}
+
+#[test]
 fn windows_text_size_moves_a_tall_search_field_below_the_caption() {
     let context = egui::Context::default();
     configure_style(&context);
