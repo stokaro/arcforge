@@ -1,0 +1,260 @@
+{
+  "product": {
+    "application_sha256": "5f24fd058c13013e9a2590d0b9579ae59c08354c8a8f8d4b741429d7271ea9ef",
+    "driver_commit": "9fb10e02e4380f568b6baef800fe6efb75d85492",
+    "product_commit": "90f62442369e64cbeffb13988e20b72bb3f6ac96",
+    "source_dirty": false,
+    "target": "aarch64-pc-windows-msvc"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.10251",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261213.244.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "frames": {
+    "dark-open": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "keys-search": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "dark-preview": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "dark-three": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "dark-output": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "dark-options": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "dark-cancel": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "dark-complete": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "conflicts-cancel-plan": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "conflicts-partial": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "conflicts-resolve-plan": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "conflicts-ready-2": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "conflicts-late": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "conflicts-ready-1": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "conflicts-complete": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "keys-Info": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "keys-Hex": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "keys-Preview": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "keys-sorted": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "keys-undo": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "keys-redo": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "keys-saved": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    },
+    "keys-reopened": {
+      "pixels": [
+        960,
+        686
+      ],
+      "dpi": 96
+    }
+  },
+  "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+  "written": {
+    "Alpine lake.png": "25C3E67F6302D037785A5E09632DFC60CFD51F07813FBCA366C1292E9BFBB6ED",
+    "Blue hour.png": "86B4832AEAAD326A3117EEC29F253F4413F84BE819717AC112977143D1441CFE",
+    "First light.png": "8C9A95467F168FAC41072A005867E124CE42435AF6F5BB7614D9A540C3FE99E4"
+  },
+  "keyboard_sha256": "757C54B644EBB31D40FA5AFBF9A4FF0C516C6FE8EB24A585594B4C210DFB7107",
+  "partial_conflict": "1 of 2 chosen, extraction disabled, third path still absent after cancel",
+  "late_conflict": "First light.png, 0 of 1 chosen, three unchanged files",
+  "save_path_input": "Ctrl+V",
+  "source_reports": {
+    "field-notes.json": "d3b028d0a99da6365d9315d251c34f103aadf1786b8b8957b9d5b44c6146896a",
+    "narrator.json": "3ed8b514a41d4c66bb8f7b98f95d69d93a827fd748666cd6d01bf2593a31965f"
+  },
+  "narrator_version": "10.0.26100.10075 (WinBuild.160101.0800)",
+  "speech": [
+    {
+      "recap": "dark-three",
+      "offset": 2232,
+      "excerpt": "First light.png, 4 of 5 level 2, selected"
+    },
+    {
+      "recap": "dark-options",
+      "offset": 3165,
+      "excerpt": "Extract 3 files, button"
+    },
+    {
+      "recap": "dark-complete",
+      "offset": 4706,
+      "excerpt": "Extracted 3 files · 7.6 MiB · Source archive unchanged"
+    },
+    {
+      "recap": "conflicts-partial",
+      "offset": 6255,
+      "excerpt": "2 items already exist"
+    },
+    {
+      "recap": "conflicts-late",
+      "offset": 8920,
+      "excerpt": "First light.png, 1 of 1, selected"
+    },
+    {
+      "recap": "conflicts-complete",
+      "offset": 9542,
+      "excerpt": "Extracted 3 files · 7.6 MiB · Source archive unchanged"
+    },
+    {
+      "recap": "keys-sorted",
+      "offset": 12709,
+      "excerpt": "Braies.png, Renamed from Alpine lake.png, 4 of 5 level 2, selected"
+    },
+    {
+      "recap": "keys-redo",
+      "offset": 13122,
+      "excerpt": "Braies.png, Renamed from Alpine lake.png, 4 of 5 level 2, selected"
+    },
+    {
+      "recap": "keys-reopened",
+      "offset": 13926,
+      "excerpt": "Saved Braies.zip"
+    }
+  ],
+  "independently_read_members": {
+    "Documents/Itinerary.txt": "61CEC470287596D11E045088E8BE399BBC1B1457997219F477BB77DB15C0A0B5",
+    "Illustrations/Blue hour.png": "86B4832AEAAD326A3117EEC29F253F4413F84BE819717AC112977143D1441CFE",
+    "Illustrations/First light.png": "8C9A95467F168FAC41072A005867E124CE42435AF6F5BB7614D9A540C3FE99E4",
+    "Illustrations/Pine valley.png": "8B441533816C515EB8A07E271055DD6C0BCAE7A25C7DBC9DD3EDDB563FA7A1A1",
+    "Maps/Trail.csv": "7B157B2AB4052664CBCF9BBB2479159571AC3A80AC755B8D27825973A67EF988",
+    "Photos/Captions.txt": "7EF573F538415E6E6BE2FF351C193AA5EF7007628C8E9CC39D4317046728D688",
+    "Research/雲.txt": "CD96F5B943CC6A11CA3FA002853846D046A373F6732E6008CC32B6FAFE43CFD8",
+    "Locations.csv": "B50C89D5BF5A6C52F91A6E80C48563D062EDC1BEB221E0860B7C3A61CBB8362D",
+    "Notes.txt": "28F6E040825DEFD24BED54064FB094E6FFB0FC4ADBCDD968B67577B2CD17B8BE",
+    "Overview.pdf": "664991BB56F4FBE35879681CF70361616377CD5A18112AEECF9D10D8F2976F0D",
+    "README.md": "6DEE00912E04967CBD753E929428D5844CD40A9A7122DF24484A0FD5CB4F4972",
+    "Illustrations/Braies.png": "25C3E67F6302D037785A5E09632DFC60CFD51F07813FBCA366C1292E9BFBB6ED"
+  }
+}
