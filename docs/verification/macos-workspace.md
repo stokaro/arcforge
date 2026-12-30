@@ -1539,7 +1539,8 @@ the native windows, motion preference and keyboard in both appearances.
 - I15 uses the [Store extension](../../scripts/check_macos_store_quicklook.py).
   Confirm Finder offers the installed bundle and the panel shows the
   archive outline without Open in ArcForge. After the panel closes,
-  open the same ZIP through Finder with that bundle. Check its process
+  verify the same ZIP is selected and use File > Open With > ArcForge
+  in Finder. Require a single matching item. Check the installed process
   holds the original file by device and inode for two seconds and quits
   normally. Compare all bytes and check for extra files before and after
   opening the app. Check provider and handler removal separately.
@@ -1961,6 +1962,7 @@ the selected preset afterward. In Afterward, require Remove Programs
 and no approval button. Cancel once and check that the program remains
 in the saved preset. Repeat and save. Check the notification, the
 absence of a saved program or approval and the original transfer bytes.
+See the [Store results for J22 and J23](../../screenshots/macos-workspace/README.md#j22-and-j23-in-the-store-build).
 The [preset tests](../../crates/ui-egui/src/tests/presets.rs) also check
 the restriction before Save. The package replay never runs a program.
 

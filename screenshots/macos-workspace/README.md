@@ -1788,6 +1788,29 @@ Apple silicon, 1024 × 768 points at 1×, Light.
   package results](../settings-and-activity/README.md#macos) for approval
   and a partially changed TAR family on macOS 26.
 
+## J22 and J23 in the Store build
+
+The [packaged tests](../../docs/verification/macos-workspace.md#j--settings-filters-and-presets)
+used `802f4b0ab8dc373ac6a8f5d42fd2fe708bac6a00` on Apple silicon,
+1024 × 768 points at 1×, Light. Each native window below measures
+800 × 540 including the title bar.
+
+- On macOS 15.8.3 (24H241), [J22](J22-filter.png) shows the `zip`
+  filter, selected ZIP and unchanged Archive Utility handler after
+  [denial](https://github.com/stokaro/arcforge/actions/runs/52823469066/job/163531627939).
+  The full explanation above the table includes the route through Finder.
+- For J23, use the test store and the Print handoff preset. Afterward
+  shows Remove Programs and the reason the program cannot run. There
+  is no approval button. Cancel once and check that the saved preset
+  still includes the program. Remove it again and save. Both replays
+  checked all 26 steps, including the saved notification, no remaining
+  program or approval and identical input files.
+
+| System | Imported | After Remove Programs, before Save |
+| --- | --- | --- |
+| [macOS 15.8.3 (24H241)](https://github.com/stokaro/arcforge/actions/runs/52823469066/job/163531628138) | [Program disabled](J23-15-restricted.png) | [Notification on](J23-15-removed.png) |
+| [macOS 27.0.1 (26A434)](https://github.com/stokaro/arcforge/actions/runs/52823469066/job/163531628234) | [Program disabled](J23-27-restricted.png) | [Notification on](J23-27-removed.png) |
+
 ## Settings, Help and installation
 
 These are native windows, menus and alerts from the

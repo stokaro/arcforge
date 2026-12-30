@@ -70,19 +70,39 @@ class StoreCleanupTests(unittest.TestCase):
         ]:
             with (self.subTest(held=held, quit_status=quit_status),
                   patch.object(store.open_documents, "executable_processes", side_effect=[[], [12], [12]]),
-                  patch.object(check, "run") as run,
+                  patch.object(check, "run", return_value=completed("ArcForge\n")) as run,
                   patch.object(check, "wait_for_panel_archives") as opened,
                   patch.object(store.open_documents, "quit_application", return_value=quit_status) as quit_app):
                 if not held:
                     opened.side_effect = store.open_documents.CheckFailed("not the same file")
                 if success:
-                    store.open_after_preview(self.fixture, self.app)
+                    self.assertEqual(store.open_after_preview(self.fixture, self.app), "ArcForge")
                 else:
                     with self.assertRaises((RuntimeError, store.open_documents.CheckFailed)):
                         store.open_after_preview(self.fixture, self.app)
-                self.assertEqual(run.call_args.args[-2:], (self.fixture, self.app))
+                self.assertEqual(run.call_args.args[-1], self.fixture)
                 opened.assert_called_once_with(12, [self.fixture], 35)
                 quit_app.assert_called_once_with(12, 20)
+
+    def test_store_finder_open_requires_the_arcforge_menu_item(self):
+        for caption in ["", "ArcForge Unpacker", "ArcForge\nArcForge"]:
+            with (self.subTest(caption=caption),
+                  patch.object(store.open_documents, "executable_processes", return_value=[]),
+                  patch.object(check, "run", return_value=completed(caption)),
+                  patch.object(store.open_documents, "quit_application") as quit_app,
+                  patch.object(store.open_documents, "wait_for", side_effect=AssertionError("unexpected launch")) as wait):
+                with self.assertRaisesRegex(RuntimeError, "Open With"):
+                    store.open_after_preview(self.fixture, self.app)
+                wait.assert_not_called()
+                quit_app.assert_not_called()
+
+    def test_store_finder_open_preserves_the_reason_for_a_menu_failure(self):
+        response = subprocess.CompletedProcess([], 1, stdout="ArcForge", stderr="ZIP selection changed\n")
+        with (patch.object(store.open_documents, "executable_processes", return_value=[]),
+              patch.object(check, "run", return_value=response),
+              patch.object(store.open_documents, "wait_for", side_effect=AssertionError("unexpected launch"))):
+            with self.assertRaisesRegex(RuntimeError, "ZIP selection changed"):
+                store.open_after_preview(self.fixture, self.app)
 
     def test_handler_query_checks_both_the_default_and_the_open_with_list(self):
         for handlers, default, expected in [

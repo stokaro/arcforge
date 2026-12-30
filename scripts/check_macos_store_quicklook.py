@@ -70,19 +70,45 @@ def remove_test_app(installed: Path) -> list:
     return errors
 
 
+# Finder's scripting command "open ... using" can report that "(null)"
+# lacks permission. Exercise the visible menu for the selected ZIP.
 FINDER_OPEN = """on run argv
     set archiveItem to POSIX file (item 1 of argv) as alias
-    set appItem to POSIX file (item 2 of argv) as alias
-    tell application "Finder" to open archiveItem using appItem
+    tell application "Finder"
+        activate
+        set picked to selection
+        if (count picked) is not 1 or (item 1 of picked as alias) is not archiveItem then error "ZIP selection changed"
+    end tell
+    tell application "System Events" to tell process "Finder"
+        click menu bar item "File" of menu bar 1
+        set openWith to menu item "Open With" of menu 1 of menu bar item "File" of menu bar 1
+        perform action "AXPress" of openWith
+        repeat 50 times
+            delay 0.2
+            set choices to menu items of menu 1 of openWith whose name is "ArcForge" or name is "ArcForge.app"
+            if (count choices) > 1 then error "Ambiguous ArcForge handlers"
+            if (count choices) is 1 then
+                set caption to name of item 1 of choices
+                click item 1 of choices
+                return caption
+            end if
+        end repeat
+        error "Finder did not offer ArcForge in Open With"
+    end tell
 end run"""
 
 
-def open_after_preview(fixture: Path, installed: Path) -> None:
+def open_after_preview(fixture: Path, installed: Path) -> str:
     """I15. Open With in Finder must deliver the same ZIP to the Store app."""
     executable = installed / "Contents/MacOS/arcforge"
     if open_documents.executable_processes(executable):
         raise RuntimeError("The Store app was running before Finder opened the ZIP")
-    quicklook.run("osascript", "-e", FINDER_OPEN, fixture, installed, timeout=35)
+    choice = quicklook.run("osascript", "-e", FINDER_OPEN, fixture, timeout=35, check=False)
+    if choice.returncode:
+        raise RuntimeError(f"Finder Open With failed. {choice.stderr.strip()}")
+    caption = choice.stdout.strip()
+    if caption not in ("ArcForge", "ArcForge.app"):
+        raise RuntimeError("Finder did not choose ArcForge in Open With")
     pid = open_documents.wait_for(
         "the installed Store app to start", lambda: open_documents.executable_processes(executable), 35,
     )[0]
@@ -94,6 +120,7 @@ def open_after_preview(fixture: Path, installed: Path) -> None:
         quit_status = open_documents.quit_application(pid, 20)
     if quit_status != "quit (asked)":
         raise RuntimeError(f"The Store app did not quit cleanly: {quit_status}")
+    return caption
 
 
 def inspect(source: Path, output: Path, commit: str) -> dict:
@@ -150,7 +177,7 @@ def inspect(source: Path, output: Path, commit: str) -> dict:
                 raise RuntimeError("The Store extension did not finish its read-only preview")
             if fixture.read_bytes() != original or set(fixtures.iterdir()) != {fixture}:
                 raise RuntimeError("The preview changed the ZIP or left other files behind")
-            open_after_preview(fixture, installed)
+            report["finder_menu_item"] = open_after_preview(fixture, installed)
             report["opened_in_store_app_from_finder"] = True
             report["source_unchanged"] = fixture.read_bytes() == original
             report["left_sidecars"] = sorted(path.name for path in fixtures.iterdir() if path != fixture)
