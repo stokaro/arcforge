@@ -580,6 +580,7 @@ step(moves ? "Finder copies a file and ArcForge pastes it as Add" : "Free refuse
 }
 
 step("ArcForge copies a folder and Finder pastes it") {
+    let original = try Data(contentsOf: out)
     let window = try Window(out)
     defer { window.quit() }
     try window.activate()
@@ -613,7 +614,16 @@ step("ArcForge copies a folder and Finder pastes it") {
     try require(digest(pasted.appendingPathComponent("guide.txt")) == Data("guide\n".utf8), "guide.txt differs")
     pause(0.8)
     frame("pasted-in-finder")
-    return ["clipboard": offered.map(\.path), "pasted": try run("/usr/bin/find", [pasted.path]).split(separator: "\n").count]
+    // I24. A successful paste must outlive the session that supplied it.
+    window.quit()
+    try require(!window.process.isRunning && !fileManager.fileExists(atPath: offered[0].path),
+                "The clipboard copy still exists after Quit")
+    try require(digest(out) == original, "Copy changed Out.zip")
+    try require(digest(pasted.appendingPathComponent("Images/logo.png")) == Data("logo\n".utf8)
+                && digest(pasted.appendingPathComponent("guide.txt")) == Data("guide\n".utf8),
+                "The Finder folder depended on the expired clipboard copy")
+    return ["clipboard": offered.map(\.path), "independent_after_quit": true,
+            "pasted": try run("/usr/bin/find", [pasted.path]).split(separator: "\n").count]
 }
 
 step(moves ? "A cut moves between ArcForge windows only after the save"

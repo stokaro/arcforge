@@ -736,6 +736,13 @@ the native windows, motion preference and keyboard in both appearances.
   still opens Guide.txt. This action alone cannot verify VoiceOver speech.
   The separate `loading_a_large_preview_from_the_keyboard_keeps_the_focus_in_the_inspector`
   test covers the case where the focused control disappears.
+- I16 uses the [packaged Finder Services test](../../scripts/check_macos_finder_services.swift)
+  on a fresh hosted desktop. Select the [one-entry ZIP in Finder](../../screenshots/macos-workspace/README.md#finder-services-and-drops-on-macos-15)
+  with ArcForge closed. Test must verify the selected source. Dismiss
+  the result, invoke Extract on the same selection and cancel destination
+  selection. Select two text files. Check that only Compress applies
+  and that one draft contains both files. Cancel, verify Desktop Setup
+  and compare the ZIP and its default handler with the initial state.
 - I17 and I19 use fresh disposable Apple silicon Mac guests. Install
   the direct package at `/Applications/ArcForge.app`. Compile
   `scripts/check_macos_finder_services.swift` with `xcrun swiftc -warnings-as-errors`
@@ -777,6 +784,19 @@ the native windows, motion preference and keyboard in both appearances.
   `password_unavailable` result, the unchanged destination and that
   ArcForge stayed closed. Record the package and OS separately from
   any signed distribution or editor inspection.
+- I23 uses the [App Store drop replay](../../scripts/capture_macos_settings_activity.swift).
+  In a fresh container drag Field Notes.zip from Finder into the empty
+  window. Drag Outside.txt onto that archive. Cancel the review, check
+  both files and repeat. Save the staged addition. Compare both ZIP
+  entries independently. A07 covers the separate branch for an archive
+  dropped on an existing document.
+- I24 uses the [file transfer replay](../../scripts/check_macos_file_transfer.swift).
+  Open Out.zip and copy Docs. File URLs must appear only after Finder
+  takes focus. Paste into Inbox. Compare both guide.txt and Images/logo.png
+  before and after ArcForge exits, check the session copy is gone and
+  compare the original ZIP. Require `independent_after_quit` in the
+  Free, Full and App Store results. G24 tests a different destination,
+  a second editable archive.
 - [I25](../../screenshots/macos-workspace/README.md#i25-on-apple-silicon)
   uses the selection from D01. Press Share before Search, or the Share
   segment in a saved combined group. Require a picker under Share, including

@@ -201,6 +201,31 @@ appearance. The desktop and Finder sidebar are outside each frame.
   Deleting the first removed it. After importer removal only the ZIP
   remained searchable through macOS.
 
+## Finder Services and drops on macOS 15
+
+The [packaged checks](../../docs/verification/macos-workspace.md) used
+`f09a89460cd753402e621fdeac44061db05fd9df` on Apple silicon,
+macOS 15.8.3 (24H241), Light.
+
+- [I16 Services](I16.png) and the [cold Test result](I16-intact.png)
+  are full 1600 × 1200 pixel desktop captures with native chrome. The
+  [Free job](https://github.com/stokaro/arcforge/actions/runs/52772847510/job/163342889861)
+  did not report the backing scale for these two frames. With ArcForge
+  still running, Extract opened the destination panel and Compress
+  started one draft for two selected text files. Both were canceled.
+  The ZIP bytes and the default handler stayed unchanged.
+- In the [App Store replay](https://github.com/stokaro/arcforge/actions/runs/52772847510/job/163357824248),
+  Finder [opened the ZIP](I23-open.png) and [I23](I23.png) shows
+  the review for Outside.txt. Cancel preserved both inputs. After
+  staging and saving, [the archive](I23-saved.png) contains the
+  original Kept.txt and the added Outside.txt with their expected
+  bytes. The status line reports that macOS denied preservation of
+  the original file group. These are 1024 × 684 point document
+  windows including the toolbar at 1×.
+- The [I24 App Store transfer](https://github.com/stokaro/arcforge/actions/runs/52772847510/job/163357824168)
+  checked both pasted files in Finder and then session cleanup.
+  That build predates the additional byte comparison after Quit.
+
 ## I18 on Apple silicon
 
 The [Finder replay](https://github.com/stokaro/arcforge/actions/runs/52584098075)

@@ -770,6 +770,7 @@ jobs:
           jq -e --arg sha "$GITHUB_SHA" '
             .package_source_commit == $sha and .result == "passed" and .failures == [] and .killed == []
             and (.steps | length == 5 and all(.result == "passed"))
+            and .steps[1].independent_after_quit == true
             and .steps[3].verified_unchanged_member == "kept.txt"
             and (if .variant == "free" then
               .steps[0].paste_refused and .steps[2].cut_refused and .steps[2].paste_refused
@@ -1463,6 +1464,7 @@ jobs:
           jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha and .variant == "app-store"
             and .result == "passed" and .failures == [] and .killed == []
             and (.steps | length == 5 and all(.result == "passed"))
+            and .steps[1].independent_after_quit == true
             and .steps[2].source == [] and .steps[2].target == ["Outside.txt","notes.txt","target.txt"]
             and .steps[2].verified_saved_payloads == true
             and .steps[3].verified_unchanged_member == "kept.txt"' "$output/report.json"
@@ -1966,6 +1968,7 @@ jobs:
           jq -e --arg sha "$GITHUB_SHA" '
             .package_source_commit == $sha and .variant == "full" and .failures == [] and .killed == []
             and (.steps | length == 5 and all(.result == "passed"))
+            and .steps[1].independent_after_quit == true
             and .steps[2].source == [] and .steps[2].target == ["Outside.txt","notes.txt","target.txt"]
             and .steps[2].verified_saved_payloads == true
             and .steps[3].verified_unchanged_member == "kept.txt"' "$RUNNER_TEMP/full-controls/transfer/report.json"
