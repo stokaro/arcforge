@@ -13318,6 +13318,12 @@ impl ArchiveWorkspace {
                     .show(ui, |ui| match self.inspector_tab {
                         0 => self.inspector_overview(ui, document),
                         _ => {
+                            #[cfg(target_os = "macos")]
+                            if self.selection_count() == 1
+                                && let Some(entry) = self.selected_preview_entry(document)
+                            {
+                                self.checksum_record(ui, document, entry);
+                            }
                             inspector_section_heading(ui, "Archive metadata");
                             ui.add_space(18.0);
                             let mut rows: Vec<(&str, String)> =
@@ -13400,16 +13406,11 @@ impl ArchiveWorkspace {
                             // Why the archive is read only is given once,
                             // with the other unavailable operations below.
                             ui.add_space(12.0);
+                            #[cfg(not(target_os = "macos"))]
                             if self.selected_preview_entry(document).is_some() {
                                 ui.add_space(12.0);
                                 horizontal_hairline(ui);
                                 ui.add_space(8.0);
-                                #[cfg(target_os = "macos")]
-                                if self.selection_count() == 1
-                                    && let Some(entry) = self.selected_preview_entry(document)
-                                {
-                                    Self::inspector_record(ui, document, entry);
-                                }
                                 self.checksum_bar(ui, document);
                             }
                             // Below the checksum, which a short inspector
@@ -14012,6 +14013,67 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Keep the recorded properties beside the checksum even after choosing
+    /// SHA-256. A digest belongs to one saved member of this document.
+    #[cfg(target_os = "macos")]
+    fn checksum_record(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &PreparedDocument,
+        entry: &ArchiveEntry,
+    ) {
+        self.inspector_file_heading(ui, entry, true);
+        Self::inspector_record(ui, document, entry);
+        if self.source_changed {
+            ui.weak("The archive changed on disk.");
+            ui.add_space(12.0);
+            return;
+        }
+        let parent = entry
+            .name
+            .display
+            .rsplit_once('/')
+            .map_or("Archive root", |(path, _)| path);
+        let totals = jobs::FolderTotals::of(entry);
+        let rows = [
+            ("Path", bounded_display(parent)),
+            (
+                "Kind",
+                apple_double_view::kind(document, entry)
+                    .map_or_else(|| entry_kind(entry), str::to_owned),
+            ),
+            ("Size", total_size(totals.size, totals.size_unknown)),
+            ("Compressed", compressed_total(totals)),
+            (
+                "Ratio",
+                known_ratio(totals.known_size(), totals.known_packed()),
+            ),
+            ("Modified", columns::modified(entry)),
+            ("Method", method_label(entry).into_owned()),
+            (
+                "Encryption",
+                if entry.encrypted { "Encrypted" } else { "None" }.to_owned(),
+            ),
+            ("Attributes", unix_permissions(entry)),
+            (
+                "Recorded CRC32",
+                entry
+                    .recorded_crc32()
+                    .map_or_else(|| "Not recorded".into(), |crc| format!("{crc:08x}")),
+            ),
+        ];
+        ui.add_space(8.0);
+        self.inspector_properties(ui, &rows, MACOS_COMPACT_PROPERTY_ROW_HEIGHT);
+        ui.add_space(8.0);
+        if document.edits.files().replaced.contains_key(&entry.id) {
+            ui.weak("These properties describe the saved file. Save the replacement to compute its SHA-256.");
+        }
+        self.checksum_bar(ui, document);
+        ui.add_space(12.0);
+        horizontal_hairline(ui);
+        ui.add_space(12.0);
+    }
+
     fn checksum_bar(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
         #[cfg(target_os = "macos")]
         if self.source_changed {
@@ -14169,6 +14231,8 @@ impl ArchiveWorkspace {
             ui.weak(&self.status);
         } else if entry.is_none() {
             ui.weak("Select one saved file to compute its SHA-256.");
+        } else if cfg!(target_os = "macos") {
+            ui.weak("Reads the complete saved file.");
         }
     }
 

@@ -1040,6 +1040,10 @@ CBR, CB7 and CBT comics are RAR, 7z and TAR archives and open as those.
 ### Copy a file's SHA-256
 
 Select one saved file in the archive and open **Info** in the inspector.
+On Mac, **Information** shows its path, size, compression, attributes and
+recorded CRC32 above the checksum controls. The archive's own metadata
+follows below. A staged replacement keeps the saved member's properties
+until the replacement has been saved.
 In the checksum menu, choose **SHA-256**, then **Compute**. Use **Copy SHA-256**
 to copy the full hexadecimal digest. On Mac the Inspector confirms a
 SHA-256 or CRC32 copy only after AppKit accepts the text. If writing

@@ -3254,6 +3254,77 @@ fn files_secondary_click_opens_a_menu_for_the_clicked_row_without_clearing_archi
 
 #[cfg(target_os = "macos")]
 #[test]
+fn macos_information_keeps_the_saved_record_above_sha256_in_a_compact_window() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    context.set_os(egui::os::OperatingSystem::Mac);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(1), &context);
+    workspace.run_menu_command(
+        MenuCommand::ShowChecksum(ChecksumAlgorithm::Sha256),
+        &context,
+    );
+    let document = workspace.document.clone().unwrap();
+    let entry = &document.snapshot.entries[0];
+    let recorded = format!("{:08x}", entry.recorded_crc32().unwrap());
+    let size = egui::vec2(900.0, 580.0);
+    let _ = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let (_, inspector) = painted_text_rect(&output, "Compute").expect("SHA-256 controls");
+    let left = inspector.left();
+    assert!(left > size.x * 0.5);
+    let visible = |label: &str| {
+        let matches = painted_text_rects(&output, label);
+        let &(rect, clip) = matches
+            .iter()
+            .find(|(rect, _)| rect.left() >= left)
+            .unwrap_or_else(|| panic!("Missing {label} in Information at {left}: {matches:?}"));
+        // The text origin snaps to the nearest pixel while its advance
+        // still includes the fractional width of the final character.
+        assert!(
+            clip.expand(0.5).contains_rect(rect),
+            "{label} clipped at {rect:?} in {clip:?}"
+        );
+        rect
+    };
+    let compute = visible("Compute");
+    for label in [
+        "guide.txt",
+        "Kind",
+        "Size",
+        "Compressed",
+        "Method",
+        "Encryption",
+        "Recorded CRC32",
+        &recorded,
+    ] {
+        let field = visible(label);
+        assert!(
+            field.bottom() < compute.top(),
+            "{label} must precede Compute"
+        );
+    }
+    visible("Reads the complete saved file.");
+    workspace.start_entry_hash(entry.id, &context);
+    finish_job(&mut workspace);
+    let hash = workspace
+        .entry_hash(entry.id)
+        .unwrap()
+        .sha256
+        .clone()
+        .unwrap();
+    let result = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    let (digest, clip) = painted_text_rect(&result, &hash).expect("complete digest");
+    assert!(clip.contains_rect(digest), "{digest:?} outside {clip:?}");
+    assert!(painted_text_rect(&result, &recorded).is_some());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn inspector_info_contains_the_selected_checksum_and_deselect_returns_to_overview() {
     let fixture = Fixture::new(b"guide.txt");
     let context = egui::Context::default();
