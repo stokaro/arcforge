@@ -1017,6 +1017,23 @@ fresh Apple silicon guest, macOS 27.3 (26C62), Light, 1920 × 1080 at 1×.
   the [retry](C14-stopped.png). The [checked copy](C14-loaded.png)
   matched all 150,994,944 bytes and disappeared after Escape.
 
+## N07 on macOS 27
+
+Run `--workspace-progress-close` with the [Survey.zip Deflate variant](../../docs/verification/macos-workspace.md#regression-cases)
+and Delivery.zip in a fresh guest. This was the ad hoc Full direct build
+from `3bf087ff8138ed81ff5b8980c418e056b66f4b1f`, macOS 27.3 (26C62)
+on Apple silicon, Light, 1920 × 1080 at 1×. Both frames include native
+window chrome.
+
+- [Survey.zip at 69%](N07.png) shows the three selected files in the
+  1092 × 666 document. Close this window while it writes 03.raw.
+- [Activity in Delivery.zip](N07-activity.png) shows the single canceled
+  extraction in a 720 × 512 window. The detail continues below the fold.
+  Copy included all three names and the 126,409,607 bytes written to
+  03.raw. Python compared the two complete files and the entire prefix
+  of 03.raw with the ZIP. Both archives stayed unchanged and Field notes.zip
+  kept its selection in Delivery.zip after Activity closed.
+
 ## E01–E03 and E06–E07 on macOS 27
 
 Run `--workspace-progress` and `--workspace-progress-stop` with the

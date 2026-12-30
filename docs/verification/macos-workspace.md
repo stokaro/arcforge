@@ -149,6 +149,11 @@ the native windows, motion preference and keyboard in both appearances.
   keeps an unfinished rename through N04. The [operation tests](../../crates/ui-egui/src/tests/operations.rs)
   deliver a completed extraction after two close requests in N07 and
   finish another window's independent extraction.
+- For the other N07 outcome, use `--workspace-progress-close` with
+  the Survey.zip recipe below. Read the report from the surviving window.
+  The [Activity tests](../../crates/ui-egui/src/tests/activity/macos_history.rs)
+  also exercise Copy and Clear across two windows, an unreadable settings
+  file and a late reset after choosing to keep history only until quit.
 - J01, J12, J13 and J18 use `--workspace-settings`. Select Alpine lake.png
   and open Settings twice, raising the archive in between. Check for one
   modeless window with the preview preference. Verify the default operation
@@ -1267,6 +1272,16 @@ the native windows, motion preference and keyboard in both appearances.
   job completes. Check the original output against all three members,
   require one completed extraction for Survey.zip, then verify both ZIPs,
   the active window and the selection in Delivery.zip.
+  For N07, use a fresh directory, replace `ZIP_BZIP2` with `ZIP_DEFLATED`
+  and keep `compresslevel=1` and the original 2,048-byte pattern.
+  Run `--workspace-progress-close`. Select Field notes.zip in Delivery.zip.
+  Open Survey.zip in a second window and extract in the background.
+  Press its close button while the third file is growing. Require the
+  first window and selection to survive. Verify a single canceled report,
+  both complete members, every retained byte of 03.raw and the unchanged
+  archives. In Activity use Copy and compare all three names and the
+  partial byte count with the actual files. See the
+  [two windows](../../screenshots/macos-workspace/README.md#n07-on-macos-27).
 - E01–E05 use the [job meter](../../crates/ui-egui/src/extraction_progress.rs)
   and [Activity tests](../../crates/ui-egui/src/tests/activity.rs). Sample
   a steady transfer every half second with known, unknown and solid totals.
