@@ -397,6 +397,16 @@ the native windows, motion preference and keyboard in both appearances.
   Cancel and reopen a reviewed replacement. Test Archive must verify
   all 89 entries. Python checks the revised ZIP and the other writer's
   original independently.
+- G22 uses `--workspace-inside`. Put Field notes.zip in a new
+  Delivery.zip with an encrypted entry. Verify the encryption flag
+  and inner bytes independently. Unlock without remembering a password.
+  Inspect 12 commands with README.txt selected, then deselect all.
+  Check the [read-only explanation and return link](../../screenshots/macos-workspace/README.md#protected-child-on-macos-27).
+  Return to Delivery.zip, use Forward and click the link. Verify
+  the parent selection after each return and compare the original ZIP.
+  The [nested tests](../../crates/ui-egui/src/tests/nested_archives.rs)
+  also calculate SHA-256 inside an encrypted entry and check that
+  Forward opens a distinct source snapshot.
 - G01 uses `--workspace-additions`. Select README.txt and press Command-D.
   Choose both files in the Open panel. Cancel the review and check the
   selection, repeat and stage both. Check the names and count, then

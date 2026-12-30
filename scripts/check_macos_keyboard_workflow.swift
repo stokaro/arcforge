@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-budgets|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
@@ -187,7 +187,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
@@ -245,8 +245,9 @@ func python(_ source: String, _ arguments: [String]) throws -> String {
     process.standardOutput = pipe
     process.standardError = pipe
     try process.run()
-    process.waitUntilExit()
+    // Drain while Python can still write a diagnostic larger than the pipe.
     let result = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    process.waitUntilExit()
     try require(process.terminationStatus == 0, "Python check failed: \(result)")
     return result.trimmingCharacters(in: .whitespacesAndNewlines)
 }
@@ -7124,7 +7125,9 @@ func checkWorkspaceComment() throws {
         let count = try python("""
         import sys, zipfile
         with zipfile.ZipFile(sys.argv[1]) as before, zipfile.ZipFile(sys.argv[2]) as after:
-            assert before.comment == b'' and after.comment.hex() == sys.argv[3], (before.comment.hex(), after.comment.hex(), sys.argv[3])
+            expected = bytes.fromhex(sys.argv[3])
+            assert before.comment == b'' and after.comment == expected, (
+                len(before.comment), len(after.comment), after.comment[:24].hex(), len(expected))
             assert before.namelist() == after.namelist() and len(set(after.namelist())) == 89
             for name in before.namelist():
                 assert before.read(name) == after.read(name)
@@ -7133,7 +7136,103 @@ func checkWorkspaceComment() throws {
         try require(count == "89", "Incorrect saved ZIP")
         return ["comment": final, "bytes": final.utf8.count, "members": 89]
     }
-    report["untouched"] = try Data(contentsOf: copy) == original
+    report["backup_unchanged"] = try Data(contentsOf: copy) == original
+}
+
+// G22. Exercise an encrypted enclosing entry, not a password on a child file.
+func checkWorkspaceInside() throws {
+    let name = "Field notes.zip", sent = "README.txt"
+    let outer = fixtures.appendingPathComponent("Projects/Delivery.zip")
+    let child = fixtures.appendingPathComponent(name)
+    let fixturePassword = "pine"
+    _ = try python("""
+    import pathlib, subprocess, sys, zipfile
+    outer, child = map(pathlib.Path, sys.argv[1:3])
+    assert not outer.exists()
+    subprocess.run(['/usr/bin/zip', '-q', '-j', '-P', sys.argv[3], str(outer), str(child)], check=True)
+    with zipfile.ZipFile(outer) as parent:
+        assert parent.namelist() == [child.name] and parent.getinfo(child.name).flag_bits & 1
+        assert parent.read(child.name, pwd=sys.argv[3].encode()) == child.read_bytes()
+    """, [outer.path, child.path, fixturePassword])
+    let original = try Data(contentsOf: outer)
+    try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    report["input"] = "Quartz keyboard and pointer input with AppKit menu checks"
+    report["fixture"] = outer.lastPathComponent
+    report["appearance"] = "light"
+    try start(outer, showing: [name])
+    try sizeWorkflowDocument()
+    guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("Missing parent document") }
+    func inside() -> Bool {
+        active(win) && sheets().isEmpty && shown(sent) && shown("Documents") && !shown(name)
+    }
+    func inParent() -> Bool {
+        active(win) && sheets().isEmpty && selectedArchiveLabels() == [name] && !shown(sent)
+    }
+    func verify(_ menu: String, _ commands: [String:Bool]) throws {
+        try operation(menu)
+        let items = menuItems(of: menuBarItem(menu))
+        for (command, expected) in commands {
+            guard let item = items.first(where: { text($0, "AXTitle") == command }),
+                  let state = text(item, "AXEnabled"), ["1","true","0","false"].contains(state) else {
+                throw Failure("No \(command) state in \(menu)")
+            }
+            try require(["1","true"].contains(state) == expected, "Unexpected \(command) state \(state)")
+        }
+        try closeMenus()
+    }
+    let link = "Back to Delivery.zip"
+    func overview() throws -> CGRect {
+        try key(0, [.maskAlternate, .maskCommand], name: "Option-Command-A")
+        return try awaitState("The overview did not explain the read-only child and offer the parent") {
+            guard inside(), selectedArchiveLabels().isEmpty,
+                  formText(win).contains("Read-only archive"),
+                  formText(win).contains("This copy came from an encrypted entry. You can preview and extract its files."),
+                  let node = descendants(win).first(where: { label($0) == link }),
+                  let rect = bounds(node), area.contains(rect), rect.midX > area.midX else { return nil as CGRect? }
+            return rect
+        }
+    }
+    try step("G22 open an encrypted entry and inspect the read-only copy") {
+        if !isSelected(name) { try key(Key.down, name: "Down") }
+        _ = try awaitState("The parent did not select the ZIP") { inParent() ? true : nil }
+        try key(Key.down, .maskCommand, name: "Command-Down")
+        _ = try awaitState("Expected a secure password prompt without keychain opt-in") {
+            guard let question = sheet(withButton: ["OK"]), buttons(question).contains("Cancel"),
+                  let field = focused(), text(field, "AXSubrole") == "AXSecureTextField",
+                  let remember = descendants(question).first(where: {
+                      text($0, "AXRole") == "AXCheckBox" && label($0) == "Remember this password in my keychain"
+                  }), text(remember, "AXValue") == "0" else { return nil as Bool? }
+            return true
+        }
+        try type(fixturePassword, name: "fixture password")
+        try key(Key.returnKey, name: "Return (unlock)")
+        _ = try awaitState("The encrypted entry did not open") { inside() ? true : nil }
+        for _ in 0..<8 where !isSelected(sent) { try key(Key.down, name: "Down") }
+        _ = try awaitState("The child did not select README") { isSelected(sent) ? true : nil }
+        try verify("View", ["Preview Selected": true])
+        try verify("Archive", ["Test Archive": true, "Extract All…": true, "Extract Selected…": true,
+                               "Export Listing": true, "Add Files…": false, "New Folder": false])
+        try verify("Edit", ["Rename…": false, "Delete Selected": false])
+        try verify("File", ["Save": false, "Save As…": false, "Direct Mode": false])
+        _ = try overview()
+        capture("G22")
+        return ["entry":name, "read_only":true, "opt_in":false, "commands":12]
+    }
+    try step("G22 restore the exact member from the root, reopen and use the Inspector link") {
+        try key(33, .maskCommand, name: "Command-[")
+        _ = try awaitState("Back lost the selected entry") { inParent() ? true : nil }
+        capture("G22-back")
+        try key(30, .maskCommand, name: "Command-]")
+        _ = try awaitState("Forward did not reopen the child") { inside() ? true : nil }
+        let rect = try overview()
+        keyLog.append("Click " + link)
+        try clickArchive(CGPoint(x: rect.midX, y: rect.midY))
+        _ = try awaitState("The Inspector link lost the selected entry") { inParent() ? true : nil }
+        try require(try Data(contentsOf: outer) == original, "The encrypted ZIP changed")
+        return ["back":name, "forward":sent, "link":link, "parent_unchanged":true]
+    }
+    report["untouched"] = true
 }
 
 func checkWorkspaceSave() throws {
@@ -10537,7 +10636,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -10553,7 +10652,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
@@ -10596,6 +10695,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceAdditions()
         } else if auditTool == "--workspace-comment" {
             try checkWorkspaceComment()
+        } else if auditTool == "--workspace-inside" {
+            try checkWorkspaceInside()
         } else if auditTool == "--workspace-flat" {
             try checkWorkspaceFlat()
         } else if auditTool == "--workspace-creation" || auditTool == "--workspace-create-free" {

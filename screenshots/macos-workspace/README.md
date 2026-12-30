@@ -1025,6 +1025,21 @@ Two names were taken. Use Free Name chose Alpine prints (2).zip.
 The 1092 × 666 point document captures include the native title bar and
 toolbar. The 743 × 384 point Finder capture shows the content area only.
 
+## Protected child on macOS 27
+
+Run the [protected child check](../../docs/verification/macos-workspace.md)
+with `--workspace-inside`. The Full debug app signed ad hoc at
+`d66c7f5b81146cbd252573c5ea32ca0fa013bd1b` ran on a disposable Apple silicon
+guest with macOS 27.3 (26C62), Light at 1×. Both 1092 × 666 point
+captures include native chrome.
+
+- [G22](G22.png) shows Field notes.zip inside Delivery.zip. The
+  Inspector explains why the archive is read-only and links to the
+  enclosing archive. The comment editor and editing tools are disabled.
+- [Back](G22-back.png) selects Field notes.zip in the same window.
+  Forward and the Inspector link repeat the round trip, leaving the
+  encrypted file unchanged.
+
 ## Adding files and editing comments on macOS 27
 
 Run the [workspace checks](../../docs/verification/macos-workspace.md)

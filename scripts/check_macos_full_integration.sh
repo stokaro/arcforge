@@ -855,6 +855,22 @@ check_mail() (
   python3 -B scripts/macos_workspace.py mail "$REPLAY_FIXTURES"
 )
 
+check_inside() (
+  set -e
+  local run="$output/workspace-inside"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-inside "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Delivery.zip" and (.steps | length == 2 and all(.ok == true))
+    and .steps[0].detail == {"entry":"Field notes.zip","read_only":true,"opt_in":false,"commands":12}
+    and .steps[1].detail == {"back":"Field notes.zip","forward":"README.txt","link":"Back to Delivery.zip","parent_unchanged":true}
+    and .frames == ["G22","G22-back"]
+  ' "$run/replay.json"
+)
+
 check_additions() (
   set -e
   local run="$output/workspace-additions"
@@ -879,7 +895,7 @@ check_comment() (
   prepare_private_fixture
   REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-comment "$run"
   jq -e --arg sha "$PACKAGE_COMMIT" '
-    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    .source_commit == $sha and .status == "passed" and .failures == [] and .backup_unchanged == true
     and .fixture == "Field notes.zip" and (.steps | length == 4 and all(.ok == true))
     and .steps[0].detail == {"draft":"Alpine field notes, September 2026.","text_undo":true}
     and .steps[1].detail == {"staged":"Alpine field notes, September 2026.","cancel":true,"undone":1}
@@ -1020,6 +1036,8 @@ check_protection
 check_result "$?" "Protect the source and its alias when resolving conflicts"
 bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" save light
 check_result "$?" "Save As after revalidating the staged rename"
+check_inside
+check_result "$?" "Inspect a protected child, go back and reopen it in the same window"
 check_additions
 check_result "$?" "Review two files, cancel, then stage both with one Undo"
 check_comment
