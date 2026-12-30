@@ -855,6 +855,40 @@ check_mail() (
   python3 -B scripts/macos_workspace.py mail "$REPLAY_FIXTURES"
 )
 
+check_additions() (
+  set -e
+  local run="$output/workspace-additions"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-additions "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Field notes.zip" and (.steps | length == 2 and all(.ok == true))
+    and .steps[0].detail == {"inputs":["Print guide.txt","Trail log.txt"],"selection":"README.txt","canceled":true}
+    and .steps[1].detail == {"added":["Print guide.txt","Trail log.txt"],"undone":1,"original":true}
+    and .frames == ["G01","G01-staged"]
+  ' "$run/replay.json"
+)
+
+check_comment() (
+  set -e
+  local run="$output/workspace-comment"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-comment "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Field notes.zip" and (.steps | length == 4 and all(.ok == true))
+    and .steps[0].detail == {"draft":"Alpine field notes, September 2026.","text_undo":true}
+    and .steps[1].detail == {"staged":"Alpine field notes, September 2026.","cancel":true,"undone":1}
+    and .steps[2].detail == {"bytes":[2,65535,65536],"limit":65535,"save_enabled":[true,true,false],"canceled":true}
+    and .steps[3].detail == {"comment":"Café – sunrise","bytes":17,"members":89}
+    and .frames == ["G17","G17-staged","G17-at-limit","G17-limit","G17-draft"]
+  ' "$run/replay.json"
+)
+
 check_members() (
   set -e
   local run="$output/workspace-members"
@@ -986,6 +1020,10 @@ check_protection
 check_result "$?" "Protect the source and its alias when resolving conflicts"
 bash scripts/check_macos_workspace_operation.sh "$work/keyboard" "$program" save light
 check_result "$?" "Save As after revalidating the staged rename"
+check_additions
+check_result "$?" "Review two files, cancel, then stage both with one Undo"
+check_comment
+check_result "$?" "Undo comment text and staged edits, check the ZIP limit and save a draft"
 check_members
 check_result "$?" "Copy, name, delete and undo members in the outline"
 check_direct

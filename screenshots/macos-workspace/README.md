@@ -1025,6 +1025,24 @@ Two names were taken. Use Free Name chose Alpine prints (2).zip.
 The 1092 × 666 point document captures include the native title bar and
 toolbar. The 743 × 384 point Finder capture shows the content area only.
 
+## Adding files and editing comments on macOS 27
+
+Run the [workspace checks](../../docs/verification/macos-workspace.md)
+with `--workspace-additions` and `--workspace-comment` on separate
+copies of Field notes.zip. These 1092 × 666 point captures include native
+chrome from the Full debug app signed ad hoc at `79ffefb62c18ab301c87b1598d7ff5bce1f5deac`
+on a disposable Apple silicon guest running macOS 27.3 (26C62), Light at 1×.
+
+- [G01 review](G01.png) lists both files. [Stage Changes](G01-staged.png)
+  keeps README.txt selected, adds two green plus signs and leaves the
+  ratio blank for the new entries. One Undo removes both.
+- [G17 draft](G17.png) shows the edited document and a byte count.
+  [Save](G17-staged.png) stages the comment. The field scrolls at
+  [65,535 bytes](G17-at-limit.png) and the buttons remain visible.
+  [One byte over](G17-limit.png) turns the count red and disables Save.
+  Cancel still works. Command-S writes [the new draft](G17-draft.png)
+  directly to the archive.
+
 ## Member edits on macOS 27
 
 Run the [member replay](../../docs/verification/macos-workspace.md)

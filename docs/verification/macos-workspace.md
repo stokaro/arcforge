@@ -397,6 +397,18 @@ the native windows, motion preference and keyboard in both appearances.
   Cancel and reopen a reviewed replacement. Test Archive must verify
   all 89 entries. Python checks the revised ZIP and the other writer's
   original independently.
+- G01 uses `--workspace-additions`. Select README.txt and press Command-D.
+  Choose both files in the Open panel. Cancel the review and check the
+  selection, repeat and stage both. Check the names and count, then
+  remove both additions with one Undo. The [captures](../../screenshots/macos-workspace/README.md#adding-files-and-editing-comments-on-macos-27)
+  show the plus signs and empty ratios. This run covers the Open panel.
+- G17 uses `--workspace-comment`. Deselect all and edit the comment.
+  Check the edited document, text Undo, staging, Cancel and archive Undo.
+  Start with a two-byte character and verify Save at 65,535 and 65,536
+  UTF-8 bytes. Cancel the oversized draft. Press Command-S in a new draft,
+  then independently read the ZIP comment and compare all 89 members.
+  The [workspace tests](../../crates/ui-egui/src/tests.rs) also exercise
+  legacy bytes that cannot be decoded.
 - G18–G20 use `--workspace-members` with Field notes.zip. Copy
   Alpine lake.png into Illustrations twice, check both generated
   names and remove each copy with its own Undo. Create a folder twice.

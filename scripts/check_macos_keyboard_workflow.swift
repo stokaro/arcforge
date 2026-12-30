@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-budgets|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
@@ -187,7 +187,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-direct", "--workspace-members", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
@@ -6921,6 +6921,221 @@ func checkWorkspaceMembers() throws {
     report["untouched"] = true
 }
 
+// G01. Both files live together in a fresh directory, so Command-A in
+// Open cannot include the source ZIP or any other input.
+func checkWorkspaceAdditions() throws {
+    let source = try startFieldNotes(range: false)
+    let original = try Data(contentsOf: source)
+    try sizeWorkflowDocument()
+    report["input"] = "Quartz keyboard and pointer input with AppKit accessibility checks"
+    let names = ["Print guide.txt", "Trail log.txt"]
+    let directory = source.deletingLastPathComponent().appendingPathComponent("Projects Two", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    for name in names {
+        try Data(name.utf8).write(to: directory.appendingPathComponent(name), options: .withoutOverwriting)
+    }
+    func intact() throws {
+        try require(try Data(contentsOf: source) == original, "The ZIP changed before Save")
+        for name in names {
+            let bytes = try Data(contentsOf: directory.appendingPathComponent(name))
+            try require(bytes == Data(name.utf8), "An input changed")
+        }
+    }
+    let previous = "README.txt"
+    try clickArchiveRow(previous)
+    _ = try awaitState("Could not select the root member") { selectedArchiveLabels() == [previous] ? true : nil }
+    let rows = rowOrder()
+    func panel(_ titles: Set<String>) -> AXUIElement? {
+        let dialogs = children(appElement, "AXWindows").filter { text($0, "AXSubrole") == "AXDialog" }
+        return (sheets() + dialogs).first { !Set(buttons($0)).isDisjoint(with: titles) }
+    }
+    func review() throws -> AXUIElement {
+        try key(2, .maskCommand, name: "Command-D")
+        _ = try awaitState("Command-D did not open the file panel") { panel(["Open", "Choose", "Add"]) }
+        pause(0.5)
+        _ = try goTo(directory.appendingPathComponent(names[0]).path, name: names[0], then: "select the first file")
+        let picker = try awaitState("No picker for the two additions") { panel(["Open", "Choose", "Add"]) }
+        try key(0, .maskCommand, name: "Command-A (two files)")
+        guard let action = buttons(picker).first(where: { ["Open", "Choose", "Add"].contains($0) }) else {
+            throw Failure("No Open button")
+        }
+        try pressFormButton(action, on: picker) { panel(["Stage Changes"]) != nil }
+        let dialog = try awaitState("Missing the Add review") { panel(["Stage Changes"]) }
+        let details = formText(dialog).joined(separator: "\n")
+        try require(names.allSatisfy { details.contains($0) } && details.contains("Archive folder · Archive root")
+                    && details.contains("2 added, 0 replaced, 0 kept, 0 removed, 0 skipped"),
+                    "The review did not describe the two additions at the root")
+        try intact()
+        return dialog
+    }
+    try step("G01 cancel both files and keep the original selection") {
+        let dialog = try review()
+        capture("G01")
+        try pressFormButton("Cancel", on: dialog)
+        _ = try awaitState("Cancel changed the rows or selection") {
+            sheets().isEmpty && archiveHasKeyboard() && rowOrder() == rows && selectedArchiveLabels() == [previous] ? true : nil
+        }
+        try intact()
+        return ["inputs": names, "selection": previous, "canceled": true]
+    }
+    try step("G01 stage two files with one Undo") {
+        let dialog = try review()
+        try pressFormButton("Stage Changes", on: dialog)
+        let added = names.map { $0 + ", Added from disk, written when you save" }
+        _ = try awaitState("Expected exactly two new rows marked as added") {
+            let changed = rowOrder()
+            return sheets().isEmpty && archiveHasKeyboard() && changed.count == rows.count + 2
+                && Set(changed) == Set(rows + added) ? true : nil
+        }
+        capture("G01-staged")
+        try intact()
+        try key(6, .maskCommand, name: "Command-Z")
+        _ = try awaitState("The two additions survived Undo") { rowOrder() == rows ? true : nil }
+        try intact()
+        return ["added": names, "undone": 1, "original": true]
+    }
+    report["untouched"] = true
+}
+
+// G17. Verify a draft and a staged comment independently from the ZIP.
+func checkWorkspaceComment() throws {
+    let source = try startFieldNotes(range: false)
+    let original = try Data(contentsOf: source)
+    let copy = source.deletingLastPathComponent().appendingPathComponent("Untouched.zip")
+    try original.write(to: copy, options: .withoutOverwriting)
+    try sizeWorkflowDocument()
+    guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("No document") }
+    report["input"] = "Quartz keyboard and pointer input with AppKit accessibility checks"
+    func editor() -> AXUIElement? {
+        descendants(win).first { label($0) == "Comment" && ["AXTextArea", "AXTextField"].contains(text($0, "AXRole") ?? "") }
+    }
+    func click(_ title: String) throws {
+        let rect = try awaitState("Missing the Inspector control " + title) { () -> CGRect? in
+            guard active(win), sheets().isEmpty else { return nil }
+            let node = title == "Comment" ? editor() : descendants(win).first {
+                text($0, "AXRole") == "AXButton" && label($0) == title && (bounds($0)?.midX ?? 0) > area.midX
+                    && (bounds($0)?.midY ?? 0) > area.midY
+            }
+            guard let box = node.flatMap(bounds), area.contains(box), box.midX > area.midX,
+                  box.width > 2, box.height > 2 else { return nil }
+            return box
+        }
+        keyLog.append("Click " + title)
+        try clickArchive(CGPoint(x: rect.midX, y: rect.midY))
+    }
+    func value() -> String? { editor().flatMap { text($0, "AXValue") } }
+    func empty() -> Bool {
+        guard let field = editor() else { return false }
+        let current = text(field, "AXValue") ?? ""
+        return current.isEmpty && !formText(win).contains("Changed. Save the archive to write the comment.")
+    }
+    func edited() -> Bool {
+        if let edited = text(win, "AXEdited") { return ["true", "1"].contains(edited) }
+        return text(win, "AXTitle")?.hasSuffix(" – Edited") == true || formText(win).contains("Edited")
+    }
+    func unchanged() throws {
+        try require(try Data(contentsOf: source) == original, "The ZIP changed before Command-S")
+    }
+    let note = "Alpine field notes, September 2026."
+    let final = "Café – sunrise"
+    try step("G17 type a draft and undo in the field") {
+        try key(0, [.maskAlternate, .maskCommand], name: "Option-Command-A")
+        _ = try awaitState("Deselect All did not reveal the comment editor") {
+            selectedArchiveLabels().isEmpty && editor() != nil && !edited() ? true : nil
+        }
+        try click("Comment")
+        try paste(note, name: "archive comment")
+        _ = try awaitState("The document did not mark the draft as edited") {
+            value() == note && edited() && focusIsTextField() && formText(win).contains("35 of 65,535 bytes") ? true : nil
+        }
+        try unchanged()
+        capture("G17")
+        try key(6, .maskCommand, name: "Command-Z (undo text)")
+        _ = try awaitState("Undo left the comment draft or changed focus") {
+            focusIsTextField() && empty() && !edited() ? true : nil
+        }
+        try unchanged()
+        return ["draft": note, "text_undo": true]
+    }
+    try step("G17 stage the comment and cancel the next draft") {
+        try paste(note, name: "archive comment")
+        _ = try awaitState("No edited text") { value() == note && edited() ? true : nil }
+        try click("Save")
+        _ = try awaitState("Save did not stage one comment") {
+            value() == note && edited() && formText(win).contains("Changed. Save the archive to write the comment.") ? true : nil
+        }
+        capture("G17-staged")
+        try unchanged()
+        try click("Comment")
+        try key(0, .maskCommand, name: "Command-A (replace comment)")
+        try paste("Discard this", name: "draft")
+        _ = try awaitState("The new draft is missing") { value() == "Discard this" ? true : nil }
+        try click("Cancel")
+        _ = try awaitState("Cancel did not restore the staged comment") {
+            value() == note && edited() && formText(win).contains("Changed. Save the archive to write the comment.") ? true : nil
+        }
+        try unchanged()
+        try key(6, .maskCommand, name: "Command-Z (undo staged comment)")
+        _ = try awaitState("A single Undo did not clear the staged comment") { empty() && !edited() ? true : nil }
+        try unchanged()
+        return ["staged": note, "cancel": true, "undone": 1]
+    }
+    try step("G17 check the ZIP limit in bytes and cancel the long draft") {
+        try click("Comment")
+        func verify(_ bytes: Int, _ count: String, enabled: Bool) throws {
+            _ = try awaitState("Unexpected comment count or Save state for \(bytes) bytes") { () -> Bool? in
+                guard focusIsTextField(), value()?.utf8.count == bytes && edited(),
+                      formText(win).contains(count + " of 65,535 bytes") else { return nil }
+                func button(_ title: String, _ enabled: Bool) -> Bool {
+                    let controls = descendants(win).filter {
+                        guard text($0, "AXRole") == "AXButton", label($0) == title, let box = bounds($0)
+                        else { return false }
+                        return area.contains(box) && box.midX > area.midX && box.midY > area.midY
+                    }
+                    guard controls.count == 1, let state = text(controls[0], "AXEnabled") else { return false }
+                    return (enabled ? ["true", "1"] : ["false", "0"]).contains(state)
+                }
+                return button("Save", enabled) && button("Cancel", true) ? true : nil
+            }
+        }
+        try paste("Å", name: "one character, two bytes")
+        try verify(2, "2", enabled: true)
+        try paste(String(repeating: "a", count: 65533), name: "extend to 65535 UTF-8 bytes")
+        try verify(65535, "65,535", enabled: true)
+        capture("G17-at-limit")
+        try type("a", name: "one additional byte")
+        try verify(65536, "65,536", enabled: false)
+        capture("G17-limit")
+        try click("Cancel")
+        _ = try awaitState("The long draft survived Cancel") { empty() && !edited() ? true : nil }
+        try unchanged()
+        return ["bytes": [2, 65535, 65536], "limit": 65535, "save_enabled": [true, true, false], "canceled": true]
+    }
+    try step("G17 save an unstaged UTF-8 draft and verify every ZIP member") {
+        try click("Comment")
+        try paste(final, name: "UTF-8 comment")
+        _ = try awaitState("The UTF-8 draft is missing") { value() == final && edited() && formText(win).contains("17 of 65,535 bytes") ? true : nil }
+        capture("G17-draft")
+        try unchanged()
+        try key(Key.s, .maskCommand, name: "Command-S (save draft)")
+        _ = try awaitState("The draft was not committed") {
+            value() == final && !edited() && (try? Data(contentsOf: source)) != original ? true : nil
+        }
+        let count = try python("""
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1]) as before, zipfile.ZipFile(sys.argv[2]) as after:
+            assert before.comment == b'' and after.comment.hex() == sys.argv[3], (before.comment.hex(), after.comment.hex(), sys.argv[3])
+            assert before.namelist() == after.namelist() and len(set(after.namelist())) == 89
+            for name in before.namelist():
+                assert before.read(name) == after.read(name)
+            print(len(after.namelist()))
+        """, [copy.path, source.path, final.utf8.map { String(format: "%02x", $0) }.joined()])
+        try require(count == "89", "Incorrect saved ZIP")
+        return ["comment": final, "bytes": final.utf8.count, "members": 89]
+    }
+    report["untouched"] = try Data(contentsOf: copy) == original
+}
+
 func checkWorkspaceSave() throws {
     let source = try startFieldNotes(range: false)
     let original = try Data(contentsOf: source)
@@ -10322,7 +10537,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -10338,7 +10553,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
@@ -10377,6 +10592,10 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceDirect()
         } else if auditTool == "--workspace-members" {
             try checkWorkspaceMembers()
+        } else if auditTool == "--workspace-additions" {
+            try checkWorkspaceAdditions()
+        } else if auditTool == "--workspace-comment" {
+            try checkWorkspaceComment()
         } else if auditTool == "--workspace-flat" {
             try checkWorkspaceFlat()
         } else if auditTool == "--workspace-creation" || auditTool == "--workspace-create-free" {
