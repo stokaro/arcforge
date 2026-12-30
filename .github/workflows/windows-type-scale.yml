@@ -5,6 +5,11 @@ name: Windows list text at 200%
 on:
   workflow_dispatch:
     inputs:
+      native_checks:
+        description: Check native pane motion and type at the desktop scale
+        type: boolean
+        default: false
+
       live_workspace:
         description: Change display scale while the archive window is open
         type: boolean
@@ -53,8 +58,54 @@ permissions:
   contents: read
 
 jobs:
+  native-comparison:
+    if: inputs.native_checks
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TARGET: ${{ matrix.target }}
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --target $env:TARGET
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ${{ env.TARGET }}-field-notes
+      - run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+      - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
+      - name: Native Win32 reference at the Windows Body size
+        run: cargo xtask type-capture --target "$env:TARGET" --directory "$env:RUNNER_TEMP/measure/type-capture"
+      - name: Exercise Windows selection, pane transitions, and native dialogs
+        if: always() && !cancelled()
+        run: |
+          $output = "$env:RUNNER_TEMP/measure/marquee"
+          if ($env:TARGET -eq 'aarch64-pc-windows-msvc') {
+            ./scripts/run_windows_native_desktop.ps1 -Check Marquee -Output $output
+          } else {
+            ./scripts/check_windows_marquee.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output $output
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled()
+        with:
+          name: windows-text-and-dividers-${{ matrix.target }}
+          path: ${{ runner.temp }}/measure
+          retention-days: 14
+
   compare:
-    if: ${{ inputs.macos_comparison == 'skip' && !inputs.packaged && !inputs.large_only && !inputs.windows11_only }}
+    if: ${{ !inputs.native_checks && inputs.macos_comparison == 'skip' && !inputs.packaged && !inputs.large_only && !inputs.windows11_only }}
     strategy:
       fail-fast: false
       matrix:

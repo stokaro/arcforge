@@ -425,7 +425,8 @@ public sealed class ArcForgeMarquee
 
     static int[] ReadPaneWidths(Bitmap bitmap, int row)
     {
-        const int Divider = unchecked((int)0xffbebebe);
+        // Light workspace separator in apply_style, including moving panes.
+        const int Divider = unchecked((int)0xffe0e2e7);
         int[] widths = new int[2];
         for (int x = 1; x < bitmap.Width - 1; x++)
         {

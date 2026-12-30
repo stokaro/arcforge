@@ -1,8 +1,8 @@
 <#
 A native Win32 list that `cargo xtask type-capture` measures ArcForge's list
 text against. It shows three folder names in a ListView (SysListView32) in
-report view with Explorer's theme and font (Segoe UI 9 pt, the message box
-font), copies its client area from the interactive desktop and reports where
+report view with Explorer's theme and the Windows body size (14 logical
+pixels). It copies the client area from the interactive desktop and reports where
 the first name is drawn, in the image's pixels. When another process's window
 covers the list (a hosted runner can show a system surface on top), it asks
 DWM for the window's own content with PrintWindow(PW_RENDERFULLCONTENT) and
@@ -124,7 +124,10 @@ public static double[] TextWidths(IntPtr window, string text) {
     $List.BorderStyle = [Windows.Forms.BorderStyle]::None
     $List.FullRowSelect = $true
     $List.Dock = [Windows.Forms.DockStyle]::Fill
-    $List.Font = [Drawing.SystemFonts]::MessageBoxFont
+    # Keep the reference size independent of ArcForge. The standard Windows
+    # Body style is 14 DIPs (10.5 pt). The default message font is 9 pt.
+    $Body = [Drawing.Font]::new([Drawing.SystemFonts]::MessageBoxFont.FontFamily, 10.5, [Drawing.FontStyle]::Regular, [Drawing.GraphicsUnit]::Point)
+    $List.Font = $Body
     [void]$List.Columns.Add('Name', 340)
     foreach ($Name in @('Documents', 'Photos', 'Data')) {
         [void]$List.Items.Add($Name)
@@ -203,7 +206,8 @@ public static double[] TextWidths(IntPtr window, string text) {
         font = [ordered]@{
             name = $Font.Name
             points = $Font.SizeInPoints
-            source = 'SystemFonts.MessageBoxFont'
+            source = 'SystemFonts.MessageBoxFont family, Windows Body size'
+            logical_pixels = 14
         }
         font_smoothing = [ordered]@{
             enabled = [Windows.Forms.SystemInformation]::IsFontSmoothingEnabled
@@ -219,6 +223,7 @@ public static double[] TextWidths(IntPtr window, string text) {
         process_id = $PID
     }
     $Form.Close()
+    $Body.Dispose()
     $Evidence | ConvertTo-Json -Depth 4
     exit 0
 } catch {
