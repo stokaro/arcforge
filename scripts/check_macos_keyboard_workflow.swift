@@ -183,7 +183,8 @@ let environment = ProcessInfo.processInfo.environment
 func disposableWorkspaceReplay() -> Bool {
     guard environment["ARCFORGE_DISPOSABLE_MAC"] == "1", CommandLine.arguments.count == 4,
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
-           "--workspace-columns", "--workspace-toolbar", "--workspace-search", "--workspace-context", "--workspace-navigation", "--workspace-keychain"].contains(CommandLine.arguments[2])
+           "--workspace-columns", "--workspace-toolbar", "--workspace-search", "--workspace-context",
+           "--workspace-navigation", "--workspace-filter", "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
     var virtual: Int32 = 0
     var size = MemoryLayout<Int32>.size
@@ -5218,6 +5219,7 @@ func clickArchiveRow(_ name: String, disclosure: Bool = false) throws {
 // appear in the Inspector and in Files, so measure only the AXRows.
 func checkWorkspaceNavigation() throws {
     let source = try startFieldNotes(range: false)
+    _ = try sizeWorkspace(compact: false)
     let before = try Data(contentsOf: source)
     guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("No document") }
     report["input"] = "Quartz keyboard and pointer input"
@@ -5324,6 +5326,194 @@ func checkWorkspaceNavigation() throws {
         try sort("Archive Order", checked: ["CRC-32", "Descending"])
         try verify(original)
         return ["ascending": ascending, "descending": descending, "original": original, "lead": photo]
+    }
+    try require(try Data(contentsOf: source) == before, "The ZIP changed")
+    report["untouched"] = true
+}
+
+func checkWorkspaceFilter() throws {
+    let source = try startFieldNotes(range: false)
+    _ = try sizeWorkspace(compact: false)
+    let before = try Data(contentsOf: source)
+    guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("No document") }
+    report["input"] = "Quartz keyboard and pointer input with AppKit accessibility actions"
+    report["window_points"] = [area.width, area.height]
+    func editor() -> AXUIElement? {
+        (children(appElement, "AXWindows") + sheets()).first {
+            text($0, "AXTitle") == "Select by Filter" || label($0) == "Select by Filter"
+        }
+    }
+    func openEditor() throws -> AXUIElement {
+        try operation("Edit")
+        _ = try moveHighlight(to: "Select by Filter…", key: Key.down, name: "Down") { menuItems(of: menuBarItem("Edit")) }
+        try key(Key.returnKey, name: "Return (Select by Filter)")
+        return try awaitState("Missing rule editor") { editor() }
+    }
+    let photos = ["Alpine lake.png", "Blue hour.png", "First light.png"]
+    let paths = photos.map { "Illustrations/" + $0 }
+    func control(_ form: AXUIElement, _ role: String, _ name: String) -> AXUIElement? {
+        descendants(form, limit: 1500).first { text($0, "AXRole") == role && label($0) == name }
+    }
+    func waitForPreview(_ form: AXUIElement, value: String, paths expected: [String], invalid: Bool = false) throws {
+        _ = try awaitState("Unexpected filter value, preview rows or availability for \(value)") {
+            guard let field = control(form, "AXTextField", "Value"), text(field, "AXValue") == value,
+                  let table = descendants(form, limit: 1500).first(where: {
+                      text($0, "AXRole") == "AXTable" && (label($0) ?? "").hasPrefix("Affected entries")
+                  }), descendants(table, limit: 1500).filter({ text($0, "AXRole") == "AXRow" }).compactMap(label) == expected
+            else { return nil as Bool? }
+            let validStates = invalid ? ["0", "false"] : ["1", "true"]
+            for name in ["Select", "Extract…", "Delete"] {
+                guard let button = control(form, "AXButton", name),
+                      validStates.contains(text(button, "AXEnabled") ?? "") else { return nil }
+            }
+            if invalid {
+                guard formText(form).contains(where: { $0.hasPrefix("Enter a nonnegative size") }),
+                      let save = control(form, "AXButton", "Save Changes"),
+                      validStates.contains(text(save, "AXEnabled") ?? "") else { return nil }
+            }
+            return true
+        }
+    }
+    func ready(_ form: AXUIElement) throws {
+        try waitForPreview(form, value: ".png", paths: paths)
+    }
+    try step("B18 open and cancel the rule editor with a file selected") {
+        try clickArchiveRow("README.txt")
+        let selection = ["README.txt"]
+        _ = try awaitState("Could not select README") { selectedArchiveLabels() == selection ? true : nil }
+        let form = try openEditor()
+        guard let field = descendants(form, limit: 1500).first(where: {
+            text($0, "AXRole") == "AXTextField" && label($0) == "Value"
+        }).flatMap(bounds) else { throw Failure("No rule value") }
+        try clickArchive(CGPoint(x: field.midX, y: field.midY))
+        try type(".png", name: "name contains .png")
+        try ready(form)
+        guard let frame = bounds(form) else { throw Failure("Missing frame") }
+        capture("B18", frame: frame)
+        try key(Key.escape, name: "Escape")
+        _ = try awaitState("Escape did not dismiss the editor") { editor() == nil && archiveHasKeyboard() ? true : nil }
+        try require(selectedArchiveLabels() == selection, "Escape changed the selection")
+        return ["selected": selection, "preview": paths]
+    }
+    try step("J14 reveal matches outside an archive search") {
+        func toolbarQuery() -> String? {
+            guard let toolbar = children(win).first(where: { text($0, "AXRole") == "AXToolbar" }),
+                  let search = descendants(toolbar).first(where: { text($0, "AXSubrole") == "AXSearchField" }),
+                  let value = attribute(search, "AXValue"), CFGetTypeID(value) == CFStringGetTypeID()
+            else { return nil }
+            // The common text helper treats both a failed read and an
+            // empty string as nil. Only a successful read proves a reset.
+            return value as? String
+        }
+        try key(Key.f, .maskCommand, name: "Command-F")
+        _ = try awaitState("Missing archive search") { focusPlace() == "toolbar search" ? true : nil }
+        try type("readme", name: "archive query")
+        let query = try awaitState("Expected README only") {
+            guard rowOrder() == ["README.txt"], let current = toolbarQuery(), current == "readme" else { return nil as String? }
+            return current
+        }
+        let form = try openEditor()
+        try ready(form)
+        try pressFormButton("Select", on: form) { editor() == nil && archiveHasKeyboard() }
+        _ = try awaitState("Expected the three PNG files after Select") {
+            selectedArchiveLabels().count == 3 && shown("README.txt") && shown("Survey") ? true : nil
+        }
+        let cleared = try awaitState("The archive search or its focus survived Select") {
+            guard focusPlace() == "archive list", selectedArchiveLabels() == photos,
+                  let current = toolbarQuery(), current.isEmpty else { return nil as String? }
+            return current
+        }
+        capture("J14-selected", frame: area)
+        return ["selected": selectedArchiveLabels(), "before": query, "query": cleared, "focus": focusPlace()]
+    }
+    try step("J14 plan only the three physical matches and cancel extraction") {
+        try clickArchiveRow("README.txt")
+        _ = try awaitState("Could not replace the previous selection") { selectedArchiveLabels() == ["README.txt"] ? true : nil }
+        let form = try openEditor()
+        try ready(form)
+        try pressFormButton("Extract…", on: form) { editor() == nil && sheet(withButton: ["Choose", "Open"]) != nil }
+        let entries = ["Decide · Illustrations/Alpine lake.png  (entry 1)",
+                       "Decide · Illustrations/Blue hour.png  (entry 2)",
+                       "Create · Illustrations/First light.png  (entry 3)"]
+        try reviewSelectedOutputs(entries, scene: "J14")
+        _ = try awaitState("Cancel did not restore the matches") {
+            sheets().isEmpty && selectedArchiveLabels() == photos && archiveHasKeyboard() ? true : nil
+        }
+        return ["entries": entries, "selected": selectedArchiveLabels()]
+    }
+    try step("J14 stage the three deletions and undo them in one step") {
+        let form = try openEditor()
+        try ready(form)
+        try pressFormButton("Delete", on: form) { editor() == nil && archiveHasKeyboard() }
+        _ = try awaitState("Expected exactly three pending deletions") {
+            rowOrder() == ["Documents", "README.txt", "Survey"] && formText(win).contains("3 pending deletions") ? true : nil
+        }
+        capture("J14-staged", frame: area)
+        try require(try Data(contentsOf: source) == before, "Delete rewrote the original ZIP")
+        try key(6, .maskCommand, name: "Command-Z")
+        let original = ["Documents", "Illustrations"] + photos + ["README.txt", "Survey"]
+        _ = try awaitState("One Undo did not restore all the matches") {
+            rowOrder() == original && !formText(win).contains("3 pending deletions") ? true : nil
+        }
+        capture("J14-undo", frame: area)
+        let reopened = try openEditor()
+        try ready(reopened)
+        try key(Key.escape, name: "Escape")
+        _ = try awaitState("Escape did not leave the editor") { editor() == nil && archiveHasKeyboard() ? true : nil }
+        return ["restored": paths]
+    }
+    try step("J24 reject an invalid size, resume the draft and restore the saved rule") {
+        let saved = "PNG illustrations"
+        let rule = "Size is larger than"
+        func edit(_ form: AXUIElement, _ name: String, _ value: String) throws {
+            guard let field = control(form, "AXTextField", name).flatMap(bounds) else { throw Failure("No filter text field") }
+            try clickArchive(CGPoint(x: field.midX, y: field.midY))
+            _ = try awaitState("The filter field did not take focus") {
+                focusIsTextField() && focused().flatMap(label) == name ? true : nil
+            }
+            try key(0, .maskCommand, name: "Command-A (filter field)")
+            try type(value, name: name)
+            try require(textFromFocus() == value, "The filter field did not keep its value")
+        }
+        let form = try openEditor()
+        try ready(form)
+        try edit(form, "Save as", saved)
+        try key(Key.returnKey, name: "Return (save a filter)")
+        _ = try awaitState("The filter was not saved") {
+            guard let filter = control(form, "AXPopUpButton", "Filter") else { return nil as Bool? }
+            return text(filter, "AXValue") == saved ? true : nil
+        }
+        guard let popup = control(form, "AXPopUpButton", "Rule") else { throw Failure("No Rule menu") }
+        AXUIElementSetMessagingTimeout(popup, 1)
+        _ = AXUIElementPerformAction(popup, "AXPress" as CFString)
+        let item = try awaitState("No size condition") { control(popup, "AXMenuItem", rule) }
+        keyLog.append("AXPress (size condition)")
+        _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+        _ = try awaitState("The size condition did not take effect") {
+            guard let choice = control(form, "AXPopUpButton", "Rule") else { return nil as Bool? }
+            return text(choice, "AXValue") == rule ? true : nil
+        }
+        _ = try awaitState("The name rule did not change to an empty size rule") {
+            guard formText(form).contains(where: { $0.contains("Size is larger than") && $0.contains("incomplete") }) else { return nil as Bool? }
+            return true
+        }
+        try edit(form, "Value", "-1")
+        try waitForPreview(form, value: "-1", paths: [], invalid: true)
+        if let frame = bounds(form) { capture("J24", frame: frame) }
+        try key(Key.escape, name: "Escape (invalid size)")
+        _ = try awaitState("The invalid draft stayed open") { editor() == nil && archiveHasKeyboard() ? true : nil }
+        let draft = try openEditor()
+        try waitForPreview(draft, value: "-1", paths: [], invalid: true)
+        if let frame = bounds(draft) { capture("J24-restored", frame: frame) }
+        try edit(draft, "Value", "2 KiB")
+        try waitForPreview(draft, value: "2 KiB", paths: [paths[0]])
+        if let frame = bounds(draft) { capture("J24-corrected", frame: frame) }
+        try pressFormButton("Start Over", on: draft)
+        try ready(draft)
+        if let frame = bounds(draft) { capture("J24-reset", frame: frame) }
+        try key(Key.escape, name: "Escape (saved rule)")
+        _ = try awaitState("The saved rule stayed open") { editor() == nil && archiveHasKeyboard() ? true : nil }
+        return ["saved": saved, "resumed": "-1", "corrected": [paths[0]], "restored": paths]
     }
     try require(try Data(contentsOf: source) == before, "The ZIP changed")
     report["untouched"] = true
@@ -6425,7 +6615,8 @@ if auditTool == "--workspace-keychain" {
 }
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
-    "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-search", "--workspace-context", "--workspace-navigation",
+    "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-search",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
     "--workspace-names", "--workspace-tools", "--workspace-recovery", "--workspace-repair", "--workspace-folders"].contains(auditTool) {
@@ -6456,6 +6647,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceSearch()
         } else if auditTool == "--workspace-navigation" {
             try checkWorkspaceNavigation()
+        } else if auditTool == "--workspace-filter" {
+            try checkWorkspaceFilter()
         } else if auditTool == "--workspace-context" {
             try checkWorkspaceContext()
         } else if auditTool == "--workspace-folders" {

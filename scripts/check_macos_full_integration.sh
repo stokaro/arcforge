@@ -214,6 +214,33 @@ check_opening() (
   ' "$run/replay.json"
 )
 
+check_filter_selection() (
+  set -e
+  local run="$output/workspace-filter"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-filter "$run"
+  python3 -B scripts/macos_workspace.py before "$REPLAY_FIXTURES"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    ["Alpine lake.png", "Blue hour.png", "First light.png"] as $photos
+    | ($photos | map("Illustrations/" + .)) as $paths
+    | .source_commit == $sha and .status == "passed" and .failures == [] and .untouched
+    and (.steps | length == 5 and all(.[]; .ok == true))
+    and .steps[0].detail == {"preview":$paths, "selected":["README.txt"]}
+    and .steps[1].detail == {"selected":$photos, "before":"readme", "query":"", "focus":"archive list"}
+    and .steps[2].detail == {"entries":[
+        "Decide · Illustrations/Alpine lake.png  (entry 1)",
+        "Decide · Illustrations/Blue hour.png  (entry 2)",
+        "Create · Illustrations/First light.png  (entry 3)"], "selected":$photos}
+    and .steps[3].detail == {"restored":$paths}
+    and .steps[4].detail == {"saved":"PNG illustrations", "resumed":"-1",
+        "corrected":[$paths[0]], "restored":$paths}
+    and (["B18", "J14-selected", "J14-plan", "J14-path", "J14-staged", "J14-undo",
+          "J24", "J24-restored", "J24-corrected", "J24-reset"] - .frames == [])
+  ' "$run/replay.json"
+)
+
 check_navigation() (
   set -e
   local run="$output/workspace-navigation"
@@ -659,6 +686,8 @@ check_context
 check_result "$?" "Control-click a file, a range, an unselected file and blank space"
 check_navigation
 check_result "$?" "Restore the archive lead and scroll position across visits and sort by a hidden column"
+check_filter_selection
+check_result "$?" "Preview and apply filter matches, undo deletions and correct an invalid saved filter draft"
 check_records
 check_result "$?" "Hide a private record and inspect one duplicate by index"
 check_transfer
