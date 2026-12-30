@@ -44,6 +44,8 @@ function Fit-Frame([int]$h) {
 function Press-Label([string]$text) {
     $element=Wait-For $text {Find-Named $window $text} 15
     $bounds=$element.Current.BoundingRectangle
+    Write-Host "UIA $text at $bounds"
+    if ($bounds.IsEmpty -or $bounds.Width -lt 2){ throw "No bounds for $text."}
     [ArcForgeDesktop]::ClickAt($window,($bounds.Left+$bounds.Width/2),($bounds.Top+$bounds.Height/2))
     Start-Sleep -Milliseconds 520
 }
@@ -116,6 +118,8 @@ try {
         }
     } 80
     Fit-Frame 921
+    [ArcForgeDesktop]::MovePointer(3,3)
+    Snap-Window "$variant-root" 1600
     if(Find-Named $window 'Name'){Press-Label 'Name'}
     Press-Label 'Info'
     if (Find-Named $window 'Expand Illustrations') {Press-Label 'Expand Illustrations'}
@@ -154,6 +158,9 @@ try {
     $session.status='passed'
     } catch {
         $session.error=$_.Exception.Message
+        if ($window -ne [IntPtr]::Zero -and -not $app.HasExited -and [ArcForgeDesktop]::GetForegroundWindow() -eq $window) {
+            [void][ArcForgeDesktop]::Capture($window,$app.Id,(Join-Path $Output "$variant-stop.png"))
+        }
         $session.at=$_.ScriptStackTrace
         Write-Host "Stopped $variant $($session.error)"
     } finally {
