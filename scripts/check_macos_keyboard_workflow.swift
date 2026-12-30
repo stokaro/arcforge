@@ -16,7 +16,7 @@
 //
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-columns|--workspace-records OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-records OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-moved|--workspace-denied OUTPUT_DIR
@@ -183,7 +183,7 @@ let environment = ProcessInfo.processInfo.environment
 func disposableWorkspaceReplay() -> Bool {
     guard environment["ARCFORGE_DISPOSABLE_MAC"] == "1", CommandLine.arguments.count == 4,
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
-           "--workspace-columns", "--workspace-keychain"].contains(CommandLine.arguments[2])
+           "--workspace-columns", "--workspace-toolbar", "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
     var virtual: Int32 = 0
     var size = MemoryLayout<Int32>.size
@@ -2770,6 +2770,171 @@ func checkWorkspaceHelp() throws {
     let after = try Data(contentsOf: source)
     try require(before == after && unchanged(), "Help changed the archive or selection")
     report["untouched"] = true
+}
+
+// This replay moves the system's saved toolbar items. Use only a fresh guest.
+func checkWorkspaceToolbar() throws {
+    let source = try startFieldNotes(range: false)
+    report["input"] = "Quartz keyboard and pointer input with AppKit accessibility actions"
+    let before = try Data(contentsOf: source)
+    let selected = ["Alpine lake.png"]
+    let total = try zipEntries(source).count
+    guard let win = archiveWindow(), let area = bounds(win) else { throw Failure("No document") }
+    func tool(_ name: String) -> CGRect? {
+        guard let toolbar = descendants(win, limit: 1500).first(where: { text($0, "AXRole") == "AXToolbar" }),
+              let bar = bounds(toolbar) else { return nil }
+        return descendants(toolbar).compactMap { node in
+            guard label(node) == name, let rect = bounds(node), bar.contains(rect) else { return nil as CGRect? }
+            return rect
+        }.first
+    }
+    func checkDocument() throws {
+        _ = try awaitState("Missing the archive or its selection") {
+            active(win) && sheets().isEmpty && selectedArchiveLabels() == selected ? true : nil
+        }
+        try require(try Data(contentsOf: source) == before, "The ZIP changed")
+    }
+    func palette() throws -> AXUIElement {
+        guard let customize = menuItems(of: menuBarItem("View")).first(where: { text($0, "AXTitle") == "Customize Toolbar…" }) else {
+            throw Failure("No Customize Toolbar")
+        }
+        _ = AXUIElementPerformAction(customize, "AXPress" as CFString)
+        let sheet = try awaitState("Missing AppKit toolbar palette") {
+            sheets().first { buttons($0).contains("Done") }
+        }
+        pause(0.65)
+        return sheet
+    }
+    func done(_ sheet: AXUIElement) throws {
+        pause(0.9)
+        try pressFormButton("Done", on: sheet) { sheets().isEmpty }
+        try checkDocument()
+    }
+    func drag(_ start: CGPoint, _ end: CGPoint) throws {
+        guard foreground(), display.contains(start), display.contains(end), !sheets().isEmpty else {
+            throw Failure("No foreground customization drag")
+        }
+        func event(_ type: CGEventType, _ at: CGPoint) throws -> CGEvent {
+            guard let mouse = CGEvent(mouseEventSource: eventSource, mouseType: type,
+                                      mouseCursorPosition: at, mouseButton: .left) else { throw Failure("No mouse event") }
+            mouse.setIntegerValueField(.mouseEventClickState, value: 1)
+            return mouse
+        }
+        try event(.mouseMoved, start).post(tap: .cghidEventTap)
+        pause(0.3)
+        let release = try event(.leftMouseUp, end)
+        try event(.leftMouseDown, start).post(tap: .cghidEventTap)
+        defer { release.post(tap: .cghidEventTap) }
+        pause(0.35)
+        for i in 1...40 {
+            let at = CGPoint(x: start.x + (end.x - start.x) * CGFloat(i) / 40, y: start.y + (end.y - start.y) * CGFloat(i) / 40)
+            try event(.leftMouseDragged, at).post(tap: .cghidEventTap)
+            pause(0.019)
+        }
+        pause(0.4)
+    }
+    report["window_points"] = [area.width, area.height]
+    let commands = ["Extract", "Save", "Test", "Move", "Add", "View", "Delete", "New Folder",
+                    "Collect", "Direct Mode", "Share", "Inspector"]
+    let styles = ["Toolbar Icons Only", "Toolbar Icons and Text", "Toolbar Text Only"]
+    func readToolbar() throws -> [String: Bool] {
+        guard let toolbar = children(win).first(where: { text($0, "AXRole") == "AXToolbar" }),
+              let frame = bounds(toolbar) else { throw Failure("No document toolbar") }
+        let nodes = descendants(toolbar)
+        var states: [String: Bool] = [:]
+        var previous = frame.minX
+        for name in commands {
+            guard let item = nodes.first(where: { node in
+                guard let title = label(node), let rect = bounds(node), frame.contains(rect),
+                      text(node, "AXEnabled") != nil else { return false }
+                return title == name || (name == "Share" && title == "Share the saved archive")
+            }), let rect = bounds(item), rect.midX > previous else {
+                throw Failure("Missing or misplaced \(name) in \(nodes.compactMap(label))")
+            }
+            previous = rect.midX
+            states[name] = ["1", "true"].contains(text(item, "AXEnabled") ?? "")
+        }
+        try require(states["Save"] == false && states["Test"] == true && states["Share"] == true,
+                    "Unexpected availability in the saved document")
+        return states
+    }
+    func displayMode(_ name: String) throws {
+        guard let item = menuItems(of: menuBarItem("View")).first(where: { text($0, "AXTitle") == name }) else {
+            throw Failure("No \(name) command")
+        }
+        _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+        pause(0.5)
+        try operation("View")
+        _ = try awaitState("View did not select \(name)") {
+            let state = marks(menuItems(of: menuBarItem("View")))
+            return styles.filter { state[$0]?.isEmpty == false } == [name] ? true : nil
+        }
+        try closeMenus()
+        try checkDocument()
+    }
+    try step("B02 B22 B23 keep the tool order and state in all three display modes") {
+        let initial = try readToolbar()
+        capture("B02", frame: area)
+        for (style, name) in [(styles[1], "B22"), (styles[2], "B23"), (styles[0], "B02-restored")] {
+            try displayMode(style)
+            try require(try readToolbar() == initial, "Availability changed in \(style)")
+            capture(name, frame: area)
+        }
+        return ["order": commands, "enabled": initial, "modes": styles]
+    }
+    try step("B23 hide and restore the toolbar with Option-Command-T") {
+        for visible in [false, true] {
+            try key(Key.t, [.maskCommand, .maskAlternate], name: "Option-Command-T")
+            try operation("View")
+            _ = try awaitState("Toolbar visibility did not change") {
+                menuItems(of: menuBarItem("View")).contains {
+                    text($0, "AXTitle") == (visible ? "Hide Toolbar" : "Show Toolbar")
+                } ? true : nil
+            }
+            try closeMenus()
+            try checkDocument()
+        }
+        return ["restored": try readToolbar()]
+    }
+    try step("J02 reorder Archive and Files in the AppKit toolbar") {
+        guard let test = tool("Test"), let files = tool("New Folder"), test.maxX < files.minX else { throw Failure("Missing the original groups") }
+        let sheet = try palette()
+        guard let frame = bounds(sheet), display.contains(frame) else { throw Failure("No complete toolbar palette") }
+        capture("J02", frame: area.union(frame))
+        try drag(CGPoint(x: test.midX, y: test.midY), CGPoint(x: files.maxX - 2, y: test.midY))
+        pause(0.9)
+        capture("J02-reordered", frame: area.union(frame))
+        try done(sheet)
+        guard let a = tool("Test"), let b = tool("New Folder"), a.minX > b.maxX else { throw Failure("The groups did not trade places") }
+        return ["test_x": a.midX, "new_folder_x": b.midX]
+    }
+    try step("J02 remove Archive and test the ZIP through its menu") {
+        guard let test = tool("Test") else { throw Failure("No Test button") }
+        let sheet = try palette()
+        try drag(CGPoint(x: test.midX, y: test.midY), CGPoint(x: test.midX, y: area.maxY - 130))
+        try done(sheet)
+        try require(tool("Test") == nil && tool("Extract") == nil && tool("New Folder") != nil, "Removing Archive changed the wrong tools")
+        guard let item = menuItems(of: menuBarItem("Archive")).first(where: {
+            text($0, "AXTitle") == "Test Archive" && ["1", "true"].contains(text($0, "AXEnabled") ?? "")
+        }) else { throw Failure("No enabled Test Archive in the menu") }
+        _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+        let verdict = try awaitState("Expected intact entries") {
+            sheets().first { formText($0).contains("All \(total) entries in “Field notes.zip” are intact.") }
+        }
+        capture("J02-test", frame: area)
+        try pressFormButton("OK", on: verdict)
+        try checkDocument()
+        return ["count": total]
+    }
+    try step("J02 restore the standard set") {
+        let sheet = try palette()
+        guard let group = descendants(sheet).first(where: { text($0, "AXRole") == "AXGroup" && (bounds($0)?.width ?? 0) > area.width / 2 }),
+              let original = bounds(group), let folder = tool("New Folder") else { throw Failure("Missing the standard set") }
+        try drag(CGPoint(x: original.midX, y: original.midY), CGPoint(x: area.midX, y: folder.midY))
+        try done(sheet)
+        guard let test = tool("Test"), let files = tool("New Folder"), test.maxX < files.minX else { throw Failure("Missing restored groups") }
+        return ["test_x": test.midX, "new_folder_x": files.midX, "restored": try readToolbar()]
+    }
 }
 
 // J03. Resize by the header divider, reorder by drag and with native
@@ -5857,7 +6022,7 @@ if auditTool == "--workspace-keychain" {
 }
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
-    "--workspace-moved", "--workspace-denied", "--workspace-columns",
+    "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
     "--workspace-names", "--workspace-tools", "--workspace-recovery", "--workspace-repair", "--workspace-folders"].contains(auditTool) {
@@ -5879,6 +6044,9 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceHelp()
         } else if auditTool == "--workspace-settings" {
             try checkWorkspaceSettings()
+        } else if auditTool == "--workspace-toolbar" {
+            try require(disposableWorkspaceReplay(), "Customize Toolbar requires a dedicated disposable guest")
+            try checkWorkspaceToolbar()
         } else if auditTool == "--workspace-columns" {
             try checkWorkspaceColumns()
         } else if auditTool == "--workspace-folders" {

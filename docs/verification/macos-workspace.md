@@ -454,8 +454,8 @@ the native windows, motion preference and keyboard in both appearances.
   ArcForge stayed closed. Record the package and OS separately from
   any signed distribution or editor inspection.
 - [I25](../../screenshots/macos-workspace/README.md#i25-on-apple-silicon)
-  uses the selection from D01. Press the Share segment beside
-  Inspector. Require a picker under the actual Share button, including
+  uses the selection from D01. Press Share before Search, or the Share
+  segment in a saved combined group. Require a picker under Share, including
   when the toolbar group has no custom view. AppKit supplies the segment
   bounds in screen coordinates. Convert them using the toolbar's own
   window. A hidden or overflow item can use the document fallback.
@@ -743,7 +743,10 @@ the native windows, motion preference and keyboard in both appearances.
   may skip frames.
   Measure display cadence separately on physical hardware for #693.
 - For M06 the [overflow replay](../../scripts/check_macos_toolbar_overflow.swift)
-  opens More with Space, dismisses it with Escape, tabs to the list,
+  compares the enabled states of Archive, Files and Modes at 1260 points
+  in Full with their commands in More at 1050 and 900 points. No group
+  may split. Free starts at 1180 points and must omit paid commands.
+  The keyboard replay opens More with Space, dismisses it with Escape, tabs to the list,
   moves down and returns with Shift-Tab. At 900 points, navigate to
   Archive > Test with the arrow keys. Require the exact highlighted
   command, the integrity alert for Overflow.zip and unchanged ZIP bytes.
@@ -1041,6 +1044,18 @@ presenter. A packaged Activity retry with a real Keychain remains unverified.
 | [I25](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/I.md#i25 "Share from the archive toolbar") | Package | System sharing with a saved document | [sharing](../../crates/ui-egui/src/tests/sharing.rs) | [toolbar settings](../../screenshots/toolbar-settings/) |
 
 ## J · Settings, filters and presets
+
+B02, B22, B23 and J02 share the [toolbar replay](../../scripts/check_macos_keyboard_workflow.swift).
+Use `--workspace-toolbar` with `ARCFORGE_DISPOSABLE_MAC=1` and
+`REPLAY_SOURCE` set to the Full package revision in a fresh VirtualMac
+guest. AppKit saves customizations outside the portable profile.
+Keep Alpine lake.png selected. Compare command order and availability
+across the three display modes and use Option-Command-T twice.
+In Customize Toolbar, drag Archive past Files, then remove Archive.
+Run Test Archive from its menu and restore the standard set from the
+palette. Require the exact entry count, selection and original ZIP bytes.
+The [AppKit tests](../../crates/platform-macos/tests/form_window/menus.rs)
+also exercise a saved combined group and temporary edition changes.
 
 J03 uses the [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
 with `--workspace-columns` in the [Full package replay](../../scripts/check_macos_full_integration.sh).
