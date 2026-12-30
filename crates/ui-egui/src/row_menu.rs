@@ -175,6 +175,8 @@ pub enum MenuCommand {
     RecentArchive(super::RecentArchiveChange),
     /// Start a review at a Files destination, or retarget an existing draft.
     ExtractTo(PathBuf),
+    /// Change a preset on the current draft. Never opens a new Extract All.
+    ReviewPreset(super::PresetChoice),
     ExtractResults,
     OpenFolder(String),
     /// A visit in this archive level, without opening another archive.
@@ -976,6 +978,7 @@ impl ArchiveWorkspace {
         match command {
             MenuCommand::Workspace(command) => self.dispatch_command(command, context),
             MenuCommand::ExtractTo(path) => self.review_at_place(path),
+            MenuCommand::ReviewPreset(choice) => self.review_with_preset(choice),
             MenuCommand::ExtractResults => self.review_filtered_results(),
             MenuCommand::OpenFolder(path) => self.navigate(Some(path), context),
             MenuCommand::RevisitFolder { from, to } => {

@@ -563,7 +563,11 @@ impl ArchiveWorkspace {
 
         let entries = self.desktop_menus_for_input(ui.ctx());
         self.caption_search = None;
-        let title = self.portable_window_title();
+        let mut title = self.portable_window_title();
+        if self.windows_workspace && title.ends_with(" - ArcForge") {
+            title.truncate(title.len() - " - ArcForge".len());
+            title.push_str(" – ArcForge");
+        }
         let scale = height / 48.0;
         // The native caption buttons set a fixed physical height. Keep the
         // title and menu inside it and move a taller search to the client.
@@ -590,6 +594,7 @@ impl ArchiveWorkspace {
             }
         });
         egui::Panel::top("windows_title_bar")
+            .show_separator_line(!self.windows_workspace)
             .exact_size(height)
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
@@ -598,8 +603,9 @@ impl ArchiveWorkspace {
                     vec2(ui.available_width(), height),
                 );
                 let menu_width = (band.width() - caption_buttons).max(0.0);
-                // Leave the entire backdrop to DWM so it matches the native
-                // caption controls in both themes.
+                if self.windows_workspace {
+                    super::windows_workspace::caption_surface(ui, band);
+                }
                 let compact = menu_width < 206.0 * scale;
                 // Give Alt/F10 and the native popup tracker the complete heading
                 // row. The same hierarchy remains available in More at rest.
@@ -799,8 +805,8 @@ impl ArchiveWorkspace {
                             );
                             if !clear {
                                 let icon = egui::Rect::from_center_size(
-                                    pos2(bounds.right() - 16.0 * scale, bounds.center().y),
-                                    vec2(16.0, 16.0) * scale,
+                                    pos2(bounds.right() - 18.0 * scale, bounds.center().y),
+                                    vec2(14.0, 14.0) * scale,
                                 );
                                 super::paint_icon(
                                     ui.painter(),

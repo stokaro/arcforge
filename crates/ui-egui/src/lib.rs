@@ -9270,27 +9270,35 @@ impl ArchiveWorkspace {
         let frame = self
             .search_composition
             .before_edit(ui.ctx(), id, &self.query);
-        let edit = ui.add_enabled(
-            self.document.is_some() && idle && !self.source_changed,
-            egui::TextEdit::singleline(&mut self.query)
-                .text_color_opt(appearance::editor_color(ui))
-                .id(id)
-                .font(typography::regular(METRICS.body))
-                .hint_text("Search archive")
-                .margin(if self.caption_search.is_some() {
-                    egui::Margin {
-                        left: 10,
-                        right: 28,
-                        top: 5,
-                        bottom: 5,
-                    }
-                } else {
-                    egui::Margin::symmetric(4, 2)
-                })
-                .desired_width(width)
-                // Return may confirm an input method candidate; see below.
-                .return_key(None),
-        );
+        let styled = self.windows_workspace
+            && self.caption_search.is_some()
+            && !ui.visuals().dark_mode
+            && appearance::system_contrast(ui.ctx()).is_none();
+        let enabled = self.document.is_some() && idle && !self.source_changed;
+        let editor = egui::TextEdit::singleline(&mut self.query)
+            .text_color_opt(appearance::editor_color(ui))
+            .id(id)
+            .font(typography::regular(METRICS.body))
+            .hint_text("Search archive")
+            .desired_width(width)
+            // Return may confirm an input method candidate; see below.
+            .return_key(None);
+        let editor = if styled {
+            editor.frame(windows_workspace::search_frame())
+        } else if self.caption_search.is_some() {
+            editor.margin(egui::Margin {
+                left: 10,
+                right: 28,
+                top: 5,
+                bottom: 5,
+            })
+        } else {
+            editor.margin(egui::Margin::symmetric(4, 2))
+        };
+        let edit = ui.add_enabled(enabled, editor);
+        if styled {
+            windows_workspace::search_edge(ui, &edit);
+        }
         // The hint is not exposed to screen readers (#676).
         ui.ctx()
             .accesskit_node_builder(id, |node| node.set_label("Search archive"));
@@ -9775,12 +9783,17 @@ impl ArchiveWorkspace {
 
     fn status_bar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::bottom("status")
+            .show_separator_line(!self.windows_workspace)
             .frame(
                 egui::Frame::NONE
                     .fill(chrome_color(ui))
                     .inner_margin(egui::Margin::symmetric(if self.windows_workspace {15} else {10}, 5)),
             )
             .show(ui, |ui| {
+                if self.windows_workspace {
+                    let rect=ui.max_rect().expand2(egui::vec2(15.,5.));
+                    side_pane::paint_horizontal_hairline(ui, rect.top(), rect.x_range(), false);
+                }
                 if self.newer_settings_notice_visible() {
                     let now = std::time::Instant::now();
                     let deadline = self.settings_notice_deadline.get_or_insert_with(|| {
@@ -11757,7 +11770,7 @@ impl ArchiveWorkspace {
                         ui.painter().rect_filled(header, 0, chrome_color(ui));
                     }
                     if self.windows_workspace {
-                        ui.add_space(2.);
+                        ui.add_space(3.);
                     }
                     let mut x = header.left();
                     const RESIZE_HANDLE: f32 = 4.0;
@@ -12275,7 +12288,11 @@ impl ArchiveWorkspace {
                                         );
                                         let _text = paint_cell(
                                             ui,
-                                            cell,
+                                            if self.windows_workspace {
+                                                cell.shrink2(egui::vec2(5., 0.))
+                                            } else {
+                                                cell
+                                            },
                                             &value,
                                             metadata_color,
                                             column.right_aligned(),
@@ -14980,7 +14997,7 @@ fn palette(ui: &egui::Ui) -> Palette {
                     colors.chrome = egui::Color32::from_rgb(245, 247, 249);
                     colors.sidebar = egui::Color32::from_rgb(243, 246, 250);
                     colors.sidebar_selection = egui::Color32::from_rgb(233, 236, 240);
-                    colors.quiet = egui::Color32::from_rgb(84, 90, 100);
+                    colors.quiet = egui::Color32::from_rgb(79, 85, 95);
                 }
             }
             colors
@@ -16226,7 +16243,19 @@ fn paint_cell(
     color: egui::Color32,
     right: bool,
 ) -> egui::Rect {
-    paint_elided_cell(ui, rect, text, color, right, Elision::End)
+    paint_elided_cell(
+        ui,
+        rect,
+        text,
+        color,
+        right,
+        Elision::End,
+        if cfg!(windows) {
+            METRICS.small
+        } else {
+            METRICS.body
+        },
+    )
 }
 
 /// A file name in its cell, cut as the platform's file list cuts it.
@@ -16236,7 +16265,7 @@ fn paint_name_cell(
     text: &str,
     color: egui::Color32,
 ) -> egui::Rect {
-    paint_elided_cell(ui, rect, text, color, false, NAME_ELISION)
+    paint_elided_cell(ui, rect, text, color, false, NAME_ELISION, METRICS.body)
 }
 
 fn paint_elided_cell(
@@ -16246,6 +16275,7 @@ fn paint_elided_cell(
     color: egui::Color32,
     right: bool,
     elision: Elision,
+    size: f32,
 ) -> egui::Rect {
     let rect = rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0));
     let text = elide(ui, text, rect.width(), elision);
@@ -16263,7 +16293,7 @@ fn paint_elided_cell(
                 egui::Align2::LEFT_CENTER
             },
             text,
-            typography::regular(METRICS.body),
+            typography::regular(size),
             color,
         )
 }
@@ -16387,21 +16417,40 @@ fn paint_sort_mark(ui: &egui::Ui, mut rect: egui::Rect, descending: bool) -> egu
             center - egui::vec2(0.0, y),
             center + egui::vec2(3.0, y),
         ],
-        egui::Stroke::new(1.0, appearance::strong_color(ui)),
+        egui::Stroke::new(
+            1.0,
+            if cfg!(windows) {
+                quiet_color(ui)
+            } else {
+                appearance::strong_color(ui)
+            },
+        ),
     );
     rect.max.x -= 13.0;
     rect
 }
 
 fn paint_header_cell(ui: &egui::Ui, rect: egui::Rect, column: Column, sort: Option<columns::Sort>) {
-    let inset = if cfg!(windows) && column == Column::Name {
-        10.
+    let inset = if cfg!(windows) {
+        11.
     } else {
         CELL_HORIZONTAL_INSET
     };
     let mut rect = rect.shrink2(egui::vec2(inset, 0.0));
     let right = column.right_aligned();
     if let Some(sort) = sort {
+        if cfg!(windows) && !right {
+            let width = ui
+                .painter()
+                .layout_no_wrap(
+                    column.title().into(),
+                    typography::regular(METRICS.header),
+                    quiet_color(ui),
+                )
+                .size()
+                .x;
+            rect.max.x = rect.max.x.min(rect.left() + width + 15.);
+        }
         rect = paint_sort_mark(ui, rect, sort.descending);
     }
     let font = if !cfg!(windows) && (column == Column::Name || sort.is_some()) {

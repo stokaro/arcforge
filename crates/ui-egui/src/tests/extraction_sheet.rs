@@ -3976,3 +3976,29 @@ fn windows_show_extracted_files_applies_only_to_the_confirmed_draft() {
     assert_eq!(asked.revealed, [destination]);
     assert!(asked.trashed.is_empty());
 }
+
+#[test]
+fn windows_folded_review_labels_the_measured_output_and_keeps_paths_reachable() {
+    let fixture = archive(&[
+        (b"images/a.txt", b"alpha"),
+        (b"images/b.txt", b"beta"),
+        (b"other.txt", b"excluded"),
+    ]);
+    let parent = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    workspace.selected_entries.extend([0, 1]);
+    workspace.present_extraction(ExtractionScope::Selected, parent.clone(), false);
+    workspace.extraction.expanded = false;
+    let screen = windows_plan(&mut workspace);
+    for text in [
+        "Selection · 9 B",
+        "Show all",
+        "a.txt",
+        "b.txt",
+        "More options",
+    ] {
+        assert!(screen.contains(text), "{text} missing in {screen}");
+    }
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
+}

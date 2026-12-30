@@ -31,6 +31,57 @@ pub(super) fn surface(ui: &Ui) -> Color32 {
     }
 }
 
+/// Only the light title region has the blue-to-lilac material. Native
+/// caption buttons, system menus and non-client hit tests stay with DWM.
+pub(super) fn caption_surface(ui: &Ui, band: Rect) {
+    if ui.visuals().dark_mode || appearance::system_contrast(ui.ctx()).is_some() {
+        return;
+    }
+    let mut mesh = egui::epaint::Mesh::default();
+    for (x, color) in [
+        (band.left(), Color32::from_rgb(233, 239, 249)),
+        (band.center().x, Color32::from_rgb(232, 235, 246)),
+        (band.right(), Color32::from_rgb(239, 237, 247)),
+    ] {
+        mesh.colored_vertex(pos2(x, band.top()), color);
+        mesh.colored_vertex(pos2(x, band.bottom()), color);
+    }
+    for i in [0, 2] {
+        mesh.add_triangle(i, i + 1, i + 2);
+        mesh.add_triangle(i + 1, i + 3, i + 2);
+    }
+    ui.painter().add(mesh);
+}
+
+pub(super) fn search_frame() -> Frame {
+    Frame::NONE
+        .fill(Color32::from_rgb(249, 251, 253))
+        .corner_radius(6)
+        .stroke(Stroke::new(1., Color32::from_rgb(220, 224, 231)))
+        .inner_margin(egui::Margin {
+            left: 10,
+            right: 27,
+            top: 5,
+            bottom: 5,
+        })
+}
+
+pub(super) fn search_edge(ui: &Ui, field: &egui::Response) {
+    if !field.enabled() || field.has_focus() {
+        return;
+    }
+    let rect = field.rect;
+    let px = super::side_pane::hairline_width(ui.ctx().pixels_per_point());
+    let edge = Rect::from_min_max(
+        pos2(rect.left() + 4., rect.bottom() - px),
+        pos2(rect.right() - 4., rect.bottom()),
+    );
+    if edge.is_positive() {
+        ui.painter()
+            .rect_filled(edge, 0, Color32::from_rgb(157, 161, 168));
+    }
+}
+
 fn positive(ui: &Ui) -> Color32 {
     appearance::system_contrast(ui.ctx()).map_or_else(
         || {
@@ -275,7 +326,7 @@ impl ArchiveWorkspace {
             .frame(Frame::NONE.fill(super::sidebar_color(ui)))
             .show(ui, |ui| {
                 horizontal_hairline(ui);
-                ui.add_space(6.);
+                ui.add_space(11.);
                 ui.horizontal(|ui| {
                     ui.add_space(8.);
                     let button = ui.add_enabled(
@@ -292,7 +343,6 @@ impl ArchiveWorkspace {
                         self.open_choice_menu(self.recent_menu(&self.toolbar_state()), &button);
                     }
                 });
-                ui.add_space(5.);
                 ui.spacing_mut().item_spacing.y = 0.;
                 for index in 0..count {
                     let path = self.recent_archives[index].clone();
@@ -575,9 +625,9 @@ impl ArchiveWorkspace {
         {
             zip_icon(
                 ui,
-                Rect::from_center_size(bounds.left_center() + vec2(8., 0.), vec2(16., 16.)),
+                Rect::from_center_size(bounds.left_center() + vec2(7., 0.), vec2(16., 16.)),
             );
-            bounds.min.x += 23.;
+            bounds.min.x += 22.;
         }
         let mut crumbs = ui.new_child(
             egui::UiBuilder::new()
@@ -585,6 +635,10 @@ impl ArchiveWorkspace {
                 .layout(Layout::top_down(Align::Min)),
         );
         crumbs.set_clip_rect(bounds.intersect(ui.clip_rect()));
+        crumbs.spacing_mut().item_spacing.x = 9.;
+        if !ui.visuals().dark_mode && appearance::system_contrast(ui.ctx()).is_none() {
+            crumbs.visuals_mut().override_text_color = Some(Color32::from_rgb(73, 78, 87));
+        }
         self.portable_archive_path(&mut crumbs, &document);
         if self.direct_mode
             || self.current.is_some()
@@ -920,9 +974,12 @@ impl ArchiveWorkspace {
             }
             if let (Some(size), Some(packed)) = (own.known_size(), own.known_packed())
                 && size > 0
-                && packed <= size
             {
-                property(ui, "Saved", &super::size_ratio(size, size - packed));
+                if packed > size {
+                    property(ui, "Overhead", &format_bytes(packed - size));
+                } else {
+                    property(ui, "Saved", &super::size_ratio(size, size - packed));
+                }
             }
             property(
                 ui,
