@@ -97,6 +97,9 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Select-String -Path $bindings -Pattern "fn .*PreferredHeight|fn .*ExtendsContent|struct TitleBarHeightOption|fn GetFromWindowId|fn TitleBar\("
           $env:ARCFORGE_WINUI_MANIFEST="$env:RUNNER_TEMP/winui/classes.manifest"
+          cargo +1.100.1 tree -p arcforge-platform-windows --features winui --target $env:TARGET --depth 1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git diff --stat Cargo.lock
           cargo +1.100.1 build --locked -p arcforge --features winui,native-capture --target $env:TARGET
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item "$env:RUNNER_TEMP/winui/runtime/*" "target/$env:TARGET/debug/" -Recurse -Force -Exclude AppxManifest.xml, AppxBlockMap.xml, AppxSignature.p7x, '*Content_Types*.xml', AppxMetadata, *.winmd

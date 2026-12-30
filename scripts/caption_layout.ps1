@@ -93,7 +93,10 @@ function Original-Button([int]$expected) {
     $buttons=[FrameMetrics]::Buttons($window,$bounds[0],$bounds[1])
     $x=$bounds[0]+[int](($buttons[0]+$buttons[2])/2)
     $y=$bounds[1]+[int](($buttons[1]+$buttons[3])/2)
-    if ([FrameMetrics]::IsZoomed($window)) {
+    if ($buttons[0] -eq $buttons[2]) {
+        $x=$bounds[2]-108
+        $y=$bounds[1]+35
+    } elseif ([FrameMetrics]::IsZoomed($window)) {
         # The maximized window's top resize border is outside the visible frame.
         $y=$bounds[1]+[int](($buttons[3]-$buttons[1])/2)
     }
@@ -101,7 +104,7 @@ function Original-Button([int]$expected) {
     $hit=[ArcForgeDesktop]::HitTest($window,$x,$y)
     Write-Host "Caption click at $x $y hit $hit"
     if ($hit -ne $expected -and -not [FrameMetrics]::IsZoomed($window)){throw "Missing HTMAXBUTTON at $x $y"}
-    [ArcForgeDesktop]::ClickAt($window,$x,$y)
+    [ArcForgeDesktop]::ClickAt($window,$x,$y,$true)
     Start-Sleep -Milliseconds 650
     [ArcForgeDesktop]::MovePointer(3,3)
 }
@@ -156,6 +159,10 @@ try {
     $buttons=[FrameMetrics]::Buttons($window,$b[0],$b[1])
     $x=$b[0]+[int](($buttons[0]+$buttons[2])/2)
     $y=$b[1]+[int](($buttons[1]+$buttons[3])/2)
+    if ($buttons[0] -eq $buttons[2]) {
+        $x=$b[2]-108
+        $y=$b[1]+35
+    }
     if ([ArcForgeDesktop]::HitTest($window,$x,$y) -ne 9){throw 'Unrecognised native maximize target'}
     [ArcForgeDesktop]::MovePointer($x,$y)
     Snap-Window "$variant-hover" 100
