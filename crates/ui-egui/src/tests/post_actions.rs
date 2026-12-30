@@ -443,6 +443,86 @@ fn the_window_follows_an_archive_that_moved_to_a_folder() {
     );
 }
 
+/// A disconnected volume can leave another folder under its mount point.
+/// Only putting the original folder back authorizes the move on retry.
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_a_disconnected_archive_folder_keeps_the_extracted_files_and_only_retries_the_move() {
+    for retry in [false, true] {
+        let fixture = Fixture::new(b"entry.txt");
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        let desktop = desktop(&mut workspace, &fixture.directory);
+        let folder = fixture.directory.join("Archive");
+        let offline = fixture.directory.join("Offline");
+        fs::create_dir(&folder).unwrap();
+        let plan = PostActionPlan {
+            sources: SourceAction::Move {
+                folder: folder.clone(),
+            },
+            notify: true,
+            ..PostActionPlan::default()
+        };
+        let original = fs::read(&fixture.path).unwrap();
+        let actions = extracted(&workspace, &fixture, &plan, &ExtractionSelection::All);
+        let output = fixture.directory.join("out/entry.txt");
+        assert_eq!(fs::read(&output).unwrap(), b"Fixture preview\n");
+        fs::rename(&folder, &offline).unwrap();
+        fs::create_dir(&folder).unwrap();
+        let alerts = Arc::new(Mutex::new(Vec::new()));
+        let seen = alerts.clone();
+        let mounted = folder.clone();
+        let edited = output.clone();
+        workspace.set_native_alerts(Box::new(move |alert, _| {
+            let mut seen = seen.lock().unwrap();
+            assert!(seen.is_empty(), "the move asked twice");
+            seen.push(alert);
+            assert!(fs::read_dir(&mounted).unwrap().next().is_none());
+            // A retry must leave an edit to the extracted file alone.
+            fs::write(&edited, b"edited").unwrap();
+            let answer = if retry {
+                fs::remove_dir(&mounted).unwrap();
+                fs::rename(&offline, &mounted).unwrap();
+                NativeAlertAnswer::Action(0)
+            } else {
+                NativeAlertAnswer::Cancel
+            };
+            Box::pin(std::future::ready(answer))
+        }));
+        workspace.run_post_actions(actions, &context);
+        finish(&mut workspace, &context);
+        let alerts = alerts.lock().unwrap();
+        assert_eq!(alerts.len(), 1);
+        let alert = &alerts[0];
+        assert!(
+            alert.question.starts_with("Extracted “fixture.zip”"),
+            "{alert:?}"
+        );
+        assert!(alert.detail.contains("Archive"), "{}", alert.detail);
+        assert_eq!(alert.actions.len(), 1);
+        assert_eq!(alert.actions[0].label, "Try Again");
+        let history = logged(&workspace);
+        assert_eq!(history.len(), 1 + usize::from(retry));
+        assert_eq!(history[0].kind, ActivityKind::PostActions);
+        assert_eq!(history[0].outcome, ActivityOutcome::Failed);
+        assert_eq!(history[0].source.as_ref(), Some(&fixture.path));
+        assert!(history[0].report.contains("Archive"));
+        let moved = folder.join("fixture.zip");
+        assert_eq!(moved.exists(), retry);
+        assert_ne!(fixture.path.exists(), retry);
+        if retry {
+            assert_eq!(history[1].outcome, ActivityOutcome::Completed);
+            assert_eq!(fs::read(moved).unwrap(), original);
+        } else {
+            assert_eq!(fs::read(&fixture.path).unwrap(), original);
+        }
+        assert_eq!(fs::read(output).unwrap(), b"edited");
+        let asked = desktop.asked.lock().unwrap();
+        assert!(asked.trashed.is_empty());
+        assert_eq!(asked.notices.len(), 1);
+    }
+}
+
 /// Closing the archive in the window would lose what the user did meanwhile.
 #[test]
 fn changes_made_while_the_archive_moved_stay_in_the_window() {

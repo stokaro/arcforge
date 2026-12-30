@@ -4065,7 +4065,7 @@ fn preview_selected(
             .chain(apple_double::AppleDoubles::reads(&plan)),
     )?;
     // Review must refuse a mark that execution would fail to read or carry.
-    if !options.leave_out_download_mark {
+    if cfg!(target_os = "macos") || !options.leave_out_download_mark {
         let _ = stream.download_mark()?;
     }
     stream.finish()?;
@@ -5110,13 +5110,8 @@ fn extract_selected<'s>(
             )
         })
     };
-    // A mark that cannot be read or carried stops an extraction that keeps
-    // it, not one that leaves it out.
-    let (mark, left_out) = if options.leave_out_download_mark {
-        (None, !matches!(stream.download_mark(), Ok(None)))
-    } else {
-        (stream.download_mark()?, false)
-    };
+    let (mark, left_out) =
+        extraction_mark(stream.download_mark(), options.leave_out_download_mark)?;
     let mut marker = Marker {
         mark: mark.as_ref(),
         not_stored: false,
@@ -8334,6 +8329,22 @@ fn publish_progress(
         total_bytes: plan.total_bytes,
         current_entry,
     });
+}
+
+/// Both extraction paths read the mark before creating the destination.
+/// On macOS an unreadable mark always stops the job, including when a
+/// preference would otherwise omit a known mark.
+fn extraction_mark(
+    source: Result<Option<DownloadMark>, ArchiveError>,
+    omit: bool,
+) -> Result<(Option<DownloadMark>, bool), ArchiveError> {
+    match source {
+        Ok(mark) if omit => Ok((None, mark.is_some())),
+        Ok(mark) => Ok((mark, false)),
+        #[cfg(not(target_os = "macos"))]
+        Err(_) if omit => Ok((None, true)),
+        Err(error) => Err(error),
+    }
 }
 
 /// Sets the source's download mark on what extraction creates and records

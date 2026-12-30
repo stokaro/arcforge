@@ -151,6 +151,7 @@ fn extraction(mtm: MainThreadMarker) {
                 folder_name: "Notes",
                 flatten: false,
                 skip_empty_folders: false,
+                keep_download_mark: true,
                 policies: &[ExtractionPolicyControl {
                     slot: 0,
                     title: "Files",
@@ -181,6 +182,16 @@ fn extraction(mtm: MainThreadMarker) {
                     .unwrap_or_else(|| panic!("missing {title}"))
             };
             let all = button("Show All…");
+            let mark = button("Keep the download mark");
+            let empty = button("Leave out empty folders").frame();
+            assert!(empty.origin.x + empty.size.width <= mark.frame().origin.x);
+            assert_eq!(mark.state(), objc2_app_kit::NSControlStateValueOn);
+            mark.setState(objc2_app_kit::NSControlStateValueOff);
+            drive::send(&mark);
+            assert!(shell.drain_commands().contains(&Command::ExtractionForm {
+                serial: 12,
+                action: ExtractionFormAction::KeepDownloadMark(false),
+            }));
             let filters = button("Filters…");
             let limits = button("Show Extraction Limits");
             assert!(

@@ -19,6 +19,8 @@ pub enum ExtractionFormAction {
     FolderName(String),
     Flatten(bool),
     SkipEmptyFolders(bool),
+    #[cfg(target_os = "macos")]
+    KeepDownloadMark(bool),
     ConflictChoice {
         policy: ExtractionPolicy,
         choice: usize,
@@ -82,6 +84,8 @@ pub struct ExtractionFormView {
     pub folder_name: String,
     pub flatten: bool,
     pub skip_empty_folders: bool,
+    #[cfg(target_os = "macos")]
+    pub keep_download_mark: bool,
     pub policies: Vec<ExtractionFormPolicy>,
     pub note: String,
     pub folder_error: Option<&'static str>,
@@ -128,6 +132,18 @@ impl ExtractionDialog {
 }
 
 impl ArchiveWorkspace {
+    #[cfg(target_os = "macos")]
+    pub(super) fn keep_extraction_download_mark(&self) -> bool {
+        self.extraction.keep_download_mark.unwrap_or_else(|| {
+            !self
+                .extraction
+                .preset
+                .as_ref()
+                .and_then(|preset| preset.used.values.leave_out_download_mark)
+                .unwrap_or(self.leave_out_download_mark)
+        })
+    }
+
     pub fn set_native_extraction_form_attached(&mut self, attached: bool) {
         self.native_extraction_form_attached = attached;
     }
@@ -159,6 +175,12 @@ impl ArchiveWorkspace {
         let hidden = self.extraction_summary();
         if !form.expanded && !hidden.is_empty() {
             notes.push(hidden.as_str());
+        }
+        #[cfg(target_os = "macos")]
+        let keep_download_mark = self.keep_extraction_download_mark();
+        #[cfg(target_os = "macos")]
+        if !keep_download_mark {
+            notes.push("This extraction leaves out the download mark. Continue only if you trust these files.");
         }
         if !self.selected_staged.is_empty() {
             notes.push("Save to include newly staged items in extraction.");
@@ -257,6 +279,8 @@ impl ArchiveWorkspace {
             folder_name: form.name_input.clone(),
             flatten: defaults.flatten,
             skip_empty_folders: defaults.skip_empty_folders,
+            #[cfg(target_os = "macos")]
+            keep_download_mark,
             policies: [
                 ExtractionPolicy::ExistingFile,
                 ExtractionPolicy::ExistingFolder,
@@ -337,6 +361,10 @@ impl ArchiveWorkspace {
                 }
             }
             Action::Flatten(flatten) => self.extraction_defaults.flatten = flatten,
+            #[cfg(target_os = "macos")]
+            Action::KeepDownloadMark(keep) if self.extraction.expanded => {
+                self.extraction.keep_download_mark = Some(keep);
+            }
             Action::SkipEmptyFolders(skip) if !self.extraction_defaults.flatten => {
                 self.extraction_defaults.skip_empty_folders = skip;
             }

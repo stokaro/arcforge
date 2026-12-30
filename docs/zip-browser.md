@@ -3672,7 +3672,22 @@ A destination that cannot store the mark (FAT or exFAT, or a share without exten
 
 Opening an entry in the default app uses the same extraction, so the temporary copy of a marked archive's file is marked too. If the temporary directory cannot store the mark, ArcForge does not hand the file over and asks you to extract it instead. An archive in the archive still opens in the window.
 
-**Settings > Extracting > Leave out the download mark** extracts without the mark, for archives you trust, and `afc extract --leave-out-download-mark` does the same for one extraction. The report then has `download_mark: "left_out"`. The setting does not apply to the copies ArcForge opens in another application: they keep the mark.
+For archives you trust, **Settings > Extracting > Leave out the download
+mark** sets a preference. A preset can choose its own value. The CLI
+option `afc extract --leave-out-download-mark` applies to one extraction.
+
+On macOS, **More Options > Keep the download mark** starts with the
+effective preference. Change it for this extraction only. Both the
+expanded and compact sheets warn when you leave it off. Choosing
+another destination or reviewing the final paths keeps this choice.
+Canceling or finishing the extraction discards it. Even with the option
+off, the Mac must read the source mark before writing. This also applies
+to the CLI, including streaming TAR extraction.
+
+If a known mark was omitted, the report records `download_mark: "left_out"`.
+The Mac report also warns about files left without the mark after a
+cancellation or failure, including a partial new file. Copies opened
+in another application always require the original mark when present.
 
 ### Outcomes and cancellation
 

@@ -697,6 +697,10 @@ struct ExtractionDialog {
     /// Keep the request to inspect all paths through permission and password prompts.
     #[cfg(target_os = "macos")]
     show_all: bool,
+    /// One draft can override a saved policy without changing the preset
+    /// or the mark carried by a copy opened in an external application.
+    #[cfg(target_os = "macos")]
+    keep_download_mark: Option<bool>,
     #[cfg(target_os = "macos")]
     filters: extraction_filter::Filters,
     #[cfg(target_os = "macos")]
@@ -8317,6 +8321,10 @@ impl ArchiveWorkspace {
             expanded: keep_name && self.extraction.expanded,
             open: true,
             #[cfg(target_os = "macos")]
+            keep_download_mark: keep_name
+                .then_some(self.extraction.keep_download_mark)
+                .flatten(),
+            #[cfg(target_os = "macos")]
             after: if keep_name {
                 std::mem::take(&mut self.extraction.after)
             } else {
@@ -8579,6 +8587,9 @@ impl ArchiveWorkspace {
             // review, including when another document is in front.
             #[cfg(target_os = "macos")]
             remember_files: !document.hide_progress_names,
+            #[cfg(target_os = "macos")]
+            leave_out_download_mark: !self.keep_extraction_download_mark(),
+            #[cfg(not(target_os = "macos"))]
             leave_out_download_mark: choices
                 .and_then(|values| values.leave_out_download_mark)
                 .unwrap_or(self.leave_out_download_mark),

@@ -1732,6 +1732,78 @@ fn oversized_darwin_download_mark_stops_review_and_extraction_before_writing() {
     );
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn a_mac_extraction_must_read_the_mark_even_when_the_policy_omits_it() {
+    use crate::archive::{OpenRequest, TraversalBudget, TraversalLimits};
+
+    let cancel = CancellationToken::new();
+    let limits = ExtractionLimits::default();
+    let options = ExtractionOptions {
+        leave_out_download_mark: true,
+        ..Default::default()
+    };
+    let oversized = vec![b' '; 64 * 1024 + 1];
+    let refused = |error: ArchiveError| {
+        assert!(
+            matches!(error, ArchiveError::Io(detail) if detail.contains("download mark exceeds"))
+        );
+    };
+    for fixture in [
+        Fixture::new(&[Entry::file("notes.txt", b"content")]),
+        Fixture::tar(&[("notes.txt", b"content")]),
+    ] {
+        let path = fixture.archive();
+        rustix::fs::setxattr(
+            &path,
+            "com.apple.quarantine",
+            &oversized,
+            rustix::fs::XattrFlags::empty(),
+        )
+        .unwrap();
+        let snapshot = fixture.snapshot();
+        let target = fixture.output();
+        let selection = ExtractionSelection::All;
+        refused(
+            preview_extraction(&snapshot, &selection, &target, &options, &limits, &cancel)
+                .unwrap_err(),
+        );
+        assert!(!target.exists());
+        refused(
+            extract_archive_with(
+                &snapshot,
+                &selection,
+                &target,
+                &options,
+                &limits,
+                &cancel,
+                &mut |_| {},
+            )
+            .unwrap_err(),
+        );
+        assert!(!target.exists());
+        if path.ends_with("source.tar") {
+            let budget = TraversalBudget::new(TraversalLimits::default(), &cancel);
+            let policy = FilenamePolicy::default();
+            let archive_limits = ArchiveLimits::default();
+            let request = OpenRequest::new(&policy, &archive_limits, &budget);
+            refused(
+                extract_archive_streaming(
+                    &path,
+                    &request,
+                    &target,
+                    &options,
+                    &limits,
+                    &cancel,
+                    &mut |_| {},
+                )
+                .unwrap_err(),
+            );
+            assert!(!target.exists());
+        }
+    }
+}
+
 #[path = "extraction_tests/interrupted.rs"]
 mod interrupted;
 #[cfg(any(target_os = "macos", target_os = "linux"))]

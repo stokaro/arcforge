@@ -83,6 +83,29 @@ pub(super) fn counts_lines(report: &ExtractionReport) -> Vec<String> {
     lines.extend(extract_into::report_counts(report));
     lines.extend(guessed_names_text(&report.guessed_names));
     lines.extend(extract_into::report_apple_double(report));
+    #[cfg(target_os = "macos")]
+    if report.destination_created
+        || report.files_written > 0
+        || report.directories_created > 0
+        || report
+            .incomplete
+            .as_ref()
+            .is_some_and(|entry| !entry.replacing)
+    {
+        match report.download_mark {
+            DownloadMarkOutcome::Kept if report.status == ExtractionStatus::Completed => {
+                lines.push("Download mark kept.".into())
+            }
+            DownloadMarkOutcome::LeftOut => {
+                lines.push("Download mark omitted for this extraction.".into())
+            }
+            // A failure to store a mark has its own warning from the worker.
+            DownloadMarkOutcome::Absent
+            | DownloadMarkOutcome::NotStored
+            | DownloadMarkOutcome::Kept => {}
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
     if report.download_mark == DownloadMarkOutcome::LeftOut {
         lines.push("Without the archive’s download mark, as chosen in Settings.".into());
     }

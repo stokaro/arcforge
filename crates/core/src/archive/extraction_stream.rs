@@ -213,13 +213,8 @@ fn stream_tar(
         request.limits,
         (&limits.stream, cancel, started),
     )?;
-    // A mark that cannot be read stops an extraction that keeps it, not
-    // one that leaves it out.
-    let (mark, left_out) = if options.leave_out_download_mark {
-        (None, !matches!(stream.download_mark(), Ok(None)))
-    } else {
-        (stream.download_mark()?, false)
-    };
+    let (mark, left_out) =
+        super::extraction_mark(stream.download_mark(), options.leave_out_download_mark)?;
     // The first entry is read before the destination is created: an
     // archive damaged before it fails as its open does, with nothing
     // written.

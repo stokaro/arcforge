@@ -5,6 +5,184 @@
 use super::*;
 use std::process::Command;
 
+#[test]
+fn macos_the_download_mark_choice_belongs_to_one_extraction() {
+    use ExtractionFormAction as A;
+    use arcforge_core::archive::DownloadMarkOutcome;
+
+    let fixture = archive(&[(b"Folder/Notes.txt", b"notes")]);
+    let parent = folder(&fixture);
+    let second = fixture.directory.join("second");
+    fs::create_dir(&second).unwrap();
+    const MARK: &str = "0081;65000000;ArcForgeTest;";
+    assert!(download_mark::set(&fixture.path, MARK));
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.set_native_extraction_form_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
+    let first = workspace.native_extraction_form().unwrap();
+    assert!(first.keep_download_mark);
+    workspace.answer_native_extraction_form(first.serial, A::KeepDownloadMark(false), &context);
+    assert!(
+        workspace
+            .native_extraction_form()
+            .unwrap()
+            .keep_download_mark
+    );
+    workspace.answer_native_extraction_form(first.serial, A::Options(true), &context);
+    workspace.answer_native_extraction_form(first.serial, A::KeepDownloadMark(false), &context);
+    workspace.answer_native_extraction_form(first.serial, A::Options(false), &context);
+    let compact = workspace.native_extraction_form().unwrap();
+    assert!(!compact.keep_download_mark && compact.note.contains("trust"));
+    workspace.review_extraction_parent(ExtractionScope::All, second.clone(), true);
+    let moved = workspace.native_extraction_form().unwrap();
+    assert!(!moved.keep_download_mark);
+    workspace.answer_native_extraction_form(moved.serial, A::Cancel, &context);
+    assert!(!workspace.leave_out_download_mark);
+    assert!(names(&parent).is_empty() && names(&second).is_empty());
+    workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
+    let after_cancel = workspace.native_extraction_form().unwrap();
+    assert!(after_cancel.keep_download_mark);
+    workspace.answer_native_extraction_form(after_cancel.serial, A::Cancel, &context);
+
+    // A one-time choice can also restore protection under an existing preference.
+    workspace.leave_out_download_mark = true;
+    workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), false);
+    let fresh = workspace.native_extraction_form().unwrap();
+    assert!(!fresh.keep_download_mark);
+    workspace.answer_native_extraction_form(fresh.serial, A::Options(true), &context);
+    workspace.answer_native_extraction_form(fresh.serial, A::KeepDownloadMark(true), &context);
+    workspace.answer_native_extraction_form(first.serial, A::KeepDownloadMark(false), &context);
+    assert!(
+        workspace
+            .native_extraction_form()
+            .unwrap()
+            .keep_download_mark
+    );
+    start_default_extraction(&mut workspace, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.leave_out_download_mark);
+    let result = report(&workspace);
+    assert_eq!(result.download_mark, DownloadMarkOutcome::Kept);
+    assert!(
+        extraction_report::counts_lines(result)
+            .iter()
+            .any(|line| line == "Download mark kept.")
+    );
+    let root = workspace.extraction.target();
+    for path in [root.join("Folder"), root.join("Folder/Notes.txt")] {
+        assert_eq!(download_mark::get(&path).as_deref(), Some(MARK));
+    }
+    assert_eq!(fs::read(root.join("Folder/Notes.txt")).unwrap(), b"notes");
+    assert_eq!(download_mark::get(&fixture.path).as_deref(), Some(MARK));
+    workspace.close_extraction_sheet();
+    workspace.review_extraction_parent(ExtractionScope::All, second, false);
+    assert!(
+        !workspace
+            .native_extraction_form()
+            .unwrap()
+            .keep_download_mark
+    );
+}
+
+#[test]
+fn macos_show_all_keeps_the_explicit_choice_over_an_opposing_preset() {
+    use ExtractionFormAction as A;
+    use arcforge_core::archive::DownloadMarkOutcome;
+    use arcforge_core::archive::preset::{DestinationPolicy, ExtractPreset, Preset};
+    const MARK: &str = "0081;65000000;ArcForgeTest;";
+    for keep in [false, true] {
+        let fixture = archive(&[(b"Notes.txt", b"notes")]);
+        assert!(download_mark::set(&fixture.path, MARK));
+        let parent = folder(&fixture);
+        let mut settings = Settings::default();
+        let mut presets = settings.presets();
+        presets
+            .add(
+                "Unpack",
+                Preset::Extract(ExtractPreset {
+                    destination: Some(DestinationPolicy::Folder(parent.clone())),
+                    placement: Some(Placement::ExistingDirectory),
+                    leave_out_download_mark: Some(true),
+                    ..ExtractPreset::default()
+                }),
+            )
+            .unwrap();
+        settings.set_presets(&presets);
+        let file = fixture.directory.join("settings.json");
+        settings.save(&file).unwrap();
+        let context = egui::Context::default();
+        let mut workspace = open(&fixture);
+        workspace.load_settings(file, &context);
+        workspace.set_native_extraction_form_attached(true);
+        workspace.dispatch_command(
+            WorkspaceCommand::ExtractWith(PresetChoice::Listed(0)),
+            &context,
+        );
+        let form = workspace.native_extraction_form().unwrap();
+        assert!(!form.keep_download_mark && !workspace.leave_out_download_mark);
+        if keep {
+            workspace.answer_native_extraction_form(form.serial, A::Options(true), &context);
+            workspace.answer_native_extraction_form(
+                form.serial,
+                A::KeepDownloadMark(true),
+                &context,
+            );
+        }
+        workspace.answer_native_extraction_form(form.serial, A::ShowAll, &context);
+        finish_job(&mut workspace);
+        assert_eq!(proposals(&workspace).actions[0].label, "Extract");
+        assert!(names(&parent).is_empty());
+        workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+        finish_job(&mut workspace);
+        let result = report(&workspace);
+        assert_eq!(
+            result.download_mark,
+            if keep {
+                DownloadMarkOutcome::Kept
+            } else {
+                DownloadMarkOutcome::LeftOut
+            }
+        );
+        assert_eq!(fs::read(parent.join("Notes.txt")).unwrap(), b"notes");
+        assert_eq!(
+            download_mark::get(&parent.join("Notes.txt")).as_deref(),
+            keep.then_some(MARK)
+        );
+        assert_eq!(download_mark::get(&fixture.path).as_deref(), Some(MARK));
+    }
+}
+
+#[test]
+fn macos_interrupted_extraction_reports_omitted_marks_on_retained_files() {
+    use arcforge_core::archive::{DownloadMarkOutcome, IncompleteExtractionEntry};
+    let mentions = |result: &ExtractionReport, line: &str| {
+        extraction_report::counts_lines(result)
+            .iter()
+            .any(|text| text == line)
+    };
+    for status in [ExtractionStatus::Cancelled, ExtractionStatus::Failed] {
+        let mut result = extraction_report(status);
+        result.destination_created = false;
+        result.download_mark = DownloadMarkOutcome::Kept;
+        assert!(!mentions(&result, "Download mark kept."));
+        result.download_mark = DownloadMarkOutcome::LeftOut;
+        let omitted = "Download mark omitted for this extraction.";
+        assert!(mentions(&result, omitted));
+        result.files_written = 0;
+        result.completed_entries.clear();
+        result.incomplete = Some(IncompleteExtractionEntry {
+            entry_id: 0,
+            path: "Notes.txt".into(),
+            bytes_written: 5,
+            replacing: false,
+        });
+        assert!(mentions(&result, omitted));
+        result.incomplete.as_mut().unwrap().replacing = true;
+        assert!(!mentions(&result, omitted));
+    }
+}
+
 fn wait_for_filter(workspace: &mut ArchiveWorkspace, context: &egui::Context, message: &str) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {

@@ -1702,6 +1702,7 @@ impl NativeShell {
             folder_name: &view.folder_name,
             flatten: view.flatten,
             skip_empty_folders: view.skip_empty_folders,
+            keep_download_mark: view.keep_download_mark,
             policies: &policies,
             note: &view.note,
             folder_error: view.folder_error,
@@ -2743,6 +2744,7 @@ fn extraction_form_action(
         Native::FolderName(value) => Workspace::FolderName(value),
         Native::Flatten(value) => Workspace::Flatten(value),
         Native::SkipEmptyFolders(value) => Workspace::SkipEmptyFolders(value),
+        Native::KeepDownloadMark(value) => Workspace::KeepDownloadMark(value),
         Native::ConflictChoice { slot, choice } => Workspace::ConflictChoice {
             policy: [
                 ExtractionPolicy::ExistingFile,

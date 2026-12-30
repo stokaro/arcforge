@@ -50,6 +50,7 @@ const EDIT_AFTER: isize = 10;
 const REVEAL_AFTER: isize = 11;
 const NOTIFY_AFTER: isize = 12;
 const PROGRAMS_AFTER: isize = 13;
+const KEEP_DOWNLOAD_MARK: isize = 14;
 
 pub(super) struct ExtractionSheet {
     panel: Retained<NSPanel>,
@@ -77,6 +78,7 @@ pub(super) struct ExtractionSheet {
     folder_name: Retained<NSTextField>,
     flatten: Retained<NSButton>,
     skip_empty: Retained<NSButton>,
+    keep_download_mark: Retained<NSButton>,
     policies: [(Retained<NSTextField>, Retained<NSPopUpButton>); 3],
     note: Retained<NSTextField>,
     limits_toggle: Retained<NSButton>,
@@ -190,6 +192,15 @@ impl ExtractionSheet {
             SKIP_EMPTY,
             174.0,
         );
+        skip_empty.setFrame(rect(INSET, 174.0, 226.0, 23.0));
+        let keep_download_mark = option_checkbox(
+            &content,
+            target,
+            "Keep the download mark",
+            KEEP_DOWNLOAD_MARK,
+            174.0,
+        );
+        keep_download_mark.setFrame(rect(258.0, 174.0, 238.0, 23.0));
         let policies = std::array::from_fn(|slot| {
             let y = if slot == 1 { 117.0 } else { 145.0 };
             (
@@ -313,6 +324,7 @@ impl ExtractionSheet {
             folder_name,
             flatten,
             skip_empty,
+            keep_download_mark,
             policies,
             note,
             limits_toggle,
@@ -406,6 +418,7 @@ impl ExtractionSheet {
         self.scope.setHidden(!expanded);
         self.flatten.setHidden(!expanded);
         self.skip_empty.setHidden(!expanded);
+        self.keep_download_mark.setHidden(!expanded);
         self.limits_toggle.setHidden(!expanded);
         if !expanded {
             self.limits_toggle.setState(check_state(false));
@@ -449,6 +462,8 @@ impl ExtractionSheet {
         self.skip_empty
             .setState(check_state(form.skip_empty_folders));
         self.skip_empty.setEnabled(!form.flatten);
+        self.keep_download_mark
+            .setState(check_state(form.keep_download_mark));
         for (slot, (label, popup)) in self.policies.iter().enumerate() {
             let policy = form.policies.iter().find(|policy| policy.slot == slot);
             label.setHidden(!expanded || policy.is_none());
@@ -614,6 +629,7 @@ impl ExtractionSheet {
             CHOOSE => Action::ChooseParent,
             FLATTEN => Action::Flatten(checked),
             SKIP_EMPTY => Action::SkipEmptyFolders(checked),
+            KEEP_DOWNLOAD_MARK => Action::KeepDownloadMark(checked),
             LIMITS => {
                 self.show_limits(checked);
                 return None;
