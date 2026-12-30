@@ -1530,10 +1530,9 @@ incomplete ZIP and an unknown file. In the full build, compare each
 advertised reader and its minimum level with the format records.
 
 For L20, open Documents.zip, select Overview.pdf and follow View in Hex.
-Compare the rows at offsets 0 and 32 with the encrypted PDF fixture. When
-the accessibility tree omits the rows, check both visible prefixes in the
-captured pixels. Extract
-Selected must write exactly that member, byte for byte. The inspector link
+Read six eight-byte rows from the accessibility tree and compare all
+48 bytes and offsets with the encrypted PDF fixture. Extract Selected
+must write exactly that member, byte for byte. The inspector link
 uses the existing inline Hex action in the archive content. AppKit still
 owns the Inspector tabs, alert, destination panel and extraction sheets.
 

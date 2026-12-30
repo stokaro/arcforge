@@ -2106,26 +2106,22 @@ func captureUnpackerLockedPDF() throws {
     record("chose View in Hex", keys: "Down, AXPress")
     let original = try Data(contentsOf: lockedPDF)
     let scene = "29-pdf-hex"
+    try require(original.count >= 48, "The fixture has fewer than 48 bytes")
+    let offsets = Array(stride(from: 0, to: 48, by: 8))
+    // The Inspector shows eight bytes per row. Check every byte,
+    // including the two rows that were clipped in the wider layout.
+    let rows = offsets.map { start in
+        let bytes = original[start..<(start + 8)].map { String(format: "%02x", $0) }
+        return String(format: "%08x  ", start) + bytes.joined(separator: " ")
+    }
+    _ = try awaitState("The first 48 PDF bytes or their offsets did not match in Hex") {
+        let lines = Set(descendants(window).flatMap { item in
+            [label(item), text(item, "AXValue")].compactMap { $0 }
+        })
+        return rows.allSatisfy(lines.contains) ? true : nil
+    }
     try shoot(scene, window: window)
-    func hex(_ start: Int, _ length: Int) -> String {
-        original[start..<(start + length)].map { String(format: "%02x", $0) }.joined(separator: " ")
-    }
-    try require(original.count >= 48, "The fixture has no third row")
-    let lines = texts(window)
-    let offsets = [0, 32]
-    let matched = offsets.allSatisfy { start in
-        let row = String(format: "%08x  ", start) + hex(start, 16)
-        return lines.contains { $0.hasPrefix(row) }
-    }
-    if !matched {
-        // The narrow inspector clips the right half of each row. Read two
-        // different visible prefixes, including bytes beyond the PDF magic.
-        let pixels = try capturedText(scene).lowercased()
-        try require(offsets.allSatisfy { start in
-            pixels.contains(String(format: "%08x ", start) + hex(start, 6))
-        }, "The PDF bytes at offsets 0 and 32 did not match")
-    }
-    record("verified PDF rows", keys: "", ["offsets": offsets, "observed_by": matched ? "Accessibility" : "Vision"])
+    record("verified PDF rows", keys: "", ["offsets": offsets, "observed_by": "Accessibility"])
     try captureSelectedArchiveMember(
         pdfArchive, name: name, data: original, destination: output.appendingPathComponent("extracted-pdf"),
         captureOptions: { _, panel in try shoot("30-pdf-options", window: panel) },
