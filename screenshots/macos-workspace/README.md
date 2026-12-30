@@ -657,6 +657,30 @@ The last pair includes the document title bar and toolbar. The screenshots
 use synthetic archives. The run compared all source archives before and
 after the 121 recorded steps.
 
+## B02, B22, B23 and J02 on macOS 27
+
+These are original window captures of the Full direct package from
+`0a91c07d8fcb4f3bb378a7043cb126279994b6a4`. Run the
+[keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
+with `--workspace-toolbar`, Keyboard navigation enabled and
+[Field notes.zip](../../docs/verification/macos-workspace.md#reproduce-the-first-route)
+in a fresh disposable guest. The run used macOS 27.3 (26C62), Apple
+silicon, Light, 1920 × 1080 at 1×. The document measures 1280 × 800
+points including native chrome. The palette extends past the document
+on both sides, so its frame includes the guest desktop along the edges.
+
+| State | Result |
+| --- | --- |
+| [B02 · Icons Only](B02-toolbar.png) | The three groups precede Share, Search and Inspector. Alpine lake.png stays selected in Outline with its nine-tile preview. |
+| [B22 · Icons and Text](B22-toolbar.png) | AppKit labels the groups Archive, Files and Modes. The taller toolbar moves the column headings and Inspector down together. |
+| [B23 · Text Only](B23-toolbar.png) | Collect and Direct Mode have separate targets. Save and Collect report disabled in all three modes. Hide Inspector and Show Inspector each change the pane and the next available action. |
+| [J02 · Customize Toolbar](J02-toolbar.png) | After restoring icons and toggling the toolbar twice, drag Archive past Files, then remove Archive. Test Archive from the menu verified 89 entries. Dragging the standard set back restored the original order and availability. |
+
+All five steps passed. The driver checked the selected row and compared
+the ZIP with the original after changing the toolbar. This run used
+Accessibility actions and pointer and keyboard events. It did not test
+spoken feedback.
+
 ## J03 on macOS 27
 
 The [document after the drag](J03-drag.png) and the [Columns page](J03-settings.png)
