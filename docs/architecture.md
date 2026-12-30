@@ -688,6 +688,12 @@ password against the original archive session before retrying the original
 request. Canceling the prompt leaves the job waiting. A partial extraction
 retains its report and the files it wrote.
 
+On macOS, the conflict sheet and each page of the output list opened from
+Activity name the archive from the waiting request. They keep that name
+when Back returns the question to Activity and a later review checks the
+paths again. The window can show another document throughout. The source
+line uses the same protected archive names as the Activity report.
+
 On macOS, a waiting extraction can consult Keychain for a single saved
 archive when its provider verifies the submitted password during unlock.
 For 7z the worker checks the encrypted member or its compression block

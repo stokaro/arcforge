@@ -83,6 +83,10 @@ impl ArchiveWorkspace {
         let count = conflicts.rows.len();
         let folder = extract_into::folder_name(&destination);
         let mut notice = extract_into::conflict_notice(count).to_owned();
+        #[cfg(target_os = "macos")]
+        if let Some(source) = self.extraction.background_source_line() {
+            notice.insert_str(0, &source);
+        }
         for warning in &conflicts.preview.warnings {
             notice.push('\n');
             notice.push_str(&escape_display(warning));

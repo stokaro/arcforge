@@ -15,6 +15,7 @@ pub(super) struct List {
     pub(super) plan: ExtractionPreview,
     pub(super) choose_metadata: bool,
     snapshot: Arc<ArchiveSnapshot>,
+    source_line: Option<String>,
     summary: String,
     page: usize,
 }
@@ -24,12 +25,14 @@ impl List {
         plan: ExtractionPreview,
         choose_metadata: bool,
         snapshot: Arc<ArchiveSnapshot>,
+        source_line: Option<String>,
     ) -> Self {
         let summary = extract_into::conflict_summary(&plan);
         Self {
             plan,
             choose_metadata,
             snapshot,
+            source_line,
             summary,
             page: 0,
         }
@@ -82,7 +85,9 @@ impl List {
             });
         }
         detail.push_str("\nArcForge checks these paths again before writing.");
-        let mut rows = format!("Destination\n{target}\n\n");
+        // Keep long names in the scrollable list on every page.
+        let mut rows = self.source_line.clone().unwrap_or_default();
+        let _ = write!(rows, "Destination\n{target}\n\n");
         for warning in &plan.warnings {
             let _ = writeln!(rows, "{}\n", escape_display(warning));
         }

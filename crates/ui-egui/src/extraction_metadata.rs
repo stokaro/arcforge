@@ -372,6 +372,17 @@ fn permissions_description(permissions: ExtractionPermissionsAction) -> String {
     }
 }
 
+#[cfg(target_os = "macos")]
+impl super::ExtractionDialog {
+    // Activity can reopen a sheet over a different document. Use the same
+    // archive chain and protected-name rules as the original job.
+    pub(super) fn background_source_line(&self) -> Option<String> {
+        let request = self.request.as_ref().filter(|_| self.background_review)?;
+        let source = nested::chain_label(&request.document.snapshot);
+        Some(format!("Extract from “{source}”\n"))
+    }
+}
+
 impl ArchiveWorkspace {
     pub(super) fn cancel_extraction_review(&mut self) {
         if self.extraction.background_review {
@@ -402,6 +413,7 @@ impl ArchiveWorkspace {
                     preview,
                     request.choose_metadata,
                     Arc::clone(&request.document.snapshot),
+                    self.extraction.background_source_line(),
                 ))),
                 policy: None,
                 mac_metadata: None,

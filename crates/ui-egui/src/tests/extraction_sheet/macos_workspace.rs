@@ -856,15 +856,25 @@ fn macos_show_all_back_parks_the_background_plan_until_cancel_or_extract() {
     use arcforge_core::jobs::JobState;
     for cancel in [false, true] {
         let context = egui::Context::default();
-        let fixture = archive(&[(b"one.txt", b"new")]);
+        let mut fixture = archive(&[(b"one.txt", b"new")]);
+        let source = fixture.directory.join("Survey.zip");
+        fs::rename(&fixture.path, &source).unwrap();
+        fixture.path = source;
         let out = folder(&fixture);
         let mut workspace = open(&fixture);
         workspace.set_native_extraction_form_attached(true);
+        workspace.set_native_extraction_conflicts_attached(true);
         workspace.set_native_extraction_progress_attached(true);
         workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
         let serial = workspace.native_extraction_form().unwrap().serial;
         workspace.answer_native_extraction_form(serial, ExtractionFormAction::ShowAll, &context);
         finish_job(&mut workspace);
+        assert!(
+            proposals(&workspace)
+                .details
+                .unwrap()
+                .starts_with("Destination\n")
+        );
         let tasks = hold_jobs(&mut workspace);
         workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
         let write = tasks.try_recv().unwrap();
@@ -874,11 +884,21 @@ fn macos_show_all_back_parks_the_background_plan_until_cancel_or_extract() {
         fs::write(out.join("one.txt"), b"other").unwrap();
         tasks.run(&write, &context);
         workspace.poll();
+        let other = archive(&[(b"another.txt", b"other")]);
+        workspace.open(other.path.clone(), &context);
+        finish_job(&mut workspace);
         workspace.review_background_extraction(id, &context);
         let check = tasks.try_recv().unwrap();
         tasks.run(&check, &context);
         workspace.poll();
         let first = proposals(&workspace);
+        let owner = "Extract from “Survey.zip”";
+        let paths = first.details.as_deref().unwrap();
+        assert!(
+            paths.starts_with(&format!("{owner}\nDestination\n")),
+            "{paths}"
+        );
+        assert!(!paths.contains("fixture.zip"));
         workspace.answer_extraction_metadata(NativeAlertAnswer::Action(1), &context);
         assert_eq!(
             workspace.operations.state(id),
@@ -888,11 +908,16 @@ fn macos_show_all_back_parks_the_background_plan_until_cancel_or_extract() {
         workspace.review_background_extraction(id, &context);
         assert_eq!(proposals(&workspace).details, first.details);
         workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+        let question = workspace.native_extraction_conflicts().unwrap();
+        assert!(question.notice.starts_with(owner), "{}", question.notice);
+        assert!(question.notice.contains("Nothing has been written yet."));
+        assert_eq!(question.destination, out.to_str().unwrap());
         conflicts(&mut workspace).set(0, ConflictChoice::KeepBoth);
         workspace.apply_conflict_step(ConflictStep::Extract, &context);
         let recheck = tasks.try_recv().unwrap();
         tasks.run(&recheck, &context);
         workspace.poll();
+        assert!(proposals(&workspace).details.unwrap().starts_with(owner));
         assert_eq!(proposals(&workspace).actions[0].label, "Extract");
         workspace.answer_extraction_metadata(
             if cancel {
@@ -910,6 +935,10 @@ fn macos_show_all_back_parks_the_background_plan_until_cancel_or_extract() {
         workspace.poll();
         assert_eq!(fs::read(out.join("one.txt")).unwrap(), b"other");
         assert_eq!(out.join("one 2.txt").exists(), !cancel);
+        assert_eq!(
+            workspace.document.as_ref().unwrap().snapshot.path(),
+            other.path
+        );
         assert!(workspace.operations.is_idle());
     }
 }
