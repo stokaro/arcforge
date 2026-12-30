@@ -1464,7 +1464,22 @@ the native windows, motion preference and keyboard in both appearances.
   by node identity, column visibility, menu checkmark, expansion and hidden
   count after the changes. The renderer never saves column preferences.
   Verify the physical clicks and Finder panel separately with the installed
-  provider. I11 and I13–I15 require the corresponding packaged extension.
+  provider.
+- I11 and I13–I14 use the [packaged Full extension](../../scripts/check_macos_quicklook.py).
+  In a disposable account press Space in Finder, check keyboard focus
+  and match the last close to the process that served the preview.
+  Require a second Space to close Trip Photos.zip before cleanup. Use
+  Open in ArcForge on a ZIP and a gzip TAR and check the same process
+  holds both originals. For Encrypted Names.rar and both copies of
+  Volumes.part01.rar, require the [message instead of a listing](../../screenshots/macos-workspace/README.md#finder-previews-on-macos-15).
+  Put all parts beside one copy and leave the other by itself.
+- I15 uses the [Store extension](../../scripts/check_macos_store_quicklook.py).
+  Confirm Finder offers the installed bundle and the panel shows the
+  archive outline without Open in ArcForge. After the panel closes,
+  open the same ZIP through Finder with that bundle. Check its process
+  holds the original file by device and inode for two seconds and quits
+  normally. Compare all bytes and check for extra files before and after
+  opening the app. Check provider and handler removal separately.
 - L01 uses Notes.zip with one text file and a cleared Xcode store.
   Compare the [Free toolbar](../../screenshots/macos-workspace/README.md#free-and-default-applications-on-macos-15)
   with File, Edit and Archive. Require New Archive, Extract All and

@@ -70,6 +70,32 @@ def remove_test_app(installed: Path) -> list:
     return errors
 
 
+FINDER_OPEN = """on run argv
+    set archiveItem to POSIX file (item 1 of argv) as alias
+    set appItem to POSIX file (item 2 of argv) as alias
+    tell application "Finder" to open archiveItem using appItem
+end run"""
+
+
+def open_after_preview(fixture: Path, installed: Path) -> None:
+    """I15. Open With in Finder must deliver the same ZIP to the Store app."""
+    executable = installed / "Contents/MacOS/arcforge"
+    if open_documents.executable_processes(executable):
+        raise RuntimeError("The Store app was running before Finder opened the ZIP")
+    quicklook.run("osascript", "-e", FINDER_OPEN, fixture, installed, timeout=35)
+    pid = open_documents.wait_for(
+        "the installed Store app to start", lambda: open_documents.executable_processes(executable), 35,
+    )[0]
+    try:
+        quicklook.wait_for_panel_archives(pid, [fixture], 35)
+        if open_documents.executable_processes(executable) != [pid]:
+            raise RuntimeError("Finder did not open the ZIP in one Store app")
+    finally:
+        quit_status = open_documents.quit_application(pid, 20)
+    if quit_status != "quit (asked)":
+        raise RuntimeError(f"The Store app did not quit cleanly: {quit_status}")
+
+
 def inspect(source: Path, output: Path, commit: str) -> dict:
     installed = Path.home() / "Applications" / quicklook.APP_NAME
     if installed.exists():
@@ -111,8 +137,6 @@ def inspect(source: Path, output: Path, commit: str) -> dict:
             time.sleep(1)
             report["panel_closed"] = all(window.get("id") != panel["id"] for window in quicklook.screen_windows(helper))
             report["closed_logged"] = any("preview closed" in line for line in quicklook.log_lines(preview["since"]))
-            report["source_unchanged"] = fixture.read_bytes() == original
-            report["left_sidecars"] = sorted(path.name for path in fixtures.iterdir() if path != fixture)
             recognized = button["recognized"]
             accessibility = button["accessibility"]
             report["archive_rows_visible"] = isinstance(recognized, list) and any(
@@ -122,12 +146,20 @@ def inspect(source: Path, output: Path, commit: str) -> dict:
                 report["archive_rows_visible"] and accessibility["status"] == "observed"
                 and accessibility["trusted"] and accessibility["visited"] > 1 and button["rect"] is None
             )
+            if not (report["panel_closed"] and report["open_in_arcforge_absent"] and report["closed_logged"]):
+                raise RuntimeError("The Store extension did not finish its read-only preview")
+            if fixture.read_bytes() != original or set(fixtures.iterdir()) != {fixture}:
+                raise RuntimeError("The preview changed the ZIP or left other files behind")
+            open_after_preview(fixture, installed)
+            report["opened_in_store_app_from_finder"] = True
+            report["source_unchanged"] = fixture.read_bytes() == original
+            report["left_sidecars"] = sorted(path.name for path in fixtures.iterdir() if path != fixture)
             if all((report["registered_exact_extension"], report["offered_before_removal"],
                     report["open_in_arcforge_absent"],
                     preview["shown"][-1]["state"] == "Complete", report["panel_closed"],
                     report["closed_logged"], report["source_unchanged"], not report["left_sidecars"])):
                 report["preview_verified"] = True
-        except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
+        except (open_documents.CheckFailed, RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
             report["error"] = str(error)
             report["failure_capture"] = quicklook.failure_screenshot(output / "failure.png")
         finally:

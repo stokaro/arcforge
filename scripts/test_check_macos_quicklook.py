@@ -54,6 +54,36 @@ class StoreCleanupTests(unittest.TestCase):
     app = Path("/Applications/ArcForge.app")
     fixture = Path("/tmp/Preview.zip")
 
+    def test_store_finder_open_refuses_a_running_app(self):
+        with (patch.object(store.open_documents, "executable_processes", return_value=[11]),
+              patch.object(check, "run") as run, patch.object(store.open_documents, "quit_application") as quit_app):
+            with self.assertRaises(RuntimeError):
+                store.open_after_preview(self.fixture, self.app)
+            run.assert_not_called()
+            quit_app.assert_not_called()
+
+    def test_store_finder_open_requires_the_original_zip_and_clean_exit(self):
+        for held, quit_status, success in [
+            (True, "quit (asked)", True),
+            (False, "quit (asked)", False),
+            (True, "killed after timeout", False),
+        ]:
+            with (self.subTest(held=held, quit_status=quit_status),
+                  patch.object(store.open_documents, "executable_processes", side_effect=[[], [12], [12]]),
+                  patch.object(check, "run") as run,
+                  patch.object(check, "wait_for_panel_archives") as opened,
+                  patch.object(store.open_documents, "quit_application", return_value=quit_status) as quit_app):
+                if not held:
+                    opened.side_effect = store.open_documents.CheckFailed("not the same file")
+                if success:
+                    store.open_after_preview(self.fixture, self.app)
+                else:
+                    with self.assertRaises((RuntimeError, store.open_documents.CheckFailed)):
+                        store.open_after_preview(self.fixture, self.app)
+                self.assertEqual(run.call_args.args[-2:], (self.fixture, self.app))
+                opened.assert_called_once_with(12, [self.fixture], 35)
+                quit_app.assert_called_once_with(12, 20)
+
     def test_handler_query_checks_both_the_default_and_the_open_with_list(self):
         for handlers, default, expected in [
             ([str(self.app)], None, True),
@@ -245,6 +275,21 @@ class LogTests(unittest.TestCase):
         for case in check.corpus.cases():
             if "fixture" not in case:
                 self.assertEqual(check.corpus.content(case), made[case["file"]], case["file"])
+
+    def test_the_second_space_must_end_the_same_finder_preview_before_cleanup(self):
+        closed = CLOSED.replace("[34332:", "[33976:")
+        for log, status, expected in [
+            ([PREPARING, SHOWN, closed], 0, True),
+            ([PREPARING, SHOWN, CLOSED], 0, False),
+            ([PREPARING, SHOWN], 0, False),
+            ([PREPARING, SHOWN, closed], 1, False),
+        ]:
+            with (self.subTest(log=log, status=status),
+                  patch.object(check, "run", return_value=subprocess.CompletedProcess([], status)) as run,
+                  patch.object(check, "log_lines", return_value=log),
+                  patch.object(check.time, "sleep")):
+                self.assertEqual(check.close_outline_with_space("start"), expected)
+                self.assertIn("keystroke space", run.call_args.args[-1])
 
     def test_a_scene_records_the_close_without_requiring_it(self):
         scene = {}

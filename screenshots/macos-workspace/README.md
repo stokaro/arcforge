@@ -176,6 +176,33 @@ and that read returned all four bytes, `late`. Eject removed the
 mount and the disk image. The test waits for both system operations
 and never detaches a device itself.
 
+## Finder previews on macOS 15
+
+The [Full package](https://github.com/stokaro/arcforge/actions/runs/52797709541/job/163427256741)
+and [App Store package](https://github.com/stokaro/arcforge/actions/runs/52797709541/job/163451602294)
+ran on Apple silicon, macOS 15.8.3 (24H241), Light, at
+`16841faccb163c2ed7efa6409dc002aec6d0ad15`. Press Space on each file
+in Finder as in the [extension checks](../../docs/verification/macos-workspace.md).
+The Full images show the 1024 × 768 pixel desktop with native chrome.
+The Store capture shows only the 770 × 523 pixel Finder panel. Its
+point bounds match the capture at 1×. The Full report does not give
+a separate display scale.
+
+- [I11, Trip Photos.zip](I11.png) shows two folders and Readme.txt.
+  The outline took focus. Open in ArcForge started the app with Cold
+  Open.zip and the same process kept that file open while receiving
+  Warm Open.tar.gz. The 30 Finder scenes matched their expected states
+  and recorded closure. This run used Escape to dismiss ordinary previews.
+- [I13, Encrypted Names.rar](I13.png) shows a password explanation.
+  The extension reported zero rows. The password belongs in the app.
+- [I14, Volumes.part01.rar](I14.png) shows Other Volumes Needed even
+  with the rest of the set beside it. Previewing a lone first part
+  produced the same message and zero rows.
+- [I15, Store Preview.zip](I15.png) shows the outline without Open in
+  ArcForge. The Store replay verified closure and unchanged bytes.
+  The separate Finder open after dismissal and the second Space in
+  the Full replay are later checks.
+
 ## I17 and I19 on Apple silicon
 
 The [Finder and Spotlight recipes](../../docs/verification/macos-workspace.md#regression-cases)
@@ -240,6 +267,9 @@ macOS 15.8.3 (24H241), Light.
 - The [I24 App Store transfer](https://github.com/stokaro/arcforge/actions/runs/52772847510/job/163357824168)
   checked both pasted files in Finder and then session cleanup.
   That build predates the additional byte comparison after Quit.
+  The [next Store replay](https://github.com/stokaro/arcforge/actions/runs/52797709541/job/163451602524)
+  at `16841faccb163c2ed7efa6409dc002aec6d0ad15` verified both files again
+  after Quit, checked the original Out.zip and found no session copy.
 
 ## I18 on Apple silicon
 

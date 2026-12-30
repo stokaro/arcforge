@@ -779,6 +779,20 @@ def previewed(paths: list, png: Path, helper: Path | None, options, **kwargs) ->
     return second
 
 
+def close_outline_with_space(since: str) -> bool:
+    """Require the provider's close before cleanup can close the panel for it."""
+    sent = run("osascript", "-e", 'tell application "System Events" to keystroke space',
+               check=False, timeout=30)
+    if sent.returncode:
+        return False
+    for _ in range(10):
+        time.sleep(0.3)
+        responses = preview_responses(log_lines(since))
+        if responses and responses[-1]["closed"]:
+            return True
+    return False
+
+
 def finder_quick_look(path: Path, png: Path, options, *, expect_level_decline: bool = False) -> dict:
     since = now_for_log()
     script = f'''
@@ -797,7 +811,10 @@ def finder_quick_look(path: Path, png: Path, options, *, expect_level_decline: b
     wait_for_shown(since, 1, options.timeout, expect_level_decline=expect_level_decline)
     time.sleep(options.settle)
     shot = capture(png, None, None)
-    run("osascript", "-e", 'tell application "System Events" to key code 53', check=False)
+    # I11 also exercises the second Space with keyboard focus in the outline.
+    closed_with_space = close_outline_with_space(since) if path.name == "Trip Photos.zip" else None
+    if not closed_with_space:
+        run("osascript", "-e", 'tell application "System Events" to key code 53', check=False)
     run("osascript", "-e", 'tell application "Finder" to close every window', check=False)
     time.sleep(1)
     lines = log_lines(since)
@@ -807,7 +824,7 @@ def finder_quick_look(path: Path, png: Path, options, *, expect_level_decline: b
         "capture": shot,
         "log": lines,
         "shown": shown_requests(lines),
-        # Escape closes Finder's panel the ordinary way.
+        "closed_with_space": closed_with_space,
         "closed_logged": any("preview closed" in line for line in lines),
         **timings(lines, pressed),
     }
@@ -1683,6 +1700,8 @@ def check(options, source: Path, output: Path) -> dict:
                 if finder.get("status") in ("ran", "not-shown"):
                     evaluate(finder, finder["log"], expected, report["extension"]["version"])
                     finder["passed"] = finder["matches_expected"] and finder["closed_logged"] and finder["version_matches"]
+                    if path.name == "Trip Photos.zip":
+                        finder["passed"] &= finder["focus_ok"] and finder.get("closed_with_space") is True
                     if decline and finder["passed"]:
                         finder["status"] = "declined-by-level"
                 elif options.automation:
