@@ -225,15 +225,30 @@ fn macos_document_returns_to_the_same_rows_after_a_taller_viewport_clamps_the_sc
     assert_eq!(workspace.visible_rows, visible);
     assert_eq!(workspace.positions.offset, offset);
 
-    // A deliberate change in the larger Space wins on the way back.
+    // Click a newly visible row without scrolling. A pointer selection
+    // clears the keyboard override, but still changes the active row.
     draw(&mut workspace, full, 9);
-    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::NONE, &context);
+    let clicked = workspace.visible_rows.start + 2;
+    assert!(!visible.contains(&clicked));
+    workspace.select_row_key(
+        &RowKey::Entry(clicked as u64),
+        egui::Modifiers::NONE,
+        &context,
+    );
     finish_job(&mut workspace);
-    workspace.reveal_keyboard_row = Some(1);
+    let clicked_offset = workspace.positions.offset;
     draw(&mut workspace, full, 12);
     draw(&mut workspace, desktop, 15);
-    assert!(workspace.visible_rows.contains(&1));
-    assert_eq!(workspace.positions.offset, 0.0);
+    assert!(workspace.visible_rows.contains(&clicked));
+    assert_eq!(workspace.positions.offset, clicked_offset);
+
+    // The opposite change must also keep the new lead in sight.
+    draw(&mut workspace, full, 18);
+    workspace.select_row_key(&RowKey::Entry(78), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    draw(&mut workspace, full, 21);
+    draw(&mut workspace, desktop, 24);
+    assert!(workspace.visible_rows.contains(&78));
 }
 
 #[cfg(target_os = "macos")]

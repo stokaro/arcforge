@@ -45,7 +45,6 @@ struct TableScroll {
     height: f32,
     content: f32,
     requested: f32,
-    lead: Option<RowKey>,
 }
 
 impl Positions {
@@ -53,33 +52,11 @@ impl Positions {
         self.table = None;
     }
 
-    pub(super) fn table_offset(&mut self, height: f32, lead: &Option<RowKey>) -> Option<f32> {
-        if let Some(offset) = self.restore.take() {
-            self.reset_table();
-            return Some(offset);
-        }
-        let last = self.table.as_ref()?;
-        if &last.lead != lead {
-            self.reset_table();
-            return None;
-        }
-        (height < last.height && last.requested > self.offset)
-            .then(|| last.requested.min((last.content - height).max(0.0)))
-    }
-
-    pub(super) fn observe_table(
-        &mut self,
-        height: f32,
-        content: f32,
-        offset: f32,
-        lead: &Option<RowKey>,
-    ) {
+    pub(super) fn observe_table(&mut self, height: f32, content: f32, offset: f32) {
         let limit = (content - height).max(0.0);
-        // Scrolling away from the limit, following another row or replacing
-        // the contents supersedes the earlier position.
+        // A manual scroll away from the limit supersedes the earlier position.
         if let Some(last) = &mut self.table
             && last.content == content
-            && &last.lead == lead
         {
             if offset != last.requested.min(limit) {
                 last.requested = offset;
@@ -90,7 +67,6 @@ impl Positions {
                 height,
                 content,
                 requested: offset,
-                lead: lead.clone(),
             });
         }
         self.offset = offset;
@@ -98,6 +74,39 @@ impl Positions {
 }
 
 impl ArchiveWorkspace {
+    pub(super) fn table_offset(&mut self, height: f32, row_height: f32) -> Option<f32> {
+        if let Some(offset) = self.positions.restore.take() {
+            self.positions.reset_table();
+            return Some(offset);
+        }
+        let last = self.positions.table.as_ref()?;
+        if height >= last.height {
+            return None;
+        }
+        let current = self.positions.offset;
+        let target = last.requested.min((last.content - height).max(0.0));
+        // Clicking a newly exposed row changes the lead without scrolling.
+        // Look only in the old viewport. Never chase a selection that the
+        // user had already scrolled out of view.
+        if let Some(key) = self.keyboard_row_key()
+            && let Some(doc) = self.document.as_ref()
+            && let Some(index) = self.visible_rows.clone().find(|&index| {
+                self.rows
+                    .get(index)
+                    .is_some_and(|row| row_is(doc, *row, &key))
+            })
+        {
+            let top = index as f32 * row_height;
+            let middle = top + row_height * 0.5;
+            if (current..current + last.height).contains(&middle)
+                && !(target..target + height).contains(&middle)
+            {
+                return Some(current.max(top + row_height - height).min(top));
+            }
+        }
+        (target != current).then_some(target)
+    }
+
     /// Called only after the filter ticket won, while the old rows and
     /// selection still belong to the folder we are about to leave.
     pub(super) fn record_departure(&mut self, movement: &Movement, folder: &Option<String>) {

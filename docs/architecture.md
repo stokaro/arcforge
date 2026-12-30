@@ -526,9 +526,9 @@ On macOS, entering full screen with a document records its frame and
 display separately from the image viewer. After exit, only a reset to
 the launch frame on the same display can trigger a correction. For list
 and outline rows, a taller viewport can clip the requested scroll offset
-at the last page. Shrinking the viewport recovers the offset. Scrolling
-away from that limit, changing the keyboard lead or replacing the rows
-supersedes it.
+at the last page. Shrinking the viewport recovers the offset while keeping
+the current visible lead in view. Scrolling away from that limit or
+replacing the rows supersedes the earlier position.
 
 A child Save writes to a caller-owned new file using the already verified private copy. Before publishing, the ZIP writer computes SHA-256 from the verified stage on the worker, within the save's read and time limits. The saved-child receipt binds that digest to the opened parent's identity, revision and entry ID. A changed parent prevents staging even when the new child copy is intact. A parent Save compares the digest while reading the replacement and refuses to publish if the child's bytes differ. The UI applies the worker result only to the requesting document generation. A successful handoff restores the enclosing document with one undoable replacement and stops any pending document transition so the user can decide whether to save the parent. Published child files live outside the disposable spool and remain at the chosen path across cancellation, failure, close and restart.
 

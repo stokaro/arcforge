@@ -12346,10 +12346,7 @@ impl ArchiveWorkspace {
                             "contents_rows",
                         );
                         #[cfg(target_os = "macos")]
-                        if let Some(offset) = self
-                            .positions
-                            .table_offset(ui.available_height(), &self.keyboard_row)
-                        {
+                        if let Some(offset) = self.table_offset(ui.available_height(), row_height) {
                             scrolling = scrolling.vertical_scroll_offset(offset);
                         }
                         if let Some(index) = self
@@ -12921,7 +12918,6 @@ impl ArchiveWorkspace {
                                 scrolling.inner_rect.height(),
                                 scrolling.content_size.y,
                                 scrolling.state.clamped_offset().y,
-                                &self.keyboard_row,
                             );
                         }
                         let list = scrolling.inner_rect;
