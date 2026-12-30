@@ -1917,6 +1917,39 @@ Settings. Check the document order and selection. Relaunch the app,
 select the same image and restore Size. Check the visible order, manual
 width and original ZIP bytes. See the [two native windows](../../screenshots/macos-workspace/README.md#j03-on-macos-27).
 
+J04–J10, J15, J16, J19 and J20 use `--workspace-preferences`
+in the Full package on an isolated Mac. Start from Field notes.zip,
+Weekly, Review copies and a missing favorite. The driver creates all
+settings in a new portable profile. Use the
+[Settings and preset captures](../../screenshots/macos-workspace/README.md#mac-settings-and-presets-on-macos-27)
+to compare the controls and the attached questions.
+
+- Leave the download mark in place. Choose the expanded extraction sheet
+  and Standard ZIP write limits. New Archive must still start compact.
+  Check the control identifiers on all seven pages before editing.
+- Type `Release-{name}` in Weekly. Check the example and the saved file
+  before Save. Cancel first, repeat and save. Repeat both decisions with
+  the new-folder placement in Review copies. Set it as the extraction
+  default and check the creation default separately.
+- Sort Formats and search for `zip`. Require a narrower result with ZIP
+  selected. Add a folder through the Places panel, move and rename it,
+  then remove the favorite. Keep the missing favorite and verify the
+  actual folder and its file. Duplicate Empty Folders and compare the
+  saved rules and the JSON on the system pasteboard.
+- Reject one invalid preset after a valid record. Compare the entire
+  settings file. Choose Studio presets.json and review both names before
+  writing. Escape must leave the file unchanged. Confirm the same transfer
+  and check the selected numbered copy and both default identifiers.
+  In Print handoff, cancel local approval, then save it. Change the
+  timeout to one minute and verify that approval disappears. A marker
+  would reveal an unintended program launch.
+- In Opening Files, wait for the encoding override to become available
+  after choosing CP850. Click Review and check the encoding and 89 paths.
+  Cancel and check the original selection. Open a new extraction and
+  check the expanded layout with Review copies. Collapse and cancel.
+  Verify both saved options, the absence of an output folder and the
+  original ZIP bytes.
+
 | States | At baseline | What to check | Related checks | Earlier evidence |
 | --- | --- | --- | --- | --- |
 | [J01](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/J.md#j01 "General and appearance") [J02](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/J.md#j02 "Customize the native toolbar") [J03](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/J.md#j03 "Column visibility and order") | Review | Appearance, toolbar and column order | [check macos keyboard workflow](../../scripts/check_macos_keyboard_workflow.swift) | [general settings](../../screenshots/general-settings/) |

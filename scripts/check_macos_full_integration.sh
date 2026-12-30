@@ -936,6 +936,44 @@ check_relocation() (
   ' "$run/replay.json"
 )
 
+check_preferences() (
+  set -e
+  local run="$output/workspace-preferences"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-preferences "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Field notes.zip" and (.steps | length == 16 and all(.ok == true))
+    and ([.steps[:7][].detail.page] == ["Extracting","Creating and Saving","Opening Files",
+        "Formats","Places","Filters","Presets"])
+    and (.steps[0].detail.controls | contains(["row.20","row.21","row.22"]))
+    and (.steps[1].detail.controls | contains(["row.30","row.84"]))
+    and (.steps[2].detail.controls | contains(["row.40","row.43","row.44"]))
+    and (.steps[3].detail.controls | contains(["row.50","row.50.search","row.50.detail"]))
+    and (.steps[4].detail.controls | contains(["row.60","row.61"]))
+    and (.steps[5].detail.controls | contains(["row.90","row.91"]))
+    and (.steps[6].detail.controls | contains(["row.100","row.100.filter","row.101"]))
+    and .steps[7].detail == {"pattern":"Release-{name}","example":"Release-Photos.7z","canceled":true,"saved":true}
+    and .steps[8].detail == {"creation":"Weekly","extraction":"Review copies","placement":"new_folder",
+                             "canceled":true,"saved":true}
+    and .steps[9].detail == {"selected":"ZIP","sorted":true,"search":"zip","narrowed":true}
+    and .steps[10].detail == {"picker_on_settings":true,"moved":true,"renamed":true,
+                              "offline_kept":true,"folder_intact":true}
+    and .steps[11].detail == {"different_id":true,"same_rules":true,"clipboard_verified":true}
+    and .steps[12].detail == {"canceled":true,"invalid_preserved":true,"defaults_kept":true,
+                              "selected":"Weekly 2","imported":["Weekly 2","Print handoff"]}
+    and .steps[13].detail == {"approved_after_save":true,"canceled":true,"revoked_after_edit":true,
+                              "time_limit_seconds":60,"program_ran":false}
+    and .steps[14].detail == {"encoding":"CP850","canceled":true,"selection_kept":true}
+    and .steps[15].detail == {"next_sheet":"expanded","default":"Review copies","limit":"standard","cancel":true}
+    and .frames == ["J04","J05","J06","J07","J08","J09","J10","J15","J19","J10-default",
+                    "J07-zip","J08-offline","J09-copy","J16-refused","J16-review","J16",
+                    "J20","J20-edited","J06-draft","J06-review","J04-expanded"]
+  ' "$run/replay.json"
+)
+
 check_policies() (
   set -e
   local run="$output/workspace-policies"
@@ -1183,6 +1221,8 @@ check_trash
 check_result "$?" "Restore a trashed archive through Finder and reopen the same ZIP"
 check_relocation
 check_result "$?" "Rename and move an archive to a second volume and reveal the retained source"
+check_preferences
+check_result "$?" "Review Mac imports, edit and cancel presets, verify copied filters and check the next extraction"
 check_policies
 check_result "$?" "Inspect ZIP limits and metadata, confirm password changes and cancel direct writes"
 check_collection

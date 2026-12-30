@@ -34,7 +34,7 @@ class ReplayStatusTest(unittest.TestCase):
                     "check_protection", "check_creation", "check_direct", "check_members",
                     "check_additions", "check_comment", "check_inside", "check_movement",
                     "check_collection", "check_policies", "check_relocation", "check_forks",
-                    "check_updates", "check_trash"}
+                    "check_updates", "check_trash", "check_preferences"}
         self.assertFalse(expected - checked)
 
 

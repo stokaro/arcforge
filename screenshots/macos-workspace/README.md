@@ -1634,6 +1634,29 @@ Command-W returned to the same selection. In a new process the replay
 selected the image again, checked that Size was hidden, showed it and
 measured the same 148 points. The source bytes matched.
 
+## Mac Settings and presets on macOS 27
+
+Run [the keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
+with `--workspace-preferences` and
+[Field notes.zip](../../docs/verification/macos-workspace.md#reproduce-the-first-route).
+These are native windows with title bars from the ad hoc Full debug
+build at `e0f2db7094dc324784477653171b159ec02399e5`.
+The Apple silicon guest ran macOS 27.3 (26C62), Light, 1920 × 1080 at
+1×. Settings and the preset editor are 800 × 540 points. The two
+document sheets appear over a 1092 × 666 window. The folder names
+belong to fixtures in the disposable guest.
+
+| Action | Observed result |
+| --- | --- |
+| [J04 Extracting](J04.png) and [J05 Creating and Saving](J05.png) | The next [extraction](J04-expanded.png) opened expanded with Review copies and the download mark checked. New Archive remained compact with Standard ZIP limits. Cancel wrote no output. |
+| [J06 Opening Files](J06-draft.png) | [Review](J06-review.png) showed CP850 and 89 paths. Cancel kept the selection and source bytes. |
+| [J07 Formats](J07-zip.png) | Sorting and searching for `zip` kept ZIP selected and showed its provider and supported operations. |
+| [J08 Places](J08-offline.png) | Proofs moved above Offline. Removing that favorite left Proof.txt intact and Offline still missing. |
+| [J09 Filters](J09-copy.png) | The new ID differed. The rules on disk and the JSON copied to the pasteboard matched the original. |
+| [J10 Creation](J10.png) and [extraction](J10-default.png) | [J15 Weekly](J15.png) showed Release-Photos.7z. [J19 Review copies](J19.png) used a new folder. Each editor kept changes local until Save. |
+| [J16 Invalid record](J16-refused.png), [confirmation](J16-review.png) and [result](J16.png) | The invalid second record and Escape each left the settings file byte for byte unchanged. Confirming selected Weekly 2 and preserved the two defaults. |
+| [J20 Before approval](J20.png) and [after a change](J20-edited.png) | Saving a one-minute limit required a new approval. The driver checked the saved timeout and approval separately because the time control is below the visible area. The marker file never appeared. |
+
 ## Free and default applications on macOS 15
 
 These are complete native windows of the App Store variant from

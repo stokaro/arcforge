@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-budgets|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-movement|--workspace-collection|--workspace-policies|--workspace-relocation|--workspace-forks|--workspace-updates|--workspace-trash|--workspace-preparing|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-movement|--workspace-collection|--workspace-policies|--workspace-relocation|--workspace-forks|--workspace-updates|--workspace-trash|--workspace-preparing|--workspace-preferences|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
@@ -187,7 +187,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
@@ -8218,6 +8218,505 @@ func checkWorkspacePreparing() throws {
     report["untouched"] = true
 }
 
+// J04–J10, J15, J16, J19 and J20. Use a disposable settings file, never system defaults.
+func checkWorkspacePreferences() throws {
+    let offline = fixtures.appendingPathComponent("Offline",isDirectory:true)
+    let offlinePath = offline.path.utf8.map { String(format:"%02x",$0) }.joined()
+    let source = try startFieldNotes(range:false,settingsOverride:
+        #"{"appearance":"light","favorite_places":[{"label":"Offline","path":{"encoding":"unix-bytes-hex","value":"\#(offlinePath)"}}],"presets":[{"id":"0123456789abcdef0123456789abcdef","name":"Weekly","value":{"version":1,"kind":"create","format":"7z","threads":2}},{"id":"0123456789abcdef0123456789abcdeb","name":"Review copies","value":{"version":1,"kind":"extract"}}],"default_presets":{"create":"0123456789abcdef0123456789abcdef"}}"#)
+    let before = try Data(contentsOf:source)
+    try sizeWorkflowDocument()
+    let (window,pages) = try openSettings()
+    func editor() -> AXUIElement? {
+        children(appElement,"AXWindows").first { text($0,"AXIdentifier") == "ArcForgePreset" }
+    }
+    func control(_ root:AXUIElement, _ id:String) -> AXUIElement? {
+        descendants(root,limit:1600).first { text($0,"AXIdentifier") == id }
+    }
+    func page(_ title:String) throws {
+        guard let index = settingsPages(pages).titles.firstIndex(of:title) else { throw Failure("No \(title) page") }
+        try showSettingsPage(index,in:pages)
+        _ = try awaitState("Not on \(title)") { text(window,"AXTitle") == title ? true : nil }
+    }
+    func preference(_ key:String) -> Any? {
+        guard let data = try? Data(contentsOf:preferences.appendingPathComponent("settings.json")),
+              let settings = try? JSONSerialization.jsonObject(with:data) as? [String:Any] else { return nil }
+        return settings[key]
+    }
+    func savedPattern() throws -> String {
+        let data = try Data(contentsOf:preferences.appendingPathComponent("settings.json"))
+        guard let settings = try JSONSerialization.jsonObject(with:data) as? [String:Any],
+              let list = settings["presets"] as? [[String:Any]], list.count == 2,
+              list[0]["name"] as? String == "Weekly", let value = list[0]["value"] as? [String:Any],
+              value["threads"] as? Int == 2 else { throw Failure("The saved preset changed unexpectedly") }
+        return value["name_pattern"] as? String ?? ""
+    }
+    for (scene,title) in [("J04","Extracting"),("J05","Creating and Saving"),("J06","Opening Files"),
+                          ("J07","Formats"),("J08","Places"),("J09","Filters"),("J10","Presets")] {
+        try step("\(scene) inspect \(title)") {
+            try page(title)
+            let rows = descendants(window,limit:1500).compactMap { text($0,"AXIdentifier") }.filter { $0.hasPrefix("row.") }
+            let required = [
+                "J04":["Leave out the download mark","Apply to Files"],
+                "J05":["Open New Archive with all options","ZIP write limits","No Limits"],
+                "J06":["Filename encoding","Not archives","Applications you chose"],
+                "J07":["Search Formats","Format","Extensions","ZIP","Details"],
+                "J08":["Folders in Files","Add…","Move Up","Move Down","Name in Files"],
+                "J09":["Saved filters","Edit…","Duplicate","Copy as JSON"],
+                "J10":["For new archives","For extracting","Weekly","Edit…","Import…"]
+            ]
+            let visible = Set(formText(window))
+            guard let labels = required[scene], labels.allSatisfy(visible.contains), !rows.isEmpty else {
+                throw Failure("Missing controls on \(title)")
+            }
+            if scene == "J04" {
+                try require(control(window,"row.20").flatMap { text($0,"AXValue") } == "0","The default drops the download mark")
+                guard let toggle = control(window,"row.22"), text(toggle,"AXValue") == "0" else {
+                    throw Failure("Expected a compact extraction by default")
+                }
+                _ = AXUIElementPerformAction(toggle,"AXPress" as CFString)
+                _ = try awaitState("Extract did not retain the expanded sheet preference") {
+                    preference("extraction_options") as? Bool == true ? true : nil
+                }
+            } else if scene == "J05" {
+                guard let profile = control(window,"row.30"), let steps = control(window,"row.84"),
+                      text(steps,"AXValue") == "0" else { throw Failure("Missing the initial new archive choices") }
+                AXUIElementSetMessagingTimeout(profile,1)
+                _ = AXUIElementPerformAction(profile,"AXPress" as CFString)
+                let standard = try awaitState("Missing Standard ZIP write limits") {
+                    descendants(profile).first { text($0,"AXRole") == "AXMenuItem" && label($0)?.hasPrefix("Standard") == true }
+                }
+                _ = AXUIElementPerformAction(standard,"AXPress" as CFString)
+                _ = try awaitState("ZIP write limits are not Standard") {
+                    preference("zip_write_profile") as? String == "standard" ? true : nil
+                }
+                try require(text(steps,"AXValue") == "0","Changing ZIP limits also changed the New Archive preference")
+            }
+            pause(0.5)
+            capture(scene,frame:bounds(window))
+            return ["page":title,"controls":rows]
+        }
+    }
+    try step("J15 edit the creation pattern, cancel once and save once") {
+        guard let table = control(window,"row.100"), let row = children(table,"AXRows").first,
+              let area = bounds(row) else { throw Failure("No Weekly preset") }
+        try clickArchive(CGPoint(x:area.minX+40,y:area.midY))
+        let pattern = "Release-{name}"
+        for cancel in [true,false] {
+            try pressFormButton("Edit…",on:window) { editor() != nil }
+            let form = try awaitState("No creation preset") { editor() }
+            let field = try awaitState("No name pattern") { control(form,"row.8").flatMap(bounds) }
+            try clickArchive(CGPoint(x:field.midX,y:field.midY))
+            _ = try awaitState("Cancel did not restore the blank pattern") { focusIsTextField() && focused().flatMap { text($0,"AXIdentifier") } == "row.8" && (textFromFocus() ?? "").isEmpty ? true : nil }
+            try paste(pattern,name:"Release-{name}")
+            try key(Key.tab,name:"Tab (leave name pattern)")
+            _ = try awaitState("The generated name did not appear before Save") {
+                formText(form).contains(where: { $0.contains("Release-Photos.7z") }) ? true : nil
+            }
+            pause(0.5)
+            if cancel { capture("J15",frame:bounds(form)) }
+            try require(try savedPattern() == "","Leaving the field committed the pattern before Save")
+            try pressFormButton(cancel ? "Cancel" : "Save",on:form) { editor() == nil }
+            if cancel {
+                try require(try savedPattern() == "","Cancel wrote the pattern")
+            } else {
+                _ = try awaitState("Save did not persist just the pattern") { (try? savedPattern()) == pattern ? true : nil }
+            }
+        }
+        return ["example":"Release-Photos.7z","pattern":pattern,"canceled":true,"saved":true]
+    }
+    try step("J19 apply the extraction preset independently of the creation preset") {
+        guard let filter = control(window,"row.100.filter").flatMap(bounds) else {
+            throw Failure("No extraction presets filter")
+        }
+        try clickArchive(CGPoint(x:filter.minX + filter.width * 0.75,y:filter.midY))
+        func checks(_ saved:Bool) -> Bool {
+            guard let data = try? Data(contentsOf:preferences.appendingPathComponent("settings.json")),
+                  let settings = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
+                  let presets = settings["presets"] as? [[String:Any]],presets.count == 2,
+                  let weekly = presets[0]["value"] as? [String:Any],
+                  weekly["name_pattern"] as? String == "Release-{name}", weekly["threads"] as? Int == 2,
+                  let defaults = settings["default_presets"] as? [String:String],defaults["create"] == presets[0]["id"] as? String,
+                  presets[1]["name"] as? String == "Review copies",let values = presets[1]["value"] as? [String:Any],
+                  values["kind"] as? String == "extract",values["destination"] == nil else { return false }
+            if saved {
+                return values["placement"] as? String == "new_folder" && defaults["extract"] == presets[1]["id"] as? String
+            }
+            return values["placement"] == nil && defaults["extract"] == nil
+        }
+        func reviewRow() -> CGRect? {
+            guard let table = control(window,"row.100"), let row = children(table,"AXRows").first,
+                  formText(row).contains("Review copies") else { return nil }
+            return bounds(row)
+        }
+        let area = try awaitState("No Review copies preset") { reviewRow() }
+        try clickArchive(CGPoint(x:area.minX+40,y:area.midY))
+        for cancel in [true,false] {
+            try require(checks(false),"Unsaved extraction choices affected the next edit")
+            try pressFormButton("Edit…",on:window) { editor() != nil }
+            let form = try awaitState("No extraction preset editor") { editor() }
+            guard let toggle = control(form,"row.2"), let placement = control(form,"row.5") else {
+                throw Failure("Missing default or placement setting")
+            }
+            try require(text(toggle,"AXValue") == "0","Unexpected default extraction preset")
+            _ = AXUIElementPerformAction(toggle,"AXPress" as CFString)
+            _ = try awaitState("The switch did not change") {
+                control(form,"row.2").flatMap { text($0,"AXValue") } == "1" ? true : nil
+            }
+            AXUIElementSetMessagingTimeout(placement,1)
+            _ = AXUIElementPerformAction(placement,"AXPress" as CFString)
+            let option = try awaitState("No folder option") {
+                descendants(placement).first { text($0,"AXRole") == "AXMenuItem" && label($0)?.lowercased() == "a new folder there" }
+            }
+            _ = AXUIElementPerformAction(option,"AXPress" as CFString)
+            _ = try awaitState("No placement preview") {
+                formText(form).contains(where: { $0.lowercased() == "a new folder there" }) ? true : nil
+            }
+            pause(0.5)
+            if cancel { capture("J19",frame:bounds(form)) }
+            try require(checks(false),"Switching default or editing placement bypassed Save")
+            try pressFormButton(cancel ? "Cancel" : "Save",on:form) { editor() == nil }
+            _ = try awaitState("Extraction choices or defaults did not match the editor decision") {
+                checks(!cancel) ? true : nil
+            }
+        }
+        capture("J10-default",frame:bounds(window))
+        return ["creation":"Weekly","extraction":"Review copies","placement":"new_folder","canceled":true,"saved":true]
+    }
+    func goToPage(_ title: String) throws {
+        guard let index = settingsPages(pages).titles.firstIndex(of:title),
+              let area = bounds(children(pages,"AXRows")[index]) else { throw Failure("No \(title) in the sidebar") }
+        try clickArchive(CGPoint(x:area.midX,y:area.midY))
+        _ = try awaitState("Not on \(title)") { text(window,"AXTitle") == title ? true : nil }
+    }
+    try step("J07 sort formats and search extensions without losing ZIP") {
+        try goToPage("Formats")
+        func list() -> AXUIElement? { control(window,"row.50") }
+        func titles() -> [String] {
+            guard let table = list() else { return [] }
+            return children(table,"AXRows").compactMap { formText($0).first }
+        }
+        let row = try awaitState("No ZIP row") {
+            list().flatMap { children($0,"AXRows").first { formText($0).contains("ZIP") } }.flatMap(bounds)
+        }
+        try clickArchive(CGPoint(x:row.minX+26,y:row.midY))
+        func selectedZIP() -> Bool {
+            guard let table = list(), let selected = children(table,"AXSelectedRows").first else { return false }
+            return formText(selected).contains("ZIP") && !formText(selected).contains("ZIP64")
+        }
+        _ = try awaitState("ZIP did not select") { selectedZIP() ? true : nil }
+        let initial = titles()
+        let header = try awaitState("No Format header") {
+            descendants(window,limit:1600).first { label($0) == "Format" || text($0,"AXValue") == "Format" }.flatMap(bounds)
+        }
+        try clickArchive(CGPoint(x:header.midX,y:header.midY))
+        _ = try awaitState("Sorting lost ZIP or left the format order unchanged") {
+            let sorted = titles()
+            return sorted.count == initial.count && sorted != initial && selectedZIP() ? true : nil
+        }
+        guard let field = control(window,"row.50.search").flatMap(bounds) else { throw Failure("No Search Formats") }
+        try clickArchive(CGPoint(x:field.midX,y:field.midY))
+        try type("zip",name:"zip")
+        _ = try awaitState("ZIP was lost when filtering by extension") {
+            guard control(window,"row.50.search").flatMap({text($0,"AXValue")}) == "zip",
+                  (1..<initial.count).contains(titles().count),selectedZIP() else { return nil as Bool? }
+            return true
+        }
+        pause(0.5)
+        capture("J07-zip",frame:bounds(window))
+        return ["selected":"ZIP","sorted":true,"search":"zip","narrowed":true]
+    }
+    try step("J08 reorder Places, rename a favorite and keep an offline folder") {
+        try goToPage("Places")
+        let manager = FileManager.default
+        let live = fixtures.appendingPathComponent("Contact sheets",isDirectory:true)
+        try manager.createDirectory(at:live,withIntermediateDirectories:false)
+        let sentinel = live.appendingPathComponent("Proof.txt")
+        let bytes = Data("Do not change this folder.".utf8)
+        try bytes.write(to:sentinel,options:.withoutOverwriting)
+        func list() -> AXUIElement? { control(window,"row.60") }
+        func places() -> [String] {
+            guard let table = list() else { return [] }
+            return children(table,"AXRows").compactMap {
+                descendants($0).first { text($0,"AXRole") == "AXStaticText" }.flatMap { text($0,"AXValue") }
+            }
+        }
+        try require(places() == ["Offline"],"Missing offline favorite")
+        func folderPanel() -> AXUIElement? {
+            (children(window,"AXSheets")+children(window)).first {
+                text($0,"AXRole") == "AXSheet" && !Set(buttons($0)).isDisjoint(with:["Open","Choose"])
+            }
+        }
+        try pressFormButton("Add…",on:window) { folderPanel() != nil }
+        pause(0.5)
+        _ = try goTo(live.path,name:"Contact sheets",then:"open Contact sheets")
+        let panel = try awaitState("The folder chooser left Settings") { folderPanel() }
+        try pressFormButton(buttons(panel).contains("Choose") ? "Choose" : "Open",on:panel) {
+            folderPanel() == nil && places() == ["Offline","Contact sheets"]
+        }
+        guard let table = list(),let last = children(table,"AXRows").last.flatMap(bounds) else {
+            throw Failure("No new favorite")
+        }
+        try clickArchive(CGPoint(x:last.minX+35,y:last.midY))
+        try pressFormButton("Move Up",on:window) { places() == ["Contact sheets","Offline"] }
+        guard let name = control(window,"row.61").flatMap(bounds) else { throw Failure("No Name in Files") }
+        try clickArchive(CGPoint(x:name.midX,y:name.midY))
+        try replaceField("Proofs")
+        try key(Key.tab,name:"Tab (leave Name in Files)")
+        func savedNames() -> [String] {
+            (preference("favorite_places") as? [[String:Any]])?.compactMap { $0["label"] as? String } ?? []
+        }
+        _ = try awaitState("The reordered names did not persist") {
+            places() == ["Proofs","Offline"] && savedNames() == places() ? true : nil
+        }
+        pause(0.5)
+        capture("J08-offline",frame:bounds(window))
+        try pressFormButton("Remove",on:window) { places() == ["Offline"] && savedNames() == ["Offline"] }
+        try require(try Data(contentsOf:sentinel) == bytes && !manager.fileExists(atPath:offline.path),
+                    "Removing a favorite affected a folder on disk")
+        return ["picker_on_settings":true,"moved":true,"renamed":true,"offline_kept":true,"folder_intact":true]
+    }
+    try step("J09 duplicate a filter by value and copy its rules as JSON") {
+        try goToPage("Filters")
+        func table() -> AXUIElement? { control(window,"row.90") }
+        let area = try awaitState("No Empty Folders filter") {
+            table().flatMap { children($0,"AXRows").first { formText($0).contains("Empty Folders") } }.flatMap(bounds)
+        }
+        try clickArchive(CGPoint(x:area.minX+30,y:area.midY))
+        try pressFormButton("Duplicate",on:window) {
+            table().flatMap { children($0,"AXSelectedRows").first }.map { formText($0).contains("Empty Folders copy") } == true
+        }
+        func saved() -> NSDictionary? {
+            guard let filters = preference("filters") as? [[String:Any]],
+                  let orig = filters.first(where: { $0["name"] as? String == "Empty Folders" }),
+                  let copy = filters.first(where: { $0["name"] as? String == "Empty Folders copy" }),
+                  let originalID = orig["id"] as? String,let copyID = copy["id"] as? String,
+                  originalID != copyID, let rules = orig["value"] as? NSDictionary,
+                  let other = copy["value"] as? NSDictionary, rules == other else { return nil }
+            return rules
+        }
+        let initial = try awaitState("The filter copy did not get a new ID with the same rules") { saved() }
+        NSPasteboard.general.clearContents()
+        try pressFormButton("Copy as JSON",on:window) {
+            guard let copied = NSPasteboard.general.string(forType:.string)?.data(using:.utf8),
+                  let rules = (try? JSONSerialization.jsonObject(with:copied)) as? NSDictionary else { return false }
+            return rules == initial
+        }
+        pause(0.5)
+        capture("J09-copy",frame:bounds(window))
+        return ["different_id":true,"same_rules":true,"clipboard_verified":true]
+    }
+    try goToPage("Presets")
+    let marker = "/tmp/ArcForge-J20-preview-only"
+    func noProgram() throws {
+        try require(!FileManager.default.fileExists(atPath:marker),"Unexpected imported program output")
+    }
+    try noProgram()
+    func choose(_ name:String,_ json:String) throws {
+        let file = fixtures.appendingPathComponent(name)
+        if !FileManager.default.fileExists(atPath:file.path) {
+            try Data(json.utf8).write(to:file,options:.withoutOverwriting)
+        }
+        try require(try Data(contentsOf:file) == Data(json.utf8),"The transfer file changed")
+        func openPanel() -> AXUIElement? {
+            (children(window,"AXSheets") + children(window)).first {
+                text($0,"AXRole") == "AXSheet" && buttons($0).contains("Open")
+            }
+        }
+        try pressFormButton("Import…",on:window) { openPanel() != nil }
+        let panel = try awaitState("Missing the Open panel on Settings") { openPanel() }
+        pause(0.5)
+        _ = try goTo(file.path,name:name,then:"select \(name)")
+        try pressFormButton("Open",on:panel) { openPanel() == nil }
+    }
+    try step("J16 reject one bad record and keep both names on a collision") {
+        let url = preferences.appendingPathComponent("settings.json")
+        let initial = try Data(contentsOf:url)
+        let bad = #"{"version":1,"presets":[{"name":"Unused","preset":{"version":1,"kind":"create"}},{"name":"Broken","preset":{"version":1,"kind":"unknown"}}]}"#
+        try choose("Invalid presets.json",bad)
+        _ = try awaitState("No explanation for the refused file") {
+            formText(window).contains { $0.contains("Nothing was imported") && $0.contains("Invalid presets.json") } ? true : nil
+        }
+        try require(try Data(contentsOf:url) == initial,"The first half of a refused file was imported")
+        capture("J16-refused",frame:bounds(window))
+        let good = #"{"version":1,"presets":[{"name":"Weekly","preset":{"version":1,"kind":"create","format":"zip"}},{"name":"Print handoff","preset":{"version":1,"kind":"create","after":{"version":1,"programs":[{"program":"/usr/bin/touch","arguments":["/tmp/ArcForge-J20-preview-only"]}]}}}]}"#
+        func review() -> AXUIElement? {
+            (children(window,"AXSheets") + children(window)).first {
+                text($0,"AXRole") == "AXSheet" && buttons($0).contains("Import") && buttons($0).contains("Cancel")
+            }
+        }
+        for cancel in [true,false] {
+            try choose("Studio presets.json",good)
+            let alert = try awaitState("No confirmation of imported names on Settings",timeout:6) { review() }
+            let labels = formText(alert).joined(separator:" ")
+            try require(["Weekly 2","Print handoff","Studio presets.json"].allSatisfy(labels.contains),
+                        "The confirmation did not name the numbered copy and the second preset")
+            try require(try Data(contentsOf:url) == initial,"The transfer was written before confirmation")
+            if cancel {
+                pause(0.5)
+                capture("J16-review",frame:bounds(window))
+                try key(Key.escape,name:"Escape (cancel import)")
+                _ = try awaitState("Escape did not leave the review") { review() == nil ? true : nil }
+                try require(try Data(contentsOf:url) == initial,"Cancel changed the current presets")
+            } else {
+                try pressFormButton("Import",on:alert) { review() == nil }
+            }
+        }
+        _ = try awaitState("No names after import") {
+            formText(window).contains { $0.contains("Imported") && $0.contains("Weekly 2") && $0.contains("Print handoff") } ? true : nil
+        }
+        _ = try awaitState("Missing either imported preset") {
+            (preference("presets") as? [[String:Any]])?.compactMap { $0["name"] as? String } ==
+                ["Weekly","Review copies","Weekly 2","Print handoff"] ? true : nil
+        }
+        _ = try awaitState("The confirmed batch did not select the numbered preset or keep both defaults") {
+            guard let list = preference("presets") as? [[String:Any]], list.count == 4,
+                  let defaults = preference("default_presets") as? [String:String],
+                  defaults["create"] == list[0]["id"] as? String, defaults["extract"] == list[1]["id"] as? String,
+                  let table = control(window,"row.100"), let row = children(table,"AXSelectedRows").first,
+                  formText(row).contains("Weekly 2") else { return nil as Bool? }
+            return true
+        }
+        try noProgram()
+        capture("J16",frame:bounds(window))
+        return ["canceled":true,"invalid_preserved":true,"defaults_kept":true,"selected":"Weekly 2","imported":["Weekly 2","Print handoff"]]
+    }
+    try step("J20 review an imported program, approve it locally and change its time limit") {
+        func programMatches(approved:Bool,limit:Int = 600) -> Bool {
+            guard let list = preference("presets") as? [[String:Any]],
+                  let item = list.first(where: { $0["name"] as? String == "Print handoff" }),
+                  let id = item["id"] as? String, let preset = item["value"] as? [String:Any],
+                  let after = preset["after"] as? [String:Any],
+                  let programs = after["programs"] as? [[String:Any]], programs.count == 1,
+                  programs[0]["program"] as? String == "/usr/bin/touch",
+                  programs[0]["time_limit_seconds"] as? Int == limit,
+                  programs[0]["arguments"] as? [String] == [marker] else { return false }
+            let permissions = preference("approved_preset_programs") as? [String:String]
+            return (permissions?[id] != nil) == approved
+        }
+        let item = try awaitState("Missing the imported preset row") {
+            guard let table = control(window,"row.100"),
+                  let row = children(table,"AXRows").first(where: { formText($0).contains("Print handoff") })
+            else { return nil as CGRect? }
+            return bounds(row)
+        }
+        try clickArchive(CGPoint(x:item.minX+40,y:item.midY))
+        func afterward() throws -> AXUIElement {
+            try pressFormButton("Edit…",on:window) { editor() != nil }
+            let form = try awaitState("Missing the imported preset editor") { editor() }
+            guard let list = control(form,"pages"), let index = settingsPages(list).titles.firstIndex(of:"Afterward"),
+                  let row = bounds(children(list,"AXRows")[index]) else { throw Failure("No Afterward page") }
+            try clickArchive(CGPoint(x:row.midX,y:row.midY))
+            _ = try awaitState("Missing the imported program or arguments") {
+                formText(form).contains(where: { $0.contains(marker) }) ? true : nil
+            }
+            return form
+        }
+        for cancel in [true,false] {
+            try require(programMatches(approved:false),"A preset arrived approved or with changed arguments")
+            let form = try afterward()
+            if cancel {
+                pause(0.5)
+                capture("J20",frame:bounds(form))
+            }
+            try pressFormButton("Allow These Programs",on:form) { !buttons(form).contains("Allow These Programs") }
+            try require(programMatches(approved:false),"The approval bypassed Save")
+            try noProgram()
+            try pressFormButton(cancel ? "Cancel" : "Save",on:form) { editor() == nil }
+            _ = try awaitState("Wrong approval after closing the editor") { programMatches(approved:!cancel) ? true : nil }
+            try noProgram()
+        }
+        let form = try afterward()
+        try require(!buttons(form).contains("Allow These Programs"),"The approval was lost on reopening")
+        guard let program = control(form,"row.40").flatMap({ children($0,"AXRows").first }).flatMap(bounds) else {
+            throw Failure("No program to edit")
+        }
+        try clickArchive(CGPoint(x:program.minX+40,y:program.midY))
+        let limit = try awaitState("No time limit") { control(form,"row.42") }
+        AXUIElementSetMessagingTimeout(limit,1)
+        _ = AXUIElementPerformAction(limit,"AXPress" as CFString)
+        let option = try awaitState("No time limit choices") {
+            descendants(limit).first { text($0,"AXRole") == "AXMenuItem" && label($0) == "1 minute" }
+        }
+        _ = AXUIElementPerformAction(option,"AXPress" as CFString)
+        _ = try awaitState("A changed limit did not require a new approval") {
+            buttons(form).contains("Allow These Programs") && formText(form).contains("1 minute") ? true : nil
+        }
+        try require(programMatches(approved:true),"Editing the draft changed the saved approval")
+        pause(0.5)
+        capture("J20-edited",frame:bounds(form))
+        try pressFormButton("Save",on:form) { editor() == nil }
+        _ = try awaitState("The old approval still applies to a changed program") {
+            programMatches(approved:false,limit:60) ? true : nil
+        }
+        try noProgram()
+        return ["approved_after_save":true,"canceled":true,"revoked_after_edit":true,"time_limit_seconds":60,"program_ran":false]
+    }
+    try step("J06 review a different encoding for this archive and cancel") {
+        try goToPage("Opening Files")
+        guard let choice = control(window,"row.40"),text(choice,"AXValue")?.hasPrefix("Automatic") == true else {
+            throw Failure("Expected automatic filename decoding")
+        }
+        let selected = selectedArchiveLabels()
+        AXUIElementSetMessagingTimeout(choice,1)
+        _ = AXUIElementPerformAction(choice,"AXPress" as CFString)
+        let option = try awaitState("No CP850 in the filename encodings") {
+            descendants(choice).first { text($0,"AXRole") == "AXMenuItem" && label($0)?.contains("850") == true }
+        }
+        _ = AXUIElementPerformAction(option,"AXPress" as CFString)
+        _ = try awaitState("The encoding draft did not change") {
+            // AppKit can expose the new title before sending its menu action.
+            // Override becomes available when the document has the draft.
+            guard let override = control(window,"row.41"),
+                  ["true","1"].contains(text(override,"AXEnabled") ?? ""),
+                  control(window,"row.40").flatMap({text($0,"AXValue")})?.contains("850") == true else { return nil as Bool? }
+            return true
+        }
+        capture("J06-draft",frame:bounds(window))
+        guard let button = control(window,"row.42").flatMap(bounds) else { throw Failure("No Review button") }
+        try clickArchive(CGPoint(x:button.midX,y:button.midY))
+        let review = try awaitState("The archive did not show a CP850 review") {
+            guard let form = sheet(withButton:["Apply"]), buttons(form).contains("Cancel"),
+                  formText(form).contains(where: { $0.contains("850") }),
+                  formText(form).contains(where: { $0.contains("89 paths reviewed") }) else { return nil as AXUIElement? }
+            return form
+        }
+        pause(0.5)
+        capture("J06-review")
+        try pressFormButton("Cancel",on:review) { sheets().isEmpty }
+        _ = try awaitState("The document selection changed during review") {
+            !selected.isEmpty && selectedArchiveLabels() == selected ? true : nil
+        }
+        return ["encoding":"CP850","canceled":true,"selection_kept":true]
+    }
+    try step("J04 use the saved layout and J19 default for a fresh extraction") {
+        try key(Key.r,.maskCommand,name:"Command-R")
+        _ = try awaitState("Missing the folder panel") { sheet(withButton:["Choose","Open"]) }
+        pause(0.4)
+        let projects = fixtures.appendingPathComponent("Projects",isDirectory:true)
+        _ = try goTo(projects.path, name:"Projects", then:"open Projects")
+        let picker = try awaitState("Missing Projects") {
+            guard let panel = sheet(withButton:["Choose","Open"]), descendants(panel).contains(where: {
+                text($0,"AXRole") == "AXPopUpButton" && [label($0),text($0,"AXValue")].contains("Projects")
+            }) else { return nil as AXUIElement? }
+            return panel
+        }
+        try pressFormButton(buttons(picker).contains("Choose") ? "Choose" : "Open",on:picker)
+        let plan = try awaitState("The next extraction did not open expanded") { sheet(withButton:["Fewer Options"]) }
+        try require(formText(plan).contains { $0.contains("Review copies") },"Missing the saved extraction default")
+        capture("J04-expanded")
+        try pressFormButton("Fewer Options", on:plan)
+        let compact = try awaitState("The same sheet did not collapse") { sheet(withButton:["More Options"]) }
+        try pressFormButton("Cancel",on:compact) { sheets().isEmpty }
+        try require(preference("extraction_options") as? Bool == true, "Changing the sheet replaced the preference")
+        try require(preference("zip_write_profile") as? String == "standard","The ZIP write profile changed")
+        try require(!FileManager.default.fileExists(atPath:projects.appendingPathComponent("Field notes-extracted").path),"Cancel wrote the extraction")
+        return ["next_sheet":"expanded","default":"Review copies","limit":"standard","cancel":true]
+    }
+    try require(try Data(contentsOf:source) == before,"The archive changed")
+    report["untouched"] = true
+}
+
 func checkWorkspaceSave() throws {
     let source = try startFieldNotes(range: false)
     let original = try Data(contentsOf: source)
@@ -11638,7 +12137,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+    "--workspace-context", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -11654,7 +12153,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
+            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
@@ -11715,6 +12214,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceFiles()
         } else if auditTool == "--workspace-preparing" {
             try checkWorkspacePreparing()
+        } else if auditTool == "--workspace-preferences" {
+            try checkWorkspacePreferences()
         } else if auditTool == "--workspace-flat" {
             try checkWorkspaceFlat()
         } else if auditTool == "--workspace-creation" || auditTool == "--workspace-create-free" {
