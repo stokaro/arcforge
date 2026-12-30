@@ -866,8 +866,8 @@ fn split_extract(
     let text = system.map_or(Color32::WHITE, |c| c.selected_text);
     let make = |ui: &mut Ui, w, enabled, name: &str, left| {
         let corner = egui::CornerRadius {
-            nw: 5,
-            sw: 5,
+            nw: 4,
+            sw: 4,
             ne: 0,
             se: 0,
         };
@@ -875,8 +875,8 @@ fn split_extract(
             corner
         } else {
             egui::CornerRadius {
-                ne: 5,
-                se: 5,
+                ne: 4,
+                se: 4,
                 nw: 0,
                 sw: 0,
             }
@@ -954,7 +954,13 @@ fn split_extract(
         .on_disabled_hover_text("Choose entries that can be extracted");
     let gap = ui.spacing().item_spacing.x;
     ui.add_space(1.0 - gap);
-    let arrow = make(ui, 25.0, available, "Extract options", false)
-        .on_hover_text("Extraction scope and presets");
+    let arrow = make(
+        ui,
+        25.0 - 0.5 * side_pane::hairline_width(ui.ctx().pixels_per_point()),
+        available,
+        "Extract options",
+        false,
+    )
+    .on_hover_text("Extraction scope and presets");
     (main, arrow)
 }

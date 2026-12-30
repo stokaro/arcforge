@@ -4002,3 +4002,36 @@ fn windows_folded_review_labels_the_measured_output_and_keeps_paths_reachable() 
     }
     assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
 }
+
+#[test]
+fn windows_review_shows_the_default_and_current_count_before_extracting() {
+    let fixture = archive(&[
+        (b"images/a.txt", b"alpha"),
+        (b"images/b.txt", b"beta"),
+        (b"images/c.txt", b"delta"),
+        (b"other.txt", b"excluded"),
+    ]);
+    let parent = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    workspace.selected_entries.extend([0, 1, 2]);
+    workspace.present_extraction(ExtractionScope::Selected, parent.clone(), false);
+    workspace.extraction.expanded = false;
+    let screen = windows_plan(&mut workspace);
+    for text in [
+        "Selection · 14 B",
+        "Preset",
+        "Default",
+        "Show all",
+        "+ 1 more",
+    ] {
+        assert!(screen.contains(text), "{text} missing in {screen}");
+    }
+    assert_eq!(
+        workspace.reviewed_selection_summary().as_deref(),
+        Some("3 files selected · 14 B")
+    );
+    workspace.selected_entries.remove(&2);
+    assert_eq!(workspace.reviewed_selection_summary(), None);
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
+}

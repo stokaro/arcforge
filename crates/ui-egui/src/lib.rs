@@ -1157,7 +1157,7 @@ pub struct ArchiveWorkspace {
     native_toolbar_attached: bool,
     #[cfg(windows)]
     windows_menu_bar_attached: bool,
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     windows_title_bar: Option<[f32; 3]>,
     #[cfg(windows)]
     windows_title_menu_right: f32,
@@ -1723,7 +1723,7 @@ impl ArchiveWorkspace {
             native_toolbar_attached: false,
             #[cfg(windows)]
             windows_menu_bar_attached: false,
-            #[cfg(windows)]
+            #[cfg(any(windows, test))]
             windows_title_bar: None,
             #[cfg(windows)]
             windows_title_menu_right: 0.0,
@@ -13039,7 +13039,9 @@ impl ArchiveWorkspace {
                     .clamp(0.0, if self.windows_workspace { 16.0 } else { 12.0 })
                     .round() as i8;
                 egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(margin, if self.windows_workspace {10} else {16}))
+                    .inner_margin(if self.windows_workspace {
+                        egui::Margin {left: margin, right:(margin-1).max(0), top:11, bottom:10}
+                    } else { egui::Margin::symmetric(margin,16) })
                     .show(ui, |ui| match self.inspector_tab {
                         0 => self.inspector_overview(ui, document),
                         _ => {
@@ -15078,7 +15080,7 @@ fn palette(ui: &egui::Ui) -> Palette {
                     colors.chrome = egui::Color32::from_rgb(245, 247, 249);
                     colors.sidebar = egui::Color32::from_rgb(243, 246, 250);
                     colors.sidebar_selection = egui::Color32::from_rgb(233, 236, 240);
-                    colors.quiet = egui::Color32::from_rgb(79, 85, 95);
+                    colors.quiet = egui::Color32::from_rgb(88, 94, 103);
                 }
             }
             colors
