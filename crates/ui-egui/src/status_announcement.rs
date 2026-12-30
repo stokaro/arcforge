@@ -19,7 +19,7 @@ struct SearchAnnouncement {
 pub(super) struct StatusAnnouncement {
     message: String,
     last_sample: f64,
-    live_change_frame: Option<u64>,
+    live_change_at: Option<std::time::Instant>,
     job: Option<Ticket>,
     error: bool,
     error_revision: u64,
@@ -61,7 +61,13 @@ impl StatusAnnouncement {
     }
 
     pub(super) fn live_change_pending(&self, context: &egui::Context) -> bool {
-        self.live_change_frame == Some(context.cumulative_frame_nr())
+        let age = self.live_change_at.map(|at| at.elapsed());
+        let Some(delay) = age.and_then(|t| Duration::from_millis(650).checked_sub(t)) else {
+            eprintln!("report probe: presenting after {age:?}");
+            return false;
+        };
+        context.request_repaint_after(delay);
+        true
     }
 
     pub(super) fn repeat_error(&mut self) {
@@ -137,7 +143,9 @@ impl StatusAnnouncement {
             next_sample
         });
         if live_change {
-            self.live_change_frame = Some(ui.ctx().cumulative_frame_nr());
+            self.live_change_at = Some(std::time::Instant::now());
+            eprintln!("report probe: live event on frame {} for {} characters",
+                ui.ctx().cumulative_frame_nr(), self.message.len());
         }
         if let Some(Some(delay)) = next_sample {
             ui.ctx().request_repaint_after(delay);

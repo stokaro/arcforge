@@ -251,7 +251,6 @@ impl ArchiveWorkspace {
             && matches!(self.extraction.report_presentation, Presentation::Pending)
             && self.status_announcement.live_change_pending(context)
         {
-            context.request_repaint();
             return;
         }
         if matches!(self.extraction.report_presentation, Presentation::Pending)
