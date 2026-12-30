@@ -999,8 +999,10 @@ the native windows, motion preference and keyboard in both appearances.
   store the mark still needs a packaged run.
 - D21 and D23 use `--workspace-protection` on an isolated Projects
   folder. Make a ZIP and a hard link to it. Check the file and folder
-  menus separately. Hover over Replace if newer, dismiss it and then
-  choose Replace. The [native conflict sheet](../../screenshots/macos-workspace/README.md#d21-and-d23-on-macos-27)
+  menus separately. Move the pointer through Replace to Replace if newer.
+  Wait for each named item to highlight and check that Ask still holds
+  the only checkmark. Dismiss the menu and then choose Replace.
+  The [native conflict sheet](../../screenshots/macos-workspace/README.md#d21-and-d23-on-macos-27)
   must protect both names even under that policy. Verify the complete
   directory, the original identity, the new member bytes and the reset
   to Ask. The [placement tests](../../crates/core/src/archive/extraction_tests/placement.rs)

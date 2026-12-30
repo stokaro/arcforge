@@ -2125,19 +2125,31 @@ func checkWorkspaceProtection() throws {
         try require(text(control, "AXValue") == "Ask", "The first file rule must be Ask")
         let items = try openChoices(control)
         let names = items.compactMap(label)
-        guard names == ["Ask", "Replace", "Replace if newer", "Keep both", "Skip"],
-              let item = items.first(where: { label($0) == "Replace if newer" }), let rect = bounds(item),
-              display.contains(rect),
-              let move = CGEvent(mouseEventSource: eventSource, mouseType: .mouseMoved,
-                                 mouseCursorPosition: CGPoint(x: rect.midX, y: rect.midY), mouseButton: .left) else {
-            throw Failure("Missing the file rule menu: \(names)")
+        try require(names == ["Ask", "Replace", "Replace if newer", "Keep both", "Skip"],
+                    "Missing the file rule menu: \(names)")
+        // The menu can expose its rows before it starts tracking the mouse.
+        // Move through Replace on the way down and observe each highlight.
+        for title in ["Replace", "Replace if newer"] {
+            guard let item = items.first(where: { label($0) == title }) else {
+                throw Failure("Missing the \(title) item")
+            }
+            var offset: CGFloat = -1
+            _ = try awaitState("The pointer did not highlight \(title)", timeout: 3) { () -> Bool? in
+                guard let rect = bounds(item), display.contains(rect), rect.width > 4,
+                      let move = CGEvent(mouseEventSource: eventSource, mouseType: .mouseMoved,
+                                         mouseCursorPosition: CGPoint(x: rect.midX + offset, y: rect.midY),
+                                         mouseButton: .left) else { return nil }
+                move.post(tap: .cghidEventTap)
+                offset.negate()
+                pause(0.1)
+                return ["true", "1"].contains(text(item, "AXSelected") ?? "") ? true : nil
+            }
         }
-        move.post(tap: .cghidEventTap)
-        pause(0.35)
+        let hovered = items.filter { ["true", "1"].contains(text($0, "AXSelected") ?? "") }
+        try require(hovered.count == 1 && hovered.first.flatMap(label) == "Replace if newer",
+                    "The pointer left Replace if newer")
         capture("D23")
         let selected = marks(items).filter { !$0.value.isEmpty }
-        try require(text(item, "AXSelected") == "true" || text(item, "AXSelected") == "1",
-                    "The pointer did not highlight Replace if newer")
         try require(selected.count == 1 && selected["Ask"] != nil, "Hover changed Ask: \(selected)")
         try key(Key.escape, name: "Escape (file choices)")
         _ = try awaitState("Escape changed the rule or closed the sheet") {
