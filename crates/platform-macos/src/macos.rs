@@ -4064,7 +4064,11 @@ fn update_toolbar_item(item: &NSToolbarItem, state: &State) {
         let width = search_field_width(state);
         search.setPreferredWidthForSearchField(width);
         let field = search.searchField();
-        if field.stringValue().to_string() != state.search_query {
+        // A frame can run between a keystroke and searchChanged:, even
+        // with immediate search enabled. Leave the field editor's newer
+        // text and any uncommitted input alone until editing ends.
+        if field.currentEditor().is_none() && field.stringValue().to_string() != state.search_query
+        {
             field.setStringValue(&NSString::from_str(&state.search_query));
         }
     }

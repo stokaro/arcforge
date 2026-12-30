@@ -18,6 +18,10 @@ pub(crate) const TESTS: &[Test] = &[
     ),
     ("text_toolbar_keeps_both_mode_actions", text_toolbar),
     (
+        "archive_search_preserves_typing_ahead_of_the_next_frame",
+        archive_search,
+    ),
+    (
         "share_requires_a_saved_archive_and_keeps_inspector_state",
         share,
     ),
@@ -426,6 +430,56 @@ fn share(mtm: MainThreadMarker) {
     // SAFETY: Same retained target and selector as above.
     assert!(unsafe { app.sendAction_to_from(action, group.target().as_deref(), Some(&group)) });
     assert_eq!(shell.drain_commands(), [Command::ToggleInspector]);
+}
+
+fn archive_search(mtm: MainThreadMarker) {
+    use super::pictures;
+    use arcforge_platform_macos::NativeShell;
+    use objc2_app_kit::{NSAppearanceNameAqua, NSSearchToolbarItem};
+    use objc2_foundation::NSString;
+    use raw_window_handle::WindowHandle;
+
+    // SAFETY: AppKit's appearance name is immutable on the main thread.
+    let window = pictures::owner(mtm, unsafe { NSAppearanceNameAqua });
+    // SAFETY: The owner retains this view until the shell is dropped.
+    let handle = unsafe { WindowHandle::borrow_raw(pictures::handle(&window)) };
+    let shell = NativeShell::attach_document(&handle, Edition::default(), false, || {}).unwrap();
+    window.setContentSize(objc2_foundation::NSSize::new(1450., 700.));
+    let toolbar = window.toolbar().unwrap();
+    install_default_items(&toolbar);
+    let field = toolbar
+        .items()
+        .into_iter()
+        .find_map(|item| item.downcast::<NSSearchToolbarItem>().ok())
+        .unwrap()
+        .searchField();
+    let mut state = State {
+        can_search: true,
+        search_query: ".".into(),
+        ..State::default()
+    };
+    shell.update(&state, [0., 0.]);
+    assert_eq!(field.stringValue().to_string(), ".");
+    // The test window is never ordered on screen. Host the actual field
+    // in the document if AppKit left it in the collapsed toolbar.
+    if field.window().is_none() {
+        window.contentView().unwrap().addSubview(&field);
+    }
+    assert!(window.makeFirstResponder(Some(&field)));
+    let editor = field.currentEditor().expect("active toolbar search");
+    // The edit has happened but AppKit has yet to send its action.
+    field.setStringValue(&NSString::from_str(".p"));
+    shell.update(&state, [0., 0.]);
+    assert_eq!(field.stringValue().to_string(), ".p");
+    state.search_query = ".p".into();
+    field.setStringValue(&NSString::from_str(".png"));
+    shell.update(&state, [0., 0.]);
+    assert!(std::ptr::eq(&*editor, &*field.currentEditor().unwrap()));
+    assert_eq!(field.stringValue().to_string(), ".png");
+    assert!(window.makeFirstResponder(None));
+    state.search_query.clear();
+    shell.update(&state, [0., 0.]);
+    assert_eq!(field.stringValue().to_string(), "");
 }
 
 fn files_search(mtm: MainThreadMarker) {
