@@ -39,6 +39,7 @@ $null = New-Item -ItemType Directory -Path (Join-Path $filesFolder 'Inner')
 New-FixtureZip (Join-Path $filesFolder 'Files pane.zip') ([ordered]@{ 'From Files.txt' = "Opened from the Files tree.`n"
         'Folder/Inside.txt' = "Reached through the folder.`n" })
 
+$filesOriginal = (Get-FileHash -LiteralPath (Join-Path $filesFolder 'Files pane.zip')).Hash
 $report = [ordered]@{
     status = 'failed'
     problems = [Collections.Generic.List[string]]::new()
@@ -911,10 +912,76 @@ try {
         $arrived = try {
             Wait-For "$($move[1]) after $($move[0])" { (Find-Row $workspace $move[1]) -and -not (Find-Row $workspace $move[2]) } 6
         } catch { $false }
+        if ($arrived) {
+            Save-Frame $workspace ('13-history-' + ($move[0] -replace '\+', '-').ToLowerInvariant())
+        }
         $history.Add([ordered]@{ keys = $move[0]; rows = @(Get-RowOrder) })
         if (-not $arrived) { $report.problems.Add("$($move[0]) did not show $($move[1]). Rows: $(@(Get-RowOrder) -join ', ').") }
     }
     Add-Step 'history' @('Tab until the archive list', 'Enter on Folder', 'Alt+Up', 'Alt+Left', 'Alt+Right') ([ordered]@{ moves = $history })
+
+    # B13. The open ZIP has From Files.txt. The disk tree contains
+    # Inner and Files pane.zip. There is deliberately no shared match.
+    $report.stage = 'keep the Files and archive searches independent'
+    function Get-DiskLabels {
+        @(Get-FilesItems $workspace | ForEach-Object { $_.Current.Name })
+    }
+    function Wait-Search([string]$Name, [string]$Query) {
+        Wait-For "$Name with the text '$Query'" {
+            $edit = Get-Focused $app.Id
+            if ($edit -and $edit.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and
+                    $edit.Current.Name -ceq $Name -and (Get-ElementValue $edit) -ceq $Query) {
+                Describe-Element $edit
+            }
+        }
+    }
+    $both = [ordered]@{ before = @(Get-DiskLabels) }
+    if (-not ($both.before -match '^Files pane[.]zip(, |$)')) { throw 'The ZIP was not visible before filtering.' }
+    Press 'Ctrl+F'
+    $null = Wait-Search 'Search archive' ''
+    [ArcForgeDesktop]::TypeText($app.Id, 'from')
+    $both.archive = Wait-Search 'Search archive' 'from'
+    $null = Wait-For 'archive filtered to From Files.txt' {
+        (Find-Row $workspace 'From Files.txt') -and -not (Find-Row $workspace 'Folder')
+    }
+    Press 'Ctrl+Shift+F'
+    $null = Wait-Search 'Search Files' ''
+    [ArcForgeDesktop]::TypeText($app.Id, 'inner')
+    $both.disk = Wait-Search 'Search Files' 'inner'
+    $null = Wait-For 'hide the ZIP on disk, keep its matching member in the archive' {
+        $items = @(Get-DiskLabels)
+        ($items -match '^Inner(, |$)') -and -not ($items -match '^Files pane[.]zip(, |$)') -and
+            (Find-Row $workspace 'From Files.txt') -and -not (Find-Row $workspace 'Folder')
+    }
+    $both.filtered = @(Get-DiskLabels)
+    $both.rows = @(Get-RowOrder)
+    Save-Frame $workspace '13-files-query'
+    Press 'Ctrl+F'
+    $both.returned_archive = Wait-Search 'Search archive' 'from'
+    Save-Frame $workspace '13-archive-query'
+    Press 'Ctrl+Shift+F'
+    $both.returned_disk = Wait-Search 'Search Files' 'inner'
+    Press 'Ctrl+A'
+    Press 'Backspace'
+    $null = Wait-Search 'Search Files' ''
+    $null = Wait-For 'restore the expanded path, leave the archive filtered' {
+        (@(Get-DiskLabels) -match '^Files pane[.]zip(, |$)') -and
+            (Find-Row $workspace 'From Files.txt') -and -not (Find-Row $workspace 'Folder')
+    }
+    $both.cleared = @(Get-DiskLabels)
+    Save-Frame $workspace '13-files-restored'
+    Press 'Ctrl+F'
+    $null = Wait-Search 'Search archive' 'from'
+    Press 'Ctrl+A'
+    Press 'Backspace'
+    $null = Wait-For 'both archive rows' { (Find-Row $workspace 'From Files.txt') -and (Find-Row $workspace 'Folder') }
+    Press 'Escape'
+    $both.restored = @(Get-RowOrder)
+    $both.source = (Get-FileHash -LiteralPath (Join-Path $filesFolder 'Files pane.zip')).Hash
+    if ($both.source -ne $filesOriginal) { throw 'Browsing changed the archive.' }
+    Save-Frame $workspace '13-both-restored'
+    Add-Step 'independent searches' @('Ctrl+F', 'from', 'Ctrl+Shift+F', 'inner', 'Ctrl+F', 'Ctrl+Shift+F',
+        'Ctrl+A', 'Backspace', 'Ctrl+F', 'Ctrl+A', 'Backspace', 'Escape') $both
 
     $report.stage = 'close with Ctrl+W'
     Press 'Ctrl+W'

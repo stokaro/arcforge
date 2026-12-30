@@ -297,6 +297,7 @@ if ($ChildDesktop) {
                 & "$PSScriptRoot/check_windows_storage_replay.ps1" -Application $application -Output $Output *> $commandLog
             }
             'KeyboardWorkflow' {
+                if ($env:ARCFORGE_FIELD_NOTES_EXE) { $application = $env:ARCFORGE_FIELD_NOTES_EXE }
                 $reportFile = 'replay.json'
                 $expectedStatus = 'passed'
                 & "$PSScriptRoot/check_windows_keyboard_workflow.ps1" -Application $application -Output $Output *> $commandLog
