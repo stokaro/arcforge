@@ -79,6 +79,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: ${{ env.TARGET }}-field-notes
+      - name: Prepare the diagnostic frame variants on the client
+        if: inputs.native_scenes && inputs.accessibility
+        run: python scripts/measure_caption_layout.py
       - run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
       - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Set an interactive desktop mode large enough for a 1536 by 936 DWM window
@@ -86,11 +89,14 @@ jobs:
         run: |
           New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/evidence" | Out-Null
           ./scripts/probe_p1_parity_display.ps1 -Action Select -Report "$env:RUNNER_TEMP/evidence/display-mode.json"
+      - name: Measure DWM hit targets, maximize, restore and Snap
+        if: inputs.native_scenes && inputs.accessibility
+        run: ./scripts/caption_layout.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/desktop"
       - name: Record installed applications and UI Automation bounds on the same display
-        if: inputs.native_scenes
+        if: inputs.native_scenes && !inputs.accessibility
         run: ./scripts/compare_windows_controls.ps1 -Output "$env:RUNNER_TEMP/evidence/controls"
       - name: Verify the expanded output plan and live scale
-        if: inputs.accessibility
+        if: inputs.accessibility && !inputs.native_scenes
         run: ./scripts/check_windows_workspace_scale.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/live-workspace"
       - name: Capture the five comparison states at the original design dimensions
         if: '!inputs.accessibility'
