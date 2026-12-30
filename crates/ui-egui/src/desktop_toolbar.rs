@@ -31,8 +31,12 @@ impl ArchiveWorkspace {
         }
         let commands_enabled = !self.inline_filename_review() && !self.drawn_menu_open();
         let control_height = button_height(ui, 34.0);
-        let height = if controls { control_height + 10.0 } else { 0.0 }
-            + side_pane::hairline_width(ui.ctx().pixels_per_point());
+        let margin = if self.windows_workspace { 6 } else { 5 };
+        let height = if controls {
+            control_height + 2.0 * f32::from(margin)
+        } else {
+            0.0
+        } + side_pane::hairline_width(ui.ctx().pixels_per_point());
         egui::Panel::top("desktop_command_strip")
             .exact_size(
                 height
@@ -50,9 +54,10 @@ impl ArchiveWorkspace {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 if controls {
                     Frame::NONE
-                        .inner_margin(Margin::symmetric(10, 5))
+                        .inner_margin(Margin::symmetric(10, margin))
                         .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.x = 3.0;
+                            ui.spacing_mut().item_spacing.x =
+                                if self.windows_workspace { 6.0 } else { 3.0 };
                             ui.horizontal(|ui| {
                                 if !commands_enabled {
                                     ui.disable();
@@ -208,6 +213,13 @@ impl ArchiveWorkspace {
                 }
             } else {
                 self.show_toolbar_item(ui, state, item, mode);
+            }
+            if layout == DesktopToolbar::default()
+                && matches!(item, Item::Files | Item::Test)
+                && space >= 8.0 + gap
+            {
+                command_divider(ui);
+                space -= 8.0 + gap;
             }
         }
         ui.add_space(space);
@@ -596,7 +608,15 @@ impl Tool {
                         Color32::from_black_alpha(24)
                     };
                     widgets.active.bg_stroke = egui::Stroke::NONE;
-                    ui.visuals_mut().selection.bg_fill = selection_color().gamma_multiply(0.18);
+                    ui.visuals_mut().selection.bg_fill = if cfg!(windows) {
+                        if dark {
+                            Color32::from_white_alpha(20)
+                        } else {
+                            Color32::from_black_alpha(12)
+                        }
+                    } else {
+                        selection_color().gamma_multiply(0.18)
+                    };
                     ui.visuals_mut().selection.stroke = egui::Stroke::NONE;
                 }
                 let button = Button::new("")
@@ -639,6 +659,8 @@ impl Tool {
             }
         } else if enabled {
             ui.visuals().text_color()
+        } else if cfg!(windows) {
+            ui.visuals().text_color().gamma_multiply(0.52)
         } else {
             ui.visuals().weak_text_color()
         };
@@ -646,14 +668,18 @@ impl Tool {
         let text_start = if mode == ToolbarLabels::Text {
             left
         } else {
-            paint_icon(
+            command_icon(
                 ui.painter(),
                 Rect::from_center_size(
                     pos2(left + icon_size / 2.0, center.y),
                     vec2(icon_size, icon_size),
                 ),
                 self.icon,
-                color,
+                if cfg!(windows) && selected && contrast.is_none() && enabled {
+                    super::windows_workspace::accent(ui)
+                } else {
+                    color
+                },
             );
             left + icon_size + 6.0
         };
@@ -698,6 +724,100 @@ impl Tool {
     }
 }
 
+// These glyphs belong only to the Windows command strip. The toolbar's
+// text, shortcut hints and accessible roles still come from Tool.
+fn command_icon(painter: &egui::Painter, rect: Rect, icon: LineIcon, color: Color32) {
+    if !cfg!(windows) {
+        return paint_icon(painter, rect, icon, color);
+    }
+    let pt = |x: f32, y: f32| rect.min + vec2(x, y) * (rect.width() / 16.);
+    let stroke = egui::Stroke::new(1.2, color);
+    let line = |v: &[(f32, f32)]| {
+        painter.add(egui::Shape::line(
+            v.iter().map(|&(x, y)| pt(x, y)).collect(),
+            stroke,
+        ));
+    };
+    match icon {
+        LineIcon::Check => {
+            painter.circle_stroke(rect.center(), rect.width() * 0.403, stroke);
+            line(&[(5.5, 8.), (7.25, 9.75), (10.75, 6.)]);
+        }
+        LineIcon::Grid => {
+            for y in [3., 8., 13.] {
+                line(&[(1.5, y - 1.), (1.5, y + 0.5), (4., y + 0.5)]);
+                line(&[(6., y), (14.5, y)]);
+            }
+        }
+        LineIcon::Folder => {
+            line(&[
+                (1.5, 13.5),
+                (1.5, 2.5),
+                (6., 2.5),
+                (8., 4.5),
+                (13., 4.5),
+                (13., 6.5),
+            ]);
+            line(&[
+                (1.5, 13.5),
+                (4., 6.5),
+                (15., 6.5),
+                (12.5, 13.5),
+                (1.5, 13.5),
+            ]);
+        }
+        LineIcon::Add => {
+            line(&[
+                (7., 14.5),
+                (2., 14.5),
+                (2., 1.5),
+                (9., 1.5),
+                (13., 5.5),
+                (13., 8.),
+            ]);
+            line(&[(9., 1.5), (9., 5.5), (13., 5.5)]);
+            line(&[(11.5, 9.), (11.5, 15.)]);
+            line(&[(8.5, 12.), (14.5, 12.)]);
+        }
+        LineIcon::Extract => {
+            line(&[
+                (1.5, 5.),
+                (1.5, 1.5),
+                (6., 1.5),
+                (8., 3.5),
+                (14.5, 3.5),
+                (14.5, 13.5),
+                (1.5, 13.5),
+                (1.5, 11.5),
+            ]);
+            line(&[(5., 5.5), (2., 8.5), (5., 11.5)]);
+            line(&[(2., 8.5), (10., 8.5)]);
+        }
+        LineIcon::Save => {
+            line(&[
+                (1.5, 14.5),
+                (1.5, 1.5),
+                (11., 1.5),
+                (14.5, 5.),
+                (14.5, 14.5),
+                (1.5, 14.5),
+            ]);
+            line(&[(4., 1.5), (4., 6.), (11., 6.), (11., 1.5)]);
+            line(&[(4., 14.5), (4., 9.), (12., 9.), (12., 14.5)]);
+        }
+        LineIcon::Sidebar | LineIcon::SidebarRight => {
+            painter.rect_stroke(rect.shrink(2.), 1.8, stroke, egui::StrokeKind::Middle);
+            let x = if matches!(icon, LineIcon::Sidebar) {
+                5.8
+            } else {
+                10.2
+            };
+            line(&[(x, 2.), (x, 14.)]);
+        }
+        _ => paint_icon(painter, rect, icon, color),
+    }
+}
+
 fn command_divider(ui: &mut Ui) {
     let (space, _) = ui.allocate_exact_size(vec2(8.0, 20.0), egui::Sense::hover());
     side_pane::paint_vertical_hairline(ui, space.center().x, space.y_range(), false);
@@ -708,13 +828,17 @@ fn button_height(ui: &Ui, minimum: f32) -> f32 {
 }
 
 fn split_width(ui: &Ui, label: &str) -> f32 {
-    let font = egui::TextStyle::Button.resolve(ui.style());
+    let font = super::typography::semibold(super::METRICS.body);
     let width = ui
         .painter()
         .layout_no_wrap(label.into(), font, Color32::PLACEHOLDER)
         .size()
         .x;
-    width.ceil() + 74.0
+    (width.ceil() + 74.0).max(if ui.max_rect().width() >= 760.0 {
+        160.0
+    } else {
+        0.0
+    })
 }
 
 fn split_extract(
@@ -724,7 +848,7 @@ fn split_extract(
 ) -> (Response, Response) {
     let width = split_width(ui, &scope.label);
     let system = appearance::system_contrast(ui.ctx());
-    let fill = system.map_or(Color32::from_rgb(0, 100, 177), |c| c.selection);
+    let fill = system.map_or(Color32::from_rgb(0, 103, 192), |c| c.selection);
     let text = system.map_or(Color32::WHITE, |c| c.selected_text);
     let make = |ui: &mut Ui, w, enabled, name: &str, left| {
         let corner = egui::CornerRadius {
@@ -771,17 +895,24 @@ fn split_extract(
             );
         }
         if left {
-            paint_icon(
+            let font = super::typography::semibold(super::METRICS.body);
+            let label_width = ui
+                .painter()
+                .layout_no_wrap(name.into(), font.clone(), fg)
+                .size()
+                .x;
+            let x = rect.left() + ((rect.width() - label_width - 23.) * 0.5).max(7.);
+            command_icon(
                 ui.painter(),
-                Rect::from_center_size(pos2(rect.left() + 17.0, center.y), vec2(16.0, 16.0)),
+                Rect::from_center_size(pos2(x + 8., center.y), vec2(16.0, 16.0)),
                 LineIcon::Extract,
                 fg,
             );
             ui.painter().text(
-                pos2(rect.left() + 31.0, center.y),
+                pos2(x + 23.0, center.y),
                 egui::Align2::LEFT_CENTER,
                 name,
-                egui::TextStyle::Button.resolve(ui.style()),
+                font,
                 fg,
             );
         } else {

@@ -698,11 +698,42 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// A clean result belongs to this saved generation only.
+    pub(super) fn verified_test_summary(
+        &self,
+        document: &super::PreparedDocument,
+    ) -> Option<(String, usize)> {
+        let (generation, report) = self.testing.result.as_ref()?;
+        (*generation == self.generation
+            && !self.source_changed
+            && !document.edits.is_dirty()
+            && report.outcome == TestOutcome::Verified
+            && report.whole_archive
+            && report.stopped.is_none()
+            && !report.recovered
+            && !report.entries.is_empty())
+        .then(|| {
+            (
+                status_line(report, &super::nested::chain_label(&document.snapshot)),
+                report.entries.len(),
+            )
+        })
+    }
+
     /// The last test's result for an entry of the current document.
     pub(super) fn test_verdict(&self, entry: EntryId) -> Option<&EntryVerdict> {
         let (generation, report) = self.testing.result.as_ref()?;
         if *generation != self.generation || self.source_changed {
             return None;
+        }
+        // A whole-archive Test visits snapshot entries in directory order.
+        // Look up that row directly, even when the selected file is last.
+        if report.whole_archive {
+            return report
+                .entries
+                .get(usize::try_from(entry).ok()?)
+                .filter(|tested| tested.entry_id == entry)
+                .map(|tested| &tested.verdict);
         }
         report
             .entries

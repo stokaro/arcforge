@@ -395,7 +395,9 @@ fn metrics(window: HWND) -> TitleBarMetrics {
             (&raw mut bounds).cast(),
             size_of::<RECT>() as u32,
         );
-        let minimum = i32::try_from(dpi).unwrap_or(96) / 3;
+        // Reserve 48 logical pixels for the document and search field. DWM
+        // still owns and hit-tests the actual caption buttons.
+        let minimum = i32::try_from(dpi).unwrap_or(96) / 2;
         let width = bounds.right - bounds.left;
         TitleBarMetrics {
             height_px: minimum.max(bounds.bottom - bounds.top),

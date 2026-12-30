@@ -168,16 +168,16 @@ pub const METRICS: Metrics = Metrics {
 /// icons.
 #[cfg(target_os = "windows")]
 pub const METRICS: Metrics = Metrics {
-    body: 12.0,
-    small: 11.0,
-    section: 12.0,
-    heading: 15.0,
+    body: 14.0,
+    small: 13.0,
+    section: 14.0,
+    heading: 16.0,
     title: 20.0,
     mono: 13.0,
-    header: 12.0,
+    header: 13.0,
     list_row: 24.0,
     list_icon: 16.0,
-    sidebar_row: 28.0,
+    sidebar_row: 33.0,
     sidebar_icon: 16.0,
     indent: 16.0,
 };

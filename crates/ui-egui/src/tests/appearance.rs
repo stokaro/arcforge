@@ -553,3 +553,143 @@ fn a_focused_button_keeps_its_fill_and_has_a_border_in_the_accent_color() {
         assert!(frames.contains(&(fill, accent)), "{theme:?}: {frames:?}");
     }
 }
+
+#[test]
+#[cfg(not(target_os = "macos"))]
+fn windows_workspace_matches_the_archive_overview() {
+    fn locate(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
+        match shape {
+            egui::Shape::Text(t) if t.galley.job.text == label => Some(t.pos),
+            egui::Shape::Vec(shapes) => shapes.iter().find_map(|s| locate(s, label)),
+            _ => None,
+        }
+    }
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        windows_workspace: true,
+        show_inspector: true,
+        show_sidebar: true,
+        ..Default::default()
+    };
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.recent_archives = vec![fixture.path.clone()];
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        drop(frame(&context, &mut workspace, Some(theme)));
+        let output = frame(&context, &mut workspace, Some(theme));
+        let pos = |label: &str| {
+            output
+                .shapes
+                .iter()
+                .find_map(|s| locate(&s.shape, label))
+                .unwrap_or_else(|| panic!("missing {label}"))
+        };
+        let header = pos("Name");
+        let preview = pos("Preview");
+        assert!(
+            (header.y - preview.y).abs() <= 5.,
+            "headers {header:?} and {preview:?} must align"
+        );
+        assert!(pos("Recent archives").y > pos("Pinned folders").y);
+        assert!(pos("Files").x > header.x);
+        assert!(pos("Packed data").y > pos("Folders").y);
+    }
+}
+
+#[test]
+fn windows_inspector_only_reports_a_test_for_the_current_saved_archive() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        windows_workspace: true,
+        show_inspector: true,
+        ..Default::default()
+    };
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    let doc = workspace.document.clone().unwrap();
+    assert!(workspace.verified_test_summary(&doc).is_none());
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.verified_test_summary(&doc),
+        Some((workspace.status.clone(), 1))
+    );
+    let output = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    assert!(painted_text_rect(&output, "The entry is intact").is_some());
+    workspace.source_changed = true;
+    assert!(workspace.verified_test_summary(&doc).is_none());
+    let output = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    assert!(painted_text_rect(&output, "The entry is intact").is_none());
+    workspace.source_changed = false;
+    workspace.generation += 1;
+    assert!(workspace.verified_test_summary(&doc).is_none());
+}
+
+#[test]
+fn windows_short_dates_preserve_unknown_values() {
+    use crate::windows_workspace::short_date;
+    assert_eq!(short_date("2026-09-07 02:10:30"), "7 Sep 2026");
+    assert_eq!(short_date("2024-02-29 12:00:00"), "29 Feb 2024");
+    for raw in ["—", "2026-02-29", "not recorded", "Сентябрь"] {
+        assert_eq!(short_date(raw), raw);
+    }
+}
+
+#[test]
+fn windows_inspector_discards_the_verification_badge_when_the_source_changes() {
+    let fixture = Fixture::new(b"guide.png");
+    let context = egui::Context::default();
+    let mut image = preview(0);
+    image.image = Some(Arc::new(egui::ColorImage::new(
+        [2, 1],
+        vec![egui::Color32::LIGHT_BLUE; 2],
+    )));
+    let mut workspace = ArchiveWorkspace {
+        windows_workspace: true,
+        show_inspector: true,
+        document: Some(fixture.document()),
+        selected: Some(0),
+        selected_entries: BTreeSet::from([0]),
+        preview: Some(image),
+        ..Default::default()
+    };
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    let output = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    assert!(painted_text_rect(&output, "CRC32 verified").is_some());
+    workspace.source_changed = true;
+    let output = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    assert!(painted_text_rect(&output, "CRC32 verified").is_none());
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn windows_keeps_one_archive_path_across_the_footer_breakpoint() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        windows_workspace: true,
+        show_sidebar: false,
+        show_inspector: false,
+        document: Some(fixture.document()),
+        ..Default::default()
+    };
+    for (index, width) in (0..).zip([500., 560., 1024.]) {
+        let output = native_workspace_frame(
+            &context,
+            &mut workspace,
+            egui::vec2(width, 660.),
+            index,
+            vec![],
+        );
+        assert_eq!(
+            painted_text_rects(&output, "fixture.zip").len(),
+            1,
+            "{width}"
+        );
+    }
+}

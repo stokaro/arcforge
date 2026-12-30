@@ -781,8 +781,9 @@ impl ArchiveWorkspace {
                         ExtractionScope::Selected => "Extract selection",
                         ExtractionScope::Results => "Extract results",
                     };
-                    ui.heading(label);
                     let primary = self.primary_extraction();
+                    let title=if !pane.stale && primary.choice == pane.scope.choice {primary.label.as_str()}else{label};
+                    ui.label(appearance::window_text(ui, egui::RichText::new(title).font(super::typography::semibold(17.))));
                     if pane.stale {
                         ui.label("The scope changed. Choose what to extract.");
                     }
@@ -807,8 +808,12 @@ impl ArchiveWorkspace {
                     ui.label(appearance::strong(ui, "Destination"));
                     let parent = self.extraction.parent();
                     let full = native_path::display(&parent);
-                    ui.add(egui::Label::new(&full).wrap().selectable(true))
-                        .on_hover_text(&full);
+                    egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8,5)).corner_radius(4)
+                        .fill(super::content_color(ui)).stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+                        .show(ui,|ui|{
+                            ui.set_min_width(ui.available_width());
+                            ui.add(egui::Label::new(&full).wrap().selectable(true)).on_hover_text(&full);
+                        });
                     ui.horizontal_wrapped(|ui| {
                         browse = ui.button("Browse…").clicked();
                         if !self.favorite_places.is_empty() {
@@ -851,13 +856,12 @@ impl ArchiveWorkspace {
                         ui.label(note);
                     }
                     let expanded = self.extraction.expanded;
-                    if ui
-                        .button(if expanded {
-                            "Fewer options"
-                        } else {
-                            "More options"
-                        })
-                        .clicked()
+                    let title=if expanded {"Fewer options"}else{"More options"};
+                    let mut disclosure = egui::Button::new(title);
+                    if appearance::system_contrast(ui.ctx()).is_none() {
+                        disclosure=egui::Button::new(egui::RichText::new(title).color(super::windows_workspace::accent(ui))).frame_when_inactive(false);
+                    }
+                    if ui.add(disclosure).clicked()
                     {
                         self.extraction.expanded = !expanded;
                     }
@@ -903,8 +907,11 @@ impl ArchiveWorkspace {
                     {
                         ui.label("Save first to include staged file contents.");
                     }
-                    ui.separator();
-                    ui.label(appearance::strong(ui, "Output preview"));
+                    let fill=super::chrome_color(ui);
+                    egui::Frame::NONE.inner_margin(10).corner_radius(6).fill(fill).show(ui,|ui|{
+                    ui.set_min_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y=5.;
+                    ui.label(appearance::window_text(ui, egui::RichText::new("Output preview").font(super::typography::semibold(14.))));
                     if pane.stale {
                         ui.label("Choose a scope above to see the new paths.");
                     } else if let Some(reason) =
@@ -948,10 +955,11 @@ impl ArchiveWorkspace {
                                 for warning in &plan.warnings {
                                     ui.label(warning);
                                 }
-                                show_paths(ui, &plan.paths, &mut pane.show_all);
+                                show_plan_paths(ui, &plan.paths, &mut pane.show_all);
                             }
                         }
                     }
+                    });
                     // Let the first output remain visible while editing the
                     // policies, even in a short Inspector.
                     if self.extraction.expanded {
@@ -1042,15 +1050,15 @@ impl ArchiveWorkspace {
                     return;
                 }
                 let ready = allowed && !browse && self.can_run_extraction();
-                start = ui
-                    .add_enabled(
-                        ready,
-                        egui::Button::new(action).min_size(egui::vec2(98., 30.)),
-                    )
-                    .clicked();
-                cancel = ui
-                    .add_sized([80., 30.], egui::Button::new("Cancel"))
-                    .clicked();
+                let space = ((ui.available_width()-ui.spacing().item_spacing.x-1.)*0.5).max(0.);
+                let mut primary=egui::Button::new(action);
+                if ready && appearance::system_contrast(ui.ctx()).is_none() {
+                    let foreground=if ui.visuals().dark_mode {egui::Color32::BLACK} else {egui::Color32::WHITE};
+                    primary=egui::Button::new(egui::RichText::new(action).font(super::typography::semibold(super::METRICS.body)).color(foreground))
+                        .fill(super::windows_workspace::accent(ui));
+                }
+                start=ui.add_enabled(ready,primary.min_size(egui::vec2(space,31.))).clicked();
+                cancel=ui.add(egui::Button::new("Cancel").min_size(egui::vec2(space,31.))).clicked();
             });
         });
         let locked = pane.locked;
@@ -1077,6 +1085,59 @@ impl ArchiveWorkspace {
             self.submit_extraction_form(ui.ctx());
         }
     }
+}
+
+/// Factor only a common *immediate* parent from a short group. The strings
+/// are display values from the planner. Never use them for a filesystem call.
+fn common_output_parent(paths: &[String]) -> Option<&str> {
+    if !(2..=3).contains(&paths.len()) {
+        return None;
+    }
+    let first = paths.first()?;
+    let end = first.rfind(['/', '\\'])? + 1;
+    let parent = &first[..end];
+    paths
+        .iter()
+        .all(|path| {
+            path.strip_prefix(parent)
+                .is_some_and(|tail| !tail.is_empty() && !tail.contains(['/', '\\']))
+        })
+        .then_some(parent)
+}
+
+fn show_plan_paths(ui: &mut egui::Ui, paths: &[String], all: &mut bool) {
+    let Some(parent) = common_output_parent(paths) else {
+        return show_paths(ui, paths, all);
+    };
+    if ui
+        .link(if *all { "Show fewer" } else { "Show all" })
+        .clicked()
+    {
+        *all = !*all;
+    }
+    if *all {
+        for path in paths {
+            ui.add(egui::Label::new(path).wrap().selectable(true));
+        }
+        return;
+    }
+    ui.add(egui::Label::new(parent).wrap().selectable(true));
+    ui.indent("output-children", |ui| {
+        for path in paths {
+            let item = ui
+                .add(
+                    egui::Label::new(&path[parent.len()..])
+                        .wrap()
+                        .selectable(true),
+                )
+                .on_hover_text(path);
+            // Give a screen reader the entire absolute path and any decision,
+            // including when it visits a row without visiting the parent first.
+            // UI Automation derives a text element's Name from its value.
+            ui.ctx()
+                .accesskit_node_builder(item.id, |node| node.set_value(path.as_str()));
+        }
+    });
 }
 
 fn show_paths(ui: &mut egui::Ui, paths: &[String], show_all: &mut bool) {
@@ -1121,6 +1182,55 @@ fn show_paths(ui: &mut egui::Ui, paths: &[String], show_all: &mut bool) {
 #[cfg(test)]
 mod tests {
     use super::show_paths;
+
+    #[test]
+    fn short_output_groups_only_siblings_and_keeps_each_action() {
+        use super::common_output_parent;
+        let paths = [
+            r"C:\Data\Illustrations\Lake.png · Keep both",
+            r"C:\Data\Illustrations\Blue hour.png · Needs a decision",
+            r"C:\Data\Illustrations\First light.png",
+        ];
+        let paths = paths.map(str::to_owned);
+        let prefix = common_output_parent(&paths).unwrap();
+        assert_eq!(prefix, r"C:\Data\Illustrations\");
+        assert_eq!(paths[0].strip_prefix(prefix), Some("Lake.png · Keep both"));
+        assert_eq!(
+            paths[1].strip_prefix(prefix),
+            Some("Blue hour.png · Needs a decision")
+        );
+        assert_eq!(
+            common_output_parent(&["one/A".into(), "one/two/B".into()]),
+            None
+        );
+        assert_eq!(common_output_parent(&["A".into(), "B".into()]), None);
+        assert_eq!(common_output_parent(&[]), None);
+    }
+
+    #[test]
+    fn short_output_exposes_full_paths_to_accessibility_clients() {
+        let paths = [
+            "C:/Data/Illustrations/Lake.png",
+            "C:/Data/Illustrations/First light.png · Needs a decision",
+        ]
+        .map(str::to_owned);
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let mut expanded = false;
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            super::show_plan_paths(ui, &paths, &mut expanded)
+        });
+        output.textures_delta.clear();
+        let tree = output.platform_output.accesskit_update.unwrap();
+        for path in &paths {
+            assert!(
+                tree.nodes
+                    .iter()
+                    .any(|(_, node)| node.role() == egui::accesskit::Role::Label
+                        && node.value() == Some(path.as_str()))
+            );
+        }
+    }
 
     #[test]
     fn expanding_four_paths_then_removing_the_merge_row_keeps_filenames_visible() {
