@@ -305,6 +305,8 @@ fn select_takes_the_entries_of_the_shared_table_in_every_view() {
         assert!(workspace.error.is_none(), "{name}: {:?}", workspace.error);
         assert_eq!(selected_ids(&workspace), expected, "{name} in {view:?}");
         assert!(workspace.query.is_empty());
+        #[cfg(target_os = "macos")]
+        assert!(workspace.take_render_view_request(), "{name} in {view:?}");
     }
 }
 
@@ -742,10 +744,15 @@ fn macos_filter_extract_reveals_its_hidden_selection_without_changing_preference
     .unwrap();
     let context = egui::Context::default();
     let mut workspace = opened_with(&fixture, FormHost::Drawn, &context);
+    workspace.query = "Public".into();
+    workspace.filter(&context);
+    finish_job(&mut workspace);
     open_filter(&mut workspace, ALL_TEXT, &context);
     press_affected(&mut workspace, "Extract…", &context);
     finish_selection(&mut workspace, &context);
     assert_eq!(selected_ids(&workspace), [0]);
+    assert!(workspace.query.is_empty());
+    assert!(workspace.take_render_view_request());
     assert!(workspace.hidden_files_shown());
     assert!(!workspace.stored.show_hidden_files());
     assert_eq!(

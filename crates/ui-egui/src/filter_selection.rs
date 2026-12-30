@@ -151,6 +151,10 @@ impl ArchiveWorkspace {
                 self.selection_anchor = Some(key);
             }
             self.reveal_keyboard_row = Some(index);
+            // Return the keyboard to the result. Otherwise AppKit resumes
+            // editing the old query even though the archive is unfiltered.
+            #[cfg(target_os = "macos")]
+            self.focus_pane_from_row(super::pane_focus::Pane::Archive, context);
         }
         self.status = format!(
             "The filter selected {}.",
