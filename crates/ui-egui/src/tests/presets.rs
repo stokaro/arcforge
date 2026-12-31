@@ -172,17 +172,19 @@ impl Desk {
     }
 }
 
+#[track_caller]
 fn table(row: &Row) -> &Table {
     match &row.control {
         Control::Table(table) => table,
-        other => panic!("not a table: {other:?}"),
+        _ => panic!("expected a table in the preset form"),
     }
 }
 
+#[track_caller]
 fn selected(row: &Row) -> &str {
     match &row.control {
         Control::Choice { options, selected } => &options[*selected],
-        other => panic!("not a choice: {other:?}"),
+        _ => panic!("expected a choice in the preset form"),
     }
 }
 
