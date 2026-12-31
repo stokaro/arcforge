@@ -81,7 +81,22 @@ FINDER_OPEN = """on run argv
     end tell
     tell application "System Events" to tell process "Finder"
         click menu bar item "File" of menu bar 1
-        set openWith to menu item "Open With" of menu 1 of menu bar item "File" of menu bar 1
+        -- File can be visible before System Events exposes the menu bar
+        -- again. Retry only the lookup, never a click or AXPress.
+        repeat with attempt from 1 to 20
+            try
+                set openWith to menu item "Open With" of menu 1 of menu bar item "File" of menu bar 1
+                exit repeat
+            on error reasonText number reasonCode
+                if reasonCode is not -1719 or (attempt as integer) is 20 then
+                    try
+                        perform action "AXCancel" of menu 1 of menu bar item "File" of menu bar 1
+                    end try
+                    error reasonText number reasonCode
+                end if
+                delay 0.1
+            end try
+        end repeat
         perform action "AXPress" of openWith
         repeat 50 times
             delay 0.2

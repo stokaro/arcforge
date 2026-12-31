@@ -1637,7 +1637,13 @@ the native windows, motion preference and keyboard in both appearances.
   Confirm Finder offers the installed bundle and the panel shows the
   archive outline without Open in ArcForge. After the panel closes,
   verify the same ZIP is selected and use File > Open With > ArcForge
-  in Finder. Require a single matching item. Check the installed process
+  in Finder. On [Intel macOS 15](https://github.com/stokaro/arcforge/actions/runs/52879292598/job/163717027149)
+  the File menu was visible while System Events reported an invalid
+  index for its menu bar. Only the Open With lookup can repeat on
+  error `-1719`, up to 20 observations 100 ms apart. A different error
+  or a persistent failure must stop the test. Try to dismiss the menu
+  before cleanup. Never repeat the File click or the Open With action.
+  Require a single matching item. Check the installed process
   holds the original file by device and inode for two seconds and quits
   normally. Compare all bytes and check for extra files before and after
   opening the app. Check provider and handler removal separately.
