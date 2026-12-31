@@ -728,14 +728,13 @@ the native windows, motion preference and keyboard in both appearances.
   Only the next-launch test reuses preferences.
   Confirm the built-in renderer in that process without a temporary
   document. Each directory has a separate exit code.
-  In the [macOS 26 replay on `15bff0d57`](https://github.com/stokaro/arcforge/actions/runs/52772859257/job/163341821469),
-  the large PDF appeared in one second. Reload attached its replacement,
-  which still showed a spinner at the deadline. The new view joins its
-  window before it receives the item. With this order, the
-  [Intel run on `b2d8fd34b`](https://github.com/stokaro/arcforge/actions/runs/52823474413/job/163514861086)
-  showed the first page in 0.22 seconds and a spinner after Reload.
-  [Apple silicon](https://github.com/stokaro/arcforge/actions/runs/52823474413/job/163514861397)
-  showed both pages on the same revision. The cause remains open.
+  ArcForge may replace a viewer that keeps its spinner. The driver prints
+  how often, and leaves that pair of events out of the ones it requires.
+  Run the large fixture with `--large-stall` in a fresh guest to check the
+  replacement itself. The driver suspends the Quick Look service of the
+  application before Reload, requires a new viewer without a click and
+  resumes the service. The build before this change fails there. See
+  [what was measured](#a-quick-look-view-that-never-loads).
 - M08 and M16 run [VoiceOver](../../scripts/check_macos_voiceover_row.swift)
   on the same package in a fresh process. Expand Illustrations, extend
   the selection through First light.png and start VoiceOver. If the reader
@@ -1817,6 +1816,42 @@ the native windows, motion preference and keyboard in both appearances.
   Restore normal icons on return. A virtual display does not measure
   the cadence of a physical Retina or ProMotion panel.
 
+
+## A Quick Look view that never loads
+
+The packaged document replay sometimes failed because a system PDF view kept
+its spinner: on the first view, after Reload Quick Look and on return from
+Hex. A [bare `QLPreviewView`](../../scripts/probe_macos_quick_look_stall.swift)
+without any ArcForge code does the same on GitHub's Macs. With the large
+Pages.pdf, [120 rounds of each kind](https://github.com/stokaro/arcforge/actions/runs/52995293322)
+stalled this often:
+
+| Round | macOS 15 Intel | macOS 15 Apple silicon | macOS 26 Apple silicon |
+| --- | --- | --- | --- |
+| Close a view and attach the next at once | 6 | 1 | 2 |
+| Attach the next view, then close the old one | 3 | 1 | 13 |
+| Close a view, attach the next after 0.3 seconds | 0 | 0 | 1 |
+| First view of a new process, 60 rounds | 0 | 0 | 1 |
+
+The small PDF stalled 4 times in 120 rounds on macOS 26, so the size is not
+the cause. In the [log of a stalled Reload](https://github.com/stokaro/arcforge/actions/runs/52993839813/job/164082885447)
+the Quick Look service of the application created its window and never logged
+the document that it was to present. Half a second later the view gave up
+waiting and showed the spinner. A Reload that worked logs the document within
+50 milliseconds.
+
+In [350 rounds on each of the three systems](https://github.com/stokaro/arcforge/actions/runs/52998532483)
+a view stalled 14 times. An `NSProgressIndicator` was among its children each
+time. `refreshPreviewItem` helped in none of 6 tries. A new view after a pause
+of 0.3 seconds showed the page in all 14.
+
+ArcForge therefore waits 0.3 seconds between two views of the same file, and
+replaces a view whose spinner stays for 5 seconds, then once more after 15.
+In a disposable macOS 27.3 guest, `--large-stall` suspended the service. The
+build from `55dfef3e8` kept the spinner. The changed build replaced the view
+after 5.7 seconds and passed the rest of the large PDF replay. A wait of more
+than 5 seconds can also be a slow document. The second view gets 15 seconds
+for that reason, and the third is left alone.
 
 ## Disposable Keychain replay
 

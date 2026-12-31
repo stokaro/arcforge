@@ -69,7 +69,7 @@ pub use report::{copy_hex_if_current, copy_support_report, pasteboard_revision};
 mod spotlight;
 pub use image_io::decode_preview_thumbnail;
 mod quick_look;
-pub use quick_look::{EmbeddedQuickLook, permits_pdf_preview};
+pub use quick_look::{EmbeddedQuickLook, LoadStep, LoadWatch, permits_pdf_preview};
 pub(crate) mod quit_event;
 mod save_panel;
 mod sidebar_surface;

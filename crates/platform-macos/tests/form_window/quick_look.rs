@@ -1,7 +1,8 @@
 use arcforge_platform_macos::{Edition, EmbeddedQuickLook, NativeShell, permits_pdf_preview};
-use objc2::MainThreadMarker;
+use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSAppearanceNameAqua, NSApplication, NSWindow, NSWindowDidBecomeKeyNotification,
+    NSAppearanceNameAqua, NSApplication, NSProgressIndicator, NSView, NSWindow,
+    NSWindowDidBecomeKeyNotification,
 };
 use objc2_foundation::{NSNotificationCenter, NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{HandleError, HasWindowHandle, WindowHandle};
@@ -312,8 +313,28 @@ fn stays_in_its_viewport_and_detaches(mtm: MainThreadMarker) {
         rect(10.0, content.bounds().size.height - 115.0, 160.0, 85.0)
     );
 
+    // Quick Look puts its spinner deeper in the same view.
+    assert!(!preview.is_loading());
+    let holder = NSView::initWithFrame(NSView::alloc(mtm), rect(0.0, 0.0, 40.0, 40.0));
+    let spinner = NSProgressIndicator::initWithFrame(
+        NSProgressIndicator::alloc(mtm),
+        rect(4.0, 4.0, 32.0, 32.0),
+    );
+    holder.addSubview(&spinner);
+    view.addSubview(&holder);
+    assert!(preview.is_loading());
+    spinner.setHidden(true);
+    assert!(!preview.is_loading());
+    spinner.setHidden(false);
+
     preview.hide();
     assert!(view.isHidden());
+    assert!(preview.is_hidden());
+    assert!(
+        !preview.is_loading(),
+        "a view behind another tab waits for nothing"
+    );
+    holder.removeFromSuperview();
     assert_eq!(content.subviews().count(), initial_count + 1);
 
     let larger = [12.0, 46.0, 300.0, 130.0];

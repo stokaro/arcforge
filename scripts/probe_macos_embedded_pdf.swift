@@ -153,6 +153,18 @@ func files(in root: URL, named filename: String) -> [URL] {
 }
 
 
+func quickLookServices() throws -> Set<Int32> {
+    let command = Process()
+    let output = Pipe()
+    command.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+    command.arguments = ["-x", "QuickLookUIService"]
+    command.standardOutput = output
+    try command.run()
+    command.waitUntilExit()
+    let list = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+    return Set(list.split(separator: "\n").compactMap { Int32($0) })
+}
+
 func replay() throws {
     guard ProcessInfo.processInfo.environment["ARCFORGE_VM_REPLAY"] == "1",
           AXIsProcessTrusted(), CGPreflightPostEventAccess(), CGPreflightScreenCaptureAccess()
@@ -168,6 +180,7 @@ func replay() throws {
     print("Display: \(mode.width) × \(mode.height) pt, \(mode.pixelWidth) × \(mode.pixelHeight) px")
     let arguments = CommandLine.arguments.dropFirst()
     let large = arguments.contains("--large-change") || arguments.contains("--large") || arguments.contains("--large-stop")
+        || arguments.contains("--large-stall")
     let richText = arguments.contains("--rtf")
     let changeViewerSetting = arguments.contains("--viewer-setting")
     let expectBuiltIn = arguments.contains("--built-in")
@@ -195,6 +208,7 @@ func replay() throws {
     app.environment?["ARCFORGE_TRACE_PREVIEW_FRAMES"] = "1"
     app.standardOutput = stream
     app.standardError = stream
+    let otherServices = try quickLookServices()
     try app.run()
     defer {
         if app.isRunning { app.terminate(); app.waitUntilExit() }
@@ -270,12 +284,28 @@ func replay() throws {
         print("The next launch used the saved built-in viewer setting.")
         return
     }
-    func viewerEvents() -> [String] {
+    func allViewerEvents() -> [String] {
         let trace = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
         return trace.components(separatedBy: .newlines).compactMap { line in
             let prefix = "ArcForge embedded Quick Look "
             return line.hasPrefix(prefix) ? String(line.dropFirst(prefix.count)) : nil
         }
+    }
+    // ArcForge replaces a view that never loads. That pair of events is not
+    // one of the steps of this replay. Count it and report it separately.
+    func viewerEvents() -> [String] {
+        var events = allViewerEvents()
+        while let index = events.firstIndex(of: "replaced") {
+            events.remove(at: index)
+            for expected in ["detached", "attached"] where index < events.count && events[index] == expected {
+                events.remove(at: index)
+            }
+        }
+        return events
+    }
+    func replacements() -> Int { allViewerEvents().filter { $0 == "replaced" }.count }
+    defer {
+        if replacements() > 0 { print("ArcForge replaced a stalled Quick Look view \(replacements()) times.") }
     }
     func checkSecondPage(advance: Bool) throws {
         guard original.count >= 8192 else { throw ReplayFailure("missing the second 4 KiB page") }
@@ -455,10 +485,29 @@ func replay() throws {
                 .first { (attr($0, kAXEnabledAttribute) as? NSNumber)?.boolValue == true }
         }
         guard viewerEvents() == ["attached"] else { throw ReplayFailure("unexpected initial viewer lifetime") }
+        // Suspend the system service, so that the new view keeps its spinner
+        // as it does when the service loses the request to open the file.
+        var service: Int32?
+        if arguments.contains("--large-stall") {
+            // macOS runs one service for each application with a preview.
+            let started = try quickLookServices().subtracting(otherServices)
+            guard started.count == 1 else { throw ReplayFailure("expected one Quick Look service, found \(started.count)") }
+            service = started.first
+        }
+        if let service { guard kill(service, SIGSTOP) == 0 else { throw ReplayFailure("could not suspend Quick Look") } }
+        defer { if let service { kill(service, SIGCONT) } }
         guard AXUIElementPerformAction(reload, kAXPressAction as CFString) == .success
         else { throw ReplayFailure("could not reload the embedded preview") }
         let _: Bool = try wait("replacement Quick Look view") {
             viewerEvents() == ["attached", "detached", "attached"] ? true : nil
+        }
+        if let service {
+            let stalledAt = Date()
+            let _: Bool = try wait("ArcForge to replace the stalled view on its own", seconds: 15) {
+                allViewerEvents().suffix(3) == ["replaced", "detached", "attached"] ? true : nil
+            }
+            print("ArcForge replaced the stalled view after \(Date().timeIntervalSince(stalledAt)) s")
+            guard kill(service, SIGCONT) == 0 else { throw ReplayFailure("could not resume Quick Look") }
         }
         let reloadStart = Date()
         do {

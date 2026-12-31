@@ -12,8 +12,8 @@ use objc2::rc::{Allocated, Retained, Weak};
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, extern_protocol, msg_send};
 use objc2_app_kit::{
-    NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSImage, NSPanel, NSResponder, NSView,
-    NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWorkspace,
+    NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSImage, NSPanel, NSProgressIndicator,
+    NSResponder, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_core_foundation::{CFString, CFURL, CFURLPathStyle};
 use objc2_core_graphics::CGPDFDocument;
@@ -23,6 +23,9 @@ use objc2_foundation::{
 };
 use objc2_uniform_type_identifiers::UTType;
 use raw_window_handle::{RawWindowHandle, WindowHandle};
+
+mod watch;
+pub use watch::{LoadStep, LoadWatch};
 
 #[link(name = "Quartz", kind = "framework")]
 unsafe extern "C" {}
@@ -241,6 +244,17 @@ impl EmbeddedQuickLook {
         true
     }
 
+    /// Whether the visible view shows its spinner in place of the document.
+    /// The service draws the document in a view of its own, so an indicator
+    /// among the children always belongs to loading.
+    pub fn is_loading(&self) -> bool {
+        shows_progress(&self.view)
+    }
+
+    pub fn is_hidden(&self) -> bool {
+        self.view.isHidden()
+    }
+
     /// Hide the rendered preview without restarting Quick Look on the next tab switch.
     pub fn hide(&self) {
         if !self.view.isHidden() {
@@ -275,6 +289,12 @@ impl Drop for EmbeddedQuickLook {
             eprintln!("ArcForge embedded Quick Look detached");
         }
     }
+}
+
+fn shows_progress(view: &NSView) -> bool {
+    !view.isHidden()
+        && (view.downcast_ref::<NSProgressIndicator>().is_some()
+            || view.subviews().iter().any(|child| shows_progress(&child)))
 }
 
 pub(super) fn content_view<'window>(handle: &'window WindowHandle<'_>) -> Option<&'window NSView> {

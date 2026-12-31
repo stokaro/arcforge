@@ -2654,9 +2654,11 @@ the verified original on demand. The window shows progress and **Stop** while
 the archive worker streams the copy. The PDF opens beside the Text and Hex
 tabs in that window. Switching to Text or Hex gives back the current byte page
 and stops unfinished preparation. A finished PDF can be reopened from its tab
-using the same verified file. On macOS, if Quick Look keeps spinning after
-**Data verified**, choose **Reload Quick Look** while the PDF tab is active.
-That replaces the viewer in the same window and reuses the read-only file.
+using the same verified file. On macOS the system service that draws the page
+sometimes never opens the file, and Quick Look keeps spinning. ArcForge then
+replaces the viewer after 5 seconds and once more after another 15. If it still
+spins, choose **Reload Quick Look** while the PDF tab is active. Each new viewer
+opens in the same window and reuses the read-only file.
 Returning from Text or Hex keeps the current viewer. Closing the preview
 releases the file.
 

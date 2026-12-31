@@ -63,6 +63,10 @@ Rust buffer. The macOS calls of the core and the command-line program are in
   worker inspects a private file with Core Graphics before creating a preview
   item. It requires an unencrypted document with a nonzero page count within
   ArcForge's current preview limit.
+  The system service can lose the request to open the file. `EmbeddedQuickLook`
+  tells whether the view shows a progress indicator, and `LoadWatch` decides
+  when to replace it. The desktop entry point waits 300 ms between two views of
+  the same file. [What was measured](../../docs/verification/macos-workspace.md#a-quick-look-view-that-never-loads)
   [QuickLookUI preview view](https://developer.apple.com/documentation/quicklookui/qlpreviewview) ·
   [Core Graphics PDF document](https://developer.apple.com/documentation/coregraphics/cgpdfdocument)
 

@@ -113,12 +113,29 @@ fn the_x11_input_method_spot_is_below_the_cursor() {
 
 #[cfg(target_os = "macos")]
 pub(crate) fn install_embedded_quick_look(workspace: &mut ArchiveWorkspace) {
-    use arcforge_platform_macos::{EmbeddedQuickLook, permits_pdf_preview};
+    use arcforge_platform_macos::{EmbeddedQuickLook, LoadStep, LoadWatch, permits_pdf_preview};
     use arcforge_ui_egui::{EmbeddedQuickLookRequest, QuickLookFile};
-    use std::sync::Arc;
+    use std::{
+        sync::{Arc, Weak},
+        time::Instant,
+    };
 
-    // Drop the view before the file it may still be reading.
-    let mut surface: Option<(EmbeddedQuickLook, Arc<QuickLookFile>)> = None;
+    struct Surface {
+        // Drop the view before the file it may still be reading.
+        view: EmbeddedQuickLook,
+        file: Arc<QuickLookFile>,
+        watch: LoadWatch,
+    }
+
+    struct Closed {
+        file: Weak<QuickLookFile>,
+        at: Instant,
+        /// Kept when ArcForge itself replaces a view that never loaded.
+        watch: Option<LoadWatch>,
+    }
+
+    let mut surface: Option<Surface> = None;
+    let mut closed: Option<Closed> = None;
     workspace.set_embedded_quick_look(permits_pdf_preview, move |request| {
         let (context, file, bounds) = match request {
             EmbeddedQuickLookRequest::Show {
@@ -127,25 +144,73 @@ pub(crate) fn install_embedded_quick_look(workspace: &mut ArchiveWorkspace) {
                 bounds,
             } => (context, file, bounds),
             EmbeddedQuickLookRequest::Hide => {
-                if let Some((view, _)) = &surface {
-                    view.hide();
+                if let Some(current) = &surface {
+                    current.view.hide();
                 }
                 return false;
             }
             EmbeddedQuickLookRequest::Release => {
-                surface = None;
+                if let Some(old) = surface.take() {
+                    let file = Arc::downgrade(&old.file);
+                    drop(old);
+                    closed = Some(Closed {
+                        file,
+                        at: Instant::now(),
+                        watch: None,
+                    });
+                }
                 return false;
             }
         };
         let bounds = [bounds.left(), bounds.top(), bounds.width(), bounds.height()]
             .map(|point| f64::from(point * context.zoom_factor()));
         eframe::with_immediate_window_handle(context.viewport_id(), |window| {
-            if surface.as_ref().is_some_and(|(view, active_file)| {
-                Arc::ptr_eq(active_file, file) && view.place(window, bounds)
-            }) {
+            let now = Instant::now();
+            if let Some(current) = &mut surface
+                && Arc::ptr_eq(&current.file, file)
+            {
+                let returned = current.view.is_hidden();
+                if current.view.place(window, bounds) {
+                    if returned {
+                        current.watch.shown(now);
+                    }
+                    match current.watch.observe(current.view.is_loading(), now) {
+                        LoadStep::Rest => return true,
+                        LoadStep::LookAgain(after) => {
+                            context.request_repaint_after(after);
+                            return true;
+                        }
+                        LoadStep::Replace => {
+                            if std::env::var_os("ARCFORGE_TRACE_PREVIEW_FRAMES").is_some() {
+                                eprintln!("ArcForge embedded Quick Look replaced");
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(Surface {
+                view,
+                file: old,
+                watch,
+            }) = surface.take()
+            {
+                drop(view);
+                closed = Some(Closed {
+                    file: Arc::downgrade(&old),
+                    at: Instant::now(),
+                    watch: Arc::ptr_eq(&old, file).then_some(watch),
+                });
+            }
+            // A view attached right after another one of the same file closed
+            // is the one that most often never loads.
+            let same_file = |last: &Closed| std::ptr::eq(last.file.as_ptr(), Arc::as_ptr(file));
+            if let Some(last) = closed.as_ref().filter(|last| same_file(last))
+                && let Some(left) = LoadWatch::pause_after_close(last.at, Instant::now())
+            {
+                context.request_repaint_after(left);
                 return true;
             }
-            drop(surface.take());
+            let watch = closed.take().filter(same_file).and_then(|last| last.watch);
             surface = EmbeddedQuickLook::attach(
                 window,
                 file.path(),
@@ -154,7 +219,16 @@ pub(crate) fn install_embedded_quick_look(workspace: &mut ArchiveWorkspace) {
                 file.browse_images(),
                 file.clone(),
             )
-            .map(|view| (view, Arc::clone(file)));
+            .map(|view| {
+                let mut watch = watch.unwrap_or_else(|| LoadWatch::new(now));
+                watch.shown(now);
+                context.request_repaint_after(std::time::Duration::from_millis(500));
+                Surface {
+                    view,
+                    file: Arc::clone(file),
+                    watch,
+                }
+            });
             surface.is_some()
         })
         .unwrap_or(false)
