@@ -47,6 +47,33 @@ function Set-DisplayScale([int]$Percent, [string]$Step) {
     Get-Content -LiteralPath $scaleReport -Raw | ConvertFrom-Json
 }
 
+function Test-CaptionButtons([string]$Step, [int]$Dpi) {
+    $startBounds = [ArcForgeDesktop]::FrameBounds($workspace)
+    if ([WorkspaceDisplay]::IsZoomed($workspace)) { throw 'Expected a restored window.' }
+    foreach ($action in 'maximize', 'restore') {
+        # Sample the centre of each visible glyph from the visible frame.
+        # A maximized window's outer resize border extends beyond the monitor.
+        $bounds = [ArcForgeDesktop]::FrameBounds($workspace)
+        $y = $bounds[1] + [int](15 * $Dpi / 96)
+        $hits = @(foreach ($offset in 118, 72, 24) {
+            [ArcForgeDesktop]::HitTest($workspace, ($bounds[2] - [int]($offset * $Dpi / 96)), $y)
+        })
+        $report.frames[$Step][$action] = @{ hits = $hits; bounds = $bounds }
+        if (($hits -join ',') -ne '8,9,20') { throw "Caption hit tests before $action returned $hits." }
+        $x = $bounds[2] - [int](72 * $Dpi / 96)
+        [ArcForgeDesktop]::ClickAt($workspace, $x, $y)
+        [ArcForgeDesktop]::MovePointer(3, 3)
+        $null = Wait-For "the caption button to $action" {
+            [WorkspaceDisplay]::IsZoomed($workspace) -eq ($action -eq 'maximize') -and
+                [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace -and (Find-Row $workspace 'Guide.txt')
+        }
+        $null = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output "$Step-$action.png"))
+    }
+    $null = Wait-For 'the frame to return to its original position and size' {
+        ([ArcForgeDesktop]::FrameBounds($workspace) -join ',') -eq ($startBounds -join ',')
+    }
+}
+
 function Observe-Workspace([string]$Step, [int]$Dpi) {
     $null = Wait-For "the same ArcForge window at $Dpi DPI" {
         if ([ArcForgeDesktop]::Find($app.Id, $archiveName, $false) -ne $workspace) { return }
@@ -116,6 +143,7 @@ try {
     }
     [ArcForgeDesktop]::MoveIntoView($workspace)
     Observe-Workspace '01-original-100' 96
+    Test-CaptionButtons '01-original-100' 96
 
     $restoreScale = $true
     $scale = Set-DisplayScale 150 '02-150'
@@ -133,6 +161,7 @@ try {
         throw 'The original window would still fit at the higher scale. This desktop did not exercise refitting an oversized window.'
     }
     Observe-Workspace "02-scaled-$($scale.target_percent)" $scale.after_dpi
+    Test-CaptionButtons "02-scaled-$($scale.target_percent)" $scale.after_dpi
 
     $restored = Set-DisplayScale 100 '03-restored'
     if ($restored.after_dpi -ne 96) { throw 'Windows did not restore 100% scaling.' }

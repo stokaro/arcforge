@@ -37,7 +37,10 @@ and COM interfaces on the same thread.
 
 - On composited Windows 11 windows, a UI-thread subclass extends the top frame
   into the client so the menu headings and title can share one row. DWM receives
-  caption hit tests first. The subclass preserves the DPI-scaled resize grip and
+  caption hit tests first. If the maximized frame reports client or title space
+  over the button group, the subclass checks the individual screen rectangles
+  and states from WM_GETTITLEBARINFOEX. Windows still draws the buttons and
+  handles their actions. The subclass preserves the DPI-scaled resize grip and
   reports the blank part of the row as the title bar for system window gestures.
   The client menu buttons share one Win32 menu tree per opening. A
   [message filter](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowshookexw)

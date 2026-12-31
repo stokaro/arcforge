@@ -4,6 +4,8 @@ using System;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 public static class WorkspaceDisplay {
+    [DllImport("user32.dll")]
+    public static extern bool IsZoomed(IntPtr window);
     [StructLayout(LayoutKind.Sequential)]
     struct Contrast { public uint Size, Flags; public IntPtr Scheme; }
     [DllImport("user32.dll", SetLastError=true)]
