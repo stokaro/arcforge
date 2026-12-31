@@ -1,0 +1,434 @@
+{
+  "binary_sha256": "e209b918c63cea13730c076ed52f71e0a41a6130e4c3d0aa291eb355ca8fec58",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "aarch64-pc-windows-msvc",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug"
+  },
+  "display": {
+    "reason": "Windows runs at the desktop's DPI",
+    "status": "not-requested"
+  },
+  "fixture": {
+    "file": "type-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py",
+    "sha256": "ab3ff6096cad427fe9ad48d7b829717f127a2e837464a4893c81f312405f4949"
+  },
+  "kind": "type-comparison",
+  "runs": [
+    {
+      "comparison": {
+        "appearances": {
+          "dark": {
+            "arcforge": {
+              "glyph": {
+                "background_luma": 26.0,
+                "cap_height_px": 15.0,
+                "cap_rows": 15,
+                "edge_px": 0.0,
+                "glyph_box": [
+                  86,
+                  270,
+                  12,
+                  15
+                ],
+                "stem": 1.0,
+                "word_columns": [
+                  86,
+                  189
+                ],
+                "word_width_px": 103
+              },
+              "report": {
+                "appearance": "dark",
+                "architecture": "aarch64",
+                "capture_api": "egui::Context::request_screenshot",
+                "file_type_icons": {
+                  "empty_folder": {
+                    "bounds_px": [
+                      48.0,
+                      310.265625,
+                      72.0,
+                      334.265625
+                    ],
+                    "native": true
+                  },
+                  "files_only_folder": {
+                    "bounds_px": [
+                      48.0,
+                      217.265625,
+                      72.0,
+                      241.265625
+                    ],
+                    "native": true
+                  },
+                  "folder": {
+                    "bounds_px": [
+                      48.0,
+                      263.765625,
+                      72.0,
+                      287.765625
+                    ],
+                    "native": true
+                  },
+                  "image": {
+                    "bounds_px": [
+                      48.0,
+                      356.765625,
+                      72.0,
+                      380.765625
+                    ],
+                    "native": true
+                  },
+                  "text": {
+                    "bounds_px": [
+                      48.0,
+                      403.265625,
+                      72.0,
+                      427.265625
+                    ],
+                    "native": true
+                  },
+                  "unknown": {
+                    "bounds_px": [
+                      48.0,
+                      496.265625,
+                      72.0,
+                      520.265625
+                    ],
+                    "native": true
+                  }
+                },
+                "font": {
+                  "embedded": false,
+                  "name": "Segoe UI Variable",
+                  "points": 14.0,
+                  "source_path": "C:\\Windows\\Fonts\\SegUIVar.ttf",
+                  "weight": 400.0
+                },
+                "icon_points": 16.0,
+                "label": "Documents",
+                "label_rect": [
+                  84.0,
+                  261.7734375,
+                  105.75,
+                  27.984375
+                ],
+                "native_pixels_per_point": 1.5,
+                "os": "windows",
+                "pixel_dimensions": [
+                  1917,
+                  1007
+                ],
+                "png": "arcforge-dark.png",
+                "readme_modified": {
+                  "clip_bounds_px": [
+                    1118.484375,
+                    392.015625,
+                    1323.984375,
+                    438.515625
+                  ],
+                  "text": "1970-01-01 00:16:40",
+                  "text_bounds_px": [
+                    1125.984375,
+                    402.2578125,
+                    1289.8125,
+                    428.2734375
+                  ]
+                },
+                "row_points": 31.0,
+                "scale": 1.5,
+                "schema_version": 1,
+                "toolkit": "ArcForge (egui)"
+              }
+            },
+            "failure": null,
+            "matched": true,
+            "native": {
+              "glyph": {
+                "background_luma": 25.0,
+                "cap_height_px": 14.63,
+                "cap_rows": 15,
+                "edge_px": 0.0,
+                "glyph_box": [
+                  8,
+                  11,
+                  13,
+                  15
+                ],
+                "stem": 0.94,
+                "word_columns": [
+                  8,
+                  111
+                ],
+                "word_width_px": 103
+              },
+              "report": {
+                "appearance": "dark",
+                "capture_api": "PrintWindow (PW_CLIENTONLY | PW_RENDERFULLCONTENT) of the form",
+                "covered_by": "Windows.UI.Core.CoreWindow",
+                "dpi": 144,
+                "font": {
+                  "logical_pixels": 14,
+                  "name": "Segoe UI",
+                  "points": 10.5,
+                  "source": "SystemFonts.MessageBoxFont family, Windows Body size"
+                },
+                "font_smoothing": {
+                  "contrast": 1200,
+                  "enabled": true,
+                  "type": 2
+                },
+                "label": "Documents",
+                "label_advances": {
+                  "drawn_px": 106.0,
+                  "em_px": 21.0,
+                  "exact_px": 105.5947265625
+                },
+                "label_rect": [
+                  4,
+                  0,
+                  336,
+                  34
+                ],
+                "process_id": 4504,
+                "scale": 1.5,
+                "status": "captured",
+                "theme": "DarkMode_Explorer",
+                "toolkit": "Win32 ListView (SysListView32), report view"
+              }
+            },
+            "side_by_side": "compare-dark.png"
+          },
+          "light": {
+            "arcforge": {
+              "glyph": {
+                "background_luma": 255.0,
+                "cap_height_px": 15.0,
+                "cap_rows": 15,
+                "edge_px": 0.0,
+                "glyph_box": [
+                  86,
+                  270,
+                  12,
+                  15
+                ],
+                "stem": 1.0,
+                "word_columns": [
+                  86,
+                  189
+                ],
+                "word_width_px": 103
+              },
+              "report": {
+                "appearance": "light",
+                "architecture": "aarch64",
+                "capture_api": "egui::Context::request_screenshot",
+                "file_type_icons": {
+                  "empty_folder": {
+                    "bounds_px": [
+                      48.0,
+                      310.265625,
+                      72.0,
+                      334.265625
+                    ],
+                    "native": true
+                  },
+                  "files_only_folder": {
+                    "bounds_px": [
+                      48.0,
+                      217.265625,
+                      72.0,
+                      241.265625
+                    ],
+                    "native": true
+                  },
+                  "folder": {
+                    "bounds_px": [
+                      48.0,
+                      263.765625,
+                      72.0,
+                      287.765625
+                    ],
+                    "native": true
+                  },
+                  "image": {
+                    "bounds_px": [
+                      48.0,
+                      356.765625,
+                      72.0,
+                      380.765625
+                    ],
+                    "native": true
+                  },
+                  "text": {
+                    "bounds_px": [
+                      48.0,
+                      403.265625,
+                      72.0,
+                      427.265625
+                    ],
+                    "native": true
+                  },
+                  "unknown": {
+                    "bounds_px": [
+                      48.0,
+                      496.265625,
+                      72.0,
+                      520.265625
+                    ],
+                    "native": true
+                  }
+                },
+                "font": {
+                  "embedded": false,
+                  "name": "Segoe UI Variable",
+                  "points": 14.0,
+                  "source_path": "C:\\Windows\\Fonts\\SegUIVar.ttf",
+                  "weight": 400.0
+                },
+                "icon_points": 16.0,
+                "label": "Documents",
+                "label_rect": [
+                  84.0,
+                  261.7734375,
+                  105.75,
+                  27.984375
+                ],
+                "native_pixels_per_point": 1.5,
+                "os": "windows",
+                "pixel_dimensions": [
+                  1917,
+                  1007
+                ],
+                "png": "arcforge-light.png",
+                "readme_modified": {
+                  "clip_bounds_px": [
+                    1118.484375,
+                    392.015625,
+                    1323.984375,
+                    438.515625
+                  ],
+                  "text": "1970-01-01 00:16:40",
+                  "text_bounds_px": [
+                    1125.984375,
+                    402.2578125,
+                    1289.8125,
+                    428.2734375
+                  ]
+                },
+                "row_points": 31.0,
+                "scale": 1.5,
+                "schema_version": 1,
+                "toolkit": "ArcForge (egui)"
+              }
+            },
+            "failure": null,
+            "matched": true,
+            "native": {
+              "glyph": {
+                "background_luma": 255.0,
+                "cap_height_px": 14.49,
+                "cap_rows": 15,
+                "edge_px": 0.0,
+                "glyph_box": [
+                  8,
+                  11,
+                  13,
+                  15
+                ],
+                "stem": 0.91,
+                "word_columns": [
+                  8,
+                  111
+                ],
+                "word_width_px": 103
+              },
+              "report": {
+                "appearance": "light",
+                "capture_api": "PrintWindow (PW_CLIENTONLY | PW_RENDERFULLCONTENT) of the form",
+                "covered_by": "Windows.UI.Core.CoreWindow",
+                "dpi": 144,
+                "font": {
+                  "logical_pixels": 14,
+                  "name": "Segoe UI",
+                  "points": 10.5,
+                  "source": "SystemFonts.MessageBoxFont family, Windows Body size"
+                },
+                "font_smoothing": {
+                  "contrast": 1200,
+                  "enabled": true,
+                  "type": 2
+                },
+                "label": "Documents",
+                "label_advances": {
+                  "drawn_px": 106.0,
+                  "em_px": 21.0,
+                  "exact_px": 105.5947265625
+                },
+                "label_rect": [
+                  4,
+                  0,
+                  336,
+                  34
+                ],
+                "process_id": 2724,
+                "scale": 1.5,
+                "status": "captured",
+                "theme": "Explorer",
+                "toolkit": "Win32 ListView (SysListView32), report view"
+              }
+            },
+            "side_by_side": "compare-light.png"
+          }
+        },
+        "environment": null,
+        "requested_scale": null
+      },
+      "directory": "desktop"
+    }
+  ],
+  "runtime": {
+    "architecture": "aarch64",
+    "environment": {
+      "ARCFORGE_CAPTURE_GL_DRIVER": "Mesa 26.3.1 llvmpipe; software OpenGL; CI-only WGL driver",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_PATH": "D:\\a\\arcforge\\arcforge\\target\\aarch64-pc-windows-msvc\\debug\\opengl32.dll",
+      "ARCFORGE_CAPTURE_GL_LIBRARY_SHA256": "7cd18f3d4e1a62d38951f19063d7d0017526c05d024490507357b2272860f55c",
+      "ARCFORGE_CAPTURE_GL_LICENSES": "Mesa component licenses (mostly MIT); LLVM Apache-2.0 WITH LLVM-exception",
+      "ARCFORGE_CAPTURE_GL_PACKAGE_SHA256": "c74c960c0416f3fa7f55dd877c34bbb1408f097cdf20a5638cd10ac1c90ae3c5",
+      "ARCFORGE_CAPTURE_GL_SOURCE_COMMIT": "73f7cfb6d2ec725d1c036c33eba62f420f87818e",
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "52869192097",
+      "GITHUB_SHA": "4cdb182d47c498b0acc791cdb6054af981b66c3a",
+      "ImageOS": "win11-vs2026-arm64",
+      "ImageVersion": "20261213.244.1",
+      "RUNNER_ARCH": "ARM64",
+      "RUNNER_OS": "Windows"
+    },
+    "os": "windows",
+    "os_version": "Microsoft Windows [Version 10.0.26200.10251]",
+    "renderer": "eframe Glow",
+    "window": "actual native eframe window with shared platform::native_options"
+  },
+  "schema_version": 1,
+  "source_commit": "4cdb182d47c498b0acc791cdb6054af981b66c3a",
+  "status": "completed",
+  "target": "aarch64-pc-windows-msvc",
+  "tolerances": {
+    "cap_height_px": "max(1, 0.08 x native)",
+    "edge_px": 1.0,
+    "stem": 0.15,
+    "word_width_px": 1.0
+  }
+}
