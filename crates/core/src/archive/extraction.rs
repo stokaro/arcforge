@@ -5017,10 +5017,6 @@ fn spool_target<'a>(destination: &'a Path, options: &ExtractionOptions) -> spool
     }
 }
 
-/// Extract `selection`, whose members are read. `spool` is the read when
-/// it kept its work; `unread_metadata` warns about members that could not
-/// be read.
-#[allow(clippy::too_many_arguments)]
 /// The entries that the destination's existing items leave out.
 fn skipped_entries(items: &[PreviewItem]) -> HashSet<EntryId> {
     items
@@ -5052,6 +5048,10 @@ fn check_password(
     snapshot.check_held_password(&read, limits, cancel)
 }
 
+/// Extract `selection`, whose members are read. `spool` is the read when
+/// it kept its work; `unread_metadata` warns about members that could not
+/// be read.
+#[allow(clippy::too_many_arguments)]
 fn extract_selected<'s>(
     snapshot: &'s ArchiveSnapshot,
     selection: &ExtractionSelection,
