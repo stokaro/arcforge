@@ -106,6 +106,7 @@ jobs:
         if: always() && !cancelled()
         env:
           SOURCE: ${{ github.sha }}
+          ARCFORGE_PROBE_DPI: 96
         run: |
           foreach ($variant in 'light','dark') {
             $env:ARCFORGE_PROBE_APPEARANCE=$variant
@@ -116,7 +117,7 @@ jobs:
               ./scripts/check_windows_divider_reversal.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output $output
             }
           }
-      - name: Measure both text appearances at 150% and return to 100%
+      - name: Measure both text appearances at 150% and 125% and return to 100%
         if: always() && !cancelled()
         run: |
           function Measure-Scale([int]$percent) {
@@ -128,9 +129,11 @@ jobs:
             if ($report.after_dpi -ne ($percent*96/100)) {throw "Expected $percent%, got $($report.after_dpi) DPI."}
           }
           try {
-            Measure-Scale 150
-            cargo xtask type-capture --target "$env:TARGET" --directory "$env:RUNNER_TEMP/measure/type-150"
-            if ($LASTEXITCODE) {throw '150% native comparison failed.'}
+            foreach ($value in 150,125) {
+              Measure-Scale $value
+              cargo xtask type-capture --target "$env:TARGET" --directory "$env:RUNNER_TEMP/measure/type-$value"
+              if ($LASTEXITCODE) {throw "Native comparison failed at $value%."}
+            }
           } finally { Measure-Scale 100 }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
