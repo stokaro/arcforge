@@ -1,0 +1,365 @@
+{
+  "build": {
+    "channel": "github-release",
+    "product": "ArcForge",
+    "schema_version": 1,
+    "source_commit": "7ed088d790a2d4078b2974ec72a055d859a49896",
+    "source_dirty": false,
+    "target": "aarch64-pc-windows-msvc",
+    "target_manifest_sha256": "1287c59bfba07d32411c0909b5f536ee780a404b8d9a70f324794a617fcdecb3",
+    "variant": "full",
+    "version": "0.4.0-dev"
+  },
+  "zip_sha256": "2f7ec60a64e996e4d683fed5777860eb34e7bd24995f68fad0e38946c378f5ee",
+  "report_sha256": {
+    "documents": "426191ecd2bcb3f550d8f4e01b2e3183c8033ff1a907172286dc9b2f0aa46a50",
+    "keyboard": "f04abb34a91f176e9ffed172b9beb98ae2fefab640f85eaa50ee268aadaae5e6"
+  },
+  "documents": {
+    "status": "passed",
+    "product": {
+      "application_sha256": "90f38317489dc4e68ba5d0ed3fb39dfbf59a3e887504a65429d37de9fd98b952",
+      "driver_commit": "10559262f2742882048dd53210ea319b3643b8f1",
+      "product_commit": "7ed088d790a2d4078b2974ec72a055d859a49896",
+      "source_dirty": false,
+      "target": "aarch64-pc-windows-msvc"
+    },
+    "desktop": {
+      "product": "Windows 10 Enterprise",
+      "display_version": "25H2",
+      "build": "26200.10251",
+      "architecture": "Arm64",
+      "runner_image": "win11-vs2026-arm64",
+      "runner_image_version": "20261213.244.1",
+      "screen": [
+        1024,
+        768
+      ]
+    },
+    "stage": "Close the last archive and exit cleanly",
+    "steps": [
+      "Send a relative hard link and a second archive from another launch",
+      "Stage a rename only in the North window",
+      "Filter the South archive independently",
+      "Reopening the hard link raises the existing dirty document",
+      "Cancel closing a dirty document",
+      "A minimized dirty document comes back to ask before it closes",
+      "Reopening the archive of a minimized second window restores it",
+      "Close a minimized clean window beside a minimized dirty one",
+      "Undo and close the first archive without clearing the second",
+      "Track the File and Edit headings in the Windows title bar",
+      "Change a menu by key, then click another heading once and again",
+      "Open File with Alt+F",
+      "Move from File to Edit and back with arrows",
+      "Use F10 then Down to reopen File",
+      "Use Alt then Down to reopen File",
+      "Use F10 then Down to reopen File",
+      "Wrap through Help to Archive and choose Extract all",
+      "Expand and collapse the extraction form and cancel without writing",
+      "Close the last archive and exit cleanly"
+    ],
+    "close_dialog": [
+      "Do you want to save the changes you made to “North archive.zip”?",
+      "Your changes will be lost if you don't save them.",
+      "Save",
+      "Don't Save",
+      "Cancel"
+    ],
+    "headings": {
+      "edit": [
+        66,
+        24
+      ],
+      "file": [
+        26,
+        24
+      ]
+    }
+  },
+  "keyboard": {
+    "status": "passed",
+    "stage": "close with Ctrl+W",
+    "fixture": {
+      "name": "Desktop smoke.zip",
+      "entries": [
+        "Guide.txt",
+        "Notes.txt"
+      ],
+      "sha256": "1800fa6a7b2434124fe93f7388dd4bc693e6b16efee957b979c55c32e3b1b116"
+    },
+    "dpi": 96,
+    "client_pixels": [
+      920,
+      610
+    ],
+    "frame_pixels": [
+      922,
+      611
+    ],
+    "sequence": [
+      "empty start",
+      "open archive",
+      "browse",
+      "search",
+      "leave search with Enter",
+      "rename",
+      "keys with an extra Alt",
+      "save as",
+      "extract menu and folder",
+      "extraction options",
+      "extract",
+      "sort by size",
+      "inspector tab",
+      "focus a row",
+      "focus a row of a larger selection",
+      "menu bar",
+      "menu access keys",
+      "files tree",
+      "folder that is not pinned",
+      "pin folders",
+      "leave search files",
+      "history",
+      "independent searches",
+      "visit a folder from the native history list",
+      "close"
+    ],
+    "details": [
+      {
+        "step": "history",
+        "keys": [
+          "Tab until the archive list",
+          "Enter on Folder",
+          "Alt+Up",
+          "Alt+Left",
+          "Alt+Right"
+        ],
+        "observed": {
+          "moves": [
+            {
+              "keys": "Enter",
+              "rows": [
+                "Inside.txt"
+              ]
+            },
+            {
+              "keys": "Alt+Up",
+              "rows": [
+                "Folder",
+                "From Files.txt"
+              ]
+            },
+            {
+              "keys": "Alt+Left",
+              "rows": [
+                "Inside.txt"
+              ]
+            },
+            {
+              "keys": "Alt+Right",
+              "rows": [
+                "Folder",
+                "From Files.txt"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "step": "independent searches",
+        "keys": [
+          "Ctrl+F",
+          "from",
+          "Ctrl+Shift+F",
+          "inner",
+          "Ctrl+F",
+          "Ctrl+Shift+F",
+          "Ctrl+A",
+          "Backspace",
+          "Ctrl+F",
+          "Ctrl+A",
+          "Backspace",
+          "Escape"
+        ],
+        "observed": {
+          "before": [
+            "Downloads",
+            "Desktop",
+            "Documents",
+            "ArcForge replay",
+            "Inner",
+            "Files pane.zip",
+            "ArcForge replay",
+            "Inner",
+            "Files pane.zip",
+            "Inner"
+          ],
+          "archive": {
+            "name": "Search archive",
+            "control_type": "Edit",
+            "automation_id": "",
+            "value": "from",
+            "selected": null,
+            "keyboard_focus": true
+          },
+          "disk": {
+            "name": "Search Files",
+            "control_type": "Edit",
+            "automation_id": "",
+            "value": "inner",
+            "selected": null,
+            "keyboard_focus": true
+          },
+          "filtered": [
+            "Downloads",
+            "Desktop",
+            "Documents",
+            "ArcForge replay",
+            "Inner",
+            "ArcForge replay",
+            "Inner",
+            "Inner"
+          ],
+          "rows": [
+            "From Files.txt"
+          ],
+          "returned_archive": {
+            "name": "Search archive",
+            "control_type": "Edit",
+            "automation_id": "",
+            "value": "from",
+            "selected": null,
+            "keyboard_focus": true
+          },
+          "returned_disk": {
+            "name": "Search Files",
+            "control_type": "Edit",
+            "automation_id": "",
+            "value": "inner",
+            "selected": null,
+            "keyboard_focus": true
+          },
+          "cleared": [
+            "Downloads",
+            "Desktop",
+            "Documents",
+            "ArcForge replay",
+            "Inner",
+            "Files pane.zip",
+            "ArcForge replay",
+            "Inner",
+            "Files pane.zip",
+            "Inner"
+          ],
+          "restored": [
+            "Folder",
+            "From Files.txt"
+          ],
+          "source": "8B0B8EFA05F0B721D5019C16AE51103A75E4383DDBC00B4A9D69AA006A187051"
+        }
+      },
+      {
+        "step": "visit a folder from the native history list",
+        "keys": [
+          "Back",
+          "Shift+F10",
+          "Escape",
+          "Shift+F10",
+          "Down to Files pane.zip",
+          "Enter",
+          "Forward",
+          "Shift+F10",
+          "Down to Folder",
+          "Enter",
+          "Alt+Right"
+        ],
+        "observed": {
+          "back": [
+            "Folder",
+            "Files pane.zip"
+          ],
+          "after_escape": [
+            "Folder",
+            "From Files.txt"
+          ],
+          "forward": [
+            "Folder",
+            "Files pane.zip"
+          ],
+          "inside": [
+            "Inside.txt"
+          ],
+          "after_right": [
+            "Folder",
+            "From Files.txt"
+          ]
+        }
+      }
+    ],
+    "frames": [
+      {
+        "name": "13-files-query.png",
+        "pixels": [
+          922,
+          611
+        ],
+        "title": "Files pane.zip - ArcForge"
+      },
+      {
+        "name": "13-archive-query.png",
+        "pixels": [
+          922,
+          611
+        ],
+        "title": "Files pane.zip - ArcForge"
+      },
+      {
+        "name": "13-files-restored.png",
+        "pixels": [
+          922,
+          611
+        ],
+        "title": "Files pane.zip - ArcForge"
+      },
+      {
+        "name": "13-both-restored.png",
+        "pixels": [
+          922,
+          611
+        ],
+        "title": "Files pane.zip - ArcForge"
+      },
+      {
+        "name": "13-visits-Back.png",
+        "pixels": [
+          922,
+          611
+        ],
+        "title": "Files pane.zip - ArcForge"
+      },
+      {
+        "name": "13-visits-first-root.png",
+        "pixels": [
+          922,
+          611
+        ],
+        "title": "Files pane.zip - ArcForge"
+      },
+      {
+        "name": "13-visits-Forward.png",
+        "pixels": [
+          922,
+          611
+        ],
+        "title": "Files pane.zip - ArcForge"
+      },
+      {
+        "name": "13-visits-folder.png",
+        "pixels": [
+          922,
+          611
+        ],
+        "title": "Files pane.zip - ArcForge"
+      }
+    ]
+  }
+}

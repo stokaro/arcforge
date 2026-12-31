@@ -1,0 +1,5 @@
+{
+  "source_commit": "7ed088d790a2d4078b2974ec72a055d859a49896",
+  "target": "aarch64-pc-windows-msvc",
+  "release_zip_sha256": "2f7ec60a64e996e4d683fed5777860eb34e7bd24995f68fad0e38946c378f5ee"
+}
