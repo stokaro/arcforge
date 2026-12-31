@@ -1,0 +1,20 @@
+{
+  "source_sha256": "b7fff7bd9652d0bb766ce31ec8a12097dbf42f5a9faf5e83a13294e3b7cc0ba0",
+  "run": 52882430615,
+  "job": 163714180606,
+  "artifact": 18296720123,
+  "product": {
+    "application_sha256": "90f38317489dc4e68ba5d0ed3fb39dfbf59a3e887504a65429d37de9fd98b952",
+    "driver_commit": "10559262f2742882048dd53210ea319b3643b8f1",
+    "product_commit": "7ed088d790a2d4078b2974ec72a055d859a49896",
+    "source_dirty": false,
+    "target": "aarch64-pc-windows-msvc"
+  },
+  "checkpoint": {
+    "recap_window": "Speech recap",
+    "text": [],
+    "foreground": "Speech recap",
+    "attempts": 2
+  },
+  "reason": "Narrator exposed no Speech recap text at conflicts-partial."
+}
