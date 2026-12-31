@@ -131,6 +131,35 @@ def prepare(root):
         os.utime(path, (1609459200, 1609459200))
 
 
+def prepare_sidecars(root):
+    root.mkdir()
+    (root / SOURCE).write_bytes(notes())
+    elsewhere = root / "Elsewhere"
+    elsewhere.mkdir()
+    for i in range(1, 4):
+        part = (FIXTURES / f"rars/rar50/multivol.part{i}.rar").read_bytes()
+        folder = elsewhere if i == 2 else root
+        (folder / f"Survey.part{i}.rar").write_bytes(part)
+
+    def caption(name, content):
+        representation = io.BytesIO()
+        with ZipFile(representation, "w") as archive:
+            archive.writestr(entry(name), content)
+        return representation.getvalue()
+
+    (root / "Cover.png").write_bytes(color_study_png() + caption("Caption.txt", b"An alpine lake.\n"))
+    # Match program_with_rar_and_zip in the open failure tests. The
+    # signature and padding contain no code. Only ArcForge reads this file.
+    prefix = b"MZ\x90".ljust(4096, b"\0")
+    rar = (FIXTURES / "rars/rar50/multifile.rar").read_bytes()
+    (root / "Albums.bin").write_bytes(prefix + rar + caption("Index.txt", b"Album index.\n"))
+
+    corpus = (FIXTURES / "everyday-corpus.txt").read_text().splitlines()
+    for name, output in [("delta.wim", root / "Update.wim"), ("base.wim", elsewhere / "Base.wim")]:
+        packed, = [line.split()[1] for line in corpus if line.startswith(name + " ")]
+        output.write_bytes(zlib.decompress(bytes.fromhex(packed)))
+
+
 def members(source):
     with ZipFile(source) as archive:
         rows = archive.infolist()
@@ -730,7 +759,7 @@ def main():
         "prepare", "documents", "before", "canceled", "completed", "written", "saved", "batch", "recovered",
         "prepare-move", "moved", "nested", "prepare-mail", "mail", "prepare-listing", "listing",
         "prepare-names", "names", "prepare-tools", "tools", "prepare-damage",
-        "prepare-repair", "repaired", "prepare-records", "split",
+        "prepare-repair", "repaired", "prepare-records", "prepare-sidecars", "split",
         "prepare-folders", "folders", "prepare-installers", "installers",
     ))
     parser.add_argument("root", type=Path)
@@ -740,6 +769,8 @@ def main():
         parser.error("--state is required only for the installers check")
     if args.step == "prepare":
         prepare(args.root)
+    elif args.step == "prepare-sidecars":
+        prepare_sidecars(args.root)
     elif args.step == "prepare-records":
         prepare_records(args.root)
     elif args.step == "documents":

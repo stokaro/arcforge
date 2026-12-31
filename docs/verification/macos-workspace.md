@@ -262,6 +262,35 @@ the native windows, motion preference and keyboard in both appearances.
   exhausts the available slots, checks the advice to close windows and
   retries the same path after freeing them. The original edits remain
   available for Save until the replacement succeeds.
+- A10, A12 and A13 use a [separate disposable Mac](../development.md#macos-test-vms)
+  with Preview as the default PNG viewer. Run
+  `python3 -B scripts/macos_workspace.py prepare-sidecars "$work/Archive fixtures"`
+  with a new parent directory. Copy this folder, the Full direct app
+  and the [keyboard driver](../../scripts/check_macos_keyboard_workflow.swift)
+  to the guest. Build the driver with
+  `xcrun swiftc -warnings-as-errors check_macos_keyboard_workflow.swift -o keyboard`.
+  Close Preview before starting. Set `REPLAY_FIXTURES` to the absolute
+  fixture directory and `REPLAY_SOURCE` to the application's commit.
+  Run `ARCFORGE_DISPOSABLE_MAC=1 ./keyboard "$program" --workspace-sidecars "$out"`
+  with the path to the executable and a fresh output directory.
+  [The opening captures](../../screenshots/macos-workspace/README.md#choosing-an-archive-reader-and-missing-files)
+  show the prompts and the resulting documents. Check the same window,
+  the expected rows and the bytes of all eight inputs after each decision.
+  - **A10** keeps the second RAR volume in Elsewhere. Offer the third
+    instead, require a diagnosis of the mismatch and cancel. Later pick
+    the correct file. Test Archive must verify the entry without copying
+    the volume alongside the first one.
+  - **A12** exercises all three choices for Cover.png. Check the focused
+    Preview document by its file URL. In ArcForge, check the caption,
+    disabled editing and absence of another archive reader. For File >
+    Open As use Albums.bin. It contains inert padding with the same
+    signature as the [multi-format test](../../crates/ui-egui/src/tests/open_failure.rs),
+    followed by the RAR and ZIP. Only ArcForge reads it. Compare the
+    one ZIP row with the three RAR rows after switching.
+  - **A13** declines the initial request for Base.wim. Read new.txt
+    without that base. Select kept.txt and choose the base from the
+    Inspector. Verify the selected text, byte count and Test Archive
+    result for all four entries.
 - C10–C11 compare the document frame before and after Space, after
   leaving full screen with the first Escape and again after closing the
   preview. A [native window test](../../crates/platform-macos/tests/form_window/quick_look.rs)

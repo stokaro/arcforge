@@ -162,6 +162,11 @@ Normal archive opening must use the native platform file picker. Manual path ent
 the path and count at two widths, an edited document in Dark appearance
 and the first keyboard selection in the direct package.
 
+The [Mac opening checks](../../screenshots/macos-workspace/README.md#choosing-an-archive-reader-and-missing-files)
+keep the selected file on Cancel or when Preview opens the picture.
+Choosing an embedded archive replaces the listing in the same window.
+Offer File > Open As when another archive reader can handle the file.
+
 The [Mac review](../verification/macos-workspace.md) starts with a disclosure
 in Outline. The folder is expanded, but the document still shows the root.
 When the user switches to Columns with a file selected, show its containing

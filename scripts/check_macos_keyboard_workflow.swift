@@ -24,7 +24,7 @@
 //        check_macos_keyboard_workflow ARCFORGE --workspace-split-open-stop|--workspace-split-open-done|--workspace-split-large OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-extract|--workspace-cancel|--workspace-save|--workspace-batch OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-moved|--workspace-denied OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-transfer|--workspace-nested OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-documents|--workspace-opening|--workspace-sidecars|--workspace-transfer|--workspace-nested OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-mail|--workspace-listing|--workspace-names|--workspace-tools|--workspace-recovery|--workspace-repair|--workspace-folders OUTPUT_DIR
 // The full audit drives a disposable hosted desktop. The Inspector and
 // browsing replays can also run in an explicit Mac test VM.
@@ -192,7 +192,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context", "--workspace-private-quit", "--workspace-photo",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
+           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-sidecars", "--workspace-metadata", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
@@ -3307,6 +3307,225 @@ func checkWorkspaceExtraction(cancel: Bool) throws {
     report["canceled"] = cancel
 }
 
+// A10, A12 and A13. Use the same window for every open request.
+func checkWorkspaceSidecars() throws {
+    try require(disposableWorkspaceReplay(), "Use a fresh guest for Preview")
+    let source = try startFieldNotes(range: false)
+    report["input"] = "Quartz and AppKit accessibility actions in ArcForge and Preview"
+    let first = fixtures.appendingPathComponent("Survey.part1.rar")
+    let middle = fixtures.appendingPathComponent("Elsewhere/Survey.part2.rar")
+    let last = fixtures.appendingPathComponent("Survey.part3.rar")
+    let image = fixtures.appendingPathComponent("Cover.png")
+    let layers = fixtures.appendingPathComponent("Albums.bin")
+    let update = fixtures.appendingPathComponent("Update.wim")
+    let base = fixtures.appendingPathComponent("Elsewhere/Base.wim")
+    let inputs = [source, first, middle, last, image, layers, update, base]
+    let originals = try inputs.map { try Data(contentsOf: $0) }
+    guard let owner = archiveWindow() else { throw Failure("No document") }
+    func checkInputs() throws {
+        for (index, file) in inputs.enumerated() {
+            try require(try Data(contentsOf: file) == originals[index], "Changed \(file.lastPathComponent)")
+        }
+        try require(!FileManager.default.fileExists(atPath: fixtures.appendingPathComponent("Survey.part2.rar").path),
+                    "The replacement was copied beside the source")
+    }
+    func document(_ url: URL, row: String, selected: Bool = false) throws {
+        _ = try awaitState("Expected \(row) in \(url.lastPathComponent)") {
+            guard let window = archiveWindow(), CFEqual(owner, window), active(window),
+                  sheets().isEmpty, windowTitle() == url.lastPathComponent,
+                  shown(row), !selected || selectedArchiveLabels() == [row] else { return nil as Bool? }
+            return true
+        }
+        try checkInputs()
+    }
+    func choose(_ url: URL, on form: AXUIElement? = nil) throws {
+        if let form {
+            try pressFormButton("Choose File…", on: form) { sheet(withButton: ["Open"]) != nil }
+        } else {
+            try key(Key.o, .maskCommand, name: "Command-O")
+        }
+        _ = try awaitState("No Open panel") { sheet(withButton: ["Open"]) }
+        pause(0.5)
+        _ = try goTo(url.path, name: url.lastPathComponent, then: "go to the file")
+        try key(Key.returnKey, name: "Return (Open)")
+    }
+    func missing() throws -> AXUIElement {
+        try choose(first)
+        return try awaitState("Expected the missing second part") {
+            guard let form = sheet(withButton: ["Choose File…"]),
+                  formText(form).contains("“Survey.part1.rar” needs its volume 2, which is missing."),
+                  buttons(form).contains("Cancel"), !buttons(form).contains("Rebuild Volumes…")
+            else { return nil as AXUIElement? }
+            return form
+        }
+    }
+
+    try step("A10 reject the third volume in place of the second") {
+        let prompt = try missing()
+        capture("A10")
+        try choose(last, on: prompt)
+        let retry = try awaitState("Expected another request after selecting part three") {
+            sheet(withButton: ["Choose File…"])
+        }
+        capture("A10-wrong")
+        try require(formText(retry).contains {
+            $0.contains("Survey.part2.rar") && $0.contains("Survey.part3.rar") &&
+                $0.contains("its headers say it is volume 3")
+        }, "The message did not distinguish the wrong volume from the requested one")
+        try key(Key.escape, name: "Escape (Cancel)")
+        try document(source, row: "Alpine lake.png", selected: true)
+        return ["rejected": last.lastPathComponent, "selected": "Alpine lake.png"]
+    }
+    func pictureOpen() -> Bool {
+        for app in NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Preview") {
+            let process = AXUIElementCreateApplication(app.processIdentifier)
+            // Treat a failed window read as unknown, never as proof of closure.
+            guard let windows = attribute(process, "AXWindows") as? [AXUIElement] else { return true }
+            for win in windows {
+                if let path = text(win, "AXDocument").flatMap(URL.init(string:)), path.isFileURL,
+                   path.resolvingSymlinksInPath() == image.resolvingSymlinksInPath() { return true }
+                if text(win, "AXTitle") == image.lastPathComponent { return true }
+            }
+        }
+        return false
+    }
+    for action in ["Cancel", "Open in Default App", "Open as ZIP"] {
+        try step("A12 \(action)") {
+            try choose(image)
+            let form = try awaitState("Expected a choice of representations for Cover.png") {
+                sheet(withButton: ["Open as ZIP"])
+            }
+            try require(formText(form).contains("“Cover.png” has an archive inside it.") &&
+                        buttons(form).contains("Open in Default App") && buttons(form).contains("Cancel"),
+                        "Missing the choice of reader")
+            if action != "Open as ZIP" {
+                try require(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Preview").isEmpty,
+                            "Preview should be closed before choosing a reader")
+            }
+            if action == "Open in Default App" {
+                func picture() -> AXUIElement? {
+                    guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == "com.apple.Preview",
+                          let win = element(AXUIElementCreateApplication(app.processIdentifier), "AXFocusedWindow"),
+                          let url = text(win, "AXDocument").flatMap(URL.init(string:)), url.isFileURL,
+                          url.resolvingSymlinksInPath() == image.resolvingSymlinksInPath() else { return nil }
+                    return win
+                }
+                try pressFormButton(action, on: form) { sheets().isEmpty }
+                let win = try awaitState("Preview did not open the original Cover.png", timeout: 25) { picture() }
+                guard let frame = bounds(win), display.contains(frame) else { throw Failure("Clipped image window") }
+                pause(0.5)
+                capture("A12-image", frame: frame)
+                try require(picture() != nil, "The image lost focus")
+                keyLog.append("Preview Command-W")
+                try post(Key.w, .maskCommand, toArcForge: false)
+                _ = try awaitState("Preview did not close the document") { pictureOpen() ? nil : true }
+                _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate()
+                try document(source, row: "Alpine lake.png", selected: true)
+            } else if action == "Open as ZIP" {
+                try pressFormButton("Open as ZIP", on: form) { shown("Caption.txt") && sheets().isEmpty }
+                try document(image, row: "Caption.txt")
+                try clickArchiveRow("Caption.txt")
+                _ = try awaitState("Could not read the embedded ZIP") {
+                    formText(owner).contains(where: { $0.contains("An alpine lake.") }) ? true : nil
+                }
+                try document(image, row: "Caption.txt", selected: true)
+                capture("A12-open")
+                try verifyMenuStates("Edit", ["Rename…": false, "Delete Selected": false])
+                try verifyMenuStates("File", ["Save As…": false, "Open As…": false])
+            } else {
+                capture("A12")
+                try key(Key.escape, name: "Escape (Cancel)")
+                try document(source, row: "Alpine lake.png", selected: true)
+            }
+            try require(!pictureOpen(), "Unexpected Cover.png window in Preview after \(action)")
+            return ["action": action]
+        }
+    }
+    try step("A12 switch from ZIP to RAR with File > Open As") {
+        try choose(layers)
+        let prompt = try awaitState("Expected both archives in Albums.bin") {
+            guard let form = sheet(withButton: ["Open as RAR"]), buttons(form).contains("Open as ZIP"),
+                  formText(form).contains("“Albums.bin” can be opened in more than one way.")
+            else { return nil as AXUIElement? }
+            return form
+        }
+        try pressFormButton("Open as ZIP", on: prompt) { sheets().isEmpty && shown("Index.txt") }
+        try document(layers, row: "Index.txt")
+        try require(rowOrder() == ["Index.txt"], "Unexpected rows from the ZIP")
+        try operation("File")
+        _ = try moveHighlight(to: "Open As…", key: Key.down, name: "Down to Open As") {
+            menuItems(of: menuBarItem("File"))
+        }
+        try key(Key.returnKey, name: "Return (Open As)")
+        let alternate = try awaitState("The menu did not offer the other reader") {
+            guard let form = sheet(withButton: ["Open as RAR"]), !buttons(form).contains("Open as ZIP"),
+                  formText(form).contains("Open “Albums.bin” another way?") else { return nil as AXUIElement? }
+            return form
+        }
+        capture("A12-switch")
+        try pressFormButton("Open as RAR", on: alternate) { sheets().isEmpty && shown("hello.txt") }
+        try document(layers, row: "hello.txt")
+        let names = rowOrder().sorted()
+        try require(names == ["hello.txt", "random_4k.bin", "tiny.txt"], "Unexpected rows from the RAR")
+        capture("A12-rar")
+        return ["zip": ["Index.txt"], "rar": names]
+    }
+    try step("A10 read all three volumes with the second elsewhere") {
+        try choose(middle, on: missing())
+        try document(first, row: "random_4k.bin")
+        try key(Key.t, .maskCommand, name: "Command-T")
+        let verdict = try awaitState("No RAR test result") { sheet(withButton: ["OK"]) }
+        capture("A10-verified")
+        try require(formText(verdict).contains("The entry in “Survey.part1.rar” is intact."), "RAR verification failed")
+        try pressFormButton("OK", on: verdict)
+        try document(first, row: "random_4k.bin")
+        return ["volume": middle.lastPathComponent, "intact": true]
+    }
+    try step("A13 defer the base image and locate it from the document") {
+        try choose(update)
+        let form = try awaitState("Expected a request for the base image") {
+            sheet(withButton: ["Choose File…"])
+        }
+        try require(formText(form).contains("The data of 2 files is not in “Update.wim”."), "Wrong dependency")
+        capture("A13")
+        try key(Key.escape, name: "Escape (Later)")
+        try document(update, row: "new.txt")
+        try clickArchiveRow("new.txt")
+        try document(update, row: "new.txt", selected: true)
+        _ = try awaitState("The new file must be readable before adding Base.wim") {
+            let values = formText(owner)
+            return values.contains("4 bytes · Data verified") &&
+                values.contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines) == "new" }) ? true : nil
+        }
+        capture("A13-available")
+        try clickArchiveRow("kept.txt")
+        try document(update, row: "kept.txt", selected: true)
+        _ = try awaitState("No missing data action in the Inspector") {
+            formText(owner).contains("Choose File…") ? true : nil
+        }
+        capture("A13-deferred")
+        try choose(base, on: owner)
+        _ = try awaitState("The supplied WIM did not restore the checked bytes") {
+            let values = formText(owner)
+            return values.contains(where: { $0.contains("200 bytes · Data verified") }) &&
+                values.contains(where: { $0.split(separator: "\n").first == "kept" }) && !values.contains("Choose File…") ? true : nil
+        }
+        try document(update, row: "kept.txt", selected: true)
+        capture("A13-loaded")
+        try key(Key.t, .maskCommand, name: "Command-T")
+        let verdict = try awaitState("No WIM test result") { sheet(withButton: ["OK"]) }
+        capture("A13-verified")
+        try require(formText(verdict).contains("All 4 entries in “Update.wim” are intact."), "WIM verification failed")
+        try pressFormButton("OK", on: verdict)
+        try document(update, row: "kept.txt", selected: true)
+        return ["available": "new.txt", "base": base.lastPathComponent, "verified": 4]
+    }
+    try require(frames == ["A10", "A10-wrong", "A12", "A12-image", "A12-open", "A12-switch",
+                           "A12-rar", "A10-verified", "A13", "A13-available", "A13-deferred", "A13-loaded",
+                           "A13-verified"], "Missing opening frames")
+    report["untouched"] = true
+}
+
 // A08–A09, A11 and A17. Only the invalid fixture password is typed.
 func checkWorkspaceOpening() throws {
     let source = try startFieldNotes(range: false)
@@ -3407,6 +3626,19 @@ func operation(_ menu: String) throws {
     _ = try awaitState("The \(menu) menu is not active") {
         highlighted(menuBarItems()) == menu ? true : nil
     }
+}
+
+func verifyMenuStates(_ menu: String, _ commands: [String: Bool]) throws {
+    try operation(menu)
+    let items = menuItems(of: menuBarItem(menu))
+    for (command, expected) in commands {
+        guard let item = items.first(where: { text($0, "AXTitle") == command }),
+              let state = text(item, "AXEnabled"), ["1", "true", "0", "false"].contains(state) else {
+            throw Failure("No \(command) state in \(menu)")
+        }
+        try require(["1", "true"].contains(state) == expected, "Unexpected \(command) state \(state)")
+    }
+    try closeMenus()
 }
 
 func checkWorkspaceTransfer() throws {
@@ -7508,18 +7740,6 @@ func checkWorkspaceInside() throws {
     func inParent() -> Bool {
         active(win) && sheets().isEmpty && selectedArchiveLabels() == [name] && !shown(sent)
     }
-    func verify(_ menu: String, _ commands: [String:Bool]) throws {
-        try operation(menu)
-        let items = menuItems(of: menuBarItem(menu))
-        for (command, expected) in commands {
-            guard let item = items.first(where: { text($0, "AXTitle") == command }),
-                  let state = text(item, "AXEnabled"), ["1","true","0","false"].contains(state) else {
-                throw Failure("No \(command) state in \(menu)")
-            }
-            try require(["1","true"].contains(state) == expected, "Unexpected \(command) state \(state)")
-        }
-        try closeMenus()
-    }
     let link = "Back to Delivery.zip"
     func overview() throws -> CGRect {
         try key(0, [.maskAlternate, .maskCommand], name: "Option-Command-A")
@@ -7549,11 +7769,11 @@ func checkWorkspaceInside() throws {
         _ = try awaitState("The encrypted entry did not open") { inside() ? true : nil }
         for _ in 0..<8 where !isSelected(sent) { try key(Key.down, name: "Down") }
         _ = try awaitState("The child did not select README") { isSelected(sent) ? true : nil }
-        try verify("View", ["Preview Selected": true])
-        try verify("Archive", ["Test Archive": true, "Extract All…": true, "Extract Selected…": true,
+        try verifyMenuStates("View", ["Preview Selected": true])
+        try verifyMenuStates("Archive", ["Test Archive": true, "Extract All…": true, "Extract Selected…": true,
                                "Export Listing": true, "Add Files…": false, "New Folder": false])
-        try verify("Edit", ["Rename…": false, "Delete Selected": false])
-        try verify("File", ["Save": false, "Save As…": false, "Direct Mode": false])
+        try verifyMenuStates("Edit", ["Rename…": false, "Delete Selected": false])
+        try verifyMenuStates("File", ["Save": false, "Save As…": false, "Direct Mode": false])
         _ = try overview()
         capture("G22")
         return ["entry":name, "read_only":true, "opt_in":false, "commands":12]
@@ -13042,7 +13262,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-private-quit", "--workspace-photo", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
+    "--workspace-context", "--workspace-private-quit", "--workspace-photo", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-sidecars", "--workspace-metadata", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -13058,7 +13278,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-private-quit", "--workspace-photo", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-metadata", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
+            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-sidecars", "--workspace-metadata", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
@@ -13167,6 +13387,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceNested()
         } else if auditTool == "--workspace-transfer" {
             try checkWorkspaceTransfer()
+        } else if auditTool == "--workspace-sidecars" {
+            try checkWorkspaceSidecars()
         } else if auditTool == "--workspace-opening" {
             try checkWorkspaceOpening()
         } else if auditTool == "--workspace-records" {

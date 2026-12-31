@@ -1337,6 +1337,47 @@ include window chrome. Paths under ArcForge-A04 hold synthetic fixtures.
   [the window after Escape](A04-return.png) contain Guide.txt and
   Itinerary.txt. Stopping clears the collection and keeps the originals.
 
+## Choosing an archive reader and missing files
+
+The [A10, A12 and A13 replay](../../docs/verification/macos-workspace.md#repeat-on-a-packaged-intel-or-apple-silicon-mac)
+ran on a fresh macOS 27.3 (26C62) Apple silicon guest in Light appearance,
+1920 × 1080 at 1×. The Full direct debug app used
+`cargo build --locked -p arcforge --bin arcforge` at
+`2f220bdce1cdf654674ee3c61256fe58c88f1733` in an ad hoc bundle.
+ArcForge frames show the 1280 × 800 point document including window
+chrome. The Preview window measures 960 × 744 points. Paths
+under ArcForge-Open identify synthetic files in the guest.
+
+- [A10](A10.png) asks for the second volume. [Choosing the wrong file](A10-wrong.png)
+  produced a message naming both volumes. The long path wraps across
+  several lines. Cancel preserved Alpine lake.png in Field notes.zip.
+  Choosing Survey.part2.rar in Elsewhere let [Test Archive](A10-verified.png)
+  verify random_4k.bin.
+- [A12](A12.png) offers the ZIP, the default app and Cancel. Only the
+  second choice opened [Cover.png in Preview](A12-image.png). Its nine
+  color swatches are visible. ArcForge kept the selected image in Field
+  notes.zip on return. Choosing ZIP showed [Caption.txt](A12-open.png)
+  with the text “An alpine lake.” Editing and Save As were disabled.
+  A second file contains two archives. [Open As](A12-switch.png)
+  offers the other format. The same window switched from Index.txt to
+  [three RAR members](A12-rar.png).
+- [A13](A13.png) reports two missing files. Escape kept Update.wim
+  open. [The independent entry](A13-available.png) already displayed
+  its four bytes without the base. The [Inspector](A13-deferred.png)
+  showed an unknown size and offered Choose File for kept.txt.
+  With Base.wim selected, the
+  [verified text](A13-loaded.png) replaced the warning in the same
+  pane. [Test Archive](A13-verified.png) verified all four entries.
+
+The document title, columns and Inspector are legible at 1×. The
+A10 mismatch explanation repeats “out of order.” In A13 the sheet
+uses Cancel for deferral. In A12 the image action reads Open in Default
+App. The selected text in A13 has its own vertical scroll area.
+
+All eight inputs retained their original bytes. The second volume
+stayed in Elsewhere. These checks cover one Full direct guest.
+Store sandbox and Intel behavior require separate runs.
+
 ## Opening files in the App Sandbox
 
 The package and [native replay](../../scripts/capture_macos_settings_activity.swift)

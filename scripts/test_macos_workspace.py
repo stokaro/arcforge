@@ -38,6 +38,40 @@ class ReplayStatusTest(unittest.TestCase):
         self.assertFalse(expected - checked)
 
 
+class OpeningInputsTest(unittest.TestCase):
+    def test_missing_part_alternate_reader_and_base_image_are_independent(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "Archive fixtures"
+            workspace.prepare_sidecars(root)
+            self.assertEqual((root / workspace.SOURCE).read_bytes(), workspace.notes())
+            for i in range(1, 4):
+                name = f"Survey.part{i}.rar"
+                placed = (root / "Elsewhere" if i == 2 else root) / name
+                self.assertEqual(placed.read_bytes(), (
+                    workspace.FIXTURES / f"rars/rar50/multivol.part{i}.rar").read_bytes())
+            self.assertFalse((root / "Survey.part2.rar").exists())
+            cover = (root / "Cover.png").read_bytes()
+            with ZipFile(io.BytesIO(cover)) as archive:
+                self.assertEqual(archive.namelist(), ["Caption.txt"])
+                self.assertEqual(archive.read("Caption.txt"), b"An alpine lake.\n")
+                offset = archive.getinfo("Caption.txt").header_offset
+                self.assertEqual(cover[:offset], workspace.color_study_png())
+            layers = (root / "Albums.bin").read_bytes()
+            with ZipFile(io.BytesIO(layers)) as archive:
+                self.assertEqual(archive.namelist(), ["Index.txt"])
+                self.assertEqual(archive.read("Index.txt"), b"Album index.\n")
+                prefix = layers[:archive.getinfo("Index.txt").header_offset]
+                rar = (workspace.FIXTURES / "rars/rar50/multifile.rar").read_bytes()
+                self.assertEqual(prefix[:3], b"MZ\x90")
+                self.assertEqual(prefix[3:4096], bytes(4093))
+                self.assertEqual(prefix[4096:], rar)
+            base = (root / "Elsewhere/Base.wim").read_bytes()
+            delta = (root / "Update.wim").read_bytes()
+            self.assertNotEqual(base, delta)
+            for content in [base, delta]:
+                self.assertEqual(content[:8], b"MSWIM\x00\x00\x00")
+
+
 class SplitSetTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("7zz"), "needs the independent 7-Zip reader")
     def test_an_ordinary_zip_and_an_unrelated_z01_are_not_a_volume_set(self):
