@@ -1844,8 +1844,9 @@ python3 -B scripts/macos_test_vm.py --host "$host" run 27 \
 The runner checks both VM indicators and installs an empty temporary
 keychain as the only user search destination. It locks only that file.
 The driver checks the destination again before invoking the relevant
-actions. It never requests item data, reads a secure field value or
-captures screens. After each phase the runner waits for the application
+actions. It never requests item data or reads a secure field value. Its
+only two frames show Activity and the empty question of E04. After each
+phase the runner waits for the application
 and driver to exit before proceeding. If shutdown cannot be confirmed it
 leaves the guest isolated for VM deletion. Otherwise it restores and
 verifies the original configuration even on failure. The [runner
@@ -1882,8 +1883,22 @@ The second run also verified both ZIP copies and the original and revised
   brought the prompt back after restart. Both inputs kept their original
   bytes.
 
+- **E04** used the Full debug app from
+  `5e04dcd6177e3b0ebdbae11404fbd686f068fcf5` on the same system. The Keychain held the password of an
+  earlier Survey.7z, and another archive with another password had taken
+  its place. An extraction of 40,001 files into Projects ran first, which
+  left time to send Survey.7z to the background and open Previous.zip.
+  Survey.7z then [waited for its password in Activity](../../screenshots/macos-workspace/README.md#e04-on-macos-27)
+  without making a folder. Review named Survey.7z over Previous.zip with
+  an empty focused field and Remember unchecked. Escape and a wrong
+  password with Remember checked both left it waiting. The right password
+  with consent finished the same job, both files matched byte for byte,
+  and a new process tested the archive without a prompt. In the second
+  round a password without consent finished the job and left the stored
+  one as it was. Previous.zip kept its selection throughout.
+
 This run uses an isolated file keychain. Check interactive login keychain
-unlock, the E04 waiting job and the Store sandbox separately.
+unlock and the Store sandbox separately.
 
 ## A · Launch and open archives
 
@@ -1984,7 +1999,12 @@ Changing the original path to point at the other ZIP must leave both
 accounts untouched. The unavailable-store test includes empty input
 and a wrong answer. Neither may restore the Remember choice. These tests
 exercise the real archive reader and the question sent to the native
-presenter. A packaged Activity retry with a real Keychain remains unverified.
+presenter. `macos_activity_waits_when_the_remembered_7z_password_is_stale`
+and `macos_extraction_asks_again_when_the_remembered_7z_password_is_stale`
+start with a password that 7z accepted on trust. Neither the background job
+nor the sheet may write before the right one arrives. The
+[Keychain replay](#disposable-keychain-replay) runs the background case in
+the application.
 
 | States | At baseline | What to check | Related checks | Earlier evidence |
 | --- | --- | --- | --- | --- |

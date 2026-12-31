@@ -13048,7 +13048,7 @@ func keychainFixture() throws {
                         "Expected only the dedicated fixture keychain")
         }
     }
-    try require(["remember", "locked", "forget", "replace"].contains(phase), "Unknown phase")
+    try require(["remember", "locked", "forget", "replace", "activity"].contains(phase), "Unknown phase")
     let first = fixtures.appendingPathComponent("Encrypted ZIP Fixture.zip")
     let second = fixtures.appendingPathComponent("Second.zip")
     let moved = fixtures.appendingPathComponent("Moved.zip")
@@ -13075,8 +13075,10 @@ func keychainFixture() throws {
         }
     }
     func testArchive() throws {
-        try ready()
+        // Reading the store takes a moment, in which a cold launch can
+        // lose the front.
         try checkStore()
+        try ready()
         try key(Key.t, .maskCommand, name: "Command-T")
     }
     func control(_ root: AXUIElement, _ title: String, role: String = "AXButton") -> AXUIElement? {
@@ -13269,6 +13271,231 @@ func keychainFixture() throws {
 
     if phase == "replace" {
         try checkReplacements()
+        return
+    }
+    // E04. The archive that the Keychain remembers was replaced by one with
+    // another password. A 7z has no check value, so only reading it shows
+    // that. A larger extraction into the same folder comes first, which
+    // leaves time to send this one to the background.
+    func checkActivityRetry() throws {
+        let manager = FileManager.default
+        let previous = fixtures.appendingPathComponent("Previous.zip")
+        let prior = try Data(contentsOf: previous)
+        let survey = fixtures.appendingPathComponent("Survey.7z")
+        let maps = fixtures.appendingPathComponent("Maps.zip")
+        let old = try Data(contentsOf: fixtures.appendingPathComponent("Survey Apricot.7z"))
+        let new = try Data(contentsOf: fixtures.appendingPathComponent("Survey Plum.7z"))
+        let projects = fixtures.appendingPathComponent("Projects", isDirectory: true)
+        let result = projects.appendingPathComponent("Survey-extracted", isDirectory: true)
+        _ = try python("""
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1], "x") as archive:
+            archive.writestr("Index.txt", "Maps")
+            for n in range(40000):
+                archive.writestr("Points/Zone %03d/Point %05d.txt" % (n // 100, n), str(n))
+        """, [maps.path])
+
+        func open(_ archive: URL, showing row: String) throws {
+            guard let item = menuItems(of: menuBarItem("File")).first(where: {
+                text($0, "AXTitle") == "Open by Path…"
+            }) else { throw Failure("Expected Open by Path") }
+            _ = AXUIElementPerformAction(item, "AXPress" as CFString)
+            _ = try awaitState("Expected the Open by Path field") {
+                sheet(withButton: ["Open"]) != nil && foreground() && focusIsTextField() ? true : nil
+            }
+            try paste(archive.path, name: archive.lastPathComponent)
+            _ = try awaitState("The path did not reach Open by Path") {
+                focused().flatMap { text($0, "AXValue") } == archive.path ? true : nil
+            }
+            try key(Key.returnKey, name: "Return (Open)")
+            source = archive
+            _ = try awaitState("\(archive.lastPathComponent) did not open", timeout: 25) {
+                windowTitle() == name && sheets().isEmpty && archiveHasKeyboard() && shown(row) ? true : nil
+            }
+        }
+        func pressFast(_ title: String, on form: AXUIElement) throws {
+            guard let item = control(form, title) else { throw Failure("Missing \(title)") }
+            keyLog.append("AXPress (\(title))")
+            try require(AXUIElementPerformAction(item, "AXPress" as CFString) == .success, "Could not press \(title)")
+        }
+        func continueInBackground(_ plan: AXUIElement) throws {
+            try pressFast("Extract", on: plan)
+            let progress = try awaitState("The extraction ended before it could go to the background",
+                                          timeout: 9, interval: 0.02) {
+                sheets().first { buttons($0).contains("Continue in Background") }
+            }
+            try pressFast("Continue in Background", on: progress)
+            _ = try awaitState("The document did not return") { sheets().isEmpty && archiveHasKeyboard() ? true : nil }
+        }
+        func intact(asking recipe: String?) throws {
+            source = survey
+            try checkStore()
+            try start(survey, showing: ["Photos.bin", "Route.txt"])
+            try testArchive()
+            if let recipe {
+                let choice = try prompt(locked: false)
+                try type(recipe, name: "synthetic content fixture")
+                try press(choice)
+                try require(text(choice, "AXValue") == "1", "Remember was not chosen")
+                try checkStore()
+                try key(Key.returnKey, name: "Return")
+            }
+            let button = try awaitState("Expected both entries of Survey.7z to be intact", timeout: 90) {
+                guard let sheet = sheet(withButton: ["OK"]),
+                      descendants(sheet).contains(where: { label($0) == "All 2 entries in “Survey.7z” are intact." })
+                else { return nil as AXUIElement? }
+                return control(sheet, "OK")
+            }
+            try press(button)
+            pause(0.75)
+            try quitFixture()
+        }
+        // Survey.7z waits behind Maps.zip, and Previous.zip is in front
+        // before its password is refused.
+        func waitInBackground() throws -> AXUIElement {
+            _ = try python("""
+            import pathlib, shutil, sys
+            folder = pathlib.Path(sys.argv[1])
+            shutil.rmtree(folder, ignore_errors=True)
+            folder.mkdir()
+            """, [projects.path])
+            source = maps
+            try start(maps, showing: ["Index.txt", "Points"])
+            try ready()
+            try key(Key.r, .maskCommand, name: "Command-R")
+            let plan = try openProjectsPlan(in: projects)
+            try chooseExtractionOption("Directly in “Projects”", from: extractionPopup("Placement", on: plan))
+            _ = try awaitState("The direct destination was never confirmed") {
+                guard let form = sheet(withButton: ["More Options"]),
+                      formText(form).contains("Directly in “Projects”") else { return nil as Bool? }
+                return true
+            }
+            guard let direct = sheet(withButton: ["More Options"]) else { throw Failure("No extraction plan") }
+            try continueInBackground(direct)
+            try open(survey, showing: "Route.txt")
+            try key(Key.r, .maskCommand, name: "Command-R")
+            try continueInBackground(try openProjectsPlan(in: projects))
+            try open(previous, showing: "Previous.txt")
+            try key(Key.down, name: "Down")
+            _ = try awaitState("The front archive needs a selected row") { isSelected("Previous.txt") ? true : nil }
+            return try waitingJob()
+        }
+        func activity() throws -> AXUIElement {
+            if !foreground() { _ = NSRunningApplication(processIdentifier: application.processIdentifier)?.activate() }
+            try key(Key.zero, [.maskAlternate, .maskCommand], name: "Option-Command-0")
+            return try awaitState("Missing Activity") {
+                guard let log = children(appElement, "AXWindows").first(where: {
+                          text($0, "AXIdentifier") == "ArcForgeActivity" }),
+                      let front = element(appElement, "AXFocusedWindow"), CFEqual(front, log)
+                else { return nil }
+                return log
+            }
+        }
+        // Select the row of Survey.7z with the arrow keys, wherever other
+        // jobs moved it. The table is a new one whenever the buttons change.
+        func selectSurvey(_ log: AXUIElement, saying state: String, timeout: TimeInterval) throws {
+            _ = try awaitState("Survey.7z does not show “\(state)” in Activity", timeout: timeout, interval: 0.4) {
+                guard let table = descendants(log).first(where: { text($0, "AXRole") == "AXTable" }) else {
+                    return nil as Bool?
+                }
+                let rows = children(table, "AXRows")
+                guard let target = rows.firstIndex(where: { formText($0).contains("Survey.7z") }) else {
+                    return nil as Bool?
+                }
+                let chosen = children(table, "AXSelectedRows").first
+                let current = chosen.flatMap { row in rows.firstIndex { CFEqual($0, row) } }
+                if current != target {
+                    try? key((current ?? -1) < target ? Key.down : Key.up, name: "arrow in Activity")
+                    return nil
+                }
+                return formText(rows[target]).contains(where: { $0.contains(state) }) ? true : nil
+            }
+        }
+        func waitingJob() throws -> AXUIElement {
+            let log = try activity()
+            try selectSurvey(log, saying: "Waiting for password", timeout: 150)
+            _ = try awaitState("Review is not available") {
+                control(log, "Review…").flatMap { text($0, "AXEnabled") }.map { ["true", "1"].contains($0) } == true
+                    ? true : nil
+            }
+            try require(!manager.fileExists(atPath: result.path), "The waiting job made its folder")
+            return log
+        }
+        // The question is on the front document, names Survey.7z and never
+        // assumes consent to change the Keychain.
+        func review(_ log: AXUIElement, saying reason: String) throws -> AXUIElement {
+            try pressFast("Review…", on: log)
+            return try awaitState("Expected a focused, empty question about Survey.7z") {
+                guard foreground(), windowTitle() == "Previous.zip", let question = sheet(withButton: ["OK"]),
+                      let field = focused(), text(field, "AXSubrole") == "AXSecureTextField",
+                      descendants(question).contains(where: { CFEqual(field, $0) }),
+                      (text(field, "AXValue") ?? "").isEmpty,
+                      let choice = control(question, "Remember this password in my keychain", role: "AXCheckBox"),
+                      text(choice, "AXValue") == "0" else { return nil as AXUIElement? }
+                let words = formText(question)
+                return words.contains("Enter the password for “Survey.7z”.")
+                    && words.contains(where: { $0.contains(reason) && $0.contains("waiting in Activity") }) ? choice : nil
+            }
+        }
+        func answer(_ recipe: String, _ choice: AXUIElement, remember: Bool) throws {
+            try type(recipe, name: "synthetic content fixture")
+            if remember { try press(choice) }
+            try require(text(choice, "AXValue") == (remember ? "1" : "0"), "Unexpected remember choice")
+            try checkStore()
+            try key(Key.returnKey, name: "Return")
+            _ = try awaitState("The question did not close") { sheets().isEmpty ? true : nil }
+        }
+        func finished() throws {
+            try selectSurvey(activity(), saying: "Extracted 2 files", timeout: 90)
+            _ = try python("""
+            import hashlib, pathlib, sys
+            files = {p.name: p.read_bytes() for p in pathlib.Path(sys.argv[1]).iterdir()}
+            noise = b"".join(hashlib.sha256(b"%d" % n).digest() for n in range(1 << 20))
+            assert files == {"Photos.bin": noise, "Route.txt": b"First light\\n"}, sorted(files)
+            """, [result.path])
+            try key(Key.w, .maskCommand, name: "Command-W (close Activity)")
+            _ = try awaitState("Closing Activity lost the selection of the front archive") {
+                archiveHasKeyboard() && isSelected("Previous.txt") ? true : nil
+            }
+            try quitFixture()
+        }
+
+        try old.write(to: survey, options: .withoutOverwriting)
+        try intact(asking: "Apricot")
+
+        // The remembered password belongs to the archive that was here.
+        try new.write(to: survey, options: .atomic)
+        let remembered = "The password remembered in the keychain does not open"
+        var log = try waitInBackground()
+        // The only frames of this driver mode. Neither one shows an answer.
+        capture("E04-activity", frame: bounds(log))
+        _ = try review(log, saying: remembered)
+        capture("E04-question")
+        try key(Key.escape, name: "Escape")
+        _ = try awaitState("Escape did not close the question") { sheets().isEmpty ? true : nil }
+        log = try waitingJob()
+        print("E04 a stale Keychain password waited in Activity, also after Cancel")
+        try answer("Cherry", review(log, saying: remembered), remember: true)
+        log = try waitingJob()
+        print("E04 a wrong password left the job waiting")
+        try answer("Plum", review(log, saying: "password"), remember: true)
+        try finished()
+        try intact(asking: nil)
+        print("E04 the verified password finished the job and replaced the remembered one")
+
+        // Without consent the Keychain keeps what it has.
+        try old.write(to: survey, options: .atomic)
+        log = try waitInBackground()
+        try answer("Apricot", review(log, saying: remembered), remember: false)
+        try finished()
+        try new.write(to: survey, options: .atomic)
+        try intact(asking: nil)
+        print("E04 a password for one time left the Keychain alone")
+        try require(Data(contentsOf: previous) == prior && Data(contentsOf: survey) == new, "An input changed")
+    }
+
+    if phase == "activity" {
+        try checkActivityRetry()
         return
     }
 

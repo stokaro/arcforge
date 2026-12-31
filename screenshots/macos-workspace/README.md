@@ -1130,6 +1130,20 @@ appearance and frame sizes matched the first two runs.
   focus and selection. Both archives stayed unchanged. Python verified all
   3 GiB and the single completed extraction in the history.
 
+## E04 on macOS 27
+
+The last phase of the [Keychain replay](../../docs/verification/macos-workspace.md#disposable-keychain-replay)
+used an ad hoc signed Full debug app from `5e04dcd6177e3b0ebdbae11404fbd686f068fcf5` in a disposable
+Apple silicon guest on macOS 27.3 (26C62), Light, 1920 × 1080 at 1×, with
+a throwaway keychain. The 1280 × 800 document and 720 × 512 Activity
+windows include native chrome. All names and passwords are synthetic.
+
+- [Activity](E04-activity.png) shows Survey.7z waiting for its password
+  after the remembered one did not open it. Nothing was written.
+- [Review](E04-question.png) asks over Previous.zip, which stays the open
+  archive with the same selection. The field is empty and focused, and
+  Remember needs a new consent.
+
 ## E05 on macOS 27
 
 The [two Activity runs](../../docs/verification/macos-workspace.md#regression-cases)

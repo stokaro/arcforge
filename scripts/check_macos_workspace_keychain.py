@@ -1,6 +1,7 @@
 """Use a private throwaway keychain only in a fresh macOS test VM."""
 
 from contextlib import contextmanager, ExitStack
+from hashlib import sha256
 import os
 from pathlib import Path
 import secrets
@@ -29,6 +30,17 @@ def prepare(folder):
             entry.write_bytes(b"Synthetic test file.\n")
             target = (folder / f"{recipe}.7z").resolve()
             subprocess.run(["7zz", "a", "-t7z", "-mhe=on", f"-p{recipe}", target, entry.name],
+                           cwd=work, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["7zz", "t", f"-p{recipe}", target], cwd=work, check=True, stdout=subprocess.DEVNULL)
+        # Two archives with the same visible names and different passwords.
+        # Stored data keeps the reader busy until it can tell that the
+        # password is wrong, so the job can go to the background first.
+        noise = b"".join(sha256(b"%d" % n).digest() for n in range(1 << 20))
+        (Path(work) / "Photos.bin").write_bytes(noise)
+        (Path(work) / "Route.txt").write_bytes(b"First light\n")
+        for recipe in ("Apricot", "Plum"):
+            target = (folder / f"Survey {recipe}.7z").resolve()
+            subprocess.run(["7zz", "a", "-t7z", "-mx=0", f"-p{recipe}", target, "Photos.bin", "Route.txt"],
                            cwd=work, check=True, stdout=subprocess.DEVNULL)
             subprocess.run(["7zz", "t", f"-p{recipe}", target], cwd=work, check=True, stdout=subprocess.DEVNULL)
 
@@ -168,6 +180,7 @@ def replay(binary, keyboard, output):
                 security("unlock-keychain", "-p", key, chain)
                 run("forget")
                 run("replace")
+                run("activity")
         finally:
             if configuration() != (default, search):
                 raise RuntimeError("Could not restore the guest keychain configuration")
