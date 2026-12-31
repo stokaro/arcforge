@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-budgets|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-movement|--workspace-collection|--workspace-policies|--workspace-relocation|--workspace-forks|--workspace-updates|--workspace-trash|--workspace-preparing|--workspace-preferences|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-plan|--workspace-waiting|--workspace-waiting-stop|--workspace-split OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-movement|--workspace-collection|--workspace-policies|--workspace-relocation|--workspace-forks|--workspace-updates|--workspace-trash|--workspace-preparing|--workspace-preferences|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-share|--workspace-plan|--workspace-waiting|--workspace-waiting-stop|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-private-quit OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-photo OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-close|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
@@ -192,7 +192,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context", "--workspace-private-quit", "--workspace-photo",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-sidecars", "--workspace-metadata", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
+           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-sidecars", "--workspace-metadata", "--workspace-share", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
@@ -3210,6 +3210,95 @@ func checkWorkspaceMetadata() throws {
             }
             return ["choice": name, "files": keep ? 5 : 3, "orphan": true]
         }
+    }
+    try require(try Data(contentsOf: source) == original, "The ZIP changed")
+    report["untouched"] = true
+}
+
+// D22. REPLAY_SHARE is a mounted share named Projects, and its server refuses
+// the ._ files in which macOS would keep the download mark. See
+// check_macos_unmarked_share.sh.
+func checkWorkspaceShare() throws {
+    guard let mounted = environment["REPLAY_SHARE"] else { throw Failure("REPLAY_SHARE is missing") }
+    let share = URL(fileURLWithPath: mounted, isDirectory: true)
+    let source = fixtures.deletingLastPathComponent().appendingPathComponent("Postcards.zip")
+    try FileManager.default.createDirectory(at: preferences, withIntermediateDirectories: false)
+    try Data(#"{"appearance":"light"}"#.utf8).write(to: preferences.appendingPathComponent("settings.json"))
+    _ = try python("""
+    import errno, os, subprocess, sys, zipfile
+    source, share = sys.argv[1:]
+    assert os.path.ismount(share) and not os.listdir(share), "The share must be mounted and empty"
+    with zipfile.ZipFile(source, "x") as archive:
+        archive.writestr("Lake/Postcard.txt", "Alpine lake\\n")
+        archive.writestr("Lake/Route.txt", "First light\\n")
+    mark = ["/usr/bin/xattr", "-w", "com.apple.quarantine", "0081;65000000;ArcForgeTest;"]
+    subprocess.run(mark + [source], check=True)
+    probe = os.path.join(share, "probe.txt")
+    open(probe, "w").close()
+    refused = subprocess.run(mark + [probe], capture_output=True, text=True)
+    os.unlink(probe)
+    assert refused.returncode and os.strerror(errno.EPERM) in refused.stderr, refused.stderr
+    """, [source.path, share.path])
+    let original = try Data(contentsOf: source)
+    report["input"] = "Quartz keyboard and AppKit accessibility actions"
+    report["appearance"] = "light"
+    report["fixture"] = source.lastPathComponent
+    try start(source, showing: ["Lake"])
+    try sizeWorkflowDocument()
+    let warning = "cannot store the download mark"
+    let board = NSPasteboard.general
+    try step("D22 keep the files and name what the share cannot store") {
+        try key(Key.r, .maskCommand, name: "Command-R")
+        let plan = try openProjectsPlan(in: share)
+        try pressFormButton("Extract", on: plan)
+        let done = try awaitState("Missing completion", timeout: 30) { sheet(withButton: ["Done"]) }
+        let labels = formText(done).joined(separator: "\n")
+        capture("D22")
+        try require(labels.contains(warning) && !labels.contains("Download mark kept."),
+                    "The sheet did not say that the mark is missing: " + labels)
+        board.clearContents()
+        try pressFormButton("Copy Destination", on: done)
+        let copied = try awaitState("No destination in clipboard") { board.string(forType: .string) }
+        try require(URL(fileURLWithPath: copied).resolvingSymlinksInPath().path == share.resolvingSymlinksInPath().path,
+                    "The files are not directly in Projects")
+        _ = try python("""
+        import os, subprocess, sys, zipfile
+        from pathlib import Path
+        source, share = map(Path, sys.argv[1:])
+        assert os.path.ismount(share)
+        with zipfile.ZipFile(source) as archive:
+            expected = {name: archive.read(name) for name in archive.namelist()}
+        written = {str(p.relative_to(share)): p.read_bytes() for p in share.rglob("*") if p.is_file()}
+        assert written == expected, written.keys()
+        for item in share.rglob("*"):
+            assert not subprocess.check_output(["/usr/bin/xattr", str(item)]), item
+        """, [source.path, share.path])
+        let report = try awaitState("Copy dismissed the report") { sheet(withButton: ["Done"]) }
+        try pressFormButton("Done", on: report)
+        _ = try awaitState("The report did not close") { sheets().isEmpty && archiveHasKeyboard() ? true : nil }
+        return ["files": 2, "marked": 0, "warned": true]
+    }
+    try step("D22 read the warning in Activity and show the files in Finder") {
+        try key(Key.zero, [.maskAlternate, .maskCommand], name: "Option-Command-0")
+        let log = try awaitState("Missing the extraction in Activity") {
+            children(appElement, "AXWindows").first { text($0, "AXIdentifier") == "ArcForgeActivity" }
+        }
+        board.clearContents()
+        try pressFormButton("Copy", on: log)
+        _ = try awaitState("The saved report omitted the warning") {
+            guard let copied = board.string(forType: .string), copied.contains("Postcards.zip"),
+                  copied.contains(warning), !copied.contains("Download mark kept.") else { return nil as Bool? }
+            return true
+        }
+        capture("D22-activity", frame: bounds(log))
+        try pressFormButton("Show in Finder", on: log)
+        let folder = share.appendingPathComponent("Lake", isDirectory: true)
+        let outputs = ["Postcard.txt", "Route.txt"].map { folder.appendingPathComponent($0) }
+        let (rect, observed) = try awaitState("Finder did not select the two extracted files", timeout: 20) {
+            finderBatchSelection(folder, outputs: outputs)
+        }
+        capture("D22-finder", frame: rect)
+        return ["finder_selected": observed]
     }
     try require(try Data(contentsOf: source) == original, "The ZIP changed")
     report["untouched"] = true
@@ -13262,7 +13351,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-private-quit", "--workspace-photo", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-sidecars", "--workspace-metadata", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
+    "--workspace-context", "--workspace-private-quit", "--workspace-photo", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-sidecars", "--workspace-metadata", "--workspace-share", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -13278,7 +13367,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-private-quit", "--workspace-photo", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-sidecars", "--workspace-metadata", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
+            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-sidecars", "--workspace-metadata", "--workspace-share", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
@@ -13353,6 +13442,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceEmptyFolder()
         } else if auditTool == "--workspace-protection" {
             try checkWorkspaceProtection()
+        } else if auditTool == "--workspace-share" {
+            try checkWorkspaceShare()
         } else if auditTool == "--workspace-metadata" {
             try checkWorkspaceMetadata()
         } else if ["--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch"].contains(auditTool) {

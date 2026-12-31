@@ -563,11 +563,12 @@ and the [Linux file manager research](../research/linux-archive-folder/README.md
 
 ### Volumes without owners or hard links, and network volumes
 
-Three ignored tests save files on a real volume. Pass an empty folder on it as `ARCFORGE_FAT_TEST_DIR`.
+Four ignored tests save files on a real volume. Pass an empty folder on it as `ARCFORGE_FAT_TEST_DIR`.
 
 - `volume_without_owners_takes_every_save` needs a volume that keeps no owners: FAT, exFAT, a network folder, an NTFS or FUSE mount on Linux, or on macOS an APFS image attached with `-owners off`.
 - `fat_volume_publication` creates, changes, converts, splits and joins archives, also with Cancel and with the name taken, and checks that no private folder stays. Run it on a volume without hard links (FAT or exFAT) and on NFS, SMB and FUSE, `sshfs` and `exfat-fuse` among them.
 - `network_volume_inputs` adds files that were just written to a new archive, and checks that a file which changes meanwhile is reported. Run it on SMB and NFS. `sshfs` and exFAT keep times of whole seconds, so there it cannot notice a file that was written again with the same length in the same second.
+- `volume_that_refuses_the_mark_keeps_the_files`, on macOS only, extracts a downloaded archive where the download mark cannot be stored, and expects the files and a warning. Run it on exFAT or FAT, or on a share that refuses `._` files.
 
 ```sh
 ARCFORGE_FAT_TEST_DIR=/media/stick/test cargo test --locked -p arcforge-core --all-features --lib \

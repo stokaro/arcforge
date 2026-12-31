@@ -1263,17 +1263,25 @@ the native windows, motion preference and keyboard in both appearances.
   destination. Only Projects/Exports should exist. The [sheet tests](../../crates/ui-egui/src/tests/extraction_sheet/macos_workspace.rs)
   also exercise zero-byte files, inferred parents, directory records
   in List, the selection summary limit and AppleDouble pairs.
+- D02 comes from `--workspace-extract` and `--workspace-cancel`. The
+  [system panel](../../screenshots/macos-workspace/README.md#d02-on-macos-26)
+  must reach Projects from the three selected images. After Cancel the
+  same rows and the keyboard focus must return.
 - D22 uses a [controlled report](../../crates/ui-egui/src/tests/activity/macos_history.rs)
   after a real extraction. Simulate a failure to store the
   download mark on the destination. Check the warning, the Activity entry and the
   Finder selection. Replace the file and require the second request to
   stop. The [external application tests](../../crates/ui-egui/src/tests/open_choice.rs)
-  check both default and chosen applications. Before testing a share,
-  write a sample mark to a disposable file there and read it back with
-  `xattr -p com.apple.quarantine`. On macOS 27.3 (26C62), both exFAT
-  and FAT32 in fresh 96 MiB images preserved the value for Postcard.txt
-  in a ._Postcard.txt sidecar. A real share that cannot store the mark
-  still needs a packaged run.
+  check both default and chosen applications.
+  [`check_macos_unmarked_share.sh`](../../scripts/check_macos_unmarked_share.sh)
+  runs `--workspace-share` in a disposable guest against a real Samba
+  share that vetoes `._` files. It checks first that the share takes an
+  ordinary file and refuses the mark. Compare both files with the ZIP,
+  read the warning in the [report, Activity and the copied text](../../screenshots/macos-workspace/README.md#d22-on-macos-27)
+  and require Finder to select both. The [volume test](../../crates/core/src/archive/extraction_tests/unmarked_volume.rs)
+  gets the same refusal from exFAT. On macOS 27.3 (26C62), exFAT, FAT32,
+  WebDAV and Samba without the veto kept the mark, in a `._` file or in a
+  stream.
 - D21 and D23 use `--workspace-protection` on an isolated Projects
   folder. Make a ZIP and a hard link to it. Check the file and folder
   menus separately. Move the pointer through Replace to Replace if newer.
@@ -1957,7 +1965,7 @@ unlock, the E04 waiting job and the Store sandbox separately.
 | [D16](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/D.md#d16 "Review times and permissions") [D17](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/D.md#d17 "Pass on the download mark") [D18](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/D.md#d18 "Apply verified AppleDouble metadata") | Existing | Review effective metadata and provenance | [mac metadata](../../crates/ui-egui/src/tests/extraction_sheet/mac_metadata.rs) | [extraction metadata](../../screenshots/extraction-metadata/) |
 | [D19](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/D.md#d19 "Choose what happens afterward") | Existing | Scope follow-up actions to the right job | [post actions](../../crates/ui-egui/src/tests/post_actions.rs) | [settings and activity](../../screenshots/settings-and-activity/) |
 | [D20](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/D.md#d20 "Return to a compact draft") [D21](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/D.md#d21 "Protect the source itself") | Existing | Keep advanced choices and protect the source | [extraction sheet](../../crates/ui-egui/src/tests/extraction_sheet.rs) | [p1 desktop](../../screenshots/p1-desktop/) |
-| [D22](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/D.md#d22 "Warn when a volume cannot retain the mark") | Package | Exercise a destination without metadata support | [mac metadata](../../crates/ui-egui/src/tests/extraction_sheet/mac_metadata.rs) | [extraction metadata](../../screenshots/extraction-metadata/) |
+| [D22](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/D.md#d22 "Warn when a volume cannot retain the mark") | Package | Exercise a destination without metadata support | [share replay](../../scripts/check_macos_unmarked_share.sh) | [Samba share](../../screenshots/macos-workspace/README.md#d22-on-macos-27) |
 | [D23](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/D.md#d23 "Choose an existing-file rule") [D24](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/D.md#d24 "Choose the rule for flattened output") [D25](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/D.md#d25 "Use the Extract toolbar menu") [D26](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/D.md#d26 "Confirm a preset’s initial scope") | Existing | Collision defaults and initial preset scope | [extraction sheet](../../crates/ui-egui/src/tests/extraction_sheet.rs) | [zip extract into](../../screenshots/zip-extract-into/) |
 | [D27](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/D.md#d27 "Inspect the effective output limits") [D28](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/D.md#d28 "Choose whether to restore metadata") | Existing | Check output budgets and metadata review | [mac metadata](../../crates/ui-egui/src/tests/extraction_sheet/mac_metadata.rs) | [operation limits](../../screenshots/operation-limits/) |
 

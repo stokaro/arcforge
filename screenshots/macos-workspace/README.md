@@ -1719,6 +1719,37 @@ two original paths still referenced one unmodified archive, read the
 member independently and compared it with Transfer 2.zip. Ask returned
 for the next extraction.
 
+## D02 on macOS 26
+
+[Extract Selected](D02.png) opens the system folder panel over the three
+selected images, here at Projects. The frame is from the
+[packaged workspace run](https://github.com/stokaro/arcforge/actions/runs/52879281770)
+on macOS 26.7.3 (25G342), Apple silicon, Light, 944 × 628 points at 1×
+with native chrome, and used the Full direct package from
+`cd25ee3f24e363a2d92f99b004426af449cd7b0e`. `--workspace-extract` and
+`--workspace-cancel` both take it on Apple silicon and Intel. The second
+one cancels and requires the same three rows and keyboard focus.
+
+## D22 on macOS 27
+
+The [share replay](../../docs/verification/macos-workspace.md#regression-cases)
+used an ad hoc signed Full debug app from
+`122907143d7e53e2d227138d2c94bab816533c93` in a disposable Apple silicon
+guest on macOS 27.3 (26C62), Light, 1920 × 1080 at 1×. The 1092 × 666
+document and 720 × 512 Activity windows include native chrome. The Finder
+frame shows only its file area. Samba 4.25.3 in the same guest served
+Projects with `veto files = /._*/`, so macOS could not keep the download
+mark of Postcards.zip.
+
+- [The report](D22.png) says that both files were written and names the
+  missing mark. The bytes match the ZIP and no file has an attribute.
+- [Activity](D22-activity.png) keeps the warning, also in the copied
+  report. [Show in Finder](D22-finder.png) selects both files on the share.
+
+The ZIP kept its bytes and its own mark. On such a share `afc` from
+`5ca06083f` ended the extraction of a downloaded ZIP with an empty file and
+“Operation not permitted”.
+
 ## D10 on macOS 27
 
 The [output review](D10.png) shows North/View.png and South/View.png
