@@ -1532,6 +1532,21 @@ Apple silicon guest running macOS 27.3 (26C62), Light at 1×.
   and below the list. [Prints](G20-named.png) is still staged.
   Two Undo commands restore the generated name and then remove it.
 
+## G06 on macOS 27
+
+Run the [closing replay](../../docs/verification/macos-workspace.md)
+with `--workspace-close` and Field notes.zip. The ad hoc signed Full
+debug app came from `0329f341029af1b362337cd3eb1fe3cbed975672`.
+The disposable Apple silicon guest ran macOS 27.3 (26C62), Light at 1×.
+Each 1092 × 666 point capture includes native chrome.
+
+1. [The question](G06.png) follows the red button and Command-W. It
+   names the archive. Escape keeps Braies.png selected and Undo
+   available.
+2. [After a save that failed](G06-failed.png) the window is still open
+   with the rename. The folder did not accept new files. The bottom of
+   the window gives the reason and says that nothing was saved.
+
 ## Direct Mode on macOS 27
 
 Use the [Direct Mode replay](../../docs/verification/macos-workspace.md)

@@ -1118,6 +1118,26 @@ check_members() (
   "$work/preview-pixels" "$run" --members
 )
 
+check_close() (
+  set -e
+  local run="$output/workspace-close"
+  isolate_recovery
+  mkdir "$run"
+  prepare_private_fixture
+  REPLAY_SOURCE="$PACKAGE_COMMIT" "$work/keyboard" "$program" --workspace-close "$run"
+  jq -e --arg sha "$PACKAGE_COMMIT" '
+    .source_commit == $sha and .status == "passed" and .failures == [] and .untouched == true
+    and .fixture == "Field notes.zip" and (.steps | length == 5 and all(.ok == true))
+    and .steps[0].detail == {"red_button":true,"command_w":true,"selected":"Braies.png","undo":true,"unchanged":true}
+    and .steps[1].detail == {"notice":"The changes were not saved. ArcForge kept the window open.",
+      "reason":"Permission denied","selected":"Braies.png","undo":true,"unchanged":true}
+    and .steps[2].detail == {"unchanged":true,"reopened":"Alpine lake.png","same_process":true}
+    and .steps[3].detail == {"members":89,"name":"Braies.png","closed":1,"other_window":true,"same_process":true}
+    and .steps[4].detail == {"questions":3,"saved":1,"canceled":true,"discarded":1,"ended":true}
+    and .frames == ["G06","G06-failed"]
+  ' "$run/replay.json"
+)
+
 check_direct() (
   set -e
   local run="$output/workspace-direct"
@@ -1255,6 +1275,8 @@ check_comment
 check_result "$?" "Undo comment text and staged edits, check the ZIP limit and save a draft"
 check_members
 check_result "$?" "Copy, name, delete and undo members in the outline"
+check_close
+check_result "$?" "Close edited documents with Cancel, a failed save, Don't Save, Save and Quit"
 check_direct
 check_result "$?" "Confirm Direct Mode, revert a staged rename and verify the saved ZIP after reopening"
 check_recovery

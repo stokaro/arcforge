@@ -570,6 +570,19 @@ the native windows, motion preference and keyboard in both appearances.
   reverse physical order, the final row and a folder with a hidden
   child. The [temporary copy tests](../../crates/ui-egui/src/tests/temporary_copies.rs)
   restore an editor replacement along with the selection.
+- G06 uses `--workspace-close` and a private copy of Field notes.zip in
+  Projects, with an empty second window. Rename Alpine lake.png to
+  Braies.png. Request a close with the red button and with Command-W,
+  and answer both with Escape. The row, Undo and the archive bytes must
+  stay. Make the folder read-only and choose Save. The window must stay
+  open with the rename and [say that nothing was saved](../../screenshots/macos-workspace/README.md#g06-on-macos-27).
+  Don't Save clears the document and writes nothing. Open the archive
+  again, repeat the rename and choose Save from the red button. Only
+  that window may close, and the ZIP must already have its final bytes.
+  Compare all 89 members with Python's ZIP reader. Then stage a rename
+  in two archives and quit. Each question names one archive. Save the
+  first and cancel at the second, which must stay open. Quit again must
+  ask only about that one, and Don't Save ends ArcForge without writing it.
 - G08, G16 and G21 use `--workspace-direct` and a private copy of
   Field notes.zip in Projects. Rename Alpine lake.png to Braies.png.
   Cancel enabling Direct Mode, then cancel Revert. Require the new

@@ -17,7 +17,7 @@
 // Usage: check_macos_keyboard_workflow ARCFORGE AX_AUDIT_TOOL OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-light|--workspace-dark OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-settings|--workspace-toolbar|--workspace-columns|--workspace-reading|--workspace-budgets|--workspace-checksum|--workspace-dividers|--workspace-records OUTPUT_DIR
-//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-movement|--workspace-collection|--workspace-policies|--workspace-relocation|--workspace-forks|--workspace-updates|--workspace-trash|--workspace-preparing|--workspace-preferences|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-share|--workspace-plan|--workspace-waiting|--workspace-waiting-stop|--workspace-split OUTPUT_DIR
+//        check_macos_keyboard_workflow ARCFORGE --workspace-help|--workspace-installers|--workspace-direct|--workspace-close|--workspace-members|--workspace-additions|--workspace-comment|--workspace-inside|--workspace-movement|--workspace-collection|--workspace-policies|--workspace-relocation|--workspace-forks|--workspace-updates|--workspace-trash|--workspace-preparing|--workspace-preferences|--workspace-flat|--workspace-creation|--workspace-create-free|--workspace-presets|--workspace-empty|--workspace-protection|--workspace-metadata|--workspace-share|--workspace-plan|--workspace-waiting|--workspace-waiting-stop|--workspace-split OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-private-quit OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-photo OUTPUT_DIR
 //        check_macos_keyboard_workflow ARCFORGE --workspace-progress|--workspace-progress-stop|--workspace-progress-close|--workspace-progress-switch|--workspace-split-stop OUTPUT_DIR
@@ -192,7 +192,7 @@ func disposableWorkspaceReplay() -> Bool {
           ["--workspace-inspector", "--workspace-light", "--workspace-dark",
            "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-toolbar", "--workspace-search", "--workspace-context", "--workspace-private-quit", "--workspace-photo",
            "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-help",
-           "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-sidecars", "--workspace-metadata", "--workspace-share", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
+           "--workspace-direct", "--workspace-close", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-sidecars", "--workspace-metadata", "--workspace-share", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
                "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split", "--workspace-save",
            "--workspace-keychain"].contains(CommandLine.arguments[2])
     else { return false }
@@ -7469,6 +7469,270 @@ func checkWorkspaceDirect() throws {
     report["untouched"] = try Data(contentsOf: source) == original
 }
 
+// Close a document with a staged rename through the red button and
+// Command-W. Another empty window stays open throughout, so a closed
+// document cannot be confused with a finished process.
+func checkWorkspaceClose() throws {
+    let source = fixtures.appendingPathComponent("Field notes.zip")
+    let original = try Data(contentsOf: source)
+    let manager = FileManager.default
+    let project = fixtures.deletingLastPathComponent().appendingPathComponent("Projects", isDirectory: true)
+    try manager.createDirectory(at: project, withIntermediateDirectories: false)
+    let document = try startFieldNotes(range: false, project: project)
+    try sizeWorkflowDocument()
+    let first = "Alpine lake.png", renamed = "Braies.png"
+    let pid = application.processIdentifier
+    guard let window = archiveWindow() else { throw Failure("No document") }
+    try key(45, [.maskCommand, .maskAlternate], name: "Option-Command-N")
+    let empty = try awaitState("Missing the second window") {
+        guard let front = element(appElement, "AXFocusedWindow"), !CFEqual(front, window),
+              active(front), buttons(front).contains("Open Archive…") else { return nil as AXUIElement? }
+        return front
+    }
+    try require(AXUIElementPerformAction(window, "AXRaise" as CFString) == .success, "Could not raise the document")
+    _ = try awaitState("The document did not return to the front") { active(window) && isSelected(first) ? true : nil }
+
+    func edited() -> Bool {
+        if let state = text(window, "AXEdited") { return ["true", "1"].contains(state) }
+        return text(window, "AXTitle")?.hasSuffix(" – Edited") == true || formText(window).contains("Edited")
+    }
+    func files() throws -> [String] { try manager.contentsOfDirectory(atPath: project.path).sorted() }
+    func untouched(_ moment: String) throws {
+        try require(try Data(contentsOf: document) == original && files() == [document.lastPathComponent],
+                    "\(moment) changed the archive or left a file beside it")
+    }
+    func undoAvailable() throws {
+        try operation("Edit")
+        guard let undo = menuItems(of: menuBarItem("Edit")).first(where: { text($0, "AXTitle")?.hasPrefix("Undo") == true })
+        else { throw Failure("No Undo command") }
+        try require(["1", "true"].contains(text(undo, "AXEnabled") ?? ""), "The rename lost its Undo step")
+        try closeMenus()
+    }
+    func rename() throws {
+        try require(isSelected(first), "Expected Alpine lake.png before renaming")
+        try key(Key.returnKey, name: "Return (rename)")
+        _ = try awaitState("Missing inline editor") { textFromFocus() == first ? true : nil }
+        try type("Braies", name: "Braies")
+        _ = try awaitState("Expected Braies.png") { textFromFocus() == renamed ? true : nil }
+        try key(Key.returnKey, name: "Return (confirm)")
+        _ = try awaitState("The staged rename is not selected or the window is not marked as edited") {
+            !focusIsTextField() && isSelected(renamed) && !shown(first) && edited() ? true : nil
+        }
+    }
+    func requestClose(red: Bool) throws -> AXUIElement {
+        if red {
+            guard let close = element(window, "AXCloseButton") else { throw Failure("No close button") }
+            keyLog.append("AXPress (close button)")
+            // The sheet can appear before AppKit replies to the press.
+            _ = AXUIElementPerformAction(close, "AXPress" as CFString)
+        } else {
+            try key(Key.w, .maskCommand, name: "Command-W")
+        }
+        let alert = try awaitState("Closing the edited document asked nothing") { sheet(withButton: ["Save"]) }
+        let choices = Set(buttons(alert).map { $0.replacingOccurrences(of: "’", with: "'") })
+        try require(choices == ["Save", "Don't Save", "Cancel"]
+                    && formText(alert).contains { $0.contains(document.lastPathComponent) },
+                    "The question does not name the archive and its three answers: \(choices)")
+        return alert
+    }
+    func discard(_ alert: AXUIElement, then transition: @escaping () -> Bool) throws {
+        guard let title = buttons(alert).first(where: { $0.hasPrefix("Don") }) else { throw Failure("No Don't Save") }
+        try pressFormButton(title, on: alert, transition: transition)
+    }
+    func cleared() -> Bool {
+        active(window) && windowTitle() == "Untitled" && buttons(window).contains("Open Archive…")
+            && !shown("README.txt") && sheets().isEmpty
+    }
+    func reopen() throws {
+        try key(Key.o, .maskCommand, name: "Command-O")
+        _ = try awaitState("Missing Open") { sheet(withButton: ["Open"]) }
+        pause(0.5)
+        _ = try goTo(document.path, name: document.lastPathComponent, then: "open the archive again")
+        try key(Key.returnKey, name: "Return (Open)")
+        _ = try awaitState("The archive did not reopen") {
+            application.processIdentifier == pid && sheets().isEmpty && shown("README.txt") ? true : nil
+        }
+        for _ in 0..<8 where !isSelected("Illustrations") {
+            let before = selectedArchiveLabels()
+            try key(Key.down, name: "Down (reopened archive)")
+            _ = try awaitState("The reopened list did not advance") { selectedArchiveLabels() != before ? true : nil }
+        }
+        try require(isSelected("Illustrations"), "No Illustrations in the reopened archive")
+        if !shown(first) && !shown(renamed) { try key(Key.right, name: "Right (open Illustrations)") }
+        _ = try awaitState("Illustrations did not open") { shown(first) || shown(renamed) ? true : nil }
+    }
+
+    try step("G06 Escape keeps the rename, its selection and Undo") {
+        try rename()
+        for red in [true, false] {
+            _ = try requestClose(red: red)
+            if red { capture("G06") }
+            try key(Key.escape, name: "Escape (Cancel)")
+            _ = try awaitState("Escape did not return to the edited document") {
+                active(window) && sheets().isEmpty && focusPlace() == "archive list"
+                    && isSelected(renamed) && !shown(first) && edited() ? true : nil
+            }
+            try undoAvailable()
+            try untouched("Escape")
+        }
+        return ["red_button": true, "command_w": true, "selected": renamed, "undo": true, "unchanged": true]
+    }
+    try step("G06 a save that fails leaves the window open") {
+        defer { try? manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: project.path) }
+        try manager.setAttributes([.posixPermissions: 0o555], ofItemAtPath: project.path)
+        try require(!manager.isWritableFile(atPath: project.path), "The folder still accepts files")
+        try pressFormButton("Save", on: requestClose(red: true)) { sheet(withButton: ["Save"]) == nil }
+        let notice = "The changes were not saved. ArcForge kept the window open."
+        let reason = "Permission denied"
+        _ = try awaitState("The failed save was not reported in the window that stays open", timeout: 30) {
+            let words = formText(window)
+            return active(window) && sheets().isEmpty && words.contains(notice)
+                && words.contains(where: { $0.contains(reason) })
+                && isSelected(renamed) && !shown(first) && edited() ? true : nil
+        }
+        capture("G06-failed")
+        // The request ended with the error. Another moment must not close
+        // the window or repeat the save.
+        pause(1.5)
+        try require(active(window) && sheets().isEmpty && isSelected(renamed) && edited(),
+                    "The document closed after its save had failed")
+        try undoAvailable()
+        try untouched("The failed save")
+        return ["notice": notice, "reason": reason, "selected": renamed, "undo": true, "unchanged": true]
+    }
+    try step("G06 Don't Save discards the rename and writes nothing") {
+        try discard(requestClose(red: false), then: cleared)
+        _ = try awaitState("Don't Save did not clear the document") { cleared() ? true : nil }
+        try untouched("Don't Save")
+        try reopen()
+        try require(shown(first) && !shown(renamed) && !edited(), "The discarded rename came back")
+        return ["unchanged": true, "reopened": first, "same_process": application.processIdentifier == pid]
+    }
+    try step("G06 Save finishes before the window closes once") {
+        try clickArchiveRow(first)
+        _ = try awaitState("Could not select Alpine lake.png again") { isSelected(first) ? true : nil }
+        try rename()
+        try untouched("The second rename")
+        func windows() -> [AXUIElement] { children(appElement, "AXWindows") }
+        let before = windows().count
+        try pressFormButton("Save", on: requestClose(red: true)) {
+            !windows().contains { CFEqual($0, window) } || sheet(withButton: ["Save"]) == nil
+        }
+        _ = try awaitState("Save did not close the window", timeout: 30) {
+            !windows().contains { CFEqual($0, window) } ? true : nil
+        }
+        // The new bytes must already be in place when the window is gone.
+        let written = try Data(contentsOf: document)
+        pause(1)
+        try require(application.isRunning && application.processIdentifier == pid && windows().count == before - 1
+                    && windows().contains { CFEqual($0, empty) } && sheets().isEmpty,
+                    "Closing one document changed another window")
+        try require(try written != original && Data(contentsOf: document) == written
+                    && files() == [document.lastPathComponent], "The archive was not final when its window closed")
+        let count = try python("""
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1]) as old, zipfile.ZipFile(sys.argv[2]) as new:
+            before, after = old.namelist(), new.namelist()
+            assert old.testzip() is None and new.testzip() is None
+            assert len(before) == len(set(before)) == len(after) == len(set(after)) == 89
+            source, target = 'Illustrations/Alpine lake.png', 'Illustrations/Braies.png'
+            assert set(after) == (set(before) - {source}) | {target}
+            for name in before:
+                assert old.read(name) == new.read(target if name == source else name)
+            print(len(after))
+        """, [source.path, document.path])
+        try require(count == "89", "Python did not read the saved ZIP")
+        return ["members": 89, "name": renamed, "closed": 1, "other_window": true, "same_process": true]
+    }
+    try step("G06 Quit asks about each edited document") {
+        let second = project.appendingPathComponent("Postcards.zip")
+        try manager.copyItem(at: source, to: second)
+        let archives = [document, second]
+        let before = try archives.map { try Data(contentsOf: $0) }
+        func bytes(_ index: Int) throws -> Data { try Data(contentsOf: archives[index]) }
+        func opened(_ name: String) -> AXUIElement? {
+            children(appElement, "AXWindows").first { text($0, "AXTitle")?.hasPrefix(name) == true }
+        }
+        // Later checks read the known window. Follow the active one here.
+        func front() -> Bool { element(appElement, "AXFocusedWindow").map(active) == true }
+        for (index, archive) in archives.enumerated() {
+            if index > 0 {
+                try key(45, [.maskCommand, .maskAlternate], name: "Option-Command-N")
+                _ = try awaitState("Missing a window for \(archive.lastPathComponent)") {
+                    front() && windowTitle() == "Untitled" && sheets().isEmpty ? true : nil
+                }
+            }
+            try require(front() && windowTitle() == "Untitled", "Expected an empty window for \(archive.lastPathComponent)")
+            try key(Key.o, .maskCommand, name: "Command-O")
+            _ = try awaitState("Missing Open") { sheet(withButton: ["Open"]) }
+            pause(0.5)
+            _ = try goTo(archive.path, name: archive.lastPathComponent, then: "open \(archive.lastPathComponent)")
+            try key(Key.returnKey, name: "Return (Open)")
+            _ = try awaitState("\(archive.lastPathComponent) did not open") {
+                windowTitle().hasPrefix(archive.lastPathComponent) && sheets().isEmpty && shown("README.txt") ? true : nil
+            }
+            try clickArchiveRow("README.txt")
+            _ = try awaitState("Could not select README.txt") { isSelected("README.txt") ? true : nil }
+            try key(Key.returnKey, name: "Return (rename)")
+            _ = try awaitState("Missing inline editor") { textFromFocus() == "README.txt" ? true : nil }
+            try type("Revised", name: "Revised")
+            try key(Key.returnKey, name: "Return (confirm)")
+            _ = try awaitState("The rename was not staged") { !focusIsTextField() && isSelected("Revised.txt") ? true : nil }
+            try require(try bytes(index) == before[index], "The rename wrote \(archive.lastPathComponent)")
+        }
+        // The order of the questions is not part of the contract. Each one
+        // names a single archive.
+        func question() throws -> (AXUIElement, Int) {
+            try awaitState("Quit asked nothing", timeout: 30) {
+                for window in children(appElement, "AXWindows") {
+                    knownArchiveWindow = window
+                    if sheet(withButton: ["Save"]) != nil { break }
+                }
+                guard let alert = sheet(withButton: ["Save"]) else { return nil as (AXUIElement, Int)? }
+                let words = formText(alert).joined(separator: " ")
+                let named = archives.indices.filter { words.contains(archives[$0].lastPathComponent) }
+                return named.count == 1 ? (alert, named[0]) : nil
+            }
+        }
+        try key(Key.q, .maskCommand, name: "Command-Q")
+        let (alert, saved) = try question()
+        let kept = 1 - saved
+        try pressFormButton("Save", on: alert) {
+            (try? bytes(saved)) != before[saved]
+        }
+        let (_, asked) = try question()
+        try require(asked == kept, "Quit asked twice about \(archives[asked].lastPathComponent)")
+        try require(try bytes(saved) != before[saved] && bytes(kept) == before[kept],
+                    "The first answer did not save precisely its own archive")
+        try key(Key.escape, name: "Escape (Cancel Quit)")
+        _ = try awaitState("Cancel did not return to the unsaved document") {
+            front() && windowTitle().hasPrefix(archives[kept].lastPathComponent) && sheets().isEmpty
+                && shown("Revised.txt") ? true : nil
+        }
+        pause(1.5)
+        try require(application.isRunning && sheets().isEmpty && opened(archives[kept].lastPathComponent) != nil,
+                    "Quit went on after Cancel")
+        try require(try bytes(kept) == before[kept], "Cancel wrote the unsaved archive")
+        let after = try bytes(saved)
+        try key(Key.q, .maskCommand, name: "Command-Q again")
+        let (last, again) = try question()
+        try require(again == kept, "Quit asked about a saved archive")
+        try discard(last) { !application.isRunning }
+        _ = try awaitState("Don't Save did not complete Quit", timeout: 30) { application.isRunning ? nil : true }
+        try require(try bytes(kept) == before[kept] && bytes(saved) == after
+                    && files() == archives.map(\.lastPathComponent).sorted(), "Quit changed an archive after the answers")
+        _ = try python("""
+        import sys, zipfile
+        with zipfile.ZipFile(sys.argv[1]) as archive:
+            assert archive.testzip() is None
+            names = archive.namelist()
+            assert len(names) == 89 and 'Revised.txt' in names and 'README.txt' not in names
+        """, [archives[saved].path])
+        return ["questions": 3, "saved": 1, "canceled": true, "discarded": 1, "ended": true]
+    }
+    report["untouched"] = try Data(contentsOf: source) == original
+}
+
 // Make each edit in the real outline. Check the original file after every
 // command, including both undos of a renamed new folder.
 func checkWorkspaceMembers() throws {
@@ -13622,7 +13886,7 @@ if auditTool == "--workspace-keychain" {
 
 if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspace-extract", "--workspace-cancel", "--workspace-settings", "--workspace-help", "--workspace-installers",
     "--workspace-moved", "--workspace-denied", "--workspace-toolbar", "--workspace-columns", "--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-search",
-    "--workspace-context", "--workspace-private-quit", "--workspace-photo", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-sidecars", "--workspace-metadata", "--workspace-share", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
+    "--workspace-context", "--workspace-private-quit", "--workspace-photo", "--workspace-navigation", "--workspace-filter", "--workspace-files", "--workspace-direct", "--workspace-close", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-sidecars", "--workspace-metadata", "--workspace-share", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
         "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split",
     "--workspace-save", "--workspace-batch", "--workspace-documents", "--workspace-opening", "--workspace-records",
     "--workspace-transfer", "--workspace-nested", "--workspace-mail", "--workspace-listing",
@@ -13638,7 +13902,7 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
         // Each invocation has its own temporary display configuration.
         // Establish the wide desktop before launching the document.
         if ["--workspace-reading", "--workspace-budgets", "--workspace-checksum", "--workspace-dividers", "--workspace-context", "--workspace-private-quit", "--workspace-photo", "--workspace-navigation", "--workspace-filter",
-            "--workspace-files", "--workspace-direct", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-sidecars", "--workspace-metadata", "--workspace-share", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
+            "--workspace-files", "--workspace-direct", "--workspace-close", "--workspace-members", "--workspace-additions", "--workspace-comment", "--workspace-inside", "--workspace-movement", "--workspace-drop-test", "--workspace-drop-open", "--workspace-collection", "--workspace-policies", "--workspace-relocation", "--workspace-forks", "--workspace-updates", "--workspace-trash", "--workspace-preparing", "--workspace-preferences", "--workspace-flat", "--workspace-creation", "--workspace-create-free", "--workspace-presets", "--workspace-empty", "--workspace-protection", "--workspace-sidecars", "--workspace-metadata", "--workspace-share", "--workspace-plan", "--workspace-waiting", "--workspace-waiting-stop", "--workspace-progress", "--workspace-progress-stop", "--workspace-progress-close", "--workspace-progress-switch", "--workspace-split-stop",
                 "--workspace-split-open-stop", "--workspace-split-open-done", "--workspace-split-large", "--workspace-split"].contains(auditTool) {
             report["initial_display_points"] = [display.width, display.height]
             try prepareWorkspaceDisplay("light")
@@ -13675,6 +13939,8 @@ if ["--workspace-inspector", "--workspace-light", "--workspace-dark", "--workspa
             try checkWorkspaceSplit()
         } else if auditTool == "--workspace-direct" {
             try checkWorkspaceDirect()
+        } else if auditTool == "--workspace-close" {
+            try checkWorkspaceClose()
         } else if auditTool == "--workspace-members" {
             try checkWorkspaceMembers()
         } else if auditTool == "--workspace-additions" {
