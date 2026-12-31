@@ -15688,6 +15688,31 @@ fn progress_shows_bytes_alone_when_the_total_is_unknown() {
 }
 
 #[test]
+fn metadata_that_fits_its_own_font_is_not_shortened_to_fit_the_body_font() {
+    let context = egui::Context::default();
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        let text = "12 September 2026";
+        let size = METRICS.body - 2.0;
+        let color = egui::Color32::WHITE;
+        let width = ui
+            .painter()
+            .layout_no_wrap(text.into(), typography::regular(size), color)
+            .size()
+            .x;
+        let cell = egui::Rect::from_min_size(
+            ui.cursor().min,
+            egui::vec2(width + 2.0 * CELL_HORIZONTAL_INSET + 0.1, 32.0),
+        );
+        let label = paint_elided_cell(ui, cell, text, color, false, Elision::End, size);
+        assert!(
+            (label.width() - width).abs() < 0.1,
+            "{label:?} should fit {width}"
+        );
+    });
+    output.textures_delta.clear();
+}
+
+#[test]
 fn cell_text_that_does_not_fit_ends_or_breaks_with_an_ellipsis() {
     let context = egui::Context::default();
     let mut output = context.run_ui(egui::RawInput::default(), |ui| {

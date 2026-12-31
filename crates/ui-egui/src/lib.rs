@@ -16261,16 +16261,29 @@ fn enclosing_archive_folder(folder: &str) -> Option<String> {
         .map(|end| folder[..=end].to_owned())
 }
 
+/// Win32 lays out the ListView with a whole-pixel em height. At 125%,
+/// Windows Body is 17.5 physical pixels. Use the same rounded size to
+/// measure a path, choose its ellipsis and draw it.
+fn list_name_size(ui: &egui::Ui) -> f32 {
+    if cfg!(windows) {
+        let scale = ui.pixels_per_point();
+        (METRICS.body * scale).round() / scale
+    } else {
+        METRICS.body
+    }
+}
+
 /// Keep the filename and useful parent context when a path exceeds its cell.
 fn fit_list_path<'a>(ui: &egui::Ui, width: f32, path: &'a str) -> Cow<'a, str> {
     let Some((parent, name)) = path.trim_end_matches('/').rsplit_once('/') else {
         return Cow::Borrowed(path);
     };
+    let size = list_name_size(ui);
     let fits = |text: &str| {
         ui.fonts_mut(|fonts| {
             fonts.layout_no_wrap(
                 text.to_owned(),
-                typography::regular(METRICS.body),
+                typography::regular(size),
                 egui::Color32::WHITE,
             )
         })
@@ -16322,14 +16335,20 @@ const NAME_ELISION: Elision = if cfg!(target_os = "macos") {
 /// `text` cut with an ellipsis so that it fits `width` points, or whole
 /// when it fits. Cuts fall between characters.
 fn elide<'a>(ui: &egui::Ui, text: &'a str, width: f32, elision: Elision) -> Cow<'a, str> {
+    elide_at_size(ui, text, width, elision, METRICS.body)
+}
+
+fn elide_at_size<'a>(
+    ui: &egui::Ui,
+    text: &'a str,
+    width: f32,
+    elision: Elision,
+    size: f32,
+) -> Cow<'a, str> {
     let measure = |text: String| {
         ui.fonts_mut(|fonts| {
             fonts
-                .layout_no_wrap(
-                    text,
-                    typography::regular(METRICS.body),
-                    egui::Color32::WHITE,
-                )
+                .layout_no_wrap(text, typography::regular(size), egui::Color32::WHITE)
                 .size()
                 .x
         })
@@ -16397,7 +16416,15 @@ fn paint_name_cell(
     text: &str,
     color: egui::Color32,
 ) -> egui::Rect {
-    paint_elided_cell(ui, rect, text, color, false, NAME_ELISION, METRICS.body)
+    paint_elided_cell(
+        ui,
+        rect,
+        text,
+        color,
+        false,
+        NAME_ELISION,
+        list_name_size(ui),
+    )
 }
 
 fn paint_elided_cell(
@@ -16410,7 +16437,7 @@ fn paint_elided_cell(
     size: f32,
 ) -> egui::Rect {
     let rect = rect.shrink2(egui::vec2(CELL_HORIZONTAL_INSET, 0.0));
-    let text = elide(ui, text, rect.width(), elision);
+    let text = elide_at_size(ui, text, rect.width(), elision, size);
     ui.painter()
         .with_clip_rect(rect.intersect(ui.clip_rect()))
         .text(
