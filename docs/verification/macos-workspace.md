@@ -730,10 +730,10 @@ the native windows, motion preference and keyboard in both appearances.
   document. Each directory has a separate exit code.
   ArcForge may replace a viewer that keeps its spinner. The driver prints
   how often, and leaves that pair of events out of the ones it requires.
-  Run the large fixture with `--large-stall` in a fresh guest to check the
-  replacement itself. The driver suspends the Quick Look service of the
-  application before Reload, requires a new viewer without a click and
-  resumes the service. The build before this change fails there. See
+  A run of its own with `--large-stall` checks the replacement itself. The
+  driver suspends the Quick Look service of the application before Reload,
+  requires a new viewer without a click and resumes the service. The build
+  before this change fails there. See
   [what was measured](#a-quick-look-view-that-never-loads).
 - M08 and M16 run [VoiceOver](../../scripts/check_macos_voiceover_row.swift)
   on the same package in a fresh process. Expand Illustrations, extend
@@ -1834,7 +1834,8 @@ stalled this often:
 | First view of a new process, 60 rounds | 0 | 0 | 1 |
 
 The small PDF stalled 4 times in 120 rounds on macOS 26, so the size is not
-the cause. In the [log of a stalled Reload](https://github.com/stokaro/arcforge/actions/runs/52993839813/job/164082885447)
+the cause. In a disposable macOS 27.3 guest the large one stalled in 2 of 350
+rounds, and a new view showed the page both times. In the [log of a stalled Reload](https://github.com/stokaro/arcforge/actions/runs/52993839813/job/164082885447)
 the Quick Look service of the application created its window and never logged
 the document that it was to present. Half a second later the view gave up
 waiting and showed the spinner. A Reload that worked logs the document within

@@ -18,8 +18,11 @@ mkdir "$output/documents"
 python3 -B scripts/macos_workspace.py documents "$root/documents"
 # The changed-source check needs its own process, settings and scratch
 # directory. Keep both generated ZIPs available for byte comparisons.
-mkdir "$root/documents/changed"
-cp "$root/documents/large/Pages.pdf" "$root/documents/large/Pages.zip" "$root/documents/changed/"
+# So does the check that suspends the Quick Look service.
+for mode in changed stall; do
+  mkdir "$root/documents/$mode"
+  cp "$root/documents/large/Pages.pdf" "$root/documents/large/Pages.zip" "$root/documents/$mode/"
+done
 xcrun swiftc -warnings-as-errors scripts/probe_macos_embedded_pdf.swift -o "$root/document"
 export ARCFORGE_VM_REPLAY=1
 export ARCFORGE_REPLAY_APPLICATION="$program"
@@ -37,13 +40,14 @@ check_document() (
 )
 
 failed=0
-for mode in pdf relaunch rtf large changed; do
+for mode in pdf relaunch rtf large changed stall; do
   case "$mode" in
     pdf) option=--viewer-setting; settings=pdf ;;
     relaunch) option=--built-in; settings=pdf ;;
     rtf) option=--rtf; settings=rtf ;;
     large) option=--large; settings=large ;;
     changed) option=--large-change; settings=changed ;;
+    stall) option=--large-stall; settings=stall ;;
   esac
   set +e
   check_document "$mode" "$settings" "$option"
