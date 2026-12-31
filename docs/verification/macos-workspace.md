@@ -1076,7 +1076,9 @@ the native windows, motion preference and keyboard in both appearances.
   looks for the nine tiles of Alpine lake in the Inspector and in the
   preview window, then the blue swatch of Blue hour in full screen.
   The window has its title before the picture is decoded, so both steps
-  wait up to 15 seconds for the image element and record how long it took.
+  wait up to 15 seconds for a color of the picture in the window and record
+  how long it took. Quick Look draws the picture without an image element, so
+  the accessibility tree cannot tell a drawn picture from the spinner.
   A frame alone does not establish which renderer ran. When a selection
   has macOS metadata, the [AppleDouble test](../../crates/ui-egui/src/tests/apple_double.rs)
   requires both the item count and the single-item hint with either row active.

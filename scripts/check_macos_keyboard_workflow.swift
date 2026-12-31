@@ -12911,19 +12911,44 @@ func checkWorkspace(_ appearance: String) throws {
         return rect
     }
 
-    // The title is correct while the picture still loads. The window has an
-    // image element only once it draws the picture.
-    func awaitPicture(_ file: String, fullScreen: Bool) throws -> TimeInterval {
+    // The title is correct while the picture still loads, and Quick Look
+    // draws it without an image element. Look for a color of the picture
+    // in the window itself.
+    func awaitPicture(_ file: String, fullScreen: Bool, color: [Int]) throws -> TimeInterval {
         let started = Date()
+        let sample = FileManager.default.temporaryDirectory
+            .appendingPathComponent("arcforge-picture-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: sample) }
         _ = try awaitState("The preview did not draw \(file)", timeout: 15) {
-            guard preview(file, fullScreen: fullScreen) != nil,
-                  let window = children(appElement, "AXWindows").first(where: {
-                      text($0, "AXTitle") == "\(file) — Preview"
-                  }) else { return nil as Bool? }
-            return descendants(window).contains { node in
-                guard text(node, "AXRole") == "AXImage", let rect = bounds(node) else { return false }
-                return rect.width > 80 && rect.height > 60
-            } ? true : nil
+            guard let area = preview(file, fullScreen: fullScreen)?.integral else { return nil as Bool? }
+            let rect = [area.minX, area.minY, area.width, area.height].map { String(Int($0)) }
+            let command = Process()
+            command.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            command.arguments = ["-x", "-t", "png", "-R" + rect.joined(separator: ","), sample.path]
+            guard (try? command.run()) != nil else { return nil }
+            command.waitUntilExit()
+            guard command.terminationStatus == 0, let data = try? Data(contentsOf: sample),
+                  let image = NSBitmapImageRep(data: data)?.cgImage,
+                  let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+            let width = image.width, height = image.height
+            var rgba = [UInt8](repeating: 0, count: width * height * 4)
+            let drawn = rgba.withUnsafeMutableBytes { raw in
+                guard let context = CGContext(data: raw.baseAddress, width: width, height: height,
+                                              bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                else { return false }
+                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+                return true
+            }
+            guard drawn else { return nil }
+            var matches = 0
+            for y in stride(from: 0, to: height, by: 4) {
+                for x in stride(from: 0, to: width, by: 4) {
+                    let at = (y * width + x) * 4
+                    if (0..<3).allSatisfy({ abs(Int(rgba[at + $0]) - color[$0]) <= 12 }) { matches += 1 }
+                }
+            }
+            return matches >= 200 ? true : nil
         }
         return Date().timeIntervalSince(started)
     }
@@ -12944,7 +12969,7 @@ func checkWorkspace(_ appearance: String) throws {
         _ = try awaitState("Space did not open the selected image", timeout: 15) {
             preview(name, fullScreen: false)
         }
-        let loading = try awaitPicture(name, fullScreen: false)
+        let loading = try awaitPicture(name, fullScreen: false, color: [36, 85, 143])
         pause(0.7)
         guard let rect = preview(name, fullScreen: false) else { throw Failure("Preview disappeared") }
         capture("C10", frame: rect)
@@ -12975,7 +13000,7 @@ func checkWorkspace(_ appearance: String) throws {
         try key(Key.right, name: "Right")
         let second = "Blue hour.png"
         _ = try awaitState("Right did not move to Blue hour") { preview(second, fullScreen: true) }
-        detail["picture_seconds"] = try awaitPicture(second, fullScreen: true)
+        detail["picture_seconds"] = try awaitPicture(second, fullScreen: true, color: [30, 50, 201])
         pause(0.6)
         guard let rect = preview(second, fullScreen: true) else { throw Failure("Lost full screen") }
         capture("C11", frame: rect)
