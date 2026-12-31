@@ -12911,6 +12911,23 @@ func checkWorkspace(_ appearance: String) throws {
         return rect
     }
 
+    // The title is correct while the picture still loads. The window has an
+    // image element only once it draws the picture.
+    func awaitPicture(_ file: String, fullScreen: Bool) throws -> TimeInterval {
+        let started = Date()
+        _ = try awaitState("The preview did not draw \(file)", timeout: 15) {
+            guard preview(file, fullScreen: fullScreen) != nil,
+                  let window = children(appElement, "AXWindows").first(where: {
+                      text($0, "AXTitle") == "\(file) — Preview"
+                  }) else { return nil as Bool? }
+            return descendants(window).contains { node in
+                guard text(node, "AXRole") == "AXImage", let rect = bounds(node) else { return false }
+                return rect.width > 80 && rect.height > 60
+            } ? true : nil
+        }
+        return Date().timeIntervalSince(started)
+    }
+
     func waitForList(_ file: String) throws {
         _ = try awaitState("The preview did not return to \(file)", timeout: 12) {
             let open = children(appElement, "AXWindows").contains {
@@ -12927,6 +12944,7 @@ func checkWorkspace(_ appearance: String) throws {
         _ = try awaitState("Space did not open the selected image", timeout: 15) {
             preview(name, fullScreen: false)
         }
+        let loading = try awaitPicture(name, fullScreen: false)
         pause(0.7)
         guard let rect = preview(name, fullScreen: false) else { throw Failure("Preview disappeared") }
         capture("C10", frame: rect)
@@ -12936,7 +12954,7 @@ func checkWorkspace(_ appearance: String) throws {
         guard let before, let after = archiveRows().first(where: { label($0)?.hasPrefix(name) == true }).flatMap(bounds)
         else { throw Failure("No selected row bounds after closing Preview") }
         try require(abs(before.midY - after.midY) <= 1, "The preview moved the scroll position")
-        return ["row_y_before": before.midY, "row_y_after": after.midY]
+        return ["row_y_before": before.midY, "row_y_after": after.midY, "picture_seconds": loading]
     }
     try step("C11 browse images in full screen, then exit one layer at a time") {
         guard let before = archiveWindow().flatMap(bounds) else { throw Failure("No document before full screen") }
@@ -12957,6 +12975,7 @@ func checkWorkspace(_ appearance: String) throws {
         try key(Key.right, name: "Right")
         let second = "Blue hour.png"
         _ = try awaitState("Right did not move to Blue hour") { preview(second, fullScreen: true) }
+        detail["picture_seconds"] = try awaitPicture(second, fullScreen: true)
         pause(0.6)
         guard let rect = preview(second, fullScreen: true) else { throw Failure("Lost full screen") }
         capture("C11", frame: rect)
