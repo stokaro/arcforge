@@ -17,6 +17,7 @@ class QuitTests(unittest.TestCase):
         self.one = Path(scratch.name) / "One.zip"
         self.one.write_bytes(b"fixture")
         self.app = Mock()
+        self.app.use.return_value = SimpleNamespace(returncode=0, stderr="")
 
     @patch.object(replay.time, "sleep", return_value=None)
     def test_dock_check_retries_an_incomplete_window_list(self, _sleep):
@@ -81,6 +82,25 @@ class QuitTests(unittest.TestCase):
         with self.assertRaisesRegex(replay.Failed, "changed the ZIP"):
             self.free()
 
+    @patch.object(replay.subprocess, "run")
+    def test_minimized_state_must_be_explicit(self, run):
+        app = replay.ArcForge.__new__(replay.ArcForge)
+        app.pid = 14
+        run.return_value.stdout = "One.zip\tunknown\t1\nOther.zip\tfalse\t0\nTwo.zip\ttrue\t0"
+        self.assertEqual(app.windows(), [("Other.zip", False, 0), ("Two.zip", True, 0)])
+        self.assertIsNone(app.window("One.zip"))
+
+    @patch.object(replay.time, "sleep", return_value=None)
+    def test_an_unrelated_save_prompt_never_gets_a_reply(self, _sleep):
+        self.app.window.return_value = ("One.zip – Edited", False, 1)
+        self.app.shows.return_value = True
+        self.app.use.return_value = SimpleNamespace(returncode=1, stderr="No matching sheet")
+        with self.assertRaisesRegex(replay.Failed, "No matching sheet"):
+            replay.check_quit(self.app, self.one, nullcontext, "full")
+        self.app.use.assert_called_once_with("save-sheet", "One.zip – Edited", "One.zip", "Cancel")
+        self.app.press.assert_not_called()
+        self.app.ends.assert_not_called()
+
     @patch.object(replay.time, "sleep", return_value=None)
     def test_full_must_cancel_and_ask_again_before_discarding(self, _sleep):
         question = ("One.zip – Edited", False, 1)
@@ -91,7 +111,11 @@ class QuitTests(unittest.TestCase):
         self.assertEqual(self.app.menu.call_args_list, [
             call("Archive", "New Folder"), call("ArcForge", "Quit ArcForge"), call("ArcForge", "Quit ArcForge")
         ])
-        self.assertEqual(self.app.press.call_args_list, [call("Cancel"), call("Don’t Save")])
+        self.assertEqual(self.app.use.call_args_list, [
+            call("save-sheet", question[0], self.one.name, "Cancel"),
+            call("save-sheet", question[0], self.one.name, "Don’t Save"),
+        ])
+        self.app.press.assert_not_called()
         self.app.ends.assert_called_once_with()
 
     @patch.object(replay.time, "sleep", return_value=None)
@@ -99,14 +123,17 @@ class QuitTests(unittest.TestCase):
         question = (self.one.name, False, 1)
         self.app.running.return_value = [self.app.pid]
         for attempt in (1, 2):
-            for bad in [None, (self.one.name, False, 0), (self.one.name, False, 2), (self.one.name, True, 1)]:
+            for bad in [None, (self.one.name, None, 1), (self.one.name, False, 0),
+                        (self.one.name, False, 2), (self.one.name, True, 1), ("NotOne.zip", False, 1)]:
                 with self.subTest(attempt=attempt, observation=bad):
                     self.app.reset_mock()
                     prefix = [question, (self.one.name, False, 0)] if attempt == 2 else []
                     self.app.window.side_effect = prefix + [bad] * 5 + [question]
                     with self.assertRaisesRegex(replay.Failed, "One.zip"):
                         replay.check_quit(self.app, self.one, nullcontext, "full")
-                    self.assertEqual(self.app.press.call_args_list, [call("Cancel")] if attempt == 2 else [])
+                    cancel = call("save-sheet", self.one.name, self.one.name, "Cancel")
+                    self.assertEqual(self.app.use.call_args_list, [cancel] if attempt == 2 else [])
+                    self.app.press.assert_not_called()
                     self.app.ends.assert_not_called()
 
     @patch.object(replay.time, "sleep", return_value=None)
@@ -130,8 +157,13 @@ class QuitTests(unittest.TestCase):
     def test_full_rejects_a_write_on_cancel_before_asking_again(self, _sleep):
         self.app.window.side_effect = [(self.one.name, False, 1), (self.one.name, False, 0)]
         self.app.running.return_value = [self.app.pid]
-        self.app.press.side_effect = lambda _: self.one.write_bytes(b"changed")
+
+        def change(*args):
+            self.one.write_bytes(b"changed")
+            return SimpleNamespace(returncode=0, stderr="")
+
+        self.app.use.side_effect = change
         with self.assertRaisesRegex(replay.Failed, "Cancel changed the ZIP"):
             replay.check_quit(self.app, self.one, nullcontext, "full")
-        self.app.press.assert_called_once_with("Cancel")
+        self.app.use.assert_called_once_with("save-sheet", self.one.name, self.one.name, "Cancel")
         self.app.ends.assert_not_called()

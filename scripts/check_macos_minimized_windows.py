@@ -35,7 +35,7 @@ WINDOWS = """
 tell application "System Events" to tell (first process whose unix id is %d)
     set found to {}
     repeat with one in windows
-        set minimized to false
+        set minimized to "unknown"
         try
             set minimized to value of attribute "AXMinimized" of one
         end try
@@ -106,7 +106,8 @@ class ArcForge:
         """Name, whether it is in the Dock, and its number of sheets."""
         answer = subprocess.run(["osascript", "-e", WINDOWS % self.pid], capture_output=True, text=True)
         rows = [line.split("\t") for line in answer.stdout.splitlines() if line.count("\t") == 2]
-        return [(name, minimized == "true", int(sheets)) for name, minimized, sheets in rows]
+        return [(name, minimized == "true", int(sheets)) for name, minimized, sheets in rows
+                if minimized in ("true", "false")]
 
     def window(self, name):
         return next((window for window in self.windows() if name in window[0]), None)
@@ -248,7 +249,7 @@ def check_quit(arcforge, one, step, variant):
                 raise Failed("Quitting changed the ZIP")
         return
 
-    def ask_to_quit():
+    def ask_to_quit(reply):
         arcforge.minimize(one.name)
         arcforge.menu("ArcForge", "Quit ArcForge")
         eventually("the question did not come", lambda: arcforge.shows("Do you want to save"), 15)
@@ -260,9 +261,16 @@ def check_quit(arcforge, one, step, variant):
             owner = arcforge.window(one.name)
             if owner is None:
                 continue
-            if owner[1]:
+            if owner[0] not in (one.name, f"{one.name} – Edited") or owner[1] is None:
+                continue
+            if owner[1] is True:
                 raise Failed(f"{one.name} is asking to save from the Dock")
-            if owner[2] == 1 and arcforge.shows("Do you want to save"):
+            if owner[1] is False and owner[2] == 1:
+                # The tool must find the question and press the button on
+                # that same sheet. Never retry a potentially delivered press.
+                result = arcforge.use("save-sheet", owner[0], one.name, reply)
+                if result.returncode:
+                    raise Failed(f"Could not answer {one.name}: {result.stderr.strip()}")
                 return
         raise Failed(f"Could not observe the save sheet on {one.name}: {owner}")
 
@@ -271,10 +279,9 @@ def check_quit(arcforge, one, step, variant):
         arcforge.open(one)
         arcforge.menu("Archive", "New Folder")
         eventually("no folder was added", lambda: arcforge.shows("untitled folder"), 10)
-        ask_to_quit()
-        arcforge.press("Cancel")
+        ask_to_quit("Cancel")
         eventually("Cancel did not return to the edit", lambda: (
-            (owner := arcforge.window(one.name)) and not owner[1] and owner[2] == 0
+            (owner := arcforge.window(one.name)) and owner[1] is False and owner[2] == 0
             and arcforge.shows("untitled folder")
         ), 10)
         if arcforge.pid not in arcforge.running():
@@ -283,8 +290,7 @@ def check_quit(arcforge, one, step, variant):
             raise Failed("Cancel changed the ZIP")
 
     with step("Quit again without saving"):
-        ask_to_quit()
-        arcforge.press("Don’t Save" if arcforge.shows("Don’t Save") else "Don't Save")
+        ask_to_quit("Don’t Save")
         arcforge.ends()
         if one.read_bytes() != before:
             raise Failed("Discarding the edit changed the ZIP")

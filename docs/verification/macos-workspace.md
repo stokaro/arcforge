@@ -809,7 +809,12 @@ the native windows, motion preference and keyboard in both appearances.
   On each attempt the visible document must own one save sheet. System
   Events can briefly omit the window while the question is already
   accessible. The replay checks up to five times and fails immediately
-  if the asking window is still in the Dock. Cancel must preserve the
+  if the asking window is still in the Dock. Ignore an unknown
+  minimization state. The [accessibility driver](../../scripts/use_macos_app.swift)
+  checks the exact title again and requires the question naming One.zip
+  and a single enabled response button of the requested name on that
+  same sheet. A different window or filename must leave the question
+  open. Send each response only once. Cancel must preserve the
   edit and dismiss the sheet. Check the ZIP bytes after Cancel and
   again after quitting without saving.
 - B02 uses a native static label alongside the path. On a narrow surface
