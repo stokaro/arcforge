@@ -33,6 +33,38 @@ use super::{
 
 const CHUNK_BYTES: usize = 64 * 1024;
 
+/// How much of an entry is decoded to see whether a password is right before
+/// an extraction makes its outputs. Compressed data shows a wrong one in its
+/// first bytes, and stored data only in the checksum at the end.
+#[cfg(target_os = "macos")]
+const PASSWORD_PROBE_BYTES: usize = if cfg!(test) {
+    1024 * 1024
+} else {
+    64 * 1024 * 1024
+};
+
+/// Takes `left` bytes and refuses the next one.
+#[cfg(target_os = "macos")]
+struct Probe {
+    left: usize,
+}
+
+#[cfg(target_os = "macos")]
+impl Write for Probe {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.left == 0 {
+            return Err(io::Error::other("enough for the password check"));
+        }
+        let count = bytes.len().min(self.left);
+        self.left -= count;
+        Ok(count)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 impl Session {
     /// The bytes of the entries before `index` in its solid block
     /// `layout`, which a read of it decodes first.
@@ -271,6 +303,57 @@ impl ArchiveSession for Session {
     #[cfg(target_os = "macos")]
     fn verifies_extraction_password(&self) -> bool {
         self.encrypted_blocks
+    }
+
+    /// The extraction reads the blocks in their order and each one from its
+    /// start, so the first member of the first encrypted block it needs is
+    /// where a wrong password would show.
+    #[cfg(target_os = "macos")]
+    fn check_held_password(
+        &self,
+        entries: Option<&[EntryId]>,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        if self.password_status() != PasswordStatus::Unchecked {
+            return Ok(());
+        }
+        let block = match entries {
+            None => self.blocks.iter().position(|block| block.encrypted),
+            Some(ids) => ids
+                .iter()
+                .filter_map(|id| self.entry(*id).ok())
+                .filter(|(_, entry)| entry.has_stream)
+                .filter_map(|(index, _)| self.archive.stream_map.file_block_index[index])
+                .filter(|&block| self.blocks[block].encrypted)
+                .min(),
+        };
+        let Some(layout) = block.map(|block| &self.blocks[block]) else {
+            return Ok(());
+        };
+        let Some(first) = (layout.first_entry..layout.end_entry).find(|&index| {
+            let file = &self.archive.files[index];
+            file.has_stream && file.size > 0
+        }) else {
+            return Ok(());
+        };
+        let mut entries = self.entries(
+            self.binding(),
+            limits,
+            &self.stream_read_limits(limits),
+            limits.max_read_bytes,
+            None,
+            cancel,
+        )?;
+        let mut probe = Probe {
+            left: PASSWORD_PROBE_BYTES,
+        };
+        match entries.copy(first as EntryId, &mut probe, &mut |_| {}, true) {
+            Err(error @ (ArchiveError::WrongPassword { .. } | ArchiveError::Cancelled)) => {
+                Err(error)
+            }
+            _ => Ok(()),
+        }
     }
 
     fn unlock_for_extraction(

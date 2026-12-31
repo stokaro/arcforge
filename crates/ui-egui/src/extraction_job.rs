@@ -184,7 +184,7 @@ impl ArchiveWorkspace {
         ticket: Ticket,
         result: Result<Completed, ArchiveError>,
     ) -> bool {
-        self.extraction.job = None;
+        let job = self.extraction.job.take();
         if self.end_held_extraction(ticket) {
             // The review was closed, and the sheet says so already.
             return false;
@@ -203,7 +203,10 @@ impl ArchiveWorkspace {
             return false;
         }
         let mut result = Some(result);
-        if self.apply_job_password_reply(ticket, &mut result) {
+        self.extraction.job = job;
+        let asked = self.apply_job_password_reply(ticket, &mut result);
+        self.extraction.job = None;
+        if asked {
             return false;
         }
         let Some(result) = result else {

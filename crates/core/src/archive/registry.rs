@@ -821,6 +821,21 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         false
     }
 
+    /// Whether the password the session holds, but never proved, opens the
+    /// first encrypted data that extracting `entries` reads; `None` stands
+    /// for every entry. Only `WrongPassword` and a cancel are errors. What a
+    /// short read cannot tell is left to the extraction, and so is any other
+    /// problem of the data.
+    #[cfg(target_os = "macos")]
+    fn check_held_password(
+        &self,
+        _entries: Option<&[EntryId]>,
+        _limits: &StreamLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        Ok(())
+    }
+
     /// Accept a password before a previously suspended extraction tries to
     /// write again. Providers with no password check value can test it with
     /// a read in isolation before putting it in the document session.
@@ -2644,6 +2659,28 @@ impl ArchiveSnapshot {
         cancel.check()?;
         self.session
             .unlock_for_extraction(password, entry, limits, cancel)
+    }
+
+    /// Refuse a wrong password before an extraction of `selection` makes any
+    /// output. A format without a check value, such as 7z, takes a password
+    /// on trust, so one remembered for an earlier archive at this path would
+    /// otherwise show only in files that are already written.
+    #[cfg(target_os = "macos")]
+    pub fn check_held_password(
+        &self,
+        selection: &super::ExtractionSelection,
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        use super::ExtractionSelection;
+        cancel.check()?;
+        let entries = match selection {
+            ExtractionSelection::All => None,
+            ExtractionSelection::Entries(ids) | ExtractionSelection::ExactEntries(ids) => {
+                Some(ids.as_slice())
+            }
+        };
+        self.session.check_held_password(entries, limits, cancel)
     }
 
     /// Whether a successful `unlock_for_extraction` proves the supplied

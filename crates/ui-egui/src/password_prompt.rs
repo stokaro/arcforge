@@ -1514,6 +1514,31 @@ impl ArchiveWorkspace {
             );
             return true;
         }
+        // An extraction on the Mac checks the password before its first
+        // output. Ask again and keep the options as they are.
+        #[cfg(target_os = "macos")]
+        if let Some(Err(ArchiveError::WrongPassword {
+            entry_id: Some(entry),
+            evidence,
+        })) = result.as_ref()
+            && self.extraction.job.is_some_and(|(_, job)| job == ticket)
+        {
+            let (entry, evidence) = (*entry, *evidence);
+            self.extraction.checking = false;
+            self.extraction.state = super::ExtractionState::Editing;
+            self.ask_password(
+                Purpose::Unlock {
+                    document,
+                    entry: Some(entry),
+                    resume: Resume::Extract,
+                },
+                Some(match remembered {
+                    Some(kind) => Retry::Remembered(kind, evidence),
+                    None => Retry::Wrong(evidence),
+                }),
+            );
+            return true;
+        }
         // A save refuses a wrong password before it writes anything, so it
         // asks again and repeats the save with the new one.
         if let Some(Err(ArchiveError::WrongPassword { evidence, .. })) = result.as_ref()
