@@ -36,6 +36,13 @@ on the Mac, so it works without a network. A refund, a purchase on another Mac
 and an approval by a parent arrive while ArcForge runs. The end of the trial does
 as well. An open archive keeps what it could do when it was opened.
 
+An [Ask to Buy request](https://developer.apple.com/documentation/storekit/testing-ask-to-buy-in-the-sandbox-environment)
+leaves the current level and controls available. StoreKit sends a transaction
+on approval and no update on decline. The window therefore returns to the
+current offer without a persistent waiting message. Canceling a purchase
+also leaves the offer available, whether StoreKit returns a cancellation
+result or throws a cancellation error.
+
 ## Restore Purchases
 
 Only a press on Restore Purchases calls `AppStore.sync()`. The same

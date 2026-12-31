@@ -10,12 +10,11 @@
 //    first keeps its rows while the paste is only staged, and Cancel in the
 //    second window's review stages nothing. Once the second window saves,
 //    the first stages the removal, and its own save writes it.
-//    The free edition has no Cut of rows (docs/decisions/build-variants.md):
-//    there Command-X puts nothing on the clipboard, and Command-C goes
-//    between the windows instead, with the same reviews and no removal.
+//    Free can copy out to Finder. Cut leaves the clipboard empty and
+//    neither a Finder paste nor a paste from another archive stages an edit.
 // 4. An archive ArcForge cannot change (a TAR) refuses the paste and stays
 //    unchanged.
-// 5. A quit from outside asks about a minimized window's staged changes.
+// 5. A quit from outside asks about staged changes or exits cleanly in Free.
 //
 // The edition comes from the bundle's BUILD-INFO.json. ArcForge Unpacker
 // has no Copy or Paste of rows, so the check refuses it.
@@ -107,8 +106,11 @@ let buildInfo = app.appendingPathComponent("Contents/Resources/BUILD-INFO.json")
 let package = try JSONSerialization.jsonObject(with: Data(contentsOf: buildInfo)) as? [String: Any]
 let variant = package?["variant"] as? String
 let storeEdition = variant == "app-store"
-try expect(variant != nil, "\(buildInfo.path) names no variant")
-try expect(variant != "unpacker-free", "ArcForge Unpacker has no Copy or Paste of rows")
+try expect(["free", "full", "app-store"].contains(variant ?? ""), "Unexpected edition for row transfer")
+if !storeEdition {
+    try expect(environment["GITHUB_SHA"] != nil && package?["source_commit"] as? String == environment["GITHUB_SHA"],
+               "The direct package is from another revision")
+}
 /// The full and App Store editions move entries; the free one does not.
 let moves = variant != "free"
 let output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true).resolvingSymlinksInPath()
@@ -235,7 +237,9 @@ enum Instance {
             let process = Process()
             process.executableURL = app.appendingPathComponent("Contents/MacOS/arcforge")
             process.arguments = [archive.path]
-            process.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { $1 }
+            process.environment = environment.merging([
+                "ARCFORGE_PORTABLE_HOME": home.path, "TMPDIR": temporaryFolder.path + "/",
+            ]) { $1 }
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
             try process.run()
@@ -284,6 +288,16 @@ final class Window {
         AXUIElementSetMessagingTimeout(element, 5)
         windows.append(self)
         do {
+            if storeEdition {
+                // Launch Services can first expose an inactive Untitled
+                // window. Give that process focus before testing the open.
+                _ = try awaitState("ArcForge did not create its document window", timeout: 60) {
+                    (attribute(element, "AXWindows") as? [AXUIElement] ?? []).first {
+                        attribute($0, "AXSubrole") as? String == "AXStandardWindow"
+                    }
+                }
+                try activate()
+            }
             _ = try awaitState("the window of \(archive.lastPathComponent) did not open") { window() }
             // The archive title can precede StoreKit's verified entitlement.
             // Send Cut or Paste only when Add is available in this ZIP.
@@ -329,10 +343,46 @@ final class Window {
         pause(0.5)
     }
 
-    /// Whether Save is enabled: the archive has staged edits.
+    /// Save can move into More on a compact display.
     func staged() -> Bool {
         guard let window = window() else { return false }
+        if let edited = attribute(window, "AXEdited") as? NSNumber { return edited.boolValue }
+        if name(window).hasSuffix(" – Edited") { return true }
         return descendants(window).contains { name($0) == "Save" && enabled($0) }
+    }
+
+    func showsMember(_ member: String) -> Bool {
+        guard let root = window(), name(root) == archive.lastPathComponent else { return false }
+        return descendants(root).contains {
+            guard role($0) == "AXRow" else { return false }
+            // AppKit and the embedded outline can put the filename on
+            // the row, the first cell, or a static text inside the cell.
+            return descendants($0).contains { part in
+                guard ["AXRow", "AXCell", "AXStaticText"].contains(role(part)) else { return false }
+                let values = [name(part), attribute(part, "AXValue") as? String ?? ""]
+                return values.contains { $0 == member || $0.hasPrefix(member + ", ") }
+            }
+        }
+    }
+
+    /// Free has no Save button. Check the original window and file too.
+    func checkRefusedPaste(original: Data) throws {
+        pause(2)
+        guard let root = window(), process.isRunning, name(root) == archive.lastPathComponent,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == process.processIdentifier,
+              sheet() == nil, !staged(), digest(archive) == original else {
+            throw Failure("Free did not leave \(archive.lastPathComponent) open and unchanged")
+        }
+        guard let toolbar = elements(root).first(where: { role($0) == "AXToolbar" }),
+              let bar = attribute(element, "AXMenuBar"),
+              let archiveMenu = elements(bar as! AXUIElement).first(where: { name($0) == "Archive" }),
+              descendants(archiveMenu).contains(where: { name($0) == "Test Archive" && enabled($0) }) else {
+            throw Failure("No active archive controls in Free")
+        }
+        let edits = (descendants(toolbar) + descendants(archiveMenu)).filter {
+            ["Add", "Save", "New Folder", "Delete"].contains(name($0))
+        }
+        try require(edits.isEmpty, "Free exposed editing controls after Paste")
     }
 
     /// The button of the Add review: an app-modal alert or a sheet whose
@@ -384,13 +434,12 @@ final class Window {
     }
 }
 
-/// A window that had to be stopped leaves its temporary session, and the
-/// next ArcForge would offer to delete it before anything else. Only this
-/// check's ArcForge processes run on the runner, so with none left the
-/// sessions are theirs.
+/// The two direct processes must see the same sessions for the move.
+/// Keep them separate from every other check on this desktop.
 let temporaryFolder = storeEdition
     ? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Containers/com.stokaro.arcforge/Data/tmp")
-    : URL(fileURLWithPath: NSTemporaryDirectory())
+    : output.appendingPathComponent("temporary", isDirectory: true)
+if !storeEdition { try fileManager.createDirectory(at: temporaryFolder, withIntermediateDirectories: false) }
 let temporaryRoot = temporaryFolder.appendingPathComponent("arcforge-\(getuid())")
 
 /// What the sessions in the temporary root hold, two levels down.
@@ -498,13 +547,11 @@ func step(_ title: String, _ body: () throws -> [String: Any]) {
 let running = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle(url: app)?.bundleIdentifier ?? "")
 try expect(!running.contains { !storeEdition || $0.bundleURL?.resolvingSymlinksInPath().path == app.resolvingSymlinksInPath().path },
            "Another ArcForge is running. This check needs the desktop to itself.")
-let staleSessions = try sessionContents().filter { !$0.contains("/") }
-if storeEdition {
-    try expect(!staleSessions.contains { $0.hasPrefix("session-") }, "The Store replay needs a clean container")
-}
-forgetLeftovers()
+let staleSessions = try sessionContents().filter { $0.hasPrefix("session-") && !$0.contains("/") }
+try expect(staleSessions.isEmpty, "The replay needs a clean temporary directory")
 
-step("Finder copies a file and ArcForge pastes it as Add") {
+step(moves ? "Finder copies a file and ArcForge pastes it as Add" : "Free refuses a Finder paste into a ZIP") {
+    let before = try Data(contentsOf: target)
     _ = try run("/usr/bin/open", ["-R", outside.path])
     _ = try awaitState("Finder did not come to the front") {
         NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" ? true : nil
@@ -520,6 +567,10 @@ step("Finder copies a file and ArcForge pastes it as Add") {
     try require(pasteboardFiles().contains { $0.resolvingSymlinksInPath().path == outside.path },
                 "The Finder file disappeared from the pasteboard before Paste")
     key(keyV, .maskCommand)
+    if !moves {
+        try window.checkRefusedPaste(original: before)
+        return ["archive": try members(target), "paste_refused": true]
+    }
     try finishReview(window, accept: true, "Paste")
     _ = try awaitState("the paste was not staged") { window.staged() ? true : nil }
     try save(window, "Paste")
@@ -566,7 +617,7 @@ step("ArcForge copies a folder and Finder pastes it") {
 }
 
 step(moves ? "A cut moves between ArcForge windows only after the save"
-     : "Cut does nothing and a copy goes between ArcForge windows") {
+     : "Free offers Copy but refuses Cut and Paste into another ZIP") {
     let original = try Data(contentsOf: move)
     let targetBefore = try Data(contentsOf: target)
     let source = try Window(move)
@@ -574,6 +625,7 @@ step(moves ? "A cut moves between ArcForge windows only after the save"
     try source.activate()
     NSPasteboard.general.clearContents()
     key(keyA, .maskCommand)
+    let beforeCut = NSPasteboard.general.changeCount
     key(keyX, .maskCommand)
     let other = try Window(target)
     defer { other.quit() }
@@ -584,7 +636,12 @@ step(moves ? "A cut moves between ArcForge windows only after the save"
         try require(pasteboardFiles().isEmpty, "Cut put \(pasteboardFiles()) on the clipboard")
         try require(!source.staged(), "Cut staged a change in the source")
         try source.activate()
+        try require(NSPasteboard.general.changeCount == beforeCut, "Cut changed the clipboard in Free")
         key(keyC, .maskCommand)
+        _ = try awaitState("Copy did not publish the selected path in Free") {
+            NSPasteboard.general.changeCount != beforeCut
+                && NSPasteboard.general.string(forType: .string) == "notes.txt" ? true : nil
+        }
     }
     // The first window has lost the focus: it prepares the files.
     try other.activate()
@@ -592,11 +649,19 @@ step(moves ? "A cut moves between ArcForge windows only after the save"
         pasteboardFiles().contains { $0.lastPathComponent == "notes.txt" } ? true : nil
     }
     key(keyV, .maskCommand)
+    if !moves {
+        try other.checkRefusedPaste(original: targetBefore)
+        try require(!source.staged() && digest(move) == original, "Cut or Copy changed the source in Free")
+        try source.activate()
+        frame("copy-source-unchanged")
+        return ["target": try members(target), "source": try members(move),
+                "cut_refused": true, "paste_refused": true]
+    }
     try finishReview(other, accept: false, "Cancel")
     try require(!other.staged() && !source.staged(), "Cancel staged a change")
     try require(digest(move) == original && digest(target) == targetBefore, "Cancel changed an archive")
     key(keyV, .maskCommand)
-    try finishReview(other, accept: true, moves ? "Move" : "Copy")
+    try finishReview(other, accept: true, "Move")
     _ = try awaitState("the paste was not staged") { other.staged() ? true : nil }
     pause(2)
     try require(!source.staged(), "the source staged the removal before the target saved")
@@ -609,15 +674,6 @@ step(moves ? "A cut moves between ArcForge windows only after the save"
         try require(bytes == payload, "Target.zip saved different bytes for \(entry)")
     }
     let savedTarget = try Data(contentsOf: target)
-    guard moves else {
-        // A copy removes nothing.
-        pause(2)
-        try require(!source.staged(), "the source staged a change after a copy")
-        try require(digest(move) == original, "Move.zip changed after a copy")
-        try source.activate()
-        frame("copy-source-unchanged")
-        return ["target": try members(target), "source": try members(move)]
-    }
     _ = try awaitState("the source did not stage the removal") { source.staged() ? true : nil }
     try source.activate()
     frame("cut-removal-staged")
@@ -634,26 +690,36 @@ step("An archive that cannot be changed refuses the paste") {
     let window = try Window(locked)
     defer { window.quit() }
     try window.activate()
+    _ = try awaitState("Locked.tar did not list kept.txt before Paste") {
+        window.showsMember("kept.txt") ? true : nil
+    }
     NSPasteboard.general.clearContents()
-    NSPasteboard.general.writeObjects([outside as NSURL])
+    try require(NSPasteboard.general.writeObjects([outside as NSURL]), "Could not put Outside.txt on the pasteboard")
     key(keyV, .maskCommand)
     pause(2)
-    try require(window.sheet() == nil && !window.staged(), "the TAR took the paste")
+    try require(window.process.isRunning &&
+                NSWorkspace.shared.frontmostApplication?.processIdentifier == window.process.processIdentifier &&
+                window.showsMember("kept.txt") && !window.showsMember("Outside.txt") &&
+                window.sheet() == nil && !window.staged(), "the TAR changed or lost its window after Paste")
     try require(digest(locked) == original, "Locked.tar changed")
     frame("tar-refuses-paste")
-    return [:]
+    return ["verified_unchanged_member": "kept.txt"]
 }
 
-step("Quit from outside asks about a minimized window's changes") {
-    let original = digest(pending)
+step(moves ? "Quit from outside asks about a minimized window's changes" : "Free quits after refusing Paste") {
+    let original = try Data(contentsOf: pending)
     let window = try Window(pending)
     defer { window.quit() }
     try window.activate()
     NSPasteboard.general.clearContents()
     NSPasteboard.general.writeObjects([outside as NSURL])
     key(keyV, .maskCommand)
-    try finishReview(window, accept: true, "Pending")
-    _ = try awaitState("the paste was not staged") { window.staged() ? true : nil }
+    if moves {
+        try finishReview(window, accept: true, "Pending")
+        _ = try awaitState("the paste was not staged") { window.staged() ? true : nil }
+    } else {
+        try window.checkRefusedPaste(original: original)
+    }
     let main = try awaitState("Pending.zip has no window") { window.window() }
     let minimized = AXUIElementSetAttributeValue(main, "AXMinimized" as CFString, kCFBooleanTrue)
     try require(minimized == .success, "the window did not take the minimize (\(minimized.rawValue))")
@@ -663,6 +729,13 @@ step("Quit from outside asks about a minimized window's changes") {
     pause(1)
     // What the Dock's Quit and logging out send.
     NSRunningApplication(processIdentifier: window.process.processIdentifier)?.terminate()
+    if !moves {
+        _ = try awaitState("Free did not exit after refusing Paste", timeout: 15) {
+            window.process.isRunning ? nil : true
+        }
+        try require(digest(pending) == original, "Quit changed Pending.zip")
+        return ["clean_exit": true]
+    }
     let discard = try awaitState("the quit did not ask about the staged changes", timeout: 15) {
         window.button { $0.hasPrefix("Don") && $0.hasSuffix("Save") }
     }

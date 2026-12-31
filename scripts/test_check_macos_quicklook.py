@@ -165,6 +165,61 @@ class StoreReportTests(unittest.TestCase):
 
 
 class LogTests(unittest.TestCase):
+    def test_requested_finder_checks_cannot_disappear_in_either_package(self):
+        for variant in ["full", "free"]:
+            scenes = [{"fixture": name, "finder": {"status": "unavailable"}}
+                      for name, _ in check.package_scenes(variant)]
+            scenes[1].pop("finder")
+            self.assertEqual(len(check.finder_failures(scenes, True)), 30)
+            self.assertEqual(check.finder_failures(scenes, False), [])
+            for scene in scenes:
+                scene["finder"] = {"passed": True}
+            self.assertEqual(check.finder_failures(scenes, True), [])
+
+    def test_only_the_expected_edition_can_decline_a_request(self):
+        declined = PREPARING.split("preparing")[0] + "declining request 1: above the level"
+        scene = {}
+        check.evaluate(scene, [PREPARING, declined, CLOSED], "Declined(Level)", "0.1.0 (0.1.0)")
+        self.assertTrue(scene["matches_expected"])
+        self.assertTrue(scene["version_matches"])
+        self.assertFalse(scene["shown"])
+        for log in (
+            [], [PREPARING], [declined], [declined, PREPARING],
+            [PREPARING, declined.replace("1:", "2:")],
+            [PREPARING, declined.replace("[33976:", "[33000:")],
+            [PREPARING, declined.replace("above the level", "excluded by settings")],
+            [PREPARING, declined, SHOWN], [PREPARING, SHOWN, declined],
+            [PREPARING, declined, PREPARING],
+        ):
+            with self.subTest(log=log):
+                check.evaluate(scene, log, "Declined(Level)", "0.1.0 (0.1.0)")
+                self.assertFalse(scene["matches_expected"])
+        check.evaluate(scene, [PREPARING, declined], "Declined(Level)", "another version")
+        self.assertFalse(scene["version_matches"])
+        check.evaluate(scene, [PREPARING, declined], "Complete", "0.1.0 (0.1.0)")
+        self.assertFalse(scene["matches_expected"])
+        check.evaluate(scene, [PREPARING, declined, SHOWN], "Complete", "0.1.0 (0.1.0)")
+        self.assertFalse(scene["matches_expected"])
+
+    def test_the_manifest_selects_only_the_free_exceptions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory)
+            info = app / "Contents/Resources/BUILD-INFO.json"
+            info.parent.mkdir(parents=True)
+            for variant in ["full", "free"]:
+                info.write_text(json.dumps({"variant": variant}))
+                self.assertEqual(check.package_variant(app), variant)
+                expected = dict(check.package_scenes(variant))
+                self.assertEqual(len(expected), len(check.SCENES))
+                self.assertEqual(expected["Sample.tar.gz"], "Complete")
+                self.assertEqual(expected["Sample.tar.xz"], "Complete")
+                self.assertEqual(expected["Truncated.zip"], "Unavailable(Corrupt)")
+                self.assertEqual(expected["Sample.7z"], "Complete" if variant == "full" else "Declined(Level)")
+                self.assertEqual(list(expected.values()).count("Declined(Level)"), 0 if variant == "full" else 20)
+            info.write_text('{"variant":"app-store"}')
+            with self.assertRaises(ValueError):
+                check.package_variant(app)
+
     def test_only_the_extension_lines_are_kept(self):
         with patch.object(check, "run", return_value=completed("\n".join([LOG_TOOL, PREPARING, SHOWN]))):
             self.assertEqual(check.log_lines("2026-12-08 12:14:59"), [PREPARING, SHOWN])
@@ -199,7 +254,15 @@ class LogTests(unittest.TestCase):
         self.assertTrue(scene["focus_ok"])
         self.assertFalse(scene["closed_logged"])
         check.evaluate(scene, [PREPARING, SHOWN, CLOSED], "Complete", "0.1.0 (0.1.0)")
+        self.assertFalse(scene["closed_logged"], "a different process closed")
+        closed = CLOSED.replace("[34332:", "[33976:")
+        check.evaluate(scene, [PREPARING, closed, SHOWN], "Complete", "0.1.0 (0.1.0)")
+        self.assertFalse(scene["closed_logged"], "the close came before the response")
+        check.evaluate(scene, [PREPARING, SHOWN, closed], "Complete", "0.1.0 (0.1.0)")
         self.assertTrue(scene["closed_logged"])
+        for shown in [SHOWN.replace("[33976:", "[101:"), SHOWN.replace("request 1:", "request 2:")]:
+            check.evaluate(scene, [PREPARING, shown, closed], "Complete", "0.1.0 (0.1.0)")
+            self.assertFalse(scene["matches_expected"])
 
     def test_another_version_does_not_match(self):
         scene = {}
@@ -554,6 +617,70 @@ class QuickSelectionTests(unittest.TestCase):
 
     def title(self, *texts, status="observed"):
         return {"status": status, "texts": list(texts)}
+
+    def test_prefetch_controllers_can_both_start_at_request_one(self):
+        version = "0.1.0 (0.1.0)"
+        neighbor = SHOWN.replace("11 rows", "4 rows")
+        # Two controllers in one process prepared before either replied.
+        pair = [PREPARING, PREPARING, neighbor, SHOWN]
+        dropped = PREPARING.split("preparing")[0] + "dropped request 1: no longer current"
+        excluded = PREPARING.split("preparing")[0] + "declining request 1: excluded by settings"
+        self.assertTrue(check.shows_outline(pair, version, 11))
+        self.assertTrue(check.shows_outline(pair, version, 4))
+        self.assertTrue(check.shows_outline([PREPARING, PREPARING, dropped, SHOWN], version, 11))
+        self.assertEqual(check.preview_responses(pair), [])  # Single-file check stays strict.
+        for log in [
+            [PREPARING, neighbor, SHOWN],
+            [PREPARING, PREPARING.replace("[33976:", "[101:"), neighbor, SHOWN],
+            [PREPARING, PREPARING.replace("request 1", "request 2"), neighbor, SHOWN],
+            [PREPARING, PREPARING, neighbor, neighbor, SHOWN],
+            [PREPARING, PREPARING, dropped, neighbor, SHOWN],
+            [PREPARING, PREPARING, excluded, neighbor, SHOWN],
+        ]:
+            self.assertFalse(check.shows_outline(log, version, 11), log)
+
+    def test_last_panel_needs_the_expected_rows_as_well_as_its_title(self):
+        texts = ["[DEBUG] Trip Photos.zip", "> empty|", "÷ Readme.txt |", "> Trip Photos"]
+        self.assertTrue(check.shows_trip_photos(self.title(*texts)))
+        for index in range(len(texts)):
+            self.assertFalse(check.shows_trip_photos(self.title(*texts[:index], *texts[index + 1:])))
+        # A stale Solid.7z outline also contains Empty and README.txt.
+        self.assertFalse(check.shows_trip_photos(self.title("Trip Photos.zip", "Empty", "README.txt", "Solid")))
+        self.assertFalse(check.shows_trip_photos(self.title(*texts, status="unavailable")))
+
+    def test_two_titles_and_two_outlines_are_required_even_with_prefetch(self):
+        second = SHOWN.replace("11 rows", "8 rows")
+        for variant, name in [("free", "Sample.tar.gz"), ("full", "Sample.7z")]:
+            options = SimpleNamespace(variant=variant, automation=True)
+            for logs, passed in [
+                ([PREPARING, SHOWN, PREPARING, second, PREPARING, SHOWN], True),
+                ([PREPARING, SHOWN], False),
+                ([PREPARING, SHOWN, PREPARING, second, "declining request 1: above the level"], False),
+            ]:
+                captures = [
+                    {"log": [PREPARING, line], "capture": {}} for line in (SHOWN, second)
+                ]
+                captures.append({"log": logs, "capture": {}, "before_key": self.title("Trip Photos.zip"),
+                                 "titles": {**self.title(name), "shows": True}, "next_key": {"status": "pressed"}})
+                with patch.object(check, "previewed", side_effect=captures):
+                    result = check.reselect(Path("fixtures"), Path("output"), None, options, "0.1.0 (0.1.0)")
+                self.assertEqual(result["passed"], passed)
+                self.assertEqual(result["second"]["fixture"], name)
+
+    def test_title_and_neighboring_previews_are_not_the_last_file(self):
+        cases = check.selection_cases()
+        self.assertCountEqual([c["file"] for c in cases], [c["file"] for c in check.corpus.cases()])
+        last = cases[-1]
+        self.assertEqual(last["file"], "Trip Photos.zip")
+        self.assertEqual([len(c["preview"].get("rows", [])) for c in cases].count(11), 1)
+        version = "0.1.0 (0.1.0)"
+        other = SHOWN.replace("11 rows", "8 rows")
+        self.assertTrue(check.shows_outline([PREPARING, SHOWN, PREPARING, other], version, 11))
+        for log in [[PREPARING, other], [SHOWN], [PREPARING, SHOWN.replace("1:", "2:")],
+                    [PREPARING, SHOWN.replace("[33976:", "[101:")], [PREPARING, SHOWN.replace("outline", "none")],
+                    [PREPARING.replace("0.1", "0.2"), SHOWN]]:
+            self.assertFalse(check.shows_outline(log, version, 11), log)
+        self.assertIsNone(check.moved(self.title("Untitled"), {"shows": True}, "Trip Photos.zip"))
 
     def test_a_panel_one_file_short_lost_one_press(self):
         title = self.title("8 < > [DEBUG] Compressed.tar.gz", "Name", "7 items, 24 bytes, 1 hidden")

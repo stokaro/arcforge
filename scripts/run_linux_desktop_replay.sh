@@ -46,8 +46,17 @@ if [[ ${6:-} != inner ]]; then
         speech_runtime=$(mktemp -d /tmp/af-speech.XXXXXXXX)
     fi
     cleanup_display() {
+        local result=$?
         if [[ -n ${xvfb:-} ]]; then kill "$xvfb" 2>/dev/null || true; fi
-        if [[ -n $speech_runtime ]]; then rm -rf -- "$speech_runtime"; fi
+        if [[ -n $speech_runtime ]]; then
+            # The document portal can outlive the session bus. Detach its
+            # private FUSE mount before removing the speech sockets.
+            fusermount3 -uz "$speech_runtime/doc" 2>/dev/null \
+                || fusermount -uz "$speech_runtime/doc" 2>/dev/null || true
+            rm -rf --one-file-system -- "$speech_runtime" \
+                || echo "warning: could not remove the speech runtime $speech_runtime" >&2
+        fi
+        exit "$result"
     }
     xvfb=
     trap cleanup_display EXIT

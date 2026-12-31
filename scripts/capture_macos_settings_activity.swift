@@ -1392,12 +1392,16 @@ func pressButton(_ title: String, in root: AXUIElement) throws {
 }
 
 /// The summary is the accessible name of the disclosure triangle.
-func hasFileSummary(_ root: AXUIElement, _ expected: String) -> Bool {
-    descendants(root).contains { node in
+func fileSummary(_ root: AXUIElement, _ expected: String) -> AXUIElement? {
+    descendants(root).first { node in
         ["AXDescription", "AXTitle", "AXValue"].contains { key in
             text(node, key)?.contains(expected) == true
         }
     }
+}
+
+func hasFileSummary(_ root: AXUIElement, _ expected: String) -> Bool {
+    fileSummary(root, expected) != nil
 }
 
 func texts(_ root: AXUIElement) -> [String] {
@@ -3123,7 +3127,9 @@ func appStoreExtractionOptions(for destination: URL,
         record("the destination panel was outside the workspace accessibility tree", keys: "")
     }
     try chooseSandboxPath(destination) {
-        if !listingCapture {
+        if !listingCapture && extractionFolderPicker() == nil && sandboxOpenPicker() == nil {
+            // Some remote panels do not expose their controls. The app's
+            // own options sheet below must still identify the destination.
             try press(Key.enter)
             return
         }
@@ -3134,7 +3140,7 @@ func appStoreExtractionOptions(for destination: URL,
             let locations = controls.filter { role($0) == "AXPopUpButton" }.flatMap { item in
                 [label(item), text(item, "AXValue")].compactMap { $0 }
             }
-            report["listing_picker_locations"] = locations
+            report[listingCapture ? "listing_picker_locations" : "extraction_picker_locations"] = locations
             guard locations.contains(where: { $0 == destination.lastPathComponent }),
                   let action = controls.first(where: { node in
                       role(node) == "AXButton" && text(node, "AXEnabled") == "1"
@@ -4370,6 +4376,29 @@ func captureAppStoreSplitZip() throws {
 
 // MARK: App Store creation and every format
 
+/// Returning from Go to Folder can precede the selection in the Open
+/// panel. In that interval Return does nothing. Confirm once the panel
+/// accepts a file, then check the new input count on the owning sheet.
+func chooseCreationInput(_ file: URL) throws {
+    let panel = try? awaitState("New Archive's file picker", timeout: 3, sandboxOpenPicker)
+    if panel != nil { pause(0.4) }
+    try chooseSandboxPath(file) {
+        if panel != nil || sandboxOpenPicker() != nil {
+            _ = try awaitState("The file panel did not enable Open for \(file.lastPathComponent)") {
+                guard let picker = sandboxOpenPicker() else { return nil as AXUIElement? }
+                return descendants(picker).first { node in
+                    role(node) == "AXButton" && ["Open", "Choose"].contains(label(node) ?? "")
+                        && text(node, "AXEnabled") == "1"
+                }
+            }
+        } else {
+            // Some remote panels never enter this process's AX tree.
+            pause(0.6)
+        }
+        try press(Key.enter)
+    }
+}
+
 /// The sheet that asks for access to `folder`, saying what for.
 func folderAccessQuestion(_ folder: URL, _ purpose: String) -> AXUIElement? {
     // New Archive is a sheet itself, and the question is a sheet on it.
@@ -4409,12 +4438,16 @@ func captureAppStoreCreation() throws {
     }
     /// Open New Archive and choose `chosen` in its panel.
     func newArchive(_ chosen: [String]) throws -> AXUIElement {
+        // The empty workspace can appear before the local StoreKit grant.
+        // A form opened at Free intentionally has no Password or Parts page.
+        _ = try awaitState("The seeded store did not enable the Save toolbar item", timeout: 30) {
+            toolbarItem { label($0) == "Save" }
+        }
         try press(Key.n, .maskCommand)
         for (index, name) in chosen.enumerated() {
             let sheet = try awaitState("New Archive did not offer to add files") { currentPicker("Add Files…") }
             try pressButton("Add Files…", in: sheet)
-            _ = try? awaitState("New Archive's file picker", timeout: 3, sandboxOpenPicker)
-            try chooseSandboxPath(input.appendingPathComponent(name))
+            try chooseCreationInput(input.appendingPathComponent(name))
             let expected = index == 0 ? "1 file, " : "\(index + 1) files, "
             _ = try awaitState("New Archive did not accept \(name)") {
                 currentPicker("Create").flatMap { sheet in hasFileSummary(sheet, expected) ? sheet : nil }
@@ -4703,7 +4736,8 @@ func captureAppStorePurchases() throws {
     func store(_ command: String) throws {
         number += 1
         try Data(command.utf8).write(to: folder.appendingPathComponent("\(number)"), options: .atomic)
-        let answer = try awaitState("The test store did not answer \(command)", timeout: 20) {
+        let waitsForGrants = command == "grants" || command.hasPrefix("grants ") || command.hasPrefix("delivered ")
+        let answer = try awaitState("The test store did not answer \(command)", timeout: waitsForGrants ? 40 : 20) {
             try? String(contentsOf: folder.appendingPathComponent("\(number).answer"), encoding: .utf8)
         }
         try require(answer == "done", "The test store: \(command) \(answer)")
@@ -4731,6 +4765,15 @@ func captureAppStorePurchases() throws {
         try require(AXUIElementPerformAction(found, "AXPress" as CFString) == .success, "\(part) could not be pressed")
         record("pressed \(part)", keys: "")
     }
+    // Wait for the sheet to finish before checking the unchanged level.
+    // An enabled button alone can also be the state before AXPress ran.
+    func ready(_ title: String, after notice: String? = nil) throws {
+        _ = try awaitState("The store did not return to \(title)", timeout: 30) { () -> AXUIElement? in
+            if let notice, said(notice) { return nil }
+            guard let action = button(title), text(action, "AXEnabled") == "1" else { return nil }
+            return action
+        }
+    }
     func openLevels() throws {
         // After a relaunch Control-F2 can leave the Apple menu selected.
         // Target the app menu by name before inspecting the purchase command.
@@ -4743,8 +4786,11 @@ func captureAppStorePurchases() throws {
         _ = try awaitState("The window of the levels did not open", levels)
     }
     func restart() throws {
+        let previous = launched
         quit()
+        try require(previous?.isTerminated != false, "The previous ArcForge process did not terminate")
         try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge")
+        try require(launched?.processIdentifier != previous?.processIdentifier, "ArcForge reused the previous process")
         try openLevels()
     }
     report["package_source_commit"] = environment["PACKAGE_COMMIT"]
@@ -4776,18 +4822,32 @@ func captureAppStorePurchases() throws {
     var toolbars: [String: [String]] = [:]
     defer { report["toolbars"] = toolbars }
 
-    // A direct Ultimate purchase and a Pro upgrade use different products.
-    // Ask the Xcode store to count transactions before and after restoring.
-    // Use the initial test account before any simulated refunds or resets.
+    let emptyAccount = "The App Store has no purchase of ArcForge for this Apple Account."
+    let upgradeButton = "Upgrade to ArcForge Ultimate"
+    func ownsBothCards() -> Bool {
+        // Pro alone can display one Bought label with no upgrade price.
+        let bought = levels().map(texts)?.filter { $0.contains("Bought") }.count
+        return bought == 2 && button("Buy ArcForge") == nil && button(upgradeButton) == nil
+            && button("Start 14-day Trial") == nil
+    }
+
+    // Start with a fresh store. Before quitting, require the app to finish
+    // delivery. Check the same grant and the ledger after launch and sync.
     try store("only")
+    try store("grants")
     try restart()
     _ = try awaitState("The direct Ultimate price did not appear", timeout: 30) { button("Buy ArcForge Ultimate") }
     try require(button("Upgrade to ArcForge Ultimate") == nil, "A new account was offered the Pro upgrade")
     try choose("Buy ArcForge Ultimate")
     try shows("Thank you. You have ArcForge Ultimate.")
     try store("only com.stokaro.arcforge.ultimate")
+    try store("delivered com.stokaro.arcforge.ultimate")
     try restart()
-    try shows("Bought")
+    _ = try awaitState("The new process did not show ownership of Pro and Ultimate") {
+        ownsBothCards() ? true : nil
+    }
+    try store("delivered com.stokaro.arcforge.ultimate")
+    report["direct_ultimate_finished_before_restore"] = true
     try choose("Restore Purchases")
     // Query the independent XCTest host even if the packaged app lost the
     // entitlement. A successful sync must not create another transaction.
@@ -4796,27 +4856,82 @@ func captureAppStorePurchases() throws {
             || said("The App Store has no purchase") ? true : nil
     }
     try store("only com.stokaro.arcforge.ultimate")
-    if !said("Your purchases are restored.") {
-        try store("current com.stokaro.arcforge.ultimate")
-    }
+    try store("delivered com.stokaro.arcforge.ultimate")
     try shows("Your purchases are restored.")
-    try shows("Bought")
-    try require(button("Buy ArcForge") == nil && button("Upgrade to ArcForge Ultimate") == nil
-                && button("Start 14-day Trial") == nil, "A purchase was offered to the Ultimate owner")
+    try require(ownsBothCards(), "Restore did not retain both owned cards")
     try shoot("04-ultimate-restored", window: levels()!)
     report["restored_direct_ultimate"] = true
 
     // Also cover Apple's no-purchases test with an empty transaction list.
     quit()
     try store("clear")
+    try store("only")
+    try store("grants")
     try restart()
     _ = try awaitState("The trial was not offered on the empty account", timeout: 30) { button("Start 14-day Trial") }
     try choose("Restore Purchases")
-    try shows("The App Store has no purchase of ArcForge for this Apple Account.", timeout: 45)
+    try shows(emptyAccount, timeout: 45)
     try require(!said("Bought") && button("Start 14-day Trial") != nil, "Restore changed an empty account")
     try store("only")
     report["restored_empty_account"] = true
     quit()
+    try store("clear")
+
+    try store("only")
+    try store("grants")
+
+    // macOS 27.0.1 can stall when the test host itself initiates a
+    // purchase. Use a separate sandboxed client with the same bundle
+    // identifier. A timeout, pending result or grant always fails.
+    try store("cancel-purchase")
+    try store("only")
+    let client = Process()
+    client.executableURL = folder.appendingPathComponent("StoreControl.app/Contents/MacOS/StoreControl")
+    let output = Pipe()
+    client.standardOutput = output
+    try client.run()
+    defer { if client.isRunning { client.terminate() } }
+    _ = try awaitState("The independent StoreKit client timed out", timeout: 120) {
+        client.isRunning ? nil : true
+    }
+    let control = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    try require(client.terminationStatus == 0 && !control.isEmpty, "StoreKit control failed (\(control))")
+    try store("canceled \(pro)")
+    report["cancellation_control"] = control
+    try store("clear")
+
+    // Dismissal must clear the previous notice, leave no grant and
+    // return to an enabled purchase button.
+    try store("cancel-purchase")
+    try store("only")
+    try restart()
+    try ready("Buy ArcForge Pro")
+    try choose("Restore Purchases")
+    try shows(emptyAccount, timeout: 45)
+    try store("only")
+    try choose("Buy ArcForge Pro")
+    try ready("Buy ArcForge Pro", after: emptyAccount)
+    try store("canceled \(pro)")
+    let unchanged = said("Free") && !said("Bought") && !said("Thank you") && !said("waits for an approval")
+                && button("Start 14-day Trial") != nil && button(upgradeButton) == nil
+    let quiet = !said("The App Store") && !said("macOS could not verify") && !said("This Mac does not allow")
+                && !said("The purchase is not active")
+    let unable = levels().map(texts)?.contains("The App Store could not do this: Unable to Complete Request") == true
+    if unchanged && quiet {
+        try shoot("07-canceled-purchase", window: levels()!)
+    } else {
+        try shoot("cancel-response", window: levels()!)
+        report["cancel_response"] = levels().map(texts)
+    }
+    quit()
+    // A service error must remain visible and cannot count as a cancellation.
+    let canceled = unchanged && quiet && control == "userCancelled"
+    let os = ProcessInfo.processInfo.operatingSystemVersion
+    let storeFailure = os.majorVersion == 27 && os.minorVersion == 0 && os.patchVersion == 1
+        && unchanged && unable && control.hasSuffix(" Unable to Complete Request")
+    report["canceled_purchase_kept_free"] = canceled
+    report["store_failure_kept_free"] = storeFailure
     try store("clear")
 
     // A RAR needs Pro. The alert names the format and the level, and leads to the
@@ -4931,17 +5046,61 @@ func captureAppStorePurchases() throws {
     try shows("Thank you. You have ArcForge Ultimate.")
     report["pro_refund_kept_upgrade"] = true
 
+    // Ask to Buy can be declined without an update to the purchasing Mac.
+    // Check the request in the independent store, not a pending label.
+    quit()
+    try store("clear")
+    try store("only")
+    try store("grants")
+    try store("buy \(pro) 60")
+    try store("only \(pro)")
+    try store("grants \(pro)")
+    try restart()
+    try store("approval on")
+    try choose(upgradeButton)
+    try store("pending \(upgrade)")
+    try ready(upgradeButton)
+    try require(!said("waits for an approval") && said("Bought"), "A pending request changed Pro or left a waiting message")
+    // Keep the packaged app away from Xcode's synthetic verified update
+    // for a failed transaction. Real declines have no callback.
+    quit()
+    try store("decline \(upgrade)")
+    try store("approval off")
+    try store("only \(pro)")
+    // The test ledger can show just Pro before a new StoreKit process
+    // can read it. Finish setting up the fixture before launching the
+    // app. The package still has to show exactly Pro on its first launch.
+    try store("grants \(pro)")
+    try restart()
+    try ready(upgradeButton)
+    try require(!said("waits for an approval") && !said("Thank you") && said("Bought")
+                && button("Buy ArcForge Pro") == nil && button("Start 14-day Trial") != nil,
+                "The declined upgrade did not retain Pro on relaunch")
+    try store("only \(pro)")
+    try shoot("06-declined-upgrade", window: levels()!)
+    report["declined_upgrade_kept_pro"] = true
+
     // A purchase on another Mac arrives, and one that a parent has to allow.
     quit()
     try store("clear")
     try restart()
     try store("buy \(pro) 60")
-    _ = try awaitState("A purchase elsewhere did not arrive", timeout: 30) { button("Upgrade to ArcForge Ultimate") }
+    try ready(upgradeButton)
     try store("approval on")
-    try choose("Upgrade to ArcForge Ultimate")
-    try shows("waits for an approval")
+    try choose(upgradeButton)
+    try store("pending \(upgrade)")
+    try ready(upgradeButton)
+    try require(!said("waits for an approval"), "Waiting for a parent must not leave a pending status")
     try store("approve \(upgrade)")
-    _ = try awaitState("The approval did not arrive", timeout: 30) { button("Upgrade to ArcForge Ultimate") == nil ? true : nil }
+    do {
+        _ = try awaitState("The approval did not arrive", timeout: 30) {
+            ownsBothCards() ? true : nil
+        }
+    } catch {
+        try store("current \(upgrade)")
+        throw error
+    }
+    try store("only \(pro) \(upgrade)")
     try store("approval off")
     try require(!said("waits for an approval"), "The window still asks for approval after it arrived")
     report["purchase_and_approval_from_elsewhere"] = true
@@ -4972,6 +5131,10 @@ func captureAppStorePurchases() throws {
     try choose("Try Again")
     _ = try awaitState("Try Again did not bring the prices") { button("Upgrade to ArcForge Ultimate") }
     report["pro_kept_without_network"] = true
+
+    // Collect the independent purchase and refund evidence even if the
+    // simulated cancellation produced a different response on this Mac.
+    try require(canceled || storeFailure, "The packaged purchase did not match the test store control (\(control)) or changed Free")
 }
 
 /// Type the list "Not archives" in Settings, for
@@ -5317,8 +5480,7 @@ func captureListingCreation(
     for (index, name) in names.enumerated() {
         let sources = try awaitState("New Archive did not offer to add files") { currentPicker("Add Files…") }
         try pressButton("Add Files…", in: sources)
-        _ = try? awaitState("New Archive's file picker", timeout: 3, sandboxOpenPicker)
-        try chooseSandboxPath(input.appendingPathComponent(name))
+        try chooseCreationInput(input.appendingPathComponent(name))
         let expected = index == 0 ? "1 file, " : "\(index + 1) files, "
         _ = try awaitState("New Archive did not accept \(name)") {
             currentPicker("Create").flatMap { sheet in
@@ -5334,10 +5496,20 @@ func captureListingCreation(
     }
     try require(files.contentsOfDirectory(atPath: destination.path).isEmpty,
                 "New Archive wrote to the destination before Create")
-    _ = try awaitState("The sheet of New Archive did not settle on the listing display") {
-        bounds(review).flatMap { !$0.isEmpty && frame.contains($0) ? true : nil }
+    // Adding files expands the list. Return to the one-line summary so
+    // the purpose and password controls fit in the listing screenshot.
+    let summary = "\(names.count) files, "
+    guard let disclosure = fileSummary(review, summary),
+          AXUIElementPerformAction(disclosure, "AXPress" as CFString) == .success else {
+        throw Failure("Could not collapse the file list for the listing")
     }
-    try capture("03-create-zip", window, frame)
+    _ = try awaitState("New Archive did not return to its short form") {
+        let actions = buttons(review)
+        return hasFileSummary(review, summary) && !actions.contains("Add Files…")
+            && actions.contains("More Options") && actions.contains("Create") ? true : nil
+    }
+    try captureListingSheet("03-create-zip", window, review, frame, capture)
+    report["listing_compact_creation"] = true
 
     // The folder comes from the panel of the system, which lets the sandbox
     // use it.
@@ -5442,7 +5614,7 @@ func captureListing() throws {
     let fixture = fixtures.appendingPathComponent(listingPaid ? "Design Assets.zip" : "Trip Photos.zip")
     let files = FileManager.default
     try files.createDirectory(at: fixtures, withIntermediateDirectories: true)
-    let generated = run("/usr/bin/python3", ["-I", "scripts/generate_ui_fixture.py", fixture.path, "--file-types"])
+    let generated = run("/usr/bin/python3", ["-I", "scripts/generate_ui_fixture.py", fixture.path, "--images"])
     try require(generated.status == 0, "Could not make the listing ZIP fixture")
     let previewEntry = listingPaid ? "Guide.txt" : "Captions.txt"
     if !listingPaid {
@@ -5535,7 +5707,7 @@ func captureListing() throws {
 
     try openPackagedApplication(bundleID, name: product, archive: fixture)
     let window = try awaitState("The installed product did not list the ZIP fixture") {
-        recentArchiveListing(fixture.lastPathComponent, entry: "Image.png")
+        recentArchiveListing(fixture.lastPathComponent, entry: "Photos")
     }
     let frame = try placeWorkspace(window)
 
@@ -5561,7 +5733,10 @@ func captureListing() throws {
     try require(AXUIElementSetAttributeValue(documents, "AXDisclosing" as CFString, kCFBooleanTrue) == .success,
                 "Could not expand Documents")
     _ = try listingRow("Guide.txt")
-    try selectListingRow("Image.png")
+    let photos = try listingRow("Photos")
+    try require(AXUIElementSetAttributeValue(photos, "AXDisclosing" as CFString, kCFBooleanTrue) == .success,
+                "Could not expand Photos")
+    try selectListingRow("Color-study.png")
     _ = try awaitState("The PNG preview did not settle in the inspector") {
         texts(window).first { $0.contains("PNG image") }
     }

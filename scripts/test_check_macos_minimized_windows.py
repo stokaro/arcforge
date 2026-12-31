@@ -1,0 +1,71 @@
+"""Exercise the direct edition branches without driving a desktop."""
+
+import tempfile
+import unittest
+from contextlib import nullcontext
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, call, patch
+
+import check_macos_minimized_windows as replay
+
+
+class QuitTests(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.one = Path(scratch.name) / "One.zip"
+        self.one.write_bytes(b"fixture")
+        self.app = Mock()
+
+    @patch.object(replay.subprocess, "run")
+    def test_minimized_windows_share_only_their_own_recovery_directory(self, run):
+        app = replay.ArcForge(Path("ArcForge.app"), self.one.parent)
+        app.running = Mock(return_value=[12])
+        app.window = app.shows = Mock(return_value=True)
+        app.open(self.one, self.one)
+        commands = [args[0][0] for args in run.call_args_list if args[0][0][0] == "open"]
+        self.assertEqual(len(commands), 2)
+        temporary = self.one.parent / "temporary"
+        for argv in commands:
+            self.assertIn(f"TMPDIR={temporary}/", argv)
+            self.assertIn(f"ARCFORGE_PORTABLE_HOME={app.home}", argv)
+        self.assertTrue(temporary.is_dir())
+
+    def free(self, code=1, message="No menu item New Folder"):
+        self.app.use.side_effect = [
+            SimpleNamespace(returncode=0),
+            SimpleNamespace(returncode=code, stderr=message),
+        ]
+        replay.check_quit(self.app, self.one, nullcontext, "free")
+
+    def test_free_requires_a_working_archive_menu_and_no_edit_item(self):
+        self.free()
+        self.assertEqual(self.app.use.call_args_list, [
+            call("available", "Archive", "Test Archive"),
+            call("available", "Archive", "New Folder"),
+        ])
+        self.app.menu.assert_called_once_with("ArcForge", "Quit ArcForge")
+        self.app.ends.assert_called_once_with(unseen=True)
+
+    def test_free_rejects_an_enabled_or_disabled_item_and_a_missing_parent(self):
+        for code, error in [(0, ""), (1, "The menu item is disabled"), (1, "No menu item Archive")]:
+            with self.subTest(error=error), self.assertRaises(replay.Failed):
+                self.free(code, error)
+        self.app.ends.assert_not_called()
+
+    def test_free_rejects_changes_during_quit(self):
+        self.app.ends.side_effect = lambda **_: self.one.write_bytes(b"changed")
+        with self.assertRaisesRegex(replay.Failed, "changed the ZIP"):
+            self.free()
+
+    @patch.object(replay.time, "sleep", return_value=None)
+    def test_full_must_cancel_and_ask_again_before_discarding(self, _sleep):
+        self.app.window.return_value = (self.one.name, False, 1)
+        self.app.running.return_value = [self.app.pid]
+        replay.check_quit(self.app, self.one, nullcontext, "full")
+        self.assertEqual(self.app.menu.call_args_list, [
+            call("Archive", "New Folder"), call("ArcForge", "Quit ArcForge"), call("ArcForge", "Quit ArcForge")
+        ])
+        self.assertEqual(self.app.press.call_args_list, [call("Cancel"), call("Don’t Save")])
+        self.app.ends.assert_called_once_with()

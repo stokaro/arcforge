@@ -576,8 +576,8 @@ pub fn menu_commands() -> Vec<Command> {
     }
 }
 
-/// The toolbar items that the customization sheet offers, each with its
-/// buttons and the items of their menus. For a test, on the main thread.
+/// The labels the toolbar presents, each with its buttons and the items
+/// of their menus. For a test, on the main thread.
 #[doc(hidden)]
 pub fn toolbar_items(edition: Edition<'_>) -> Result<Vec<(String, Vec<String>)>, String> {
     #[cfg(target_os = "macos")]

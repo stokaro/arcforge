@@ -139,6 +139,8 @@ jobs:
         run: python3 -B -m unittest discover -s scripts -p test_macos_sign.py -v
       - name: Test the Quick Look check's log and provider parsing
         run: python3 -B -m unittest discover -s scripts -p test_check_macos_quicklook.py -v
+      - name: Check the Free and Full quit scenarios
+        run: python3 -B -m unittest discover -s scripts -p test_check_macos_minimized_windows.py -v
       - name: Test the disk image install check's app digest and refusal
         run: python3 -B -m unittest discover -s scripts -p test_check_macos_dmg_install.py -v
       - name: Test the Quick Look lifecycle check's pluginkit and host log parsing
@@ -229,7 +231,7 @@ jobs:
     # was slower still (run 48274774673). x86_64-apple-darwin now builds
     # with the Apple silicon toolchain on the Apple silicon runner and runs
     # its tests and packaged executables under Rosetta 2
-    # (release/targets.json); its limit stays until new timings exist.
+    # (release/targets.json).
     # Both Windows hosts hit the 105-minute limit during the MSI lifecycle
     # while installation and upgrade scenarios were still succeeding in run
     # 49347179933. Allow time for the rest of the installer scenarios and the
@@ -242,12 +244,17 @@ jobs:
     # The x86_64 Linux job reached 60 minutes in runs 51984268506 and
     # 51994417042, once after all of its steps had passed. It takes 45 to 59
     # minutes, depending on the runner.
+    # Unsigned Apple silicon reached 75 minutes partway through Quick Look
+    # in 52437021000, before the GUI scenes. Rosetta reached 135 minutes
+    # during the larger Quick Look corpus in 52454221695. Five recent
+    # successful Intel runs took 107 to 123 minutes. Leave room for the
+    # remaining scenes and uploads. Individual deadlines stay unchanged.
     timeout-minutes: >-
-      ${{ endsWith(matrix.target, '-apple-darwin') && inputs.sign_macos && 135
+      ${{ matrix.target == 'x86_64-apple-darwin' && 180
+      || endsWith(matrix.target, '-apple-darwin') && 135
       || matrix.target == 'x86_64-pc-windows-msvc' && 165
       || matrix.target == 'aarch64-pc-windows-msvc' && 135
-      || matrix.target == 'x86_64-apple-darwin' && 135
-      || matrix.target == 'aarch64-apple-darwin' && 75 || 90 }}
+      || 90 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
@@ -760,6 +767,15 @@ jobs:
           evidence="$RUNNER_TEMP/arcforge-native-gui-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT/$TARGET"
           swiftc scripts/check_macos_file_transfer.swift -o "$RUNNER_TEMP/file-transfer-check"
           "$RUNNER_TEMP/file-transfer-check" "$evidence"/open-documents/bundle/*/ArcForge.app "$evidence/file-transfer"
+          jq -e --arg sha "$GITHUB_SHA" '
+            .package_source_commit == $sha and .result == "passed" and .failures == [] and .killed == []
+            and (.steps | length == 5 and all(.result == "passed"))
+            and .steps[3].verified_unchanged_member == "kept.txt"
+            and (if .variant == "free" then
+              .steps[0].paste_refused and .steps[2].cut_refused and .steps[2].paste_refused
+              and .steps[2].source == ["notes.txt"] and .steps[2].target == ["target.txt"]
+              and .steps[4].clean_exit == true
+            else .variant == "full" and .steps[2].verified_saved_payloads == true end)' "$evidence/file-transfer/report.json"
       # On macOS it also holds the evidence of the steps above.
       - name: Upload native GUI evidence
         if: always() && (env.CI_SCREENSHOTS == 'true' || runner.os == 'macOS')
@@ -1447,7 +1463,8 @@ jobs:
             and .result == "passed" and .failures == [] and .killed == []
             and (.steps | length == 5 and all(.result == "passed"))
             and .steps[2].source == [] and .steps[2].target == ["Outside.txt","notes.txt","target.txt"]
-            and .steps[2].verified_saved_payloads == true' "$output/report.json"
+            and .steps[2].verified_saved_payloads == true
+            and .steps[3].verified_unchanged_member == "kept.txt"' "$output/report.json"
       - name: Show the ZIP through the App Store Quick Look extension in Finder
         if: matrix.scene == 'quicklook'
         run: |
@@ -1470,10 +1487,14 @@ jobs:
           set -euo pipefail
           output="$RUNNER_TEMP/arcforge-mas-purchases"
           python3 -B scripts/check_macos_store_purchases.py --app "$ARCFORGE_MAS_CI_APP" --output "$output"
-          jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
+          jq -e --arg sha "$PACKAGE_COMMIT" --arg os "${{ matrix.os }}" '.package_source_commit == $sha
             and .return_after_try_free_starts_the_trial and .trial_ended_while_running and .refund_arrived_while_running and .pro_kept_without_network
             and .purchase_and_approval_from_elsewhere and .pro_refund_kept_upgrade
-            and .restored_direct_ultimate and .restored_empty_account and .first_use_without_network and .failures == []' "$output/report.json"
+            and .declined_upgrade_kept_pro
+            and ((.canceled_purchase_kept_free and .cancellation_control == "userCancelled")
+              or ($os == "xcode-27" and .store_failure_kept_free and (.cancellation_control | endswith(" Unable to Complete Request"))))
+            and .direct_ultimate_finished_before_restore and .restored_direct_ultimate
+            and .restored_empty_account and .first_use_without_network and .failures == []' "$output/report.json"
       - name: Upload the transfer report and frames without the fixture directories
         if: always() && !cancelled() && matrix.scene == 'transfer'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1850,7 +1871,8 @@ jobs:
     if: ${{ !inputs.macos_signing_smoke && !inputs.sign_macos && (github.ref == 'refs/heads/main' || contains(github.event.pull_request.labels.*.name, 'ci-screenshots')) }}
     name: Full edition macOS ARM64
     runs-on: macos-15
-    timeout-minutes: 60
+    # Include the full Quick Look corpus and the editing workflows.
+    timeout-minutes: 100
     defaults:
       run:
         shell: bash
@@ -1879,7 +1901,30 @@ jobs:
         run: |
           cargo xtask verify-package --target "$TARGET"
           cargo xtask verify-dmg --target "$TARGET"
+      - name: Check the full edition's Quick Look formats and Finder handoff
+        id: full-quicklook
+        run: |
+          bundle="$(mktemp -d "$RUNNER_TEMP/full-quicklook.XXXXXX")"
+          ditto -x -k dist/arcforge-[0-9]*-"$TARGET".zip "$bundle"
+          apps=("$bundle"/*/ArcForge.app)
+          test "${#apps[@]}" -eq 1
+          jq -e --arg sha "$GITHUB_SHA" '.source_commit == $sha and .variant == "full"' \
+            "${apps[0]}/Contents/Resources/BUILD-INFO.json"
+          printf 'app=%s\n' "${apps[0]}" >> "$GITHUB_OUTPUT"
+          python3 -B scripts/check_macos_quicklook.py --app "${apps[0]}" \
+            --output "$RUNNER_TEMP/full-quicklook-evidence" --automation --open-in-app --corpus
+      - name: Upload the full edition's Quick Look report and synthetic scenes
+        if: always() && !cancelled() && steps.full-quicklook.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quicklook-evidence-full-aarch64-apple-darwin
+          path: |
+            ${{ runner.temp }}/full-quicklook-evidence/report.json
+            ${{ runner.temp }}/full-quicklook-evidence/*.png
+          if-no-files-found: error
+          retention-days: 7
       - name: Exercise direct path entry, TextEdit, and the Midnight Commander helper
+        if: ${{ !cancelled() && steps.full-quicklook.outcome != 'skipped' }}
         run: bash scripts/check_macos_full_integration.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
@@ -1889,6 +1934,43 @@ jobs:
             ${{ runner.temp }}/arcforge-direct-replay/*.json
             ${{ runner.temp }}/arcforge-direct-replay/*.png
           if-no-files-found: warn
+          retention-days: 7
+      - name: Compare both Full toolbar groups with the overflow menu
+        if: ${{ !cancelled() && steps.full-quicklook.outputs.app != '' }}
+        env:
+          FULL_APP: ${{ steps.full-quicklook.outputs.app }}
+        run: |
+          swiftc scripts/check_macos_toolbar_overflow.swift -o "$RUNNER_TEMP/toolbar-overflow-check"
+          "$RUNNER_TEMP/toolbar-overflow-check" "$FULL_APP" "$RUNNER_TEMP/full-controls/toolbar"
+      - name: Quit with an unsaved change in a minimized Full window
+        if: ${{ !cancelled() && steps.full-quicklook.outputs.app != '' }}
+        env:
+          FULL_APP: ${{ steps.full-quicklook.outputs.app }}
+        run: python3 -B scripts/check_macos_minimized_windows.py --app "$FULL_APP" --directory "$RUNNER_TEMP/full-controls/minimized"
+      - name: Paste from Finder and commit a move between Full windows
+        if: ${{ !cancelled() && steps.full-quicklook.outputs.app != '' }}
+        env:
+          FULL_APP: ${{ steps.full-quicklook.outputs.app }}
+        run: |
+          swiftc scripts/check_macos_file_transfer.swift -o "$RUNNER_TEMP/full-transfer"
+          "$RUNNER_TEMP/full-transfer" "$FULL_APP" "$RUNNER_TEMP/full-controls/transfer"
+          jq -e --arg sha "$GITHUB_SHA" '
+            .package_source_commit == $sha and .variant == "full" and .failures == [] and .killed == []
+            and (.steps | length == 5 and all(.result == "passed"))
+            and .steps[2].source == [] and .steps[2].target == ["Outside.txt","notes.txt","target.txt"]
+            and .steps[2].verified_saved_payloads == true
+            and .steps[3].verified_unchanged_member == "kept.txt"' "$RUNNER_TEMP/full-controls/transfer/report.json"
+      - name: Upload Full toolbar, minimized window and transfer results
+        if: ${{ !cancelled() && steps.full-quicklook.outputs.app != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-full-controls
+          path: |
+            ${{ runner.temp }}/full-controls/toolbar/report.json
+            ${{ runner.temp }}/full-controls/toolbar/wide-toolbar.png
+            ${{ runner.temp }}/full-controls/minimized/evidence.json
+            ${{ runner.temp }}/full-controls/transfer/report.json
+          if-no-files-found: error
           retention-days: 7
       - name: Clippy and tests of the code that asks for the variant in the free edition
         env:

@@ -38,8 +38,9 @@ Scenes, in order:
    serves the TAR; other extensions and default apps unchanged. The ZIP
    and 7z previews, in qlmanage and in Finder, record which of the two
    extensions macOS chose. Then the competitor is switched off, as a user
-   does when another app's preview appears: ArcForge must serve both; the
-   competitor is set back to the default election;
+   does when another app's preview appears. ArcForge must serve ZIP and
+   either serve 7z or explicitly decline it in Free. The competitor is
+   set back to the default election.
 4. install twice: Finder copies the same image over the installed app,
    choosing Replace, and the app is opened: the same requirements, and the
    TAR preview runs the new copy's executable;
@@ -103,6 +104,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import check_macos_dmg_install as install  # noqa: E402
+import check_macos_quicklook as previews  # noqa: E402
 from check_macos_dmg_install import Failure, osascript, run  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -215,6 +217,31 @@ def log_pid(line: str, process: str) -> int | None:
     """The process ID in a compact `log show` line of `process`."""
     match = re.search(rf"\s{re.escape(process)}\[(\d+):", line)
     return int(match.group(1)) if match else None
+
+
+def free_decline(arcforge: list, competitor: list, version: str) -> bool:
+    return (
+        not competitor
+        and not any(SHOWING.search(line) for line in arcforge)
+        and previews.declined_by_level(arcforge)
+        and previews.logged_versions(arcforge) == [version]
+    )
+
+
+def installed_outline(arcforge: list, competitor: list, version: str) -> bool:
+    scene = {}
+    previews.evaluate(scene, arcforge, "Complete", version)
+    return not competitor and scene["matches_expected"] and scene["version_matches"] and scene["focus_ok"]
+
+
+def matches_installation(result: dict, expected: str) -> bool:
+    inode = result["installed_inode"]
+    if inode is None or any(
+        item.get("status") == "observed" and item.get("inode") != inode
+        for item in result["arcforge_executables"]
+    ):
+        return False
+    return result["declined_by_level"] if expected == "declined-by-level" else result["installed_outline"]
 
 
 def served_by(arcforge: list, competitor: list) -> str:
@@ -491,7 +518,9 @@ class Lifecycle:
             result["stalled_attempt"] = first
         result["expected"] = expect
         if expect is not None:
-            result["matches_expected"] = result["served_by"] == expect
+            result["matches_expected"] = (
+                result["declined_by_level"] if expect == "declined-by-level" else result["served_by"] == expect
+            )
         return result
 
     def preview_once(self, path: Path, finder: bool, timeout: float) -> dict:
@@ -516,7 +545,8 @@ tell application "System Events" to key code 49'''
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             lines = self.wait(
-                lambda: (lambda found: found if (any(SHOWING.search(line) for line in found[0]) or found[1])
+                lambda: (lambda found: found if (any(SHOWING.search(line) for line in found[0])
+                         or previews.declined_by_level(found[0]) or found[1])
                          else None)(self.extension_lines(since)),
                 timeout,
             )
@@ -554,6 +584,8 @@ tell application "System Events" to key code 49'''
         result["arcforge_log"] = [line.split(ARCFORGE_PREFIX, 1)[1].strip() for line in arcforge]
         result["competitor_log"] = [line.split(COMPETITOR_PREFIX, 1)[1].strip() for line in competitor]
         result["served_by"] = served_by(arcforge, competitor)
+        result["declined_by_level"] = free_decline(arcforge, competitor, self.preview_version)
+        result["installed_outline"] = installed_outline(arcforge, competitor, self.preview_version)
         inode = self.installed_inode()
         result["installed_inode"] = inode
         observed = [item.get("inode") for item in result["arcforge_executables"] if item.get("status") == "observed"]
@@ -619,6 +651,7 @@ return "no Done, Cancel or OK button"''', timeout=30).stdout.strip()
         run("hdiutil", "attach", "-nobrowse", "-noautoopen", "-readonly", "-mountpoint", mount, self.options.dmg)
         try:
             app = mount / APP_NAME
+            self.variant = previews.package_variant(app)
             plist = plistlib.loads((app / "Contents/Info.plist").read_bytes())
             appex = plistlib.loads((app / APPEX / "Contents/Info.plist").read_bytes())
             run(app / "Contents/MacOS/afc", "create", self.fixtures / FIXTURES["7z"], source,
@@ -628,7 +661,9 @@ return "no Done, Cancel or OK button"''', timeout=30).stdout.strip()
             run("hdiutil", "detach", mount, check=False)
         self.types = install.accepted_types(plist)
         self.image_version = appex["CFBundleShortVersionString"]
+        self.preview_version = f"{self.image_version} ({appex['CFBundleVersion']})"
         self.report["image"] = {
+            "variant": self.variant,
             "file": self.options.dmg.name,
             "sha256": install.file_digest(self.options.dmg),
             "app_tree_sha256": self.image_tree,
@@ -1259,15 +1294,18 @@ end tell''', timeout=60)
 
     def competitor_off(self, scene: str) -> dict:
         """The user's remedy when another app's preview appears: switch the
-        other extension off. ArcForge must then serve ZIP and 7z. The
+        other extension off. ArcForge must preview ZIP. For 7z, Free
+        declines the request and the full edition shows the outline. The
         competitor is set back to the default election, and which extension
         serves then is recorded."""
         run("pluginkit", "-e", "ignore", "-i", COMPETITOR_ID)
         time.sleep(2)
-        result = {kind: self.preview(kind, "arcforge") for kind in ("zip", "7z")}
-        for kind in ("zip", "7z"):
-            self.require(scene, result[kind]["served_by"] == "arcforge",
-                         f"with the competitor switched off, ArcForge did not show the {kind} preview")
+        expected = {"zip": "arcforge", "7z": "declined-by-level" if self.variant == "free" else "arcforge"}
+        result = {kind: self.preview(kind, outcome) for kind, outcome in expected.items()}
+        for kind, outcome in expected.items():
+            result[kind]["matches_expected"] = matches_installation(result[kind], outcome)
+            self.require(scene, result[kind]["matches_expected"],
+                         f"with the competitor switched off, expected {outcome} for {kind}")
         run("pluginkit", "-e", "default", "-i", COMPETITOR_ID)
         time.sleep(2)
         result["competitor_election_after"] = [
