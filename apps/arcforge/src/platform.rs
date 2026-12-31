@@ -165,16 +165,18 @@ pub(crate) fn install_embedded_quick_look(workspace: &mut ArchiveWorkspace) {
         let bounds = [bounds.left(), bounds.top(), bounds.width(), bounds.height()]
             .map(|point| f64::from(point * context.zoom_factor()));
         eframe::with_immediate_window_handle(context.viewport_id(), |window| {
-            let now = Instant::now();
             if let Some(current) = &mut surface
                 && Arc::ptr_eq(&current.file, file)
             {
                 let returned = current.view.is_hidden();
                 if current.view.place(window, bounds) {
                     if returned {
-                        current.watch.shown(now);
+                        current.watch.shown();
                     }
-                    match current.watch.observe(current.view.is_loading(), now) {
+                    match current
+                        .watch
+                        .observe(current.view.is_loading(), Instant::now())
+                    {
                         LoadStep::Rest => return true,
                         LoadStep::LookAgain(after) => {
                             context.request_repaint_after(after);
@@ -220,8 +222,8 @@ pub(crate) fn install_embedded_quick_look(workspace: &mut ArchiveWorkspace) {
                 file.clone(),
             )
             .map(|view| {
-                let mut watch = watch.unwrap_or_else(|| LoadWatch::new(now));
-                watch.shown(now);
+                let mut watch = watch.unwrap_or_default();
+                watch.shown();
                 context.request_repaint_after(std::time::Duration::from_millis(500));
                 Surface {
                     view,

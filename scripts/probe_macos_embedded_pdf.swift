@@ -292,7 +292,7 @@ func replay() throws {
         }
     }
     // ArcForge replaces a view that never loads. That pair of events is not
-    // one of the steps of this replay. Count it and report it separately.
+    // one of the steps of this replay. Count it, report it and limit it below.
     func viewerEvents() -> [String] {
         var events = allViewerEvents()
         while let index = events.firstIndex(of: "replaced") {
@@ -502,11 +502,21 @@ func replay() throws {
             viewerEvents() == ["attached", "detached", "attached"] ? true : nil
         }
         if let service {
-            let stalledAt = Date()
-            let _: Bool = try wait("ArcForge to replace the stalled view on its own", seconds: 15) {
-                allViewerEvents().suffix(3) == ["replaced", "detached", "attached"] ? true : nil
+            // The first view gets 5 seconds and the second 15. The third
+            // stays, so that a slow document is not started over forever.
+            var waits: [TimeInterval] = []
+            for (count, limit) in [(1, 15.0), (2, 35.0)] {
+                let stalledAt = Date()
+                let _: Bool = try wait("ArcForge to replace the stalled view on its own (\(count))", seconds: limit) {
+                    replacements() == count && allViewerEvents().suffix(3) == ["replaced", "detached", "attached"]
+                        ? true : nil
+                }
+                waits.append(Date().timeIntervalSince(stalledAt))
             }
-            print("ArcForge replaced the stalled view after \(Date().timeIntervalSince(stalledAt)) s")
+            print("ArcForge replaced the stalled view after \(waits[0]) s and again after \(waits[1]) s")
+            guard waits[1] >= 12 else { throw ReplayFailure("the second view did not get more time than the first") }
+            RunLoop.current.run(until: Date().addingTimeInterval(20))
+            guard replacements() == 2 else { throw ReplayFailure("ArcForge kept replacing the stalled view") }
             guard kill(service, SIGCONT) == 0 else { throw ReplayFailure("could not resume Quick Look") }
         }
         let reloadStart = Date()
@@ -659,6 +669,12 @@ func replay() throws {
     try closePreview(id, archiveWindowID: archiveWindowID)
     if large && viewerEvents() != ["attached", "detached", "attached", "detached"] {
         throw ReplayFailure("Hex replaced the viewer or closing left it attached")
+    }
+    // Quick Look loses a document now and then. More than two in one run
+    // means that ArcForge also replaces views that work.
+    let forced = arguments.contains("--large-stall") ? 2 : 0
+    guard replacements() - forced <= 2 else {
+        throw ReplayFailure("ArcForge replaced \(replacements()) views in one run")
     }
     guard try Data(contentsOf: archive) == sourceArchive else { throw ReplayFailure("the source archive changed") }
     print("Verified read-only original \(member) bytes, embedded rendering, Hex round trip, resize, cleanup, and restored archive focus.")

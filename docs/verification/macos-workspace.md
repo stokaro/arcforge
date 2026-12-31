@@ -1875,6 +1875,14 @@ after 5.7 seconds and passed the rest of the large PDF replay. A wait of more
 than 5 seconds can also be a slow document. The second view gets 15 seconds
 for that reason, and the third is left alone.
 
+Only time in which the window could draw counts, at most one second between two
+looks. A menu or a slow attach holds back the spinner too, and must not pass
+for a page that arrived. In the same kind of guest `--large-stall` now keeps
+the service suspended through both replacements, which came after 5.7 and
+another 15.8 seconds. No third one came within 20 seconds, and the page showed
+as soon as the service ran again. Every document replay fails when ArcForge
+replaces more than two views on its own.
+
 ## Disposable Keychain replay
 
 Run the [Keychain driver](../../scripts/check_macos_workspace_keychain.py)
