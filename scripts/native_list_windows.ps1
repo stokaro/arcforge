@@ -124,10 +124,6 @@ public static double[] TextWidths(IntPtr window, string text) {
     $List.BorderStyle = [Windows.Forms.BorderStyle]::None
     $List.FullRowSelect = $true
     $List.Dock = [Windows.Forms.DockStyle]::Fill
-    # Keep the reference size independent of ArcForge. The standard Windows
-    # Body style is 14 DIPs (10.5 pt). The default message font is 9 pt.
-    $Body = [Drawing.Font]::new([Drawing.SystemFonts]::MessageBoxFont.FontFamily, 10.5, [Drawing.FontStyle]::Regular, [Drawing.GraphicsUnit]::Point)
-    $List.Font = $Body
     [void]$List.Columns.Add('Name', 340)
     foreach ($Name in @('Documents', 'Photos', 'Data')) {
         [void]$List.Items.Add($Name)
@@ -145,6 +141,14 @@ public static double[] TextWidths(IntPtr window, string text) {
         [void][ArcForge.TypeCapture.Native]::DwmSetWindowAttribute($Form.Handle, 20, [ref]$Value, 4)
     })
     $Form.Show()
+    # Win32 stores the em height as an integer. A 10.5 pt Font converted
+    # to 17 pixels on Server 2025 and 18 on Windows 11 at the same 120 DPI.
+    # Round the Windows Body size independently of ArcForge, on this monitor.
+    $Dpi = [ArcForge.TypeCapture.Native]::GetDpiForWindow($List.Handle)
+    $Em = [Math]::Round(14.0 * $Dpi / 96.0, [MidpointRounding]::AwayFromZero)
+    $Body = [Drawing.Font]::new([Drawing.SystemFonts]::MessageBoxFont.FontFamily, [single]$Em,
+        [Drawing.FontStyle]::Regular, [Drawing.GraphicsUnit]::Pixel)
+    $List.Font = $Body
     $Theme = $(if ($Dark) { 'DarkMode_Explorer' } else { 'Explorer' })
     [void][ArcForge.TypeCapture.Native]::SetWindowTheme($List.Handle, $Theme, $null)
     # Explorer hides focus rectangles until the keyboard is used; without
@@ -190,9 +194,9 @@ public static double[] TextWidths(IntPtr window, string text) {
     }
     $Bitmap.Save($CapturePath, [Drawing.Imaging.ImageFormat]::Png)
     $Bitmap.Dispose()
-    $Dpi = [ArcForge.TypeCapture.Native]::GetDpiForWindow($List.Handle)
     $Font = $List.Font
     $Widths = [ArcForge.TypeCapture.Native]::TextWidths($List.Handle, 'Documents')
+    if ($Widths[2] -ne $Em) { throw "Expected a $Em px em, got $($Widths[2]) px." }
     $Evidence = [ordered]@{
         status = 'captured'
         toolkit = 'Win32 ListView (SysListView32), report view'
@@ -205,7 +209,7 @@ public static double[] TextWidths(IntPtr window, string text) {
         dpi = $Dpi
         font = [ordered]@{
             name = $Font.Name
-            points = $Font.SizeInPoints
+            points = $Em * 72.0 / $Dpi
             source = 'SystemFonts.MessageBoxFont family, Windows Body size'
             logical_pixels = 14
         }
