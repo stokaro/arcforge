@@ -221,7 +221,7 @@ fn place(
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             result => result?.into_std(),
         };
-        crate::archive::provider::copy_download_mark(
+        crate::archive::provider::keep_download_mark(
             &held,
             Path::new(name),
             &file,

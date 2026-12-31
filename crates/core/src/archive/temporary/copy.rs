@@ -16,7 +16,7 @@ use super::{RECORD_FORMAT, hex, now_ms, private};
 use crate::archive::destination::DestinationParent;
 use crate::archive::extraction::plan_with_apple_double;
 use crate::archive::folder::{ReplacementFolder, has_files_only, not_granted};
-use crate::archive::provider::{CarriedMark, copy_download_mark};
+use crate::archive::provider::{CarriedMark, keep_download_mark};
 use crate::archive::source_files::SourceFiles;
 use crate::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveError, ArchiveSnapshot, CancellationToken,
@@ -1196,7 +1196,7 @@ pub(in crate::archive) fn copy_into_place(source: &Path, destination: &Path) -> 
     }
     let copied = created.and_then(|mut output| {
         let mut input = std::fs::File::open(source)?;
-        copy_download_mark(&input, source, &output, &temporary)?;
+        keep_download_mark(&input, source, &output, &temporary)?;
         io::copy(&mut input, &mut output)?;
         crate::durable::sync_all(&output)?;
         drop(output);
@@ -1284,7 +1284,7 @@ pub(super) fn copy_exclusive(
         )?
         .into_std();
     let mut output = std::fs::File::create_new(target)?;
-    let copied = copy_download_mark(&input, source, &output, target)
+    let copied = keep_download_mark(&input, source, &output, target)
         .and_then(|_| io::copy(&mut input, &mut output))
         .and_then(|_| crate::durable::sync_all(&output));
     if let Err(error) = copied {
