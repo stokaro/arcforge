@@ -93,7 +93,11 @@ fn an_extraction_asks_again_when_its_7z_password_is_stale() {
     }
     workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
     finish_job(&mut workspace);
-    assert_eq!(report(&workspace).status, ExtractionStatus::Completed);
+    // The shared helper prints the state of the workspace when it fails.
+    assert!(matches!(
+        &workspace.extraction.state,
+        ExtractionState::Finished(Ok(report)) if report.status == ExtractionStatus::Completed
+    ));
     assert_eq!(fs::read(out.join("note.txt")).unwrap(), payload);
 }
 
