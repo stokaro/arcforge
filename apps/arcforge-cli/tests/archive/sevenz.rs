@@ -552,6 +552,42 @@ fn the_password_command_controls_7z_names_and_keeps_source_archives_intact() {
     assert_eq!(fs::read(source).unwrap(), original);
 }
 
+/// 7z has no value to check a password with. A wrong one ends the command
+/// before it makes the folder, so the next try can use the same `--output`.
+#[test]
+fn a_wrong_7z_password_ends_an_extraction_before_it_writes() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("encrypted.7z");
+    fs::write(
+        &path,
+        fixture_bytes(include_str!(
+            "../../../../tests/fixtures/7zip-26.04-aes-content.hex"
+        )),
+    )
+    .unwrap();
+    let out = fixture.0.join("out");
+    let extract = |password: &str, flags: &[&str]| {
+        let mut arguments = vec![
+            "--json",
+            "--password-stdin",
+            "--output",
+            out.to_str().unwrap(),
+        ];
+        arguments.extend(flags);
+        super::passwords::archive_command("extract", &path, &arguments, password)
+    };
+    for flags in [&[][..], &["--dry-run"]] {
+        let refused = extract("not the password", flags);
+        let text = String::from_utf8_lossy(&refused.stderr);
+        assert_eq!(refused.status.code(), Some(14), "{text}");
+        assert!(!text.contains("not the password"), "{text}");
+        assert!(!out.exists(), "{flags:?}");
+    }
+    let report = success(extract("ArcForge-78-пароль", &[]));
+    assert_eq!(report["data"]["report"]["status"], "completed", "{report}");
+    assert!(fs::read_dir(&out).unwrap().next().is_some());
+}
+
 /// A 7z is saved by the same provider as on the desktop: a delete copies
 /// an encrypted block without its password, a new file takes the
 /// archive's password, and a missing or wrong password has its own exit

@@ -1257,6 +1257,7 @@ fn archive_operation(
         ),
         ArchiveOperation::Extract => {
             options.extraction.selected_by_rule = affected.is_some();
+            options.extraction.check_password = true;
             let selection = selection(&mut options, affected.is_some());
             let destination = options
                 .output

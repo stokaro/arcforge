@@ -523,6 +523,11 @@ pub struct ExtractionOptions {
     /// requested folder. Check the effective plan after resolving metadata.
     #[cfg(target_os = "macos")]
     pub require_layout_output: bool,
+    /// Refuse a password that the archive cannot have before the first
+    /// output, with `WrongPassword` in place of a report, so that the caller
+    /// can ask for another one. Without it a format with no check value
+    /// shows a wrong password in what is already written.
+    pub check_password: bool,
     /// Restore the exact permissions, whatever the umask is, and check and
     /// count them and the times on every output. Incompatible with
     /// [`OutputAccess::Private`] and [`Self::new_times`].
@@ -589,6 +594,7 @@ impl Default for ExtractionOptions {
             remember_files: false,
             #[cfg(target_os = "macos")]
             require_layout_output: false,
+            check_password: false,
             preserve_metadata: false,
             access: OutputAccess::Usual,
             new_times: false,
@@ -4119,6 +4125,13 @@ fn preview_selected(
         (limits, cancel, started),
         &homes,
     )?;
+    // Ask for a password before the questions of the review. While items
+    // still need a choice nobody knows which files are read, and the
+    // extraction checks it after the answers.
+    if walk.blocked == 0 {
+        let skipped = skipped_entries(&walk.items);
+        check_password(snapshot, &plan, &skipped, options, &stream_limits, cancel)?;
+    }
     let metadata = if options.preserve_metadata {
         // A folder made without a stage keeps the file system's metadata;
         // the warning about its folder says why.
@@ -5008,6 +5021,37 @@ fn spool_target<'a>(destination: &'a Path, options: &ExtractionOptions) -> spool
 /// it kept its work; `unread_metadata` warns about members that could not
 /// be read.
 #[allow(clippy::too_many_arguments)]
+/// The entries that the destination's existing items leave out.
+fn skipped_entries(items: &[PreviewItem]) -> HashSet<EntryId> {
+    items
+        .iter()
+        .filter(|item| matches!(item.action, OutputAction::Skip { .. }))
+        .filter_map(|item| item.entry_id)
+        .collect()
+}
+
+/// Whether the held password can open what `plan` reads first. A skipped
+/// file is not read, so its data and its password do not matter.
+fn check_password(
+    snapshot: &ArchiveSnapshot,
+    plan: &ExtractionPlan,
+    skipped: &HashSet<EntryId>,
+    options: &ExtractionOptions,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+) -> Result<(), ArchiveError> {
+    if !options.check_password {
+        return Ok(());
+    }
+    let read: Vec<EntryId> = plan
+        .entries
+        .iter()
+        .map(|entry| entry.entry_id)
+        .filter(|id| !skipped.contains(id))
+        .collect();
+    snapshot.check_held_password(&read, limits, cancel)
+}
+
 fn extract_selected<'s>(
     snapshot: &'s ArchiveSnapshot,
     selection: &ExtractionSelection,
@@ -5152,6 +5196,14 @@ fn extract_selected<'s>(
             free_space::volume_space(&target.parent),
             needed.saturating_sub(staged_bytes(&HashSet::new())),
         )?;
+        check_password(
+            snapshot,
+            &plan,
+            &HashSet::new(),
+            options,
+            &stream_limits,
+            cancel,
+        )?;
         create_extraction_root(&target, options)?;
         Root::New(target)
     } else {
@@ -5178,12 +5230,7 @@ fn extract_selected<'s>(
         }
         // Skipped files are not written; replaced ones need their full size
         // until the old copy is renamed away.
-        let skipped: HashSet<EntryId> = walk
-            .items
-            .iter()
-            .filter(|item| matches!(item.action, OutputAction::Skip { .. }))
-            .filter_map(|item| item.entry_id)
-            .collect();
+        let skipped = skipped_entries(&walk.items);
         let holes = holes::kept_in(&existing.dir);
         let needed = plan
             .entries
@@ -5200,6 +5247,7 @@ fn extract_selected<'s>(
             free_space::volume_space(&existing.dir),
             needed.saturating_sub(staged_bytes(&skipped)),
         )?;
+        check_password(snapshot, &plan, &skipped, options, &stream_limits, cancel)?;
         existing.verify()?;
         Root::Existing(existing)
     };

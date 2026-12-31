@@ -4120,16 +4120,6 @@ impl ExtractionJob<'_> {
         };
         let selection = exact_selection(document, self.selection, self.folders, &request.cancel)?;
         let (selection, undecided) = filtered_selection(document, selection, self.filter, request)?;
-        // Nothing is written with a password that cannot be right. The
-        // workspace asks again, or the job waits for it in Activity.
-        #[cfg(target_os = "macos")]
-        if point == ReviewPoint::OnConflicts {
-            document.snapshot.check_held_password(
-                &selection,
-                &document_limits(document).stream,
-                &request.cancel,
-            )?;
-        }
         let actions = after
             .map(|after| after.before_extracting(&document.snapshot, destination))
             .transpose()?;

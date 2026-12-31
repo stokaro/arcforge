@@ -8707,6 +8707,8 @@ impl ArchiveWorkspace {
             // review, including when another document is in front.
             #[cfg(target_os = "macos")]
             remember_files: !document.hide_progress_names,
+            // The workspace asks again, or the job waits in Activity.
+            check_password: password_prompt::CHECKED_BEFORE_EXTRACTION,
             #[cfg(target_os = "macos")]
             leave_out_download_mark: !self.keep_extraction_download_mark(),
             #[cfg(not(target_os = "macos"))]

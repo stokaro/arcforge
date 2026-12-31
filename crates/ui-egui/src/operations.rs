@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use arcforge_core::archive::{
-    ArchiveError, ArchivePassword, CancellationToken, EntryId, ExtractionPreview,
+    ArchiveError, ArchivePassword, CancellationToken, EntryId, ExtractionPreview, PasswordStatus,
 };
 use arcforge_core::jobs::{
     Claims, JobConcurrency, JobId, JobKind, JobOutcome, JobState, ProgressView,
@@ -1092,6 +1092,7 @@ impl ArchiveWorkspace {
                 };
                 if retry.is_some()
                     && let Some(document) = operation.document()
+                    && !proven_since(document)
                 {
                     document.snapshot.forget_password();
                 }
@@ -1335,6 +1336,15 @@ impl ArchiveWorkspace {
         }
         ui.separator();
     }
+}
+
+/// Whether the document got the right password while a job still found the
+/// former one wrong. Only a password that was never proved is refused before
+/// the first output.
+fn proven_since(document: &PreparedDocument) -> bool {
+    super::password_prompt::CHECKED_BEFORE_EXTRACTION
+        && document.snapshot.verifies_extraction_password()
+        && document.snapshot.password_status() == PasswordStatus::Checked
 }
 
 /// How a reply ends its job.

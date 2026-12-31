@@ -14,6 +14,8 @@ mod macos_passwords;
 #[cfg(target_os = "macos")]
 mod macos_workspace;
 mod memory;
+#[cfg(not(windows))]
+mod stale_passwords;
 
 fn archive(entries: &[(&[u8], &[u8])]) -> Fixture {
     let fixture = Fixture::new(b"placeholder.txt");

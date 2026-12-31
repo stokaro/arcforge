@@ -238,6 +238,11 @@ impl Retry {
     }
 }
 
+/// An extraction checks a password that nothing has proved before its first
+/// output, and a wrong one is asked for again. The Windows workspace does not
+/// do it yet; its own work (#1200) turns this on.
+pub(super) const CHECKED_BEFORE_EXTRACTION: bool = !cfg!(windows);
+
 /// Where a password came from.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Source {
@@ -1514,29 +1519,35 @@ impl ArchiveWorkspace {
             );
             return true;
         }
-        // An extraction on the Mac checks the password before its first
-        // output. Ask again and keep the options as they are.
-        #[cfg(target_os = "macos")]
-        if let Some(Err(ArchiveError::WrongPassword {
-            entry_id: Some(entry),
-            evidence,
-        })) = result.as_ref()
+        // An extraction that ends this way has written nothing either, so it
+        // asks again at once. The options of its sheet stay as they are.
+        if CHECKED_BEFORE_EXTRACTION
+            && let Some(Err(ArchiveError::WrongPassword {
+                entry_id: Some(entry),
+                evidence,
+            })) = result.as_ref()
             && self.extraction.job.is_some_and(|(_, job)| job == ticket)
         {
             let (entry, evidence) = (*entry, *evidence);
             self.extraction.checking = false;
             self.extraction.state = super::ExtractionState::Editing;
-            self.ask_password(
-                Purpose::Unlock {
-                    document,
-                    entry: Some(entry),
-                    resume: Resume::Extract,
-                },
-                Some(match remembered {
-                    Some(kind) => Retry::Remembered(kind, evidence),
-                    None => Retry::Wrong(evidence),
-                }),
-            );
+            let purpose = Purpose::Unlock {
+                document,
+                entry: Some(entry),
+                resume: Resume::Extract,
+            };
+            let retry = match remembered {
+                Some(kind) => Retry::Remembered(kind, evidence),
+                None => Retry::Wrong(evidence),
+            };
+            // The preset's has its turn before anyone is asked.
+            if matches!(source, Some(Source::Remembered(_)))
+                && self.extraction_preset_password().is_some()
+            {
+                self.look_up_password(purpose, Some(retry));
+            } else {
+                self.ask_password(purpose, Some(retry));
+            }
             return true;
         }
         // A save refuses a wrong password before it writes anything, so it

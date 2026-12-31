@@ -202,6 +202,21 @@ impl ArchiveWorkspace {
             self.cancel_extraction_review();
             return false;
         }
+        // Stop came while the worker found the password wrong. Nothing was
+        // written, and a question would come after the user gave up.
+        let result = if super::password_prompt::CHECKED_BEFORE_EXTRACTION
+            && matches!(result, Err(ArchiveError::WrongPassword { .. }))
+            && matches!(
+                self.extraction.state,
+                ExtractionState::Running {
+                    cancel_requested: true,
+                    ..
+                }
+            ) {
+            Err(ArchiveError::Cancelled)
+        } else {
+            result
+        };
         let mut result = Some(result);
         self.extraction.job = job;
         let asked = self.apply_job_password_reply(ticket, &mut result);

@@ -3829,7 +3829,9 @@ its data is extracted. A ZIP archive with [anything behind it](#archives-inside-
 A wrong or missing password, a missing volume, an error of the disk, a full
 disk, a limit and Cancel still stop the extraction. 7z, RAR 4 and ZipCrypto
 cannot tell a wrong password from damage, so an encrypted file that fails there
-stops the extraction with the password error. With ZipCrypto and 7z this ends when
+stops the extraction with the password error. For 7z, `afc` and the application
+on macOS and Linux find that out in a short read [before the first
+output](sevenz.md). With ZipCrypto and 7z this ends when
 the password has opened another file. The blocks of a 7z archive can have
 different passwords, so for damage in another block the message says that too. An
 AES file in a ZIP has a value that checks the password. When that value is wrong,

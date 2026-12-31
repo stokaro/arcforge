@@ -816,20 +816,18 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
 
     /// Does successful extraction unlock prove this exact candidate before
     /// any output? A tentative session password does not provide that proof.
-    #[cfg(target_os = "macos")]
     fn verifies_extraction_password(&self) -> bool {
         false
     }
 
     /// Whether the password the session holds, but never proved, opens the
-    /// first encrypted data that extracting `entries` reads; `None` stands
-    /// for every entry. Only `WrongPassword` and a cancel are errors. What a
-    /// short read cannot tell is left to the extraction, and so is any other
-    /// problem of the data.
-    #[cfg(target_os = "macos")]
+    /// first encrypted data that extracting `entries` in this order reads.
+    /// Only `WrongPassword` and a cancel are errors. What a short read cannot
+    /// tell is left to the extraction, and so is any other problem of the
+    /// data.
     fn check_held_password(
         &self,
-        _entries: Option<&[EntryId]>,
+        _entries: &[EntryId],
         _limits: &StreamLimits,
         _cancel: &CancellationToken,
     ) -> Result<(), ArchiveError> {
@@ -2659,33 +2657,28 @@ impl ArchiveSnapshot {
         cancel.check()?;
         self.session
             .unlock_for_extraction(password, entry, limits, cancel)
+            .map_err(|error| self.or_changed(error))
     }
 
-    /// Refuse a wrong password before an extraction of `selection` makes any
-    /// output. A format without a check value, such as 7z, takes a password
-    /// on trust, so one remembered for an earlier archive at this path would
-    /// otherwise show only in files that are already written.
-    #[cfg(target_os = "macos")]
-    pub fn check_held_password(
+    /// Refuse a wrong password before an extraction that reads `entries` in
+    /// this order makes any output. A format without a check value, such as
+    /// 7z, takes a password on trust, so one remembered for an earlier
+    /// archive at this path would otherwise show only in files that are
+    /// already written.
+    pub(in crate::archive) fn check_held_password(
         &self,
-        selection: &super::ExtractionSelection,
+        entries: &[EntryId],
         limits: &StreamLimits,
         cancel: &CancellationToken,
     ) -> Result<(), ArchiveError> {
-        use super::ExtractionSelection;
         cancel.check()?;
-        let entries = match selection {
-            ExtractionSelection::All => None,
-            ExtractionSelection::Entries(ids) | ExtractionSelection::ExactEntries(ids) => {
-                Some(ids.as_slice())
-            }
-        };
-        self.session.check_held_password(entries, limits, cancel)
+        self.session
+            .check_held_password(entries, limits, cancel)
+            .map_err(|error| self.or_changed(error))
     }
 
     /// Whether a successful `unlock_for_extraction` proves the supplied
     /// password without needing a later read from the shared session.
-    #[cfg(target_os = "macos")]
     pub fn verifies_extraction_password(&self) -> bool {
         self.session.verifies_extraction_password()
     }

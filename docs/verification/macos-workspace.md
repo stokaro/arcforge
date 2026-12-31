@@ -1279,7 +1279,9 @@ the native windows, motion preference and keyboard in both appearances.
   ordinary file and refuses the mark. Compare both files with the ZIP,
   read the warning in the [report, Activity and the copied text](../../screenshots/macos-workspace/README.md#d22-on-macos-27)
   and require Finder to select both. The [volume test](../../crates/core/src/archive/extraction_tests/unmarked_volume.rs)
-  gets the same refusal from exFAT. On macOS 27.3 (26C62), exFAT, FAT32,
+  runs on such a share and on exFAT. On exFAT an archive can cause the same
+  error for one file with a folder named after its `._` file. That file
+  must stop the extraction and never appear without its mark. On macOS 27.3 (26C62), exFAT, FAT32,
   WebDAV and Samba without the veto kept the mark, in a `._` file or in a
   stream.
 - D21 and D23 use `--workspace-protection` on an isolated Projects
@@ -1999,10 +2001,10 @@ Changing the original path to point at the other ZIP must leave both
 accounts untouched. The unavailable-store test includes empty input
 and a wrong answer. Neither may restore the Remember choice. These tests
 exercise the real archive reader and the question sent to the native
-presenter. `macos_activity_waits_when_the_remembered_7z_password_is_stale`
-and `macos_extraction_asks_again_when_the_remembered_7z_password_is_stale`
+presenter. The [stale password tests](../../crates/ui-egui/src/tests/extraction_sheet/stale_passwords.rs)
 start with a password that 7z accepted on trust. Neither the background job
-nor the sheet may write before the right one arrives. The
+nor the sheet may write before the right one arrives. Stop must not open a
+question, and a late refusal must not drop a password proved since. The
 [Keychain replay](#disposable-keychain-replay) runs the background case in
 the application.
 
