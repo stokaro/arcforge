@@ -248,26 +248,46 @@ def check_quit(arcforge, one, step, variant):
                 raise Failed("Quitting changed the ZIP")
         return
 
+    def ask_to_quit():
+        arcforge.minimize(one.name)
+        arcforge.menu("ArcForge", "Quit ArcForge")
+        eventually("the question did not come", lambda: arcforge.shows("Do you want to save"), 15)
+        # System Events can omit the document during restoration even
+        # though the accessibility search already sees the save question.
+        for attempt in range(5):
+            if attempt:
+                time.sleep(0.25)
+            owner = arcforge.window(one.name)
+            if owner is None:
+                continue
+            if owner[1]:
+                raise Failed(f"{one.name} is asking to save from the Dock")
+            if owner[2] == 1 and arcforge.shows("Do you want to save"):
+                return
+        raise Failed(f"Could not observe the save sheet on {one.name}: {owner}")
+
+    before = one.read_bytes()
     with step("Quit with unsaved changes"):
         arcforge.open(one)
         arcforge.menu("Archive", "New Folder")
         eventually("no folder was added", lambda: arcforge.shows("untitled folder"), 10)
-        arcforge.minimize(one.name)
-        arcforge.menu("ArcForge", "Quit ArcForge")
-        eventually("the question did not come", lambda: arcforge.shows("Do you want to save"), 15)
-        if arcforge.window(one.name)[1]:
-            raise Failed("the window that asks is in the Dock")
+        ask_to_quit()
         arcforge.press("Cancel")
-        time.sleep(1)
+        eventually("Cancel did not return to the edit", lambda: (
+            (owner := arcforge.window(one.name)) and not owner[1] and owner[2] == 0
+            and arcforge.shows("untitled folder")
+        ), 10)
         if arcforge.pid not in arcforge.running():
             raise Failed("ArcForge quit after Cancel")
+        if one.read_bytes() != before:
+            raise Failed("Cancel changed the ZIP")
 
     with step("Quit again without saving"):
-        arcforge.minimize(one.name)
-        arcforge.menu("ArcForge", "Quit ArcForge")
-        eventually("the question did not come again", lambda: arcforge.shows("Do you want to save"), 15)
+        ask_to_quit()
         arcforge.press("Don’t Save" if arcforge.shows("Don’t Save") else "Don't Save")
         arcforge.ends()
+        if one.read_bytes() != before:
+            raise Failed("Discarding the edit changed the ZIP")
 
 
 def check_namesakes(arcforge, one, step):

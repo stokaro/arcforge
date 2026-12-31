@@ -805,6 +805,13 @@ the native windows, motion preference and keyboard in both appearances.
   opens one copy while another is minimized, switches through Window,
   closes one copy and relaunches. Check the main window's actual row after
   opening from Recents and forgetting one path.
+  In Full, quit twice with One.zip minimized after adding a folder.
+  On each attempt the visible document must own one save sheet. System
+  Events can briefly omit the window while the question is already
+  accessible. The replay checks up to five times and fails immediately
+  if the asking window is still in the Dock. Cancel must preserve the
+  edit and dismiss the sheet. Check the ZIP bytes after Cancel and
+  again after quitting without saving.
 - B02 uses a native static label alongside the path. On a narrow surface
   the size yields to the count and the count yields to navigation. For
   unknown sizes and ranges over 512 rows, the label shows just the count

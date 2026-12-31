@@ -83,11 +83,55 @@ class QuitTests(unittest.TestCase):
 
     @patch.object(replay.time, "sleep", return_value=None)
     def test_full_must_cancel_and_ask_again_before_discarding(self, _sleep):
-        self.app.window.return_value = (self.one.name, False, 1)
+        question = ("One.zip – Edited", False, 1)
+        self.app.window.side_effect = [None, question, ("One.zip – Edited", False, 0), None, question]
         self.app.running.return_value = [self.app.pid]
         replay.check_quit(self.app, self.one, nullcontext, "full")
+        self.assertEqual(self.app.window.call_args_list, [call(self.one.name)] * 5)
         self.assertEqual(self.app.menu.call_args_list, [
             call("Archive", "New Folder"), call("ArcForge", "Quit ArcForge"), call("ArcForge", "Quit ArcForge")
         ])
         self.assertEqual(self.app.press.call_args_list, [call("Cancel"), call("Don’t Save")])
         self.app.ends.assert_called_once_with()
+
+    @patch.object(replay.time, "sleep", return_value=None)
+    def test_full_never_answers_a_missing_or_minimized_owner(self, _sleep):
+        question = (self.one.name, False, 1)
+        self.app.running.return_value = [self.app.pid]
+        for attempt in (1, 2):
+            for bad in [None, (self.one.name, False, 0), (self.one.name, False, 2), (self.one.name, True, 1)]:
+                with self.subTest(attempt=attempt, observation=bad):
+                    self.app.reset_mock()
+                    prefix = [question, (self.one.name, False, 0)] if attempt == 2 else []
+                    self.app.window.side_effect = prefix + [bad] * 5 + [question]
+                    with self.assertRaisesRegex(replay.Failed, "One.zip"):
+                        replay.check_quit(self.app, self.one, nullcontext, "full")
+                    self.assertEqual(self.app.press.call_args_list, [call("Cancel")] if attempt == 2 else [])
+                    self.app.ends.assert_not_called()
+
+    @patch.object(replay.time, "sleep", return_value=None)
+    def test_full_rejects_an_owner_that_returns_to_the_dock(self, _sleep):
+        self.app.window.side_effect = [(self.one.name, True, 1), (self.one.name, False, 1)]
+        with self.assertRaisesRegex(replay.Failed, "Dock"):
+            replay.check_quit(self.app, self.one, nullcontext, "full")
+        self.app.window.assert_called_once_with(self.one.name)
+        self.app.press.assert_not_called()
+
+    @patch.object(replay.time, "sleep", return_value=None)
+    def test_full_keeps_the_zip_after_discarding_the_edit(self, _sleep):
+        question = (self.one.name, False, 1)
+        self.app.window.side_effect = [question, (self.one.name, False, 0), question]
+        self.app.running.return_value = [self.app.pid]
+        self.app.ends.side_effect = lambda: self.one.write_bytes(b"changed")
+        with self.assertRaisesRegex(replay.Failed, "changed the ZIP"):
+            replay.check_quit(self.app, self.one, nullcontext, "full")
+
+    @patch.object(replay.time, "sleep", return_value=None)
+    def test_full_rejects_a_write_on_cancel_before_asking_again(self, _sleep):
+        self.app.window.side_effect = [(self.one.name, False, 1), (self.one.name, False, 0)]
+        self.app.running.return_value = [self.app.pid]
+        self.app.press.side_effect = lambda _: self.one.write_bytes(b"changed")
+        with self.assertRaisesRegex(replay.Failed, "Cancel changed the ZIP"):
+            replay.check_quit(self.app, self.one, nullcontext, "full")
+        self.app.press.assert_called_once_with("Cancel")
+        self.app.ends.assert_not_called()
