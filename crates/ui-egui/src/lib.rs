@@ -6238,7 +6238,13 @@ impl ArchiveWorkspace {
                 data.insert_temp(generation_id, self.contents_view_generation);
             }
         });
-        scroll.id_salt(widget_key).auto_shrink([false, false])
+        // egui places the content before it applies an animated scroll, so the
+        // last step of a selection rectangle would arrive after the button is
+        // up and bring in a row that the rectangle never marked.
+        scroll
+            .id_salt(widget_key)
+            .auto_shrink([false, false])
+            .animated(self.marquee.is_none())
     }
 
     fn close(&mut self, context: &egui::Context) {

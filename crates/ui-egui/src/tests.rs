@@ -16199,6 +16199,110 @@ fn archive_marquee_scrolls_in_both_directions_and_survives_pointer_exit() {
 }
 
 #[test]
+fn a_released_marquee_covers_every_row_in_view() {
+    use egui::{Event, Modifiers, PointerButton, RawInput, Rect, pos2, vec2};
+
+    let fixture = Fixture::new(b"unused.txt");
+    let names: Vec<_> = (0..200)
+        .map(|index| format!("file-{index:03}.txt"))
+        .collect();
+    let entries: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"text".as_slice()))
+        .collect();
+    fs::write(&fixture.path, stored_zip_entries(&entries)).unwrap();
+    // The slower the frames, the farther the list moves in one of them.
+    for mode in ViewMode::ALL {
+        // With Shift the press may also land on an icon.
+        let modifiers = if mode == ViewMode::Icons {
+            Modifiers::SHIFT
+        } else {
+            Modifiers::NONE
+        };
+        let press = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        for (frame, held) in [(1.0 / 120.0, 20..23), (0.071, 12..15)] {
+            let context = egui::Context::default();
+            let mut workspace = opened_workspace(&fixture, &context);
+            workspace.set_view(mode, &context);
+            finish_job(&mut workspace);
+            let mut time = 0.0;
+            let mut render = |workspace: &mut ArchiveWorkspace, events: Vec<Event>| {
+                time += frame;
+                let mut output = context.run_ui(
+                    RawInput {
+                        screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 540.0))),
+                        time: Some(time),
+                        focused: true,
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| workspace.show(ui),
+                );
+                output.textures_delta.clear();
+            };
+            render(&mut workspace, vec![Event::ModifiersChanged(modifiers)]);
+            render(&mut workspace, vec![]);
+            for held in held {
+                for downward in [true, false] {
+                    let lane = &workspace.marquee_lanes[0];
+                    let (viewport, before) = (lane.viewport, lane.footprint().top());
+                    let (start_y, end_y) = if downward {
+                        (viewport.top() + 38.0, viewport.bottom() + 35.0)
+                    } else {
+                        (viewport.bottom() - 38.0, viewport.top() - 35.0)
+                    };
+                    let start = pos2(viewport.right() - 20.0, start_y);
+                    let end = pos2(viewport.right() - 58.0, end_y);
+                    render(&mut workspace, vec![Event::PointerMoved(start)]);
+                    render(&mut workspace, vec![press(start, true)]);
+                    render(&mut workspace, vec![Event::PointerMoved(end)]);
+                    assert!(workspace.marquee.is_some(), "{mode:?}");
+                    for _ in 0..held {
+                        render(&mut workspace, vec![]);
+                    }
+                    render(&mut workspace, vec![press(end, false)]);
+                    assert!(workspace.marquee.is_none());
+                    let released = workspace.marquee_lanes[0].footprint().top();
+                    assert_ne!(released, before, "the edge scrolls {mode:?}");
+                    for _ in 0..4 {
+                        render(&mut workspace, vec![]);
+                    }
+                    let place = format!("{mode:?}, frame {frame}, held {held}, down {downward}");
+                    let lane = &workspace.marquee_lanes[0];
+                    assert_eq!(
+                        lane.footprint().top(),
+                        released,
+                        "moved after release, {place}"
+                    );
+                    if matches!(
+                        mode,
+                        ViewMode::Outline | ViewMode::List | ViewMode::FlatList
+                    ) {
+                        let row = |y: f32| ((y - released) / METRICS.list_row) as usize;
+                        let anchor = row(start.y + released - before);
+                        let edge = if downward {
+                            row(viewport.bottom() - 0.01)
+                        } else {
+                            row(viewport.top() + 0.01)
+                        };
+                        assert_eq!(
+                            workspace.selection_count(),
+                            anchor.abs_diff(edge) + 1,
+                            "rows {anchor} to {edge}, {place}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn progress_shows_bytes_alone_when_the_total_is_unknown() {
     // A gzip stream records no size: never "of 0 B".
     assert_eq!(bytes_progress(3 * 1024 * 1024, 0), "3.0 MiB");

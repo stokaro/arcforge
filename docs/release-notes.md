@@ -16,6 +16,7 @@ No version has been released yet. Development bundles contain the following.
 - ArcForge Unpacker now names the ArcForge level that reads a recognized format and omits the store link for unsupported formats. When a PDF inside a ZIP is encrypted, choose View in Hex or extract the original PDF.
 - On the Mac, the Inspector offers View in Hex if the PDF preview cannot open a document.
 - On the Mac, a Quick Look preview that keeps spinning is opened again without a click. macOS sometimes never loads the document, and before you had to choose Reload Quick Look.
+- A selection rectangle that scrolls the list past its edge now marks every row in view when you release the button. Before, the list moved one more step after the release, and a row that came into view then stayed unselected.
 - Open ZIP and ZIP64 archives and browse them as an outline or a flat list, with search, Favorites for folders on disk, and an inspector.
 - Preview text and images in small entries, checked against their CRC.
 - PDF previews use a current renderer. Pages with many transparent objects, soft masks or pattern cells, which the preview refused before, are shown, and most pages appear sooner. A page that would need too much memory or time still ends with an error, and closing the preview stops the work (#1003).

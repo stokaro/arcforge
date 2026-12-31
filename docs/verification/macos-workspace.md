@@ -1739,7 +1739,11 @@ the native windows, motion preference and keyboard in both appearances.
   mouse-up the committed range is authoritative. The
   [marquee test](../../crates/ui-egui/src/tests.rs) checks the count over
   70 frames in each direction and immediately after release. Also
-  compare the two counts in the captured window. The
+  compare the two counts in the captured window. egui applies an animated
+  scroll one frame late, which once moved the list after the release and
+  left the new row out ([Intel run](https://github.com/stokaro/arcforge/actions/runs/53000473870/job/164105121319)).
+  A second test in the same file releases the button at several frame
+  rates in every view and requires the list to stay in place. The
   [moving frame](../../screenshots/macos-workspace/M11-bottom-held.png)
   on macOS 27.3 still shows a difference of one despite the model test
   passing. Both counts agree again [after release](../../screenshots/macos-workspace/M11-bottom-release.png).
