@@ -506,31 +506,56 @@ fn read_mark(file: &File) -> io::Result<Option<Vec<u8>>> {
 
 /// Give `target` the quarantine attribute `value`. The App Sandbox refuses
 /// that, so there macOS writes a mark of its own, which says the same about
-/// the download. Returns `false` when the file system stores no attributes.
+/// the download. Returns `false` when the volume cannot store the attribute.
 #[cfg(target_os = "macos")]
 fn write_mark(target: impl rustix::fd::AsFd, value: &[u8]) -> io::Result<bool> {
     let written =
         rustix::fs::fsetxattr(&target, QUARANTINE, value, rustix::fs::XattrFlags::empty());
-    match written {
-        Ok(()) => Ok(true),
-        Err(error) if cannot_store(error) => Ok(false),
-        Err(error) if folder::not_granted(&error.into()) => {
-            use std::os::unix::ffi::OsStrExt as _;
-            let path = rustix::fs::getpath(&target)?;
-            arcforge_platform_fs::mark_downloaded(Path::new(std::ffi::OsStr::from_bytes(
-                path.to_bytes(),
-            )))?;
-            // The mark was set through the path. The handle says whether it
-            // is on this file.
-            let file = File::from(target.as_fd().try_clone_to_owned()?);
-            if says_downloaded(&read_attribute(&file, QUARANTINE)?) {
-                Ok(true)
-            } else {
-                Err(error.into())
-            }
+    let error = match written {
+        Ok(()) => return Ok(true),
+        Err(error) if cannot_store(error) => return Ok(false),
+        Err(error) => error,
+    };
+    let refused = if folder::not_granted(&error.into()) {
+        match mark_through_system(&target) {
+            Ok(true) => return Ok(true),
+            Ok(false) => error.into(),
+            Err(other) => other,
         }
-        Err(error) => Err(error.into()),
+    } else {
+        error.into()
+    };
+    if refuses_companion(
+        error,
+        arcforge_platform_fs::stores_extended_attributes(&target)
+            .ok()
+            .flatten(),
+    ) {
+        return Ok(false);
     }
+    Err(refused)
+}
+
+/// Have macOS mark `target` as downloaded, and say whether it did.
+#[cfg(target_os = "macos")]
+fn mark_through_system(target: &impl rustix::fd::AsFd) -> io::Result<bool> {
+    use std::os::unix::ffi::OsStrExt as _;
+    let path = rustix::fs::getpath(target)?;
+    arcforge_platform_fs::mark_downloaded(Path::new(std::ffi::OsStr::from_bytes(path.to_bytes())))?;
+    // The mark was set through the path. The handle says whether it is on
+    // this file.
+    let file = File::from(target.as_fd().try_clone_to_owned()?);
+    Ok(says_downloaded(&read_attribute(&file, QUARANTINE)?))
+}
+
+/// Whether `error` says that a volume without attributes of its own, as
+/// `stores_attributes` tells, refused the `._` file in which macOS keeps
+/// them. A share can veto such names, and then no attribute can be stored
+/// there. On any other volume the same error has another cause.
+#[cfg(target_os = "macos")]
+fn refuses_companion(error: rustix::io::Errno, stores_attributes: Option<bool>) -> bool {
+    use rustix::io::Errno;
+    [Errno::PERM, Errno::ACCESS].contains(&error) && stores_attributes == Some(false)
 }
 
 /// The attribute is `flags;time;application;event`, with the flags in hex.
@@ -815,6 +840,43 @@ mod tests {
 
     /// The files of `/proc` have no attributes, as those of sshfs and
     /// exfat-fuse have none, and the system calls that unsupported.
+    /// Only a volume that keeps attributes in `._` files can refuse them for
+    /// its own reasons. Elsewhere the mark must not get lost without an error.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_refused_mark_is_the_volumes_only_without_attributes_of_its_own() {
+        use rustix::io::Errno;
+        for error in [Errno::PERM, Errno::ACCESS] {
+            assert!(refuses_companion(error, Some(false)), "{error}");
+            assert!(!refuses_companion(error, Some(true)), "{error}");
+            assert!(!refuses_companion(error, None), "{error}");
+        }
+        for error in [Errno::IO, Errno::NOSPC, Errno::ROFS] {
+            assert!(!refuses_companion(error, Some(false)), "{error}");
+        }
+        let locked = std::env::temp_dir().join(format!("arcforge-locked-{}", std::process::id()));
+        std::fs::write(&locked, b"locked").unwrap();
+        let file = File::open(&locked).unwrap();
+        let stores = arcforge_platform_fs::stores_extended_attributes(&file).unwrap();
+        let chflags = |flag: &str| {
+            let done = std::process::Command::new("/usr/bin/chflags")
+                .args([flag.as_ref(), locked.as_os_str()])
+                .status()
+                .unwrap();
+            assert!(done.success(), "{flag}");
+        };
+        chflags("uchg");
+        let written = write_mark(&file, b"0081;00000000;ArcForge test;");
+        chflags("nouchg");
+        std::fs::remove_file(&locked).unwrap();
+        if stores == Some(true) {
+            assert_eq!(
+                written.unwrap_err().raw_os_error(),
+                Some(Errno::PERM.raw_os_error())
+            );
+        }
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn a_volume_without_attributes_is_no_error() {

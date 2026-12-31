@@ -1818,6 +1818,9 @@ mod second_names;
 #[cfg(unix)]
 #[path = "extraction_tests/stage_homes.rs"]
 mod stage_homes;
+#[cfg(target_os = "macos")]
+#[path = "extraction_tests/unmarked_volume.rs"]
+mod unmarked_volume;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[path = "extraction_tests/without_owners.rs"]
 pub(super) mod without_owners;
