@@ -56,6 +56,19 @@ def security(*args):
     return shlex.split(result.stdout)
 
 
+def quiet_siri():
+    """Keep Siri's daemon from asking for the test keychain in front of ArcForge.
+
+    It looks into the default keychain some time after the guest has started,
+    and its session does not share the unlocked state. The guest is deleted
+    after the run, so nothing turns the daemon on again.
+    """
+    label = f"gui/{os.getuid()}/com.apple.assistantd"
+    for action in ("disable", "bootout"):
+        # A daemon that is not loaded is as good as a stopped one.
+        subprocess.run(["/bin/launchctl", action, label], capture_output=True, timeout=20)
+
+
 def configuration():
     return (security("default-keychain", "-d", "user"), security("list-keychains", "-d", "user"))
 
@@ -135,6 +148,7 @@ def replay(binary, keyboard, output):
     if (os.environ.get("ARCFORGE_DISPOSABLE_MAC") != "1" or sysctl("kern.hv_vmm_present") != "1"
             or not sysctl("hw.model").startswith("VirtualMac")):
         raise SystemExit("A disposable macOS test VM is required")
+    quiet_siri()
     default, search = configuration()
     if len(default) != 1 or not search or default[0] not in search:
         raise RuntimeError("Cannot restore this guest's keychain configuration")

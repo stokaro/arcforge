@@ -1843,8 +1843,9 @@ python3 -B scripts/macos_test_vm.py --host "$host" run 27 \
     extracted/arcforge-*/ArcForge.app/Contents/MacOS/arcforge "$PWD/keyboard" "$PWD/out"'
 ```
 
-The runner checks both VM indicators and installs an empty temporary
-keychain as the only user search destination. It locks only that file.
+The runner checks both VM indicators, stops Siri's daemon, which would
+otherwise ask for the test keychain in front of ArcForge, and installs an
+empty temporary keychain as the only user search destination. It locks only that file.
 The driver checks the destination again before invoking the relevant
 actions. It never requests item data or reads a secure field value. Its
 only two frames show Activity and the empty question of E04. After each

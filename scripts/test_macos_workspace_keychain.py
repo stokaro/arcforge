@@ -50,6 +50,7 @@ class ReplayTests(unittest.TestCase):
             patch.object(keys, "sysctl", side_effect=self.controls.__getitem__),
             patch.object(keys, "security", side_effect=intercept),
             patch.object(keys, "invoke", side_effect=keyboard),
+            patch.object(keys, "quiet_siri", side_effect=lambda: self.calls.append("quiet")),
             patch("builtins.print"),
             patch.object(keys.Path, "is_file", return_value=True),
             patch.object(keys.tempfile, "TemporaryDirectory"),
