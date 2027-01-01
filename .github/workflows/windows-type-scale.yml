@@ -215,7 +215,14 @@ jobs:
         run: |
           $revision = git rev-parse HEAD
           if ($revision -cne '43984a34152a38b52bfcc0e69c508dfc4ba50897' -or (git status --porcelain)) { throw 'Unexpected application source.' }
-          "ARCFORGE_PRODUCT_COMMIT=$revision" | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_ENV
+          git apply --unidiff-zero ../scripts/field-test.patch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib --features native-capture --target-dir ../target windows_caption_search_keeps_the_control_height_below_the_frame -- --nocapture
+          $before = $LASTEXITCODE
+          Write-Host "Before the field experiment, test exited with $before"
+          git apply --unidiff-zero ../scripts/field-probe.patch
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "ARCFORGE_PRODUCT_COMMIT=$revision+field-experiment-$env:GITHUB_SHA" | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_ENV
           cargo build --locked --target $env:TARGET -p arcforge --features native-capture --target-dir ../target
       - name: Prepare the DWM variants
         if: inputs.native_scenes && inputs.accessibility && !inputs.keyboard_only
@@ -278,7 +285,7 @@ jobs:
         if: always() && !cancelled() && !inputs.accessibility && !inputs.keyboard_only
         working-directory: application
         run: |
-          cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib --features native-capture --target-dir ../target extraction_sheet::stale_passwords
+          cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib --features native-capture --target-dir ../target -- windows_caption_search_keeps_the_control_height_below_the_frame windows_text_size_moves_a_tall_search_field extraction_sheet::stale_passwords
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --locked --target $env:TARGET -p arcforge-platform-windows --lib --target-dir ../target file_icons::tests
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

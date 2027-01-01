@@ -1,0 +1,22 @@
+--- a/crates/ui-egui/src/desktop_menu.rs
++++ b/crates/ui-egui/src/desktop_menu.rs
+@@ -796,3 +796,4 @@
+-                    // The title area includes the single-pixel window edge.
+-                    // Center the edit below it at all display scales.
+-                    let inset = super::side_pane::hairline_width(ui.ctx().pixels_per_point());
++                    // Keep the search centred below the one-DIP frame edge,
++                    // rounded to a whole physical pixel at fractional scales.
++                    let pixels = ui.ctx().pixels_per_point();
++                    let inset = pixels.round() / pixels;
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -10335 +10335,3 @@
+-            editor.frame(windows_workspace::search_frame())
++            editor
++                .min_size(egui::vec2(0., 31_f32.min(ui.available_height())))
++                .frame(windows_workspace::search_frame())
+--- a/crates/ui-egui/src/windows_workspace.rs
++++ b/crates/ui-egui/src/windows_workspace.rs
+@@ -84 +84 @@
+-        .stroke(Stroke::new(1., Color32::from_rgb(220, 224, 231)))
++        .stroke(Stroke::new(1., Color32::from_rgb(221, 225, 232)))
