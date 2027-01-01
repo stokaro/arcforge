@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Application,[Parameter(Mandatory)][string]$Output)
+param([Parameter(Mandatory)][string]$Application,[Parameter(Mandatory)][string]$Output,[switch]$ShellCommands)
 $ErrorActionPreference='Stop'
 if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or -not [Environment]::UserInteractive) {throw 'Expected an interactive hosted runner.'}
 . "$PSScriptRoot/windows_desktop_input.ps1"
@@ -27,6 +27,7 @@ $settings=@{
     recent_archives=@(foreach($name in 'Postcards.7z','Trail maps.zip','Portfolio.zip','Drafts.zip'){Path-Record $name})
 }
 $settings|ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $portable 'settings.json')
+if ($ShellCommands) { $settings.appearance="dark" }
 $hash=(Get-FileHash -LiteralPath $archive).Hash
 $report=[ordered]@{desktop=Get-DesktopIdentity; product=Get-ProductIdentity $Application;fixture=$hash; frames=[ordered]@{};status='failed'}
 function Set-DisplayScale([int]$Percent) {
@@ -149,6 +150,53 @@ try {
     Fit-Frame 921
     [ArcForgeDesktop]::MovePointer(3,3)
     Snap-Window "$variant-root" 1600
+    if ($ShellCommands) {
+        # Verify the system menu on a real keyboard route. Never send its
+        # accelerator unless that command is present in the owned popup.
+        foreach ($command in 'Maximize','Restore') {
+            Send-Chord $app.Id 'Alt+Space'
+            $session[$command] = Wait-For "the system menu with $command" {
+                if ([ArcForgeDesktop]::PopupLabels($app.Id) -contains $command) {
+                    [ArcForgeDesktop]::Popups($app.Id)
+                }
+            } 8
+            Snap-Window "menu-$command"
+            if ($command -eq 'Maximize') {
+                Send-Chord $app.Id 'X'
+                $null=Wait-For 'zoomed state' { [FrameMetrics]::IsZoomed($window) } 8
+            } else {
+                Send-Chord $app.Id 'R'
+                $null=Wait-For 'restored state' { -not [FrameMetrics]::IsZoomed($window) } 8
+            }
+            Snap-Window "after-$command" 900
+        }
+        $b=[ArcForgeDesktop]::FrameBounds($window)
+        $sx=$b[0]+435
+        $sy=$b[1]+37
+        if ([ArcForgeDesktop]::HitTest($window,$sx,$sy) -ne 2) {throw 'Expected HTCAPTION.'}
+        [ArcForgeDesktop]::DragWithin($window,$sx,$sy,$sx,($sy+80),$false)
+        Snap-Window 'after-drag' 600
+        $after=[ArcForgeDesktop]::FrameBounds($window)
+        $session.moved=$after[1]-$b[1]
+        if ($session.moved -le 55) {throw 'Drag did not move the document.'}
+        # Approach the centre through adjacent title points without querying
+        # other screen coordinates until after the hover timeout.
+        $x=$after[2]-110
+        $y=$after[1]+37
+        $session.hit=[ArcForgeDesktop]::HitTest($window,$x,$y)
+        foreach ($dx in 95,65,41,23,11,5,0) {
+            [ArcForgeDesktop]::MovePointer(($x-$dx),$y)
+        }
+        Snap-Window 'mouse-layouts' 2200
+        [ArcForgeDesktop]::MovePointer(3,3)
+        Start-Sleep -Milliseconds 1000
+        Send-Chord $app.Id 'Win+Z'
+        Snap-Window 'keyboard-layouts' 1500
+        $session.shell=[ArcForgeDesktop]::ClassOf([ArcForgeDesktop]::GetForegroundWindow())
+        if ([ArcForgeDesktop]::GetForegroundWindow() -eq $window) { Send-Chord $app.Id 'Escape' }
+        $session.status='passed'
+        continue
+    }
     $b=[ArcForgeDesktop]::FrameBounds($window)
     $buttons=[FrameMetrics]::Buttons($window,$b[0],$b[1])
     $x=$b[2]-108

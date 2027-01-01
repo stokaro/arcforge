@@ -267,6 +267,9 @@ jobs:
           $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
           Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, WWAHost -ErrorAction SilentlyContinue |
               Where-Object { $_.SessionId -eq $session } | Stop-Process -Force -ErrorAction SilentlyContinue
+      - name: Check the dark frame, Alt+Space, physical dragging and Snap Layouts
+        if: inputs.keyboard_only && inputs.live_workspace && !inputs.accessibility
+        run: ./scripts/caption_controls.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/frame-menu" -ShellCommands
       - name: Check window button centres, cancellation, Snap, maximize and restore on the PR
         if: inputs.keyboard_only && !inputs.accessibility && !inputs.live_workspace
         run: ./scripts/caption_controls.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/caption"
