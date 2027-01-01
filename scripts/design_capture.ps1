@@ -179,6 +179,11 @@ try{
     $report.status='passed'
 } catch{
     $report.reason=$_.Exception.Message
+    try {
+        $report.front=[ArcForgeDesktop]::Title([ArcForgeDesktop]::GetForegroundWindow())
+        $report.last_focus=Describe-Element (Get-Focused $app.Id)
+        $report.last_rows=@(Get-Rows $window | ForEach-Object { $_.Current.Name })
+    } catch { $report.diagnostic=$_.Exception.Message }
     if ($window -ne [IntPtr]::Zero){try{[void][ArcForgeDesktop]::Capture($window,$app.Id,(Join-Path $Output 'failure.png'))}catch{}}
     throw
 } finally {

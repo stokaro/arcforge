@@ -207,7 +207,7 @@ jobs:
         if: '!inputs.accessibility'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: b088c769eb2a1af976d30df479fc434d0d3dccea
+          ref: 38a7f03ce14f63b3bcb7bd1ca886043cdf2c93e6
           path: application
           persist-credentials: false
       - name: Build the PR application separately from the desktop observer
@@ -215,7 +215,7 @@ jobs:
         working-directory: application
         run: |
           $revision = git rev-parse HEAD
-          if ($revision -cne 'b088c769eb2a1af976d30df479fc434d0d3dccea' -or (git status --porcelain)) { throw 'Unexpected application source.' }
+          if ($revision -cne '38a7f03ce14f63b3bcb7bd1ca886043cdf2c93e6' -or (git status --porcelain)) { throw 'Unexpected application source.' }
           "ARCFORGE_PRODUCT_COMMIT=$revision" | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_ENV
           cargo build --locked --target $env:TARGET -p arcforge --features native-capture --target-dir ../target
       - name: Prepare the DWM variants
