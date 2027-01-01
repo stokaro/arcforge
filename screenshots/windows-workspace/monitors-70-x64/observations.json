@@ -1,0 +1,321 @@
+{
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "steps": [
+    {
+      "step": "primary",
+      "observed": {
+        "window": {
+          "title": "ArcForge",
+          "monitor": "primary",
+          "dpi": 96,
+          "awareness": 2,
+          "frame": [
+            40,
+            50,
+            902,
+            521
+          ],
+          "client_pixels": [
+            900,
+            520
+          ],
+          "caption_buttons": [
+            763,
+            0,
+            146,
+            30
+          ],
+          "menu_bar": [],
+          "on_primary_pixels": 469942,
+          "on_second_pixels": 0
+        },
+        "popup": {
+          "bounds": [
+            87,
+            98,
+            246,
+            288
+          ],
+          "dpi": 96,
+          "monitor": "\\\\.\\DISPLAY1"
+        },
+        "frame": {
+          "file": "edit-primary.png",
+          "area": [
+            40,
+            50,
+            902,
+            521
+          ]
+        },
+        "switches": [
+          {
+            "samples": 7,
+            "elapsed_ms": 269,
+            "exposed_frames": 0
+          },
+          {
+            "samples": 6,
+            "elapsed_ms": 252,
+            "exposed_frames": 0
+          },
+          {
+            "samples": 7,
+            "elapsed_ms": 269,
+            "exposed_frames": 0
+          }
+        ]
+      }
+    },
+    {
+      "step": "second",
+      "observed": {
+        "window": {
+          "title": "ArcForge",
+          "monitor": "second",
+          "dpi": 144,
+          "awareness": 2,
+          "frame": [
+            1958,
+            50,
+            1356,
+            783
+          ],
+          "client_pixels": [
+            1352,
+            781
+          ],
+          "caption_buttons": [
+            1144,
+            0,
+            220,
+            44
+          ],
+          "menu_bar": [],
+          "on_primary_pixels": 0,
+          "on_second_pixels": 1061748
+        },
+        "popup": {
+          "bounds": [
+            2029,
+            122,
+            352,
+            448
+          ],
+          "dpi": 144,
+          "monitor": "\\\\.\\DISPLAY2"
+        },
+        "frame": {
+          "file": "edit-second.png",
+          "area": [
+            1958,
+            50,
+            1356,
+            783
+          ]
+        },
+        "switches": [
+          {
+            "samples": 6,
+            "elapsed_ms": 266,
+            "exposed_frames": 0
+          },
+          {
+            "samples": 7,
+            "elapsed_ms": 251,
+            "exposed_frames": 0
+          },
+          {
+            "samples": 7,
+            "elapsed_ms": 266,
+            "exposed_frames": 0
+          }
+        ]
+      }
+    },
+    {
+      "step": "edge",
+      "observed": {
+        "window": {
+          "title": "ArcForge",
+          "monitor": "second",
+          "dpi": 144,
+          "awareness": 2,
+          "frame": [
+            1960,
+            898,
+            1356,
+            783
+          ],
+          "client_pixels": [
+            1352,
+            781
+          ],
+          "caption_buttons": [
+            1144,
+            0,
+            220,
+            44
+          ],
+          "menu_bar": [],
+          "on_primary_pixels": 0,
+          "on_second_pixels": 246792
+        },
+        "popup": {
+          "bounds": [
+            2031,
+            456,
+            352,
+            448
+          ],
+          "dpi": 144,
+          "monitor": "\\\\.\\DISPLAY2"
+        },
+        "frame": null,
+        "switches": []
+      }
+    },
+    {
+      "step": "back",
+      "observed": {
+        "window": {
+          "title": "ArcForge",
+          "monitor": "primary",
+          "dpi": 96,
+          "awareness": 2,
+          "frame": [
+            41,
+            50,
+            902,
+            521
+          ],
+          "client_pixels": [
+            900,
+            520
+          ],
+          "caption_buttons": [
+            763,
+            0,
+            146,
+            30
+          ],
+          "menu_bar": [],
+          "on_primary_pixels": 469942,
+          "on_second_pixels": 0
+        },
+        "popup": {
+          "bounds": [
+            88,
+            98,
+            246,
+            288
+          ],
+          "dpi": 96,
+          "monitor": "\\\\.\\DISPLAY1"
+        },
+        "frame": {
+          "file": "edit-back.png",
+          "area": [
+            41,
+            50,
+            902,
+            521
+          ]
+        },
+        "switches": [
+          {
+            "samples": 7,
+            "elapsed_ms": 269,
+            "exposed_frames": 0
+          },
+          {
+            "samples": 7,
+            "elapsed_ms": 268,
+            "exposed_frames": 0
+          },
+          {
+            "samples": 7,
+            "elapsed_ms": 268,
+            "exposed_frames": 0
+          }
+        ]
+      }
+    }
+  ],
+  "monitors": [
+    {
+      "device": "\\\\.\\DISPLAY1",
+      "primary": true,
+      "bounds": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "work_area": [
+        0,
+        0,
+        1920,
+        1032
+      ]
+    },
+    {
+      "device": "\\\\.\\DISPLAY2",
+      "primary": false,
+      "bounds": [
+        1920,
+        0,
+        1920,
+        1080
+      ],
+      "work_area": [
+        1920,
+        0,
+        1920,
+        1008
+      ]
+    }
+  ],
+  "product": {
+    "application_sha256": "415d41f539dedb5782d7716a48e07636c13e833f82fe347896b236d82132c144",
+    "driver_commit": "ad583b8a78bf6143a186f933117dba4bf4035cb2",
+    "product_commit": null
+  },
+  "input": "SendInput pointer drags on the title bar and the frame edge, SendInput keys; UI Automation and Win32 queries observe",
+  "status": "passed",
+  "problems": [],
+  "narrator": {
+    "product": {
+      "application_sha256": "415d41f539dedb5782d7716a48e07636c13e833f82fe347896b236d82132c144",
+      "driver_commit": "ad583b8a78bf6143a186f933117dba4bf4035cb2",
+      "product_commit": null
+    },
+    "expected": {
+      "archive_name": "Field notes.txt.zip",
+      "button": "More options"
+    },
+    "heard": {
+      "options": true,
+      "name": true
+    },
+    "narrator_version": "10.0.26100.34029 (WinBuild.160101.0800)",
+    "status": "passed"
+  },
+  "source_sha256": {
+    "virtual-display.json": "1ed41aa1e933e0913106ed984bbaba2f5af122262310007d0e8e524bbc1b1f9a",
+    "monitors.json": "a183c648a4721b4b6ca80d3cd90272881cbc53ffa422caeca02108bf2840cf72",
+    "narrator.json": "5c92ca256d40c7bd581a48d222ca05373623ede7a70a37d38ce9b3e78783fe82",
+    "replay.json": "8a7b2a34813dd8383527c44f7036638ac2bf1ad1c188d4b984e86727ab86a40a"
+  }
+}
