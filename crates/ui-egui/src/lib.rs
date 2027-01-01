@@ -18648,13 +18648,13 @@ fn show_preview_texture(ui: &mut egui::Ui, texture: &egui::TextureHandle, inline
         if !inline {
             ui.add_space(((available.y - size.y) * 0.5).max(0.0));
         }
-        ui.add(
-            egui::Image::new((texture.id(), size)).corner_radius(if cfg!(windows) && inline {
-                4.0
-            } else {
-                0.
-            }),
-        );
+        let image = egui::Image::new((texture.id(), size));
+        #[cfg(windows)]
+        let image = image.corner_radius(if inline { 4.0 } else { 0.0 });
+        // VoiceOver says “image” for one without a name.
+        #[cfg(target_os = "macos")]
+        let image = image.alt_text("Preview");
+        ui.add(image);
     });
 }
 

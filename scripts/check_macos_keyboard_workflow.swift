@@ -91,7 +91,12 @@ func descendants(_ root: AXUIElement, limit: Int = 4000) -> [AXUIElement] {
 }
 
 func label(_ node: AXUIElement) -> String? {
-    if let title = text(node, "AXTitle") { return title }
+    if let title = text(node, "AXTitle") {
+        // An item of Columns and Icons has its state and kind as the title.
+        // Its value is the name.
+        if text(node, "AXRole") == "AXStaticText", let value = text(node, "AXValue") { return value }
+        return title
+    }
     if let description = text(node, "AXDescription") { return description }
     if let titled = element(node, "AXTitleUIElement"), let title = text(titled, "AXValue") ?? text(titled, "AXTitle") {
         return title

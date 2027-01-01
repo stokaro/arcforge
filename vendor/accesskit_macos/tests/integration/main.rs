@@ -5,8 +5,10 @@
 
 mod focus;
 mod harness;
+mod options;
 mod outline_rows;
 mod panes;
+mod splitters;
 mod subclassing_adapter;
 mod tooltips;
 mod util;
@@ -14,8 +16,10 @@ mod util;
 fn main() -> std::process::ExitCode {
     harness::run(&[
         ("focus", focus::TESTS),
+        ("options", options::TESTS),
         ("outline_rows", outline_rows::TESTS),
         ("panes", panes::TESTS),
+        ("splitters", splitters::TESTS),
         ("subclassing_adapter", subclassing_adapter::TESTS),
         ("tooltips", tooltips::TESTS),
     ])
