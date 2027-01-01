@@ -248,6 +248,7 @@ public static class GalleryWindow {
                         $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
                         $log = Join-Path (Split-Path $root) 'activation.log'
                         $shell = New-Object -ComObject WScript.Shell
+                        $handoff = $false
                         while ($true) {
                             Start-Sleep -Milliseconds 250
                             $front = [GalleryWindow]::GetForegroundWindow()
@@ -259,6 +260,7 @@ public static class GalleryWindow {
                                 $scene = $entry.BaseName
                                 if ($scene -notmatch '^(05|08|09|1[5-9]|2[0-5]|2[7-9]|3[0-4]|3[7-9]|4[01]|43|03|65|128|129|47|49|51|109|113|120)-' -or
                                     (Test-Path -LiteralPath "$dir/$scene.continue")) { continue }
+                                if ($scene -eq '109-editor-handoff' -and ($handoff -or (Test-Path -LiteralPath "$root/$scene-native-window.png"))) { continue }
                                 try {
                                     $meta = Get-Content -LiteralPath "$dir/$scene.json" -Raw | ConvertFrom-Json
                                     $app = Get-Process -Id $meta.process_id -ErrorAction Stop
@@ -271,6 +273,17 @@ public static class GalleryWindow {
                                     Start-Sleep -Milliseconds 300
                                     $ok = $shell.AppActivate([int]$app.Id)
                                     Add-Content $log "$scene previous=Notepad minimize=$minimized activate=$ok"
+                                    # Notepad must edit the file immediately after this one frame.
+                                    # Let the regular Notepad replay validate its own exact tab.
+                                    if ($scene -eq '109-editor-handoff') {
+                                        $handoff = $true
+                                        for ($wait = 0; $wait -lt 65; $wait++) {
+                                            if (Test-Path -LiteralPath "$root/$scene-native-window.png") { break }
+                                            Start-Sleep -Milliseconds 200
+                                        }
+                                        if (-not $editor.HasExited) { [void][GalleryWindow]::ShowWindowAsync($front,9) }
+                                        Add-Content $log "$scene returned to the editor"
+                                    }
                                     break
                                 } catch { Add-Content $log "$scene $($_.Exception.Message)" }
                             }
