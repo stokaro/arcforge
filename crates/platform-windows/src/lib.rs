@@ -36,7 +36,7 @@ pub use windows::winui;
 
 #[cfg(windows)]
 pub use windows::{
-    ArchiveDrag, DesktopMenuBar, DropCompletion, ExtractionConflictChange,
+    ArchiveDrag, CaptionButtons, DesktopMenuBar, DropCompletion, ExtractionConflictChange,
     ExtractionConflictChoice, ExtractionConflictEvent, ExtractionConflictExit,
     ExtractionConflictForm, ExtractionConflictRow, ExtractionConflictUpdate, ExtractionForm,
     ExtractionFormChange, ExtractionFormEvent, ExtractionFormExit, ExtractionPolicyControl,

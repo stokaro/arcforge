@@ -1372,7 +1372,7 @@ impl NativeShell {
                     );
                 }
             }
-            self.service_windows_menu(workspace, context, frame);
+            self.service_windows_menu(workspace, context, frame, contrast.is_none());
         }
         #[cfg(target_os = "macos")]
         {
@@ -1653,6 +1653,7 @@ impl NativeShell {
         workspace: &mut ArchiveWorkspace,
         context: &eframe::egui::Context,
         frame: &eframe::Frame,
+        standard_colors: bool,
     ) {
         use arcforge_platform_windows::{DesktopMenuBar, TitleBar};
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -1698,6 +1699,15 @@ impl NativeShell {
                     size.caption_buttons_px as f32 / scale,
                     size.caption_height_px as f32 / scale,
                 ]));
+                if let Some(buttons) =
+                    band.caption_buttons(standard_colors && size.caption_buttons_px > 0)
+                {
+                    workspace.set_windows_caption_buttons(
+                        buttons.maximized,
+                        buttons.hovered,
+                        buttons.pressed,
+                    );
+                }
                 return;
             }
             self.title_bar = None;

@@ -31,8 +31,8 @@ pub(super) fn surface(ui: &Ui) -> Color32 {
     }
 }
 
-/// Only the light title region has the blue-to-lilac material. Native
-/// caption buttons, system menus and non-client hit tests stay with DWM.
+/// Only the light title region has the blue-to-lilac material. Keep the
+/// button group clear for either native DWM or the full-height controls.
 #[cfg(any(windows, test))]
 pub(super) fn caption_surface(ui: &Ui, band: Rect, controls: egui::Vec2) {
     if ui.visuals().dark_mode || appearance::system_contrast(ui.ctx()).is_some() {
@@ -85,6 +85,93 @@ pub(super) fn caption_surface(ui: &Ui, band: Rect, controls: egui::Vec2) {
         }
     }
     ui.painter().with_clip_rect(visible).add(mesh);
+}
+
+/// Only the visual state crosses into the workspace. Native hit testing,
+/// accessibility bounds and the complete pointer gesture stay with Win32.
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy)]
+pub(super) struct CaptionButtons {
+    pub maximized: bool,
+    pub hovered: Option<usize>,
+    pub pressed: bool,
+}
+
+#[cfg(any(windows, test))]
+pub(super) fn caption_buttons(ui: &Ui, area: Rect, state: CaptionButtons) {
+    if !area.is_positive() || appearance::system_contrast(ui.ctx()).is_some() {
+        return;
+    }
+    let p = ui.painter().with_clip_rect(area);
+    let dark = ui.visuals().dark_mode;
+    let bg = if dark {
+        super::chrome_color(ui)
+    } else {
+        Color32::from_rgb(239, 237, 247)
+    };
+    p.rect_filled(area, 0, bg);
+    let unit = area.height() / 48.;
+    let width = area.width() / 3.;
+    let pixels = p.pixels_per_point();
+    let edge = |i: usize| ((area.left() + width * i as f32) * pixels).round() / pixels;
+    let y = p.round_to_pixel_center(area.center().y + unit);
+    for i in 0..3 {
+        let slot = Rect::from_min_max(pos2(edge(i), area.top()), pos2(edge(i + 1), area.bottom()));
+        let mut ink = if ui.input(|input| input.focused) {
+            appearance::strong_color(ui)
+        } else {
+            quiet_color(ui)
+        };
+        if state.hovered == Some(i) {
+            let hover = if i == 2 {
+                ink = Color32::WHITE;
+                if state.pressed {
+                    Color32::from_rgb(177, 29, 44)
+                } else {
+                    Color32::from_rgb(196, 43, 28)
+                }
+            } else if dark {
+                Color32::from_white_alpha(if state.pressed { 16 } else { 25 })
+            } else {
+                Color32::from_black_alpha(if state.pressed { 24 } else { 16 })
+            };
+            p.rect_filled(slot, 0, hover);
+        }
+        let pen = Stroke::new(unit, ink);
+        let c = pos2(p.round_to_pixel_center(slot.center().x), y);
+        let half = 4. * unit;
+        match i {
+            0 => p.line_segment([c - vec2(half, 0.), c + vec2(half, 0.)], pen),
+            1 if state.maximized => {
+                let d = vec2(1., -1.) * unit;
+                let front = Rect::from_center_size(c - d, vec2(7., 7.) * unit);
+                let back = front.translate(d * 2.);
+                p.add(egui::Shape::line(
+                    vec![
+                        pos2(back.left(), front.top()),
+                        back.left_top(),
+                        back.right_top(),
+                        back.right_bottom(),
+                        pos2(front.right(), back.bottom()),
+                    ],
+                    pen,
+                ));
+                p.rect_stroke(front, 1, pen, egui::StrokeKind::Middle)
+            }
+            1 => p.rect_stroke(
+                Rect::from_center_size(c, vec2(9., 9.) * unit),
+                1,
+                pen,
+                egui::StrokeKind::Middle,
+            ),
+            _ => {
+                let a = vec2(half, half);
+                let b = vec2(half, -half);
+                p.line_segment([c - a, c + a], pen);
+                p.line_segment([c - b, c + b], pen)
+            }
+        };
+    }
 }
 
 pub(super) fn search_frame() -> Frame {

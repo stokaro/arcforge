@@ -1246,6 +1246,8 @@ pub struct ArchiveWorkspace {
     windows_full_screen: bool,
     #[cfg(any(windows, test))]
     windows_title_bar: Option<[f32; 3]>,
+    #[cfg(any(windows, test))]
+    windows_caption_buttons: Option<windows_workspace::CaptionButtons>,
     #[cfg(windows)]
     windows_title_menu_right: f32,
     caption_search: Option<egui::Rect>,
@@ -1855,6 +1857,8 @@ impl ArchiveWorkspace {
             windows_full_screen: false,
             #[cfg(any(windows, test))]
             windows_title_bar: None,
+            #[cfg(any(windows, test))]
+            windows_caption_buttons: None,
             #[cfg(windows)]
             windows_title_menu_right: 0.0,
             caption_search: None,
@@ -3186,7 +3190,24 @@ impl ArchiveWorkspace {
     pub fn set_windows_title_bar(&mut self, metrics: Option<[f32; 3]>) {
         self.windows_workspace = true;
         self.windows_title_bar = metrics;
+        self.windows_caption_buttons = None;
         self.caption_search = None;
+    }
+
+    /// Draw Windows 11 window controls with the full document band height.
+    /// The native adapter continues to manage their input and commands.
+    #[cfg(windows)]
+    pub fn set_windows_caption_buttons(
+        &mut self,
+        maximized: bool,
+        hovered: Option<usize>,
+        pressed: bool,
+    ) {
+        self.windows_caption_buttons = Some(windows_workspace::CaptionButtons {
+            maximized,
+            hovered,
+            pressed,
+        });
     }
 
     #[cfg(windows)]

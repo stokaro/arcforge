@@ -642,6 +642,13 @@ impl ArchiveWorkspace {
                         band,
                         vec2(caption_buttons, controls_height),
                     );
+                    if let Some(state) = self.windows_caption_buttons {
+                        let group = egui::Rect::from_min_max(
+                            pos2(band.left() + menu_width, band.top()),
+                            band.max,
+                        );
+                        super::windows_workspace::caption_buttons(ui, group, state);
+                    }
                 }
                 let compact = menu_width < 206.0 * scale;
                 // Give Alt/F10 and the native popup tracker the complete heading
