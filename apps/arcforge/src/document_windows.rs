@@ -760,7 +760,7 @@ impl DocumentDesktop {
         let current = if id == ViewportId::ROOT {
             (!self.root_hidden).then_some(&self.root)
         } else {
-            self.children.get(&id).map(|child| &child.window)
+            self.children.get(&id).map(|child| child.window.as_ref())
         };
         let path = current.and_then(|window| window.workspace.macos_title_source());
         if self.title_sources.get(&id).map(PathBuf::as_path) == path {
@@ -776,7 +776,7 @@ impl DocumentDesktop {
         let children = self
             .children
             .iter_mut()
-            .map(|(&id, child)| (id, &mut child.window));
+            .map(|(&id, child)| (id, child.window.as_mut()));
         for (window_id, window) in root.chain(children) {
             let depth = depths.get(&window_id).copied().unwrap_or_default();
             if window.workspace.set_macos_title_depth(depth) {
