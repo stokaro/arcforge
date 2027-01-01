@@ -75,25 +75,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: f678c6033a5273d14299f9d45f4455741017230d
       - run: rustup toolchain install 1.100.1 --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: shell-media
-      - name: Name failing Shell and WIC stages in this diagnostic build
-        run: |
-          @'
-          from pathlib import Path
-          src=Path('crates/platform-windows/src/windows/file_icons.rs')
-          s=src.read_text()
-          s=s.replace('let _apartment = ComApartment::enter().ok()?;', 'let _apartment = ComApartment::enter().expect("COM");')
-          s=s.replace('if information.hIcon.is_null() {\n        return None;', 'if information.hIcon.is_null() {\n        panic!("no Shell handle {extension:?} {pixels}, return {found}");')
-          s=s.replace('if found == 0 {\n        return None;', 'if found == 0 {\n        panic!("no Shell result {extension:?} {pixels}");')
-          s=s.replace('let factory = imaging_factory()?;', 'let factory = imaging_factory().expect("WIC factory");')
-          s=s.replace('factory.CreateBitmapFromHICON(WicIcon(icon.0)).ok()?', 'factory.CreateBitmapFromHICON(WicIcon(icon.0)).expect("WIC bitmap")')
-          s=s.replace('scale_bgra(&factory, &bitmap, pixels)\n','Some(scale_bgra(&factory, &bitmap, pixels).expect("WIC scale"))\n')
-          src.write_text(s)
-          '@ | python -
       - name: Repeat cold Shell queries concurrently and serially
         run: |
           cargo test --locked -p arcforge-platform-windows --lib --no-run
