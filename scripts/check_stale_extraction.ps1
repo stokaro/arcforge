@@ -178,11 +178,25 @@ foreach($mode in 'foreground','background','stop') {
         if ($mode -ne 'foreground' -and !$detached) {throw 'Missed the progress action before the prompt.'}
         if ($mode -eq 'stop') {
             $case.stage='stop'
-            $null=Wait-For 'progress ended' { (Owned-Front) -eq $window } 90
-            Start-Sleep -Seconds 3
-            if ((Owned-Front) -ne $window) {throw 'Unexpected prompt after cancel.'}
+            $cancelled=Wait-For 'the terminal cancellation report' {
+                $front=Owned-Front
+                if (!$front -or $front -eq $window) {return}
+                if (Prompt-Field $front) {throw 'Unexpected password question after cancel.'}
+                if (Find-NamesContaining $front 'Extraction canceled') {return $front}
+            } 45
+            if (!(Find-NamesContaining $cancelled 'Nothing was written') -or
+                (Find-NamesContaining $cancelled 'filename conflict') -or
+                (Find-NamesContaining $cancelled 'Edit destination')) {
+                throw 'Expected an acknowledgment with no recovery question.'
+            }
             Assert-Empty 'stop'
             Capture-Step '04-stopped'
+            Hit-Control $cancelled 'Done'
+            $null=Wait-For 'returned to archive' { (Owned-Front) -eq $window }
+            Start-Sleep -Seconds 3
+            if ((Owned-Front) -ne $window) {throw 'Unexpected question after dismissing cancellation.'}
+            Assert-Empty 'archive'
+            Capture-Step '05-returned'
         } else {
             if ($mode -eq 'background') {
                 $case.stage='Activity after detaching'
