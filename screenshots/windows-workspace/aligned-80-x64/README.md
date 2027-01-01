@@ -79,3 +79,31 @@ Against the idle second window, hover changed 2,303 pixels, press changed 2,303 
 ![06-scaled-200-maximize](06-scaled-200-maximize.png)
 
 ![06-scaled-200-restore](06-scaled-200-restore.png)
+
+## Display and native menu
+
+The same Live display scale.zip document was kept open throughout the display changes. These original frames include the File popup at 100%, 150%, 125% and 200%, the narrow layout and the high-contrast fallback at 100%. Windows paints the standard shorter controls in contrast mode. This test finishes by renaming Guide.txt, undoing the edit and saving a new file.
+
+![01-original-100](01-original-100.png)
+
+![01-original-100-file-menu](01-original-100-file-menu.png)
+
+![02-scaled-150](02-scaled-150.png)
+
+![02-scaled-150-file-menu](02-scaled-150-file-menu.png)
+
+![04-scaled-125](04-scaled-125.png)
+
+![04-scaled-125-file-menu](04-scaled-125-file-menu.png)
+
+![06-scaled-200](06-scaled-200.png)
+
+![06-scaled-200-file-menu](06-scaled-200-file-menu.png)
+
+![06-narrow](06-narrow.png)
+
+![06-narrow-file-menu](06-narrow-file-menu.png)
+
+![07-contrast](07-contrast.png)
+
+![07-contrast-file-menu](07-contrast-file-menu.png)
