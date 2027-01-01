@@ -254,7 +254,24 @@ try {
         if ([ArcForgeDesktop]::Owner($front) -eq $workspace -and
             [ArcForgeDesktop]::Title($front) -eq 'Save ZIP As' -and (Find-Named $front 'Save')) { $front }
     }
-    $null = Enter-DialogPath $app.Id $copy
+    # The disposable ARM desktop can bring a Windows Terminal wsl.exe
+    # startup window forward while Explorer initializes the file picker.
+    # Only return to this exact app-owned picker. Never type in Terminal.
+    if ($env:RUNNER_ARCH -eq 'ARM64') {
+        Start-Sleep -Seconds 5
+        $front = [ArcForgeDesktop]::GetForegroundWindow()
+        if ($front -ne $dialog -and [ArcForgeDesktop]::ClassOf($front) -eq 'CASCADIA_HOSTING_WINDOW_CLASS' -and
+            [ArcForgeDesktop]::ProcessOf($dialog) -eq $app.Id -and [ArcForgeDesktop]::Owner($dialog) -eq $workspace) {
+            $report.edit.terminal_interruption = $true
+            [void][ArcForgeDesktop]::SetForegroundWindow($dialog)
+        }
+    }
+    $null = Wait-For 'the original picker in the foreground before pasting' {
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $dialog -and [ArcForgeDesktop]::Owner($dialog) -eq $workspace -and
+        [ArcForgeDesktop]::ProcessOf($dialog) -eq $app.Id -and [ArcForgeDesktop]::Title($dialog) -eq 'Save ZIP As'
+    }
+    $report.edit.path_input='Ctrl+V'
+    $null = Enter-DialogPath $app.Id $copy -PastePath
     $report.edit.picker = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '10-save-as.png'))
     Send-Chord $app.Id 'Enter'
     $null = Wait-For 'the saved copy open without the pending marker' {
