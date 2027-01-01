@@ -317,12 +317,14 @@ jobs:
         include:
           - target: aarch64-pc-windows-msvc
             runner: windows-11-arm
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2025
     name: Document and native gallery (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
       TARGET: ${{ matrix.target }}
-      ARCFORGE_PRODUCT_COMMIT: 38a7f03ce14f63b3bcb7bd1ca886043cdf2c93e6
+      ARCFORGE_PRODUCT_COMMIT: 91e629c3818b0c244acb2eba0cf92e72480046fa
       CARGO_PROFILE_DEV_DEBUG: 0
     defaults:
       run:
@@ -337,7 +339,7 @@ jobs:
           key: ${{ env.TARGET }}-field-notes
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 38a7f03ce14f63b3bcb7bd1ca886043cdf2c93e6
+          ref: 91e629c3818b0c244acb2eba0cf92e72480046fa
           path: application
           persist-credentials: false
       - run: |
