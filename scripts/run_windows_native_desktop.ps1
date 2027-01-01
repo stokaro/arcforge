@@ -1,6 +1,6 @@
 # Run an existing native GUI check on an isolated hosted Win32 desktop.
 param(
-    [Parameter(Mandatory)][ValidateSet('StorageTest','LockRetry','ProgramReview','TransferReview','ZoomInspector', 'RadioParts', 'OpenRecovery', 'PlanRecovery', 'FieldNotes', 'Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'FilesAccess', 'ArchiveMove', 'InternalArchiveEdits', 'ArchiveAvailability', 'RasterFormats', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider', 'WinUI')][string]$Check,
+    [Parameter(Mandatory)][ValidateSet('WorkspaceRoutes','WaitingJob','StorageTest','LockRetry','ProgramReview','TransferReview','ZoomInspector', 'RadioParts', 'OpenRecovery', 'PlanRecovery', 'FieldNotes', 'Capture', 'Marquee', 'ArchiveOpenScroll', 'ArchivePointer', 'ArchiveSelection', 'FilesAccess', 'ArchiveMove', 'InternalArchiveEdits', 'ArchiveAvailability', 'RasterFormats', 'DocumentWindows', 'ImageBrowser', 'LargePreview', 'KeyboardWorkflow', 'AccessibilityTree', 'NarratorReading', 'DeadKeys', 'InputMethod', 'HeldDivider', 'WinUI')][string]$Check,
     [Parameter(Mandatory)][string]$Output,
     [string]$ChildDesktop,
     [string]$RunDirectory
@@ -187,6 +187,16 @@ if ($ChildDesktop) {
         $expectedStatus = 'captured'
         $global:LASTEXITCODE = 0
         switch ($Check) {
+            'WaitingJob' {
+                $reportFile = 'check.json'
+                $expectedStatus = 'passed'
+                & "$PSScriptRoot/check_windows_waiting_job.ps1" -Application $application -Output $Output *> $commandLog
+            }
+            'WorkspaceRoutes' {
+                $reportFile = 'routes.json'
+                $expectedStatus = 'passed'
+                & "$PSScriptRoot/../application/scripts/check_windows_workspace_routes.ps1" -Application $application -Output $Output *> $commandLog
+            }
             'LockRetry' {
                 & "$PSScriptRoot/check_windows_lock_recovery.ps1" -Application $application -Output $Output *> $commandLog
             }
