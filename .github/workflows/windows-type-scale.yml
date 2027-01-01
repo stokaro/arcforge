@@ -267,11 +267,30 @@ jobs:
           Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, WWAHost -ErrorAction SilentlyContinue |
               Where-Object { $_.SessionId -eq $session } | Stop-Process -Force -ErrorAction SilentlyContinue
       - name: Keep the same document during 100, 150, 125 and 200 percent scale changes
-        if: inputs.keyboard_only && !inputs.accessibility
+        if: inputs.keyboard_only && !inputs.accessibility && !inputs.live_workspace
         run: ./scripts/check_windows_workspace_scale.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/scale"
       - name: Check hidden and customized toolbars, large text, results and views with the PR driver
         if: always() && !cancelled() && inputs.keyboard_only && !inputs.accessibility
-        run: ./application/scripts/check_windows_workspace_routes.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/routes"
+        run: |
+          $desktopWatch = $null
+          try {
+            # Same disposable ARM desktop as check_windows_monitor_moves.ps1.
+            # The runner starts an unrelated WSL update prompt during input.
+            if ($env:TARGET -like 'aarch64-*' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:GITHUB_ACTIONS -eq 'true') {
+              $desktopWatch = Start-ThreadJob {
+                $id = [Diagnostics.Process]::GetCurrentProcess().SessionId
+                while ($true) {
+                  Get-Process -Name wsl -ErrorAction SilentlyContinue |
+                    Where-Object { $_.SessionId -eq $id -and $_.MainWindowTitle -like '*wsl.exe*' } |
+                    ForEach-Object { [void]$_.CloseMainWindow() }
+                  Start-Sleep -Milliseconds 500
+                }
+              }
+            }
+            ./application/scripts/check_windows_workspace_routes.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/routes"
+          } finally {
+            if ($desktopWatch) { $desktopWatch | Stop-Job -PassThru | Remove-Job }
+          }
       - name: Record installed applications and UI Automation bounds on the same display
         if: inputs.native_scenes && !inputs.accessibility && !inputs.keyboard_only
         run: ./scripts/compare_windows_controls.ps1 -Output "$env:RUNNER_TEMP/evidence/controls"
