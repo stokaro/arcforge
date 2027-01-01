@@ -254,6 +254,14 @@ try {
     $session.status='passed'
     } catch {
         $session.error=$_.Exception.Message
+        if ($app -and -not $app.HasExited) {
+            $session.windows=[ArcForgeDesktop]::Describe($app.Id)
+            $active=[ArcForgeDesktop]::GetForegroundWindow()
+            $session.foreground=[ArcForgeDesktop]::ClassOf($active)
+            if ([ArcForgeDesktop]::ProcessOf($active) -eq $app.Id) {
+                $session.names=@(Find-NamesContaining $active '' | Select-Object -First 48)
+            }
+        }
         if ($window -ne [IntPtr]::Zero -and -not $app.HasExited -and [ArcForgeDesktop]::GetForegroundWindow() -eq $window) {
             [void][ArcForgeDesktop]::Capture($window,$app.Id,(Join-Path $Output "$variant-stop.png"))
         }
