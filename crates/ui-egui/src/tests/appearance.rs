@@ -728,6 +728,53 @@ fn windows_light_archive_uses_the_design_selection_and_strip_rule() {
 }
 
 #[test]
+#[cfg(not(target_os = "macos"))]
+fn windows_light_archive_outlines_the_active_descendant_after_a_menu() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        windows_workspace: true,
+        show_inspector: false,
+        ..Default::default()
+    };
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    drop(frame(&context, &mut workspace, Some(egui::Theme::Light)));
+
+    // On return from a native menu the window itself can own keyboard
+    // focus. Its active descendant still receives archive navigation.
+    context.memory_mut(|m| {
+        if let Some(id) = m.focused() {
+            m.surrender_focus(id);
+        }
+    });
+    let outlined = |output: &egui::FullOutput| {
+        let (entry, _) = painted_row_rect(output, "guide.txt").unwrap();
+        output.shapes.iter().any(|s| {
+            matches!(&s.shape, egui::Shape::Rect(r)
+                if r.stroke.width > 0. && r.rect.contains(entry.center())
+                && r.rect.height() < 45. && r.rect.width() > 200.)
+        })
+    };
+    let output = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    assert_eq!(
+        workspace.archive_focus_holder(&context),
+        Some(egui::accesskit_root_id())
+    );
+    assert!(
+        outlined(&output),
+        "the row announced by UIA lost its focus border"
+    );
+
+    workspace.dispatch_command(WorkspaceCommand::FocusSearch, &context);
+    drop(frame(&context, &mut workspace, Some(egui::Theme::Light)));
+    let output = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    assert_eq!(workspace.archive_focus_holder(&context), None);
+    assert!(!outlined(&output), "search must own the focus indicator");
+}
+
+#[test]
 fn windows_short_dates_preserve_unknown_values() {
     use crate::windows_workspace::short_date;
     assert_eq!(short_date("2026-09-07 02:10:30"), "7 Sep 2026");

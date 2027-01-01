@@ -283,10 +283,7 @@ impl ArchiveWorkspace {
                     "aarch64" => "ARM64",
                     other => other,
                 };
-                let detail = format!(
-                    "{product}\nVersion {} ({}) · {arch}",
-                    info.version, info.stage
-                );
+                let detail = format!("{product}\nVersion {} · {arch}", info.version);
                 self.help.dialog = Some(HelpDialog::About(detail));
                 context.request_repaint();
             }

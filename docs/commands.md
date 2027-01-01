@@ -196,6 +196,8 @@ With the Windows archive list focused, **Home** and **End** select the first and
 
 **Alt** or **F10** reveals the menu headings. Left and Right change groups. Down opens the current group, and Escape dismisses the active surface. The **More commands** button also includes the menu hierarchy, Settings, Activity and Find a command. Hiding or editing the toolbar keeps these commands available by keyboard. **Ctrl+,** opens Settings in the workspace. Its search is separate from the archive and Files searches.
 
+**F11** or **View › Enter full screen** fills the monitor with the current document. Press **F11** again or choose **View › Exit full screen** to return. **Browse images in full screen** opens the separate image viewer. **Help › About ArcForge** shows the edition, version and architecture in a Windows dialog.
+
 The Extract button prepares a review for the selection, filtered results or the whole archive. The arrow includes explicit scopes, available presets and pinned destinations. **Browse** changes the parent using the system folder picker. The action in the review pane applies to the displayed plan. See the [Windows route comparison](verification/windows-workspace.md).
 
 **File › Open as folder** opens a read-only view in Explorer. When a view
