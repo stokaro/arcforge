@@ -7399,6 +7399,18 @@ fn for_every_type<T>(
     }
 }
 
+/// A pasteboard of its own for one test. Tests run on several threads, and
+/// AppKit can give two threads the same unique name when they ask at once.
+/// One test then read the files of the other.
+#[cfg(test)]
+fn test_pasteboard() -> Retained<objc2_app_kit::NSPasteboard> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    objc2_app_kit::NSPasteboard::pasteboardWithUniqueName()
+}
+
 #[cfg(test)]
 mod tests {
     use objc2_foundation::NSUnderlyingErrorKey;
