@@ -1774,7 +1774,7 @@ fn the_nested_capture_scenes_hold_the_copy_open_the_child_and_return() {
             frame += 1;
             let prepared = workspace
                 .prepare_native_capture(scene, &context, &saved_copy)
-                .unwrap_or_else(|error| panic!("{}: {error}", scene.name()));
+                .unwrap_or_else(|_| panic!("failed to prepare capture {}", scene.name()));
             if let Some(ReadyScene::Nested(ready)) = prepared {
                 return ready;
             }

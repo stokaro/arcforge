@@ -2829,7 +2829,7 @@ fn capture_scenes_83_and_84(recovery_answer: NativeAlertAnswer) {
             frame += 1;
             let prepared = workspace
                 .prepare_native_capture(scene, &context, &saved_copy)
-                .unwrap_or_else(|error| panic!("{}: {error}", scene.name()));
+                .unwrap_or_else(|_| panic!("failed to prepare capture {}", scene.name()));
             if let Some(prepared) = prepared {
                 return prepared;
             }

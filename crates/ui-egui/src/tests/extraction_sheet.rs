@@ -44,13 +44,17 @@ fn keep_both_name(stem: &str, extension: &str) -> String {
     }
 }
 
+// Password retries use this helper too. Report the stage without logging
+// the workspace's free-form status or error text.
+#[track_caller]
 fn report(workspace: &ArchiveWorkspace) -> &ExtractionReport {
     match &workspace.extraction.state {
         ExtractionState::Finished(Ok(report)) => report,
-        _ => panic!(
-            "extraction did not finish with a report: status {:?}, error {:?}",
-            workspace.status, workspace.error
-        ),
+        ExtractionState::Finished(Err(_)) => panic!("extraction finished with an error"),
+        ExtractionState::Editing => panic!("extraction is still in the editor"),
+        ExtractionState::Running { .. } => panic!("extraction is still running"),
+        ExtractionState::Conflicts(_) => panic!("extraction needs conflict decisions"),
+        ExtractionState::Interrupted(_) => panic!("extraction was interrupted"),
     }
 }
 

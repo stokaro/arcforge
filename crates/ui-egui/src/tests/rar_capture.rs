@@ -310,7 +310,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
             // The session's order: after the frame, before the native shell.
             let prepared = workspace
                 .prepare_native_capture(scene, &context, &saved_copy)
-                .unwrap_or_else(|error| panic!("{}: {error}", scene.name()));
+                .unwrap_or_else(|_| panic!("failed to prepare capture {}", scene.name()));
             if let Some(prepared) = prepared {
                 return prepared;
             }
@@ -1188,7 +1188,7 @@ fn new_archive_scenes_show_every_page_and_open_what_they_create() {
             frame.set(frame.get() + 1);
             let prepared = workspace
                 .prepare_native_capture(scene, &context, &saved_copy)
-                .unwrap_or_else(|error| panic!("{}: {error}", scene.name()));
+                .unwrap_or_else(|_| panic!("failed to prepare capture {}", scene.name()));
             if let Some(prepared) = prepared {
                 return prepared;
             }
