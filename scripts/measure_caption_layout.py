@@ -1,5 +1,38 @@
-"""Use the unmodified application binary for the frame regression check."""
+"""Measure the Windows SDK FRAME_MARGIN contract in the disposable build."""
 from pathlib import Path
-
+w=Path('crates/platform-windows/src/windows/title_bar.rs')
+s=w.read_text()
+a=s.index('        if !band.refresh_frame()')
+s=s[:a]+"""        if let Ok(variant) = std::env::var("ARC_PROBE_FRAME") {
+            if let Ok(top) = variant.parse::<i16>() {
+                // DWMWA_BORDER_MARGINS (dwmapi.h), FRAME_MARGIN (WinUser.h)
+                // holds the signed distances left, right, top and bottom.
+                let margins = [0_i16, 0, top, 0];
+                // SAFETY: DWM reads the 4 shorts synchronously for this window.
+                let hr = unsafe {
+                    DwmSetWindowAttribute(
+                        window,
+                        40,
+                        margins.as_ptr().cast(),
+                        std::mem::size_of_val(&margins) as u32,
+                    )
+                };
+                if let Ok(path) = std::env::var("ARC_FRAME_REPORT") {
+                    let _ = std::fs::write(path, format!("{hr:#x}"));
+                }
+            }
+        }
+"""+s[a:]
+w.write_text(s)
 probe = Path("scripts/caption_layout.ps1")
-probe.write_text(probe.read_text().replace("'base','extra','inset15','inset30','glass','normal'", "'base'"))
+src=probe.read_text().replace("'base','extra','inset15','inset30','glass','normal'", "'base','15','-15','30','-30','0'")
+src=src.replace("$start.Environment['ARC_PROBE_FRAME']=$variant","$start.Environment['ARC_PROBE_FRAME']=$variant\n    $start.Environment['ARC_FRAME_REPORT']=(Join-Path $Output ($variant+'-result.txt'))")
+src=src.replace('    $buttons=[FrameMetrics]::Buttons($window,$b[0],$b[1])',"""    if ($variant -ne 'base') {
+        $session.marginResult=Get-Content -Raw (Join-Path $Output ($variant+'-result.txt'))
+        if ($session.marginResult -ne '0x0' -or $variant -ne '15') {
+            $session.status='measured'
+            continue
+        }
+    }
+    $buttons=[FrameMetrics]::Buttons($window,$b[0],$b[1])""")
+probe.write_text(src)
