@@ -1,0 +1,393 @@
+{
+  "arm64": {
+    "documents": {
+      "desktop": {
+        "product": "Windows 10 Enterprise",
+        "display_version": "25H2",
+        "build": "26200.10251",
+        "architecture": "Arm64",
+        "runner_image": "win11-vs2026-arm64",
+        "runner_image_version": "20261213.244.1",
+        "screen": [
+          1024,
+          768
+        ]
+      },
+      "product": {
+        "application_sha256": "2f041888ad57606b8cad151e2adfab334d0ce9e49392e2ad3872e962562506db",
+        "driver_commit": "48cbe5a959304362282d7e66f435893e4ca0f0f7",
+        "product_commit": "6d9ca27de675ba5cba1d1372bdd6814ec8ca20cf",
+        "source_dirty": false,
+        "target": "aarch64-pc-windows-msvc"
+      },
+      "steps": [
+        "Send a relative hard link and a second archive from another launch",
+        "Stage a rename only in the North window",
+        "Filter the South archive independently",
+        "Reopening the hard link raises the existing dirty document",
+        "Cancel closing a dirty document",
+        "A minimized dirty document comes back to ask before it closes",
+        "Reopening the archive of a minimized second window restores it",
+        "Close a minimized clean window beside a minimized dirty one",
+        "Undo and close the first archive without clearing the second",
+        "Track the File and Edit headings in the Windows title bar",
+        "Change a menu by key, then click another heading once and again",
+        "Open File with Alt+F",
+        "Move from File to Edit and back with arrows",
+        "Use F10 then Down to reopen File",
+        "Use Alt then Down to reopen File",
+        "Use F10 then Down to reopen File",
+        "Wrap through Help to Archive and choose Extract all",
+        "Expand and collapse the extraction form and cancel without writing",
+        "Close the last archive and exit cleanly"
+      ],
+      "replay_sha256": "577570b81be56995fc23d7142bc34cc726f3fec61cb6b90d40203fe796d0b09c",
+      "frames": {
+        "arm64-01-first-document-staged.png": {
+          "size": [
+            902,
+            701
+          ],
+          "sha256": "3c272ccd41ccfa41501223839857ec0fe5692e6317dfde96675cc75031fc297c"
+        },
+        "arm64-03b-minimized-close-question.png": {
+          "size": [
+            352,
+            170
+          ],
+          "sha256": "b87b53b12d26c614b48725fad88c2e369d06890ce4ba4610bbe07ee978d5dc17"
+        },
+        "arm64-05-edit-by-key.png": {
+          "size": [
+            1024,
+            720
+          ],
+          "sha256": "97a3954b350e0d2307315da98cb28d9f8d72340749e1ede9ec8e3879822785a1"
+        }
+      }
+    },
+    "keyboard": {
+      "desktop": {
+        "product": "Windows 10 Enterprise",
+        "display_version": "25H2",
+        "build": "26200.10251",
+        "architecture": "Arm64",
+        "runner_image": "win11-vs2026-arm64",
+        "runner_image_version": "20261213.244.1",
+        "screen": [
+          1024,
+          768
+        ]
+      },
+      "product": {
+        "application_sha256": "2f041888ad57606b8cad151e2adfab334d0ce9e49392e2ad3872e962562506db",
+        "driver_commit": "48cbe5a959304362282d7e66f435893e4ca0f0f7",
+        "product_commit": "6d9ca27de675ba5cba1d1372bdd6814ec8ca20cf",
+        "source_dirty": false,
+        "target": "aarch64-pc-windows-msvc"
+      },
+      "steps": [
+        "empty start",
+        "open archive",
+        "browse",
+        "search",
+        "leave search with Enter",
+        "rename",
+        "keys with an extra Alt",
+        "save as",
+        "extract menu and folder",
+        "extraction options",
+        "extract",
+        "sort by size",
+        "inspector tab",
+        "focus a row",
+        "focus a row of a larger selection",
+        "menu bar",
+        "menu access keys",
+        "files tree",
+        "folder that is not pinned",
+        "pin folders",
+        "leave search files",
+        "history",
+        "independent searches",
+        "visit a folder from the native history list",
+        "close"
+      ],
+      "replay_sha256": "6187abb102f9a55672e01f5118fe5ec9192d54aefc57fe954e78865121c79b36",
+      "frames": {
+        "arm64-03-search.png": {
+          "size": [
+            922,
+            611
+          ],
+          "sha256": "858aef69cfc46fc330747fc08a00f54208ccf56ebb4a9a3a9f3eb2a7b1ded9e5"
+        },
+        "arm64-04-rename-staged.png": {
+          "size": [
+            922,
+            611
+          ],
+          "sha256": "348858e4995b5219b6edb8e36636da64443058d9b20fb472e48ea4f997b4be36"
+        },
+        "arm64-11-extraction-complete.png": {
+          "size": [
+            922,
+            611
+          ],
+          "sha256": "28fb3b339a3aea6d3f429f863d6b37cfc0b8926f2e77b6ab8cc8f2b97af55124"
+        },
+        "arm64-13-both-restored.png": {
+          "size": [
+            922,
+            611
+          ],
+          "sha256": "06ba6ea61ba53506b332976f6cac69a96a77c3843acea33169e0e447b4cf242f"
+        },
+        "arm64-13-visits-Back.png": {
+          "size": [
+            922,
+            611
+          ],
+          "sha256": "e229f0370a73e1ae4d46159616bcd50e16afcd807bd54be8f6e33365135326c7"
+        }
+      }
+    }
+  },
+  "x64": {
+    "documents": {
+      "desktop": {
+        "product": "Windows Server 2025 Datacenter",
+        "display_version": "24H2",
+        "build": "26100.34034",
+        "architecture": "X64",
+        "runner_image": "win25-vs2026",
+        "runner_image_version": "20261213.340.1",
+        "screen": [
+          1024,
+          768
+        ]
+      },
+      "product": {
+        "application_sha256": "fe2dfe4a50cf1f6c265022ea6f676051e5a55cc2e672f5375d9e7c248c68ad12",
+        "driver_commit": "48cbe5a959304362282d7e66f435893e4ca0f0f7",
+        "product_commit": "6d9ca27de675ba5cba1d1372bdd6814ec8ca20cf",
+        "source_dirty": false,
+        "target": "x86_64-pc-windows-msvc"
+      },
+      "steps": [
+        "Send a relative hard link and a second archive from another launch",
+        "Stage a rename only in the North window",
+        "Filter the South archive independently",
+        "Reopening the hard link raises the existing dirty document",
+        "Cancel closing a dirty document",
+        "A minimized dirty document comes back to ask before it closes",
+        "Reopening the archive of a minimized second window restores it",
+        "Close a minimized clean window beside a minimized dirty one",
+        "Undo and close the first archive without clearing the second",
+        "Track the File and Edit headings in the Windows title bar",
+        "Change a menu by key, then click another heading once and again",
+        "Open File with Alt+F",
+        "Move from File to Edit and back with arrows",
+        "Use F10 then Down to reopen File",
+        "Use Alt then Down to reopen File",
+        "Use F10 then Down to reopen File",
+        "Wrap through Help to Archive and choose Extract all",
+        "Expand and collapse the extraction form and cancel without writing",
+        "Close the last archive and exit cleanly"
+      ],
+      "replay_sha256": "87db14fc471159b466e99ee9255ba6179552afb71712de22b81ad4122d750ea6",
+      "frames": {
+        "x64-01-first-document-staged.png": {
+          "size": [
+            902,
+            701
+          ],
+          "sha256": "39ed6eb2c05b14a2bc0cea69bf43c2baf5a6fc4506d8ac1fe1db822e0bf0c84f"
+        },
+        "x64-03b-minimized-close-question.png": {
+          "size": [
+            352,
+            170
+          ],
+          "sha256": "8d54a821d764269fa5dc4bec6b7e85a687cbccbd93c68c69cd3c3838a7fa3c42"
+        },
+        "x64-05-edit-by-key.png": {
+          "size": [
+            1024,
+            720
+          ],
+          "sha256": "dab0102d94d8c9d203b349617cb44e60315b312ec2ee65499d927a8d66bfdfc2"
+        }
+      }
+    },
+    "keyboard": {
+      "desktop": {
+        "product": "Windows Server 2025 Datacenter",
+        "display_version": "24H2",
+        "build": "26100.34034",
+        "architecture": "X64",
+        "runner_image": "win25-vs2026",
+        "runner_image_version": "20261213.340.1",
+        "screen": [
+          1024,
+          768
+        ]
+      },
+      "product": {
+        "application_sha256": "fe2dfe4a50cf1f6c265022ea6f676051e5a55cc2e672f5375d9e7c248c68ad12",
+        "driver_commit": "48cbe5a959304362282d7e66f435893e4ca0f0f7",
+        "product_commit": "6d9ca27de675ba5cba1d1372bdd6814ec8ca20cf",
+        "source_dirty": false,
+        "target": "x86_64-pc-windows-msvc"
+      },
+      "steps": [
+        "empty start",
+        "open archive",
+        "browse",
+        "search",
+        "leave search with Enter",
+        "rename",
+        "keys with an extra Alt",
+        "save as",
+        "extract menu and folder",
+        "extraction options",
+        "extract",
+        "sort by size",
+        "inspector tab",
+        "focus a row",
+        "focus a row of a larger selection",
+        "menu bar",
+        "menu access keys",
+        "files tree",
+        "folder that is not pinned",
+        "pin folders",
+        "leave search files",
+        "history",
+        "independent searches",
+        "visit a folder from the native history list",
+        "close"
+      ],
+      "replay_sha256": "eccaa9e6587db55311ad65ab4085bc940455650c0af054b7d8aa2a6f67200827",
+      "frames": {
+        "x64-03-search.png": {
+          "size": [
+            922,
+            611
+          ],
+          "sha256": "459bf41417137a13522f429f6b0672133c902f8c0f8b8c48d5389f3c10de6a8f"
+        },
+        "x64-04-rename-staged.png": {
+          "size": [
+            922,
+            611
+          ],
+          "sha256": "4d878903ec0037f8c91c15a5ff25973eb1cc2a590d020afdc679e07827b6895f"
+        },
+        "x64-11-extraction-complete.png": {
+          "size": [
+            922,
+            611
+          ],
+          "sha256": "cc852b0c6a40ce2b9755eb7a91982bf8fcbf48fcb707415685845a5db29fa380"
+        },
+        "x64-13-both-restored.png": {
+          "size": [
+            922,
+            611
+          ],
+          "sha256": "fcb373057e7b2535a27d1bd7e53a53ce7844d14fa17c5c6fc8b4531927724e3d"
+        },
+        "x64-13-visits-Back.png": {
+          "size": [
+            922,
+            611
+          ],
+          "sha256": "5e72320c7838999812c029a36a63aa12e1b6b19b7ec7f38e23621ce4a1592233"
+        }
+      }
+    }
+  },
+  "foreground": {
+    "product": {
+      "application_sha256": "2f041888ad57606b8cad151e2adfab334d0ce9e49392e2ad3872e962562506db",
+      "driver_commit": "48cbe5a959304362282d7e66f435893e4ca0f0f7",
+      "product_commit": "6d9ca27de675ba5cba1d1372bdd6814ec8ca20cf",
+      "source_dirty": false,
+      "target": "aarch64-pc-windows-msvc"
+    },
+    "desktop": {
+      "product": "Windows 10 Enterprise",
+      "display_version": "25H2",
+      "build": "26200.10251",
+      "architecture": "Arm64",
+      "runner_image": "win11-vs2026-arm64",
+      "runner_image_version": "20261213.244.1",
+      "screen": [
+        1920,
+        1080
+      ]
+    },
+    "reason": "Exception calling \"ClickAt\" with \"3\" argument(s): \"The window is not in the foreground under the pointer.\"",
+    "status": "failed",
+    "report_sha256": "9e85b558c1e3d9e5ad066ed92ebe2f585118aaf2aa6de2a27602acb154399b33",
+    "frame_sha256": "809dfe527fe51bc254abe39646ee92b3e6ce67cc49fb120a726236f5c6c4975e"
+  },
+  "first-conflict": {
+    "product": {
+      "application_sha256": "2f041888ad57606b8cad151e2adfab334d0ce9e49392e2ad3872e962562506db",
+      "driver_commit": "48cbe5a959304362282d7e66f435893e4ca0f0f7",
+      "product_commit": "6d9ca27de675ba5cba1d1372bdd6814ec8ca20cf",
+      "source_dirty": false,
+      "target": "aarch64-pc-windows-msvc"
+    },
+    "desktop": {
+      "product": "Windows 10 Enterprise",
+      "display_version": "25H2",
+      "build": "26200.10251",
+      "architecture": "Arm64",
+      "runner_image": "win11-vs2026-arm64",
+      "runner_image_version": "20261213.244.1",
+      "screen": [
+        1024,
+        768
+      ]
+    },
+    "reason": "Narrator exposed no Speech recap text at conflicts-complete.",
+    "status": "failed",
+    "report_sha256": "bda16c3f60b6e8e186241ec16e13bfa3746d1e843106a193129abdf5978ae127",
+    "frame_sha256": "5ca2baa39805cea7d1f5eea23eb49e1224100f680460d0f8a85fe289cbf4c704",
+    "recap_counts": {
+      "dark-three": 2,
+      "dark-options": 2,
+      "dark-complete": 2,
+      "conflicts-partial": 2,
+      "conflicts-late": 2,
+      "conflicts-complete": 0
+    }
+  },
+  "second-foreground": {
+    "product": {
+      "application_sha256": "2f041888ad57606b8cad151e2adfab334d0ce9e49392e2ad3872e962562506db",
+      "driver_commit": "48cbe5a959304362282d7e66f435893e4ca0f0f7",
+      "product_commit": "6d9ca27de675ba5cba1d1372bdd6814ec8ca20cf",
+      "source_dirty": false,
+      "target": "aarch64-pc-windows-msvc"
+    },
+    "desktop": {
+      "product": "Windows 10 Enterprise",
+      "display_version": "25H2",
+      "build": "26200.10251",
+      "architecture": "Arm64",
+      "runner_image": "win11-vs2026-arm64",
+      "runner_image_version": "20261213.244.1",
+      "screen": [
+        1920,
+        1080
+      ]
+    },
+    "reason": "Exception calling \"Chord\" with \"3\" argument(s): \"The replayed application lost the foreground before a key press: CASCADIA_HOSTING_WINDOW_CLASS | C:\\Windows\\system32\\wsl.exe\"",
+    "status": "failed",
+    "report_sha256": "1801d0bb8765281b7bccadef5698dec48d16339a26b762c3bcdfab12b24ac521",
+    "frame_sha256": "eca2b7ad0767bdd034f84f1a05b253f7e0db6667cc9336002872bf661abb40e8"
+  }
+}
