@@ -207,7 +207,7 @@ jobs:
         if: '!inputs.accessibility'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: f70274b2430b87d08aa000b4cbb99f30ae7c1fd2
+          ref: b088c769eb2a1af976d30df479fc434d0d3dccea
           path: application
           persist-credentials: false
       - name: Build the PR application separately from the desktop observer
@@ -215,7 +215,7 @@ jobs:
         working-directory: application
         run: |
           $revision = git rev-parse HEAD
-          if ($revision -cne 'f70274b2430b87d08aa000b4cbb99f30ae7c1fd2' -or (git status --porcelain)) { throw 'Unexpected application source.' }
+          if ($revision -cne 'b088c769eb2a1af976d30df479fc434d0d3dccea' -or (git status --porcelain)) { throw 'Unexpected application source.' }
           "ARCFORGE_PRODUCT_COMMIT=$revision" | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_ENV
           cargo build --locked --target $env:TARGET -p arcforge --features native-capture --target-dir ../target
       - name: Prepare the DWM variants
@@ -257,6 +257,7 @@ jobs:
       - name: Capture the five comparison states at the original design dimensions
         env:
           CHECK_DOCUMENT_COMMANDS: "1"
+          VERIFY_SEARCH_RETURN: "1"
         if: '!inputs.accessibility && !inputs.keyboard_only'
         run: ./scripts/design_capture.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/desktop"
       - name: Clear first-sign-in overlay on the disposable ARM runner without making privacy choices
@@ -288,7 +289,7 @@ jobs:
         if: always() && !cancelled() && !inputs.accessibility && !inputs.keyboard_only
         working-directory: application
         run: |
-          cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib --features native-capture --target-dir ../target -- tests::commands:: tests::help:: windows_light_archive extraction_sheet::stale_passwords
+          cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib --features native-capture --target-dir ../target -- desktop_menu::tests:: tests::commands:: tests::help:: windows_light_archive extraction_sheet::stale_passwords
 
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --locked --target $env:TARGET -p arcforge-platform-windows --lib --target-dir ../target file_icons::tests
@@ -314,7 +315,7 @@ jobs:
     timeout-minutes: 45
     env:
       TARGET: ${{ matrix.target }}
-      ARCFORGE_PRODUCT_COMMIT: f70274b2430b87d08aa000b4cbb99f30ae7c1fd2
+      ARCFORGE_PRODUCT_COMMIT: b088c769eb2a1af976d30df479fc434d0d3dccea
       CARGO_PROFILE_DEV_DEBUG: 0
     defaults:
       run:
@@ -329,7 +330,7 @@ jobs:
           key: ${{ env.TARGET }}-field-notes
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: f70274b2430b87d08aa000b4cbb99f30ae7c1fd2
+          ref: b088c769eb2a1af976d30df479fc434d0d3dccea
           path: application
           persist-credentials: false
       - run: |
@@ -414,7 +415,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: arcforge-${{ matrix.target }}
-          run-id: 53171389039
+          run-id: 53177184346
           github-token: ${{ github.token }}
           path: dist
       - name: Verify the archive and prepare a disposable copy
@@ -428,7 +429,7 @@ jobs:
           Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir
           $app = Join-Path $dir $zip.BaseName
           $info = Get-Content -LiteralPath "$app/BUILD-INFO.json" -Raw | ConvertFrom-Json
-          if ($info.source_commit -notin @('f70274b2430b87d08aa000b4cbb99f30ae7c1fd2', 'ebc3d3eb0e69b0ca67c75933e4577ea6080cee13') -or $info.source_dirty -ne $false -or $info.target -ne $env:TARGET) {
+          if ($info.source_commit -notin @('b088c769eb2a1af976d30df479fc434d0d3dccea', '0196287b99654e25f7d68b1e1ac7d0fdccb47c9d') -or $info.source_dirty -ne $false -or $info.target -ne $env:TARGET) {
             throw 'Unexpected product revision, tree or architecture.'
           }
           $output = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/evidence"
@@ -482,7 +483,7 @@ jobs:
     env:
       TARGET: x86_64-pc-windows-msvc
       CARGO_PROFILE_DEV_DEBUG: 0
-      ARCFORGE_PRODUCT_COMMIT: f70274b2430b87d08aa000b4cbb99f30ae7c1fd2
+      ARCFORGE_PRODUCT_COMMIT: b088c769eb2a1af976d30df479fc434d0d3dccea
     defaults:
       run:
         shell: pwsh
@@ -497,7 +498,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: f70274b2430b87d08aa000b4cbb99f30ae7c1fd2
+          ref: b088c769eb2a1af976d30df479fc434d0d3dccea
           path: application
           persist-credentials: false
       - run: rustup toolchain install 1.100.1 --profile minimal --target $env:TARGET

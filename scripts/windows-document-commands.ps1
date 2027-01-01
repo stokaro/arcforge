@@ -42,6 +42,23 @@ function Invoke-DocumentCheck {
     Send-Chord $app.Id 'Alt+V'
     $null = Wait-For 'Exit full screen in View' { [ArcForgeDesktop]::PopupContains($app.Id,'Exit full screen') } 10
     $proof.view = [ArcForgeDesktop]::Popups($app.Id)
+    $proof.view_labels = @([ArcForgeDesktop]::PopupLabels($app.Id))
+    if ($proof.view_labels -contains 'Folders first') { throw 'Duplicate sort setting in the View root.' }
+    Move-MenuTo $app.Id 'Sort by'
+    Start-Sleep -Milliseconds 500
+    $proof.view_size = [ArcForgeDesktop]::Capture($window,$app.Id,(Join-Path $Output 'View-root.png'))
+    Send-Chord $app.Id 'Right'
+    $null = Wait-For 'Folders first inside Sort by' { [ArcForgeDesktop]::PopupContains($app.Id,'Folders first') }
+    $proof.sort_choices = [ArcForgeDesktop]::Popups($app.Id)
+    $proof.folder_enabled = [ArcForgeDesktop]::PopupEnabled($app.Id,'Folders first')
+    if (-not $proof.folder_enabled) { throw 'Disabled folder-order command in Outline.' }
+    Move-MenuTo $app.Id 'Folders first'
+    Start-Sleep -Milliseconds 500
+    $proof.sort_size = [ArcForgeDesktop]::Capture($window,$app.Id,(Join-Path $Output 'View-sort.png'))
+    Send-Chord $app.Id 'Left'
+    $null = Wait-For 'Back in View' {
+        -not [ArcForgeDesktop]::PopupContains($app.Id,'Folders first') -and [ArcForgeDesktop]::PopupContains($app.Id,'Exit full screen')
+    }
     Send-Chord $app.Id 'Escape'
     $null = Wait-For 'View menu dismissed' { -not [ArcForgeDesktop]::Popups($app.Id).Count }
     Start-Sleep -Milliseconds 500
