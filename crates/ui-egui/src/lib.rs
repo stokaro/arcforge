@@ -12670,6 +12670,14 @@ impl ArchiveWorkspace {
         let outer = self.outer_path_items(Self::MAX_DISPLAYED_ARCHIVE_FOLDERS);
         let max_crumb_width = (ui.available_width() * 0.65).clamp(60.0, 248.0);
         let can_navigate = self.workspace_idle();
+        let windows = self.windows_workspace && appearance::system_contrast(ui.ctx()).is_none();
+        let separator = |ui: &mut egui::Ui| {
+            if windows {
+                windows_workspace::path_separator(ui);
+            } else {
+                ui.weak("›");
+            }
+        };
         let button = |ui: &mut egui::Ui, label: &str| {
             ui.scope(|ui| {
                 ui.set_max_width(max_crumb_width);
@@ -12697,14 +12705,14 @@ impl ArchiveWorkspace {
                     // first; a click returns to that level and folder.
                     for item in &outer {
                         if item.folder.is_some() || item.depth > 0 {
-                            ui.weak("›");
+                            separator(ui);
                         }
                         if button(ui, &item.label).clicked() {
                             self.go_to_path(item.depth, item.folder.clone(), ui.ctx());
                         }
                     }
                     if !outer.is_empty() {
-                        ui.weak("›");
+                        separator(ui);
                     }
                     let root = button(ui, &name);
                     let mut tail = root.rect;
@@ -12729,7 +12737,7 @@ impl ArchiveWorkspace {
                                 start = folder.rfind('/').map_or(start, |slash| slash + 1);
                                 end = folder.len();
                             }
-                            ui.weak("›");
+                            separator(ui);
                             let response = button(ui, &bounded_display(&folder[start..end]));
                             tail = response.rect;
                             dropped =
@@ -12741,7 +12749,7 @@ impl ArchiveWorkspace {
                         }
                     }
                     if let Some(leaf) = &leaf {
-                        ui.weak("›");
+                        separator(ui);
                         tail = ui
                             .scope(|ui| {
                                 ui.set_max_width(max_crumb_width);
@@ -13308,7 +13316,7 @@ impl ArchiveWorkspace {
                                         }
                                         let bounds = egui::Rect::from_center_size(
                                             egui::pos2(fill_rect.left() + 2.0, rect.center().y),
-                                            egui::vec2(2.5, (rect.height() - 14.0).max(4.0)),
+                                            egui::vec2(1.5, (rect.height() - 14.0).max(4.0)),
                                         );
                                         ui.painter().rect_filled(
                                             bounds,
@@ -14179,13 +14187,14 @@ impl ArchiveWorkspace {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
+                                        let side = ui.available_width().min(32.);
                                         let button = ui.add(
                                             egui::Button::new(
                                                 egui::RichText::new("×")
                                                     .font(typography::regular(19.)),
                                             )
                                             .frame(false)
-                                            .min_size(egui::vec2(26., 30.)),
+                                            .min_size(egui::vec2(side, 30.)),
                                         );
                                         button.widget_info(|| {
                                             egui::WidgetInfo::labeled(

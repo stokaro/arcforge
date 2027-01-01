@@ -12,8 +12,10 @@ use windows_api::Win32::UI::WindowsAndMessaging::HICON as WicIcon;
 use windows_api::core::PCWSTR;
 use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL};
 use windows_sys::Win32::UI::Shell::{
-    SHDefExtractIconW, SHFILEINFOW, SHGFI_ICON, SHGFI_SMALLICON, SHGFI_USEFILEATTRIBUTES,
-    SHGetFileInfoW, SHLoadIndirectString,
+    SHDefExtractIconW, SHFILEINFOW, SHGFI_ICON, SHGFI_SMALLICON, SHGFI_SYSICONINDEX,
+    SHGFI_USEFILEATTRIBUTES, SHGSI_ICON, SHGSI_LARGEICON, SHGSI_SMALLICON, SHGSI_SYSICONINDEX,
+    SHGetFileInfoW, SHGetStockIconInfo, SHLoadIndirectString, SHSTOCKICONID, SHSTOCKICONINFO,
+    SIID_AUDIOFILES, SIID_DOCNOASSOC, SIID_IMAGEFILES, SIID_VIDEOFILES,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};
 
@@ -47,6 +49,12 @@ pub fn file_type_icon(extension: Option<&str>, pixels: u16) -> Option<Vec<u8>> {
     let name: Vec<_> = name.encode_utf16().chain([0]).collect();
     let mut information = SHFILEINFOW::default();
     let size_flag = if pixels <= 16 { SHGFI_SMALLICON } else { 0 };
+    let category = extension.and_then(media_kind);
+    let index = if category.is_some() {
+        SHGFI_SYSICONINDEX
+    } else {
+        0
+    };
     // SAFETY: The UTF-16 name is terminated and the output has its declared size.
     // USEFILEATTRIBUTES makes this a type query without accessing the path.
     let found = unsafe {
@@ -55,7 +63,7 @@ pub fn file_type_icon(extension: Option<&str>, pixels: u16) -> Option<Vec<u8>> {
             attributes,
             &mut information,
             size_of::<SHFILEINFOW>() as u32,
-            SHGFI_ICON | SHGFI_USEFILEATTRIBUTES | size_flag,
+            SHGFI_ICON | SHGFI_USEFILEATTRIBUTES | size_flag | index,
         )
     };
     if information.hIcon.is_null() {
@@ -66,11 +74,51 @@ pub fn file_type_icon(extension: Option<&str>, pixels: u16) -> Option<Vec<u8>> {
         return None;
     }
 
-    let mut rgba = premultiplied_bgra(&icon, pixels)?;
+    // A clean Windows profile need not have an app for an image. Only
+    // replace the Shell's blank document, never a user's associated icon.
+    let stock = category.and_then(|kind| media_icon(kind, information.iIcon, pixels));
+    let mut rgba = stock
+        .as_ref()
+        .and_then(|image| premultiplied_bgra(image, pixels))
+        .or_else(|| premultiplied_bgra(&icon, pixels))?;
     for pixel in rgba.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
     Some(rgba)
+}
+
+fn media_kind(extension: &str) -> Option<SHSTOCKICONID> {
+    match extension.to_ascii_lowercase().as_str() {
+        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "tif" | "tiff" | "avif" | "heic"
+        | "heif" | "svg" => Some(SIID_IMAGEFILES),
+        "mp3" | "wav" | "m4a" | "aac" | "flac" | "ogg" | "opus" => Some(SIID_AUDIOFILES),
+        "mp4" | "mov" | "avi" | "wmv" | "webm" | "mkv" | "m4v" => Some(SIID_VIDEOFILES),
+        _ => None,
+    }
+}
+
+// Both image-list indices come from the same Shell process and icon size.
+// Query on the existing worker. Neither operation needs an archive pathname.
+fn media_icon(kind: SHSTOCKICONID, index: i32, pixels: u16) -> Option<Icon> {
+    let size = if pixels <= 16 {
+        SHGSI_SMALLICON
+    } else {
+        SHGSI_LARGEICON
+    };
+    let mut info = SHSTOCKICONINFO {
+        cbSize: size_of::<SHSTOCKICONINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: The sized output is writable. Request only an index, not a handle.
+    if unsafe { SHGetStockIconInfo(SIID_DOCNOASSOC, SHGSI_SYSICONINDEX | size, &mut info) } < 0
+        || info.iSysImageIndex != index
+    {
+        return None;
+    }
+    // SAFETY: The Shell owns its image list and transfers the requested HICON
+    // to the caller. Icon destroys it after conversion, including on failure.
+    let result = unsafe { SHGetStockIconInfo(kind, SHGSI_ICON | size, &mut info) };
+    (result >= 0 && !info.hIcon.is_null()).then(|| Icon(info.hIcon))
 }
 
 pub(super) const MENU_ICON_SIDES: std::ops::RangeInclusive<u16> = 16..=80;
@@ -192,6 +240,19 @@ fn scale_bgra(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn unassociated_media_use_the_shell_category_instead_of_a_blank_page() {
+        for side in [16, 24, 32] {
+            let blank = super::file_type_icon(Some("arcforge-unknown-type-test"), side).unwrap();
+            for extension in ["png", "jpg", "mp3", "mp4"] {
+                let image = super::file_type_icon(Some(extension), side).unwrap();
+                assert!(image != blank, "no artwork for {extension} at {side}px");
+            }
+        }
+        assert_eq!(super::media_kind("PNG"), Some(super::SIID_IMAGEFILES));
+        assert_eq!(super::media_kind("png.exe"), None);
+    }
+
     #[test]
     fn shell_icons_provide_pixels_and_alpha_at_both_backing_sizes() {
         for side in [16, 32] {

@@ -135,7 +135,7 @@ fn check(ui: &mut Ui) {
 pub(super) fn location_icon(ui: &Ui, r: Rect, label: &str) -> bool {
     let p = ui.painter();
     let pt = |x, y| r.min + vec2(x, y) * (r.width() / 16.);
-    let stroke = Stroke::new(1.2, accent(ui));
+    let stroke = Stroke::new(1., accent(ui));
     match label {
         "Desktop" => {
             p.rect_stroke(
@@ -148,7 +148,7 @@ pub(super) fn location_icon(ui: &Ui, r: Rect, label: &str) -> bool {
             p.line_segment([pt(5., 15.), pt(11., 15.)], stroke);
         }
         "Downloads" => {
-            let arrow = Stroke::new(1.3, positive(ui));
+            let arrow = Stroke::new(1., positive(ui));
             p.line_segment([pt(8., 1.), pt(8., 11.)], arrow);
             p.add(egui::Shape::line(
                 vec![pt(3., 6.), pt(8., 11.), pt(13., 6.)],
@@ -227,6 +227,17 @@ fn zip_icon(ui: &Ui, rect: Rect) {
     p.circle_stroke(pt(6., 12.), 1.35 * unit, stroke);
 }
 
+/// Keep the chevrons centred on the path text even when the system's
+/// punctuation sits below the middle of the line.
+pub(super) fn path_separator(ui: &mut Ui) {
+    let (r, _) = ui.allocate_exact_size(vec2(6., 10.), Sense::hover());
+    let c = r.center();
+    ui.painter().add(egui::Shape::line(
+        vec![c + vec2(-1.5, -3.), c + vec2(1.5, 0.), c + vec2(-1.5, 3.)],
+        Stroke::new(0.9, quiet_color(ui)),
+    ));
+}
+
 /// The underline and hit target share the same bounds. Keep the native
 /// accessibility roles, selected state and keyboard activation of a tab.
 pub(super) fn tabs(ui: &mut Ui, current: &mut u8) -> bool {
@@ -236,12 +247,12 @@ pub(super) fn tabs(ui: &mut Ui, current: &mut u8) -> bool {
         n.set_label("Inspector");
     });
     ui.spacing_mut().item_spacing.x = if ui.available_width() >= 224. {
-        20.
+        18.
     } else {
         7.
     };
     ui.spacing_mut().button_padding.x = 4.;
-    ui.add_space(11.);
+    ui.add_space(10.);
     let mut changed = false;
     for (index, title) in (0u8..).zip(["Preview", "Info", "Hex"]) {
         let active = *current == index;
@@ -269,8 +280,8 @@ pub(super) fn tabs(ui: &mut Ui, current: &mut u8) -> bool {
         if selected {
             let r = response.rect;
             let mark = Rect::from_min_max(
-                pos2(r.left() + 1., r.bottom() + 1.5),
-                pos2(r.right() - 1., r.bottom() + 4.),
+                pos2(r.left() + 0.5, r.bottom() + 1.5),
+                pos2(r.right() - 0.5, r.bottom() + 4.),
             );
             ui.painter().rect_filled(mark, 2., accent(ui));
         }
@@ -443,7 +454,7 @@ impl ArchiveWorkspace {
             }
             ui.vertical(|ui| {
                 ui.add(
-                    egui::Label::new(RichText::new(&name).font(typography::semibold(17.)))
+                    egui::Label::new(RichText::new(&name).font(typography::semibold(16.)))
                         .truncate(),
                 )
                 .on_hover_text(&name);
@@ -796,7 +807,7 @@ impl ArchiveWorkspace {
             }
             ui.vertical(|ui| {
                 ui.add(
-                    egui::Label::new(RichText::new(&name).font(typography::semibold(17.)))
+                    egui::Label::new(RichText::new(&name).font(typography::semibold(16.)))
                         .truncate(),
                 )
                 .on_hover_text(&name);
@@ -982,7 +993,7 @@ impl ArchiveWorkspace {
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     ui.add(
-                        egui::Label::new(RichText::new(&name).font(typography::semibold(17.)))
+                        egui::Label::new(RichText::new(&name).font(typography::semibold(16.)))
                             .halign(Align::Min)
                             .truncate(),
                     )
