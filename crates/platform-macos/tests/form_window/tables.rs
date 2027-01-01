@@ -18,6 +18,10 @@ use super::forms::{self, ACTIVITY, CLEAR, COPY, FORMATS, REVEAL};
 
 pub(crate) const TESTS: &[Test] = &[
     (
+        "activity_notices_fit_between_search_and_the_list",
+        activity_notices_fit,
+    ),
+    (
         "a_table_checks_selects_filters_and_presses",
         a_table_checks_selects,
     ),
@@ -196,6 +200,67 @@ fn a_search_filters_the_rows(_: MainThreadMarker) {
     assert_eq!(table.numberOfRows(), 40);
     assert_eq!(table.selectedRow(), 4, "the same row stays selected");
     assert_eq!(driven.events(), []);
+}
+
+fn activity_notices_fit(_: MainThreadMarker) {
+    use objc2_app_kit::NSView;
+    fn caption(parent: &NSView, text: &str) -> Option<Retained<NSView>> {
+        parent.subviews().into_iter().find_map(|view| {
+            if view
+                .downcast_ref::<NSTextField>()
+                .is_some_and(|label| label.stringValue().to_string() == text)
+            {
+                Some(view)
+            } else {
+                caption(&view, text)
+            }
+        })
+    }
+    let driven = Driven::new(forms::activity(5));
+    let search = driven.view::<NSSearchField>("search");
+    let parent = driven.window.contentView().unwrap();
+    let list = driven
+        .view::<NSTableView>(ACTIVITY_TABLE)
+        .enclosingScrollView()
+        .unwrap();
+    let previous = list.frame();
+    for notice in [
+        "Copy All includes every report, even hidden rows. Reports may contain file paths.",
+        "Could not clear the saved activity log. Try Clear Log again. Access denied.",
+    ] {
+        let mut form = forms::activity(5);
+        form.pages[0].rows[0].detail = notice.into();
+        driven.update(form);
+        driven.window.layoutIfNeeded();
+        let label = caption(&parent, notice).expect("Activity caption");
+        let bounds = label.frame();
+        assert!(!label.isHiddenOrHasHiddenAncestor());
+        assert!(
+            bounds.size.width > 0.0 && bounds.size.height > 0.0,
+            "{bounds:?}"
+        );
+        assert!(bounds.origin.y >= search.frame().origin.y + search.frame().size.height);
+        assert!(bounds.origin.y + bounds.size.height <= list.frame().origin.y);
+    }
+    // Let AppKit lay out the list at a different width before removing the notice.
+    let size = parent.bounds().size;
+    driven
+        .window
+        .setContentSize(NSSize::new(size.width + 80.0, size.height));
+    driven.update(forms::activity(5));
+    driven.window.layoutIfNeeded();
+    // The width also depends on whether the outer scroll view reserves a
+    // gutter. Removing the notice restores the vertical space, and the
+    // list and search field must still share the right edge.
+    let restored = list.frame();
+    assert_eq!(restored.origin, previous.origin);
+    assert_eq!(restored.size.height, previous.size.height);
+    assert!(restored.size.width > previous.size.width);
+    let field = search.frame();
+    assert_eq!(
+        restored.origin.x + restored.size.width,
+        field.origin.x + field.size.width
+    );
 }
 
 fn the_text_comes_with_the_update(_: MainThreadMarker) {

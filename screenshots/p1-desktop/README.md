@@ -1,5 +1,31 @@
 # Archive windows and short forms
 
+## View in Free and Full on macOS 15
+
+These are 1180 × 90 pixel crops of the native title bar and toolbar.
+Both jobs ran on Apple silicon with macOS 15.8.3 (24H241), in Light
+at 1×. They used the development packages built from
+`1ca310407cd401f075f6a8933321195f1efc141b` (head `36c9f9587`).
+Run [the toolbar check](../../scripts/check_macos_toolbar_overflow.swift)
+with the packaged ArcForge.app and an empty output directory on a
+disposable Mac. It opens Overflow.zip, requests 1180 × 700 points and
+saves the top 90 points before exercising the overflow menu.
+
+[Free](https://github.com/stokaro/arcforge/actions/runs/52544924699/job/162573136904)
+
+![Free toolbar with a single View button beside Archive](mac-toolbar/free.png)
+
+[Full](https://github.com/stokaro/arcforge/actions/runs/52544924699/job/162572238353)
+
+![Full toolbar with View between Add and Delete in Files](mac-toolbar/full.png)
+
+Free centers View under one icon. AppKit exposes it directly as
+`AXButton View`. Full keeps the Files caption under Add, View, Delete
+and New Folder. In both crops the text fits below the icons and Search
+stays clear of the group to its left. The checks resize to 1050, 900
+and 1050 points and compare the available commands with the overflow
+menu. These crops do not show the archive rows or the full Inspector.
+
 ## ArcForge Unpacker on macOS 15 and 26
 
 The [native runs](https://github.com/stokaro/arcforge/actions/runs/52291722309)
@@ -190,6 +216,43 @@ available offline. Both runs also checked expiration, refunds, parental
 approval and a simulated purchase on another device. The trial date
 appears once. Prices are local fixtures. The [account checks](../../appstore/review-notes.md)
 still require a signed build.
+
+### Declining an upgrade
+
+![Pro stays available after an upgrade request is declined](store-27/06-declined-upgrade-light.png)
+
+The [packaged purchase replay](https://github.com/stokaro/arcforge/actions/runs/52405672935/job/162119031069)
+ran on macOS 27.0.1 (26A434) ARM64 at 1024 × 768 and 1× in light appearance.
+The 720 × 544 capture includes the native title bar. The package used
+`108fa7d0e25e3ed4d808f39ac9068cc48b39ee73` (head `13b52b78b`).
+
+In the Xcode store, buy Pro and request its upgrade with Ask to Buy on.
+Quit, decline in the test host, verify the remaining purchase and relaunch.
+Pro alone shows Bought. The upgrade price, trial and Restore Purchases
+remain available. No waiting message or success notice covers the footer.
+The separate approval step also passed. The later cancellation step in
+this run showed an error and failed. This capture covers only the relaunch.
+
+## Listing examples on macOS 26
+
+The [ArcForge](https://github.com/stokaro/arcforge/actions/runs/52397914820/job/162091684807)
+and [Unpacker](https://github.com/stokaro/arcforge/actions/runs/52397914820/job/162091684709)
+listing jobs ran on macOS 26.7.3 (25G342) ARM64. Both used the development
+packages from `13310e362bcfc0ff6477f87d71bc8b8ba34ff70b` (head
+`49ac94700`). These light window captures include the native toolbar,
+1440 × 900 points at 2×.
+
+| ArcForge with Design Assets.zip | Unpacker with Trip Photos.zip |
+| --- | --- |
+| ![New Archive with both files summarized and the ZIP and password controls visible](retina/03-create-zip-light.png) | ![Unpacker showing Color-study.png from Photos in the Inspector](retina/01-unpacker-browse-zip-light.png) |
+
+Run the two listing jobs in the [candidate workflow](../../.github/workflows/mac-app-store-candidate.yml).
+The ArcForge driver checks the two input names, collapses Files and
+selects the proposed output name. The summary, folder, ZIP choice,
+password switch and both action buttons fit without scrolling.
+In Unpacker the highlighted row, path and image agree. Both sample ZIPs
+passed an independent CRC check and contain no file from the unknown
+type test. All eleven listing scenes measured 2880 × 1800 pixels.
 
 ## Short and full forms on Linux ARM64
 

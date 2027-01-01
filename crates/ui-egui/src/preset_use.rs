@@ -291,13 +291,33 @@ impl Prepared<'_> {
         self.after.leave(self.actions.after_writing(vec![written]));
     }
 
-    /// `reports` are those of the archives, in the order of their inputs.
+    /// Only reopen a batch whose files still belong to its destination.
     pub fn wrote_each(
         self,
-        reports: &[CreateReport],
+        batch: &arcforge_core::archive::CreatedArchiveBatch,
+        options: &arcforge_core::archive::CreateOptions,
         encryption: Option<&NewArchiveEncryption>,
         cancel: &CancellationToken,
     ) {
+        let reports = &batch.archives;
+        #[cfg(not(target_os = "macos"))]
+        let _ = options;
+        #[cfg(target_os = "macos")]
+        if !batch.destination_verified
+            || self
+                .inputs
+                .iter()
+                .zip(reports)
+                .any(|((destination, _), report)| {
+                    !super::new_archive::macos_results::matches_output(options, destination, report)
+                })
+        {
+            self.after.leave(
+                self.actions
+                    .without_result("the saved files could no longer be verified"),
+            );
+            return;
+        }
         let actions = match WrittenArchive::open_batch(self.inputs, reports, encryption, cancel) {
             Some(archives) => self.actions.after_writing(archives),
             None => self.actions.without_result("not every archive was written"),
@@ -574,6 +594,15 @@ impl ArchiveWorkspace {
     /// the default one was left out.
     pub(super) fn extraction_preset_note(&self) -> Option<String> {
         match &self.extraction.preset {
+            #[cfg(target_os = "macos")]
+            Some(preset) if !self.native_extraction_form_attached => {
+                let mut note = preset.note();
+                if let Some(after) = self.after_note() {
+                    note.push_str(" Afterward: ");
+                    note.push_str(&after);
+                }
+                Some(note)
+            }
             Some(preset) => Some(preset.note()),
             None => self.preset_left_out.clone(),
         }
@@ -617,6 +646,21 @@ pub(super) struct ExtractionPreset {
 }
 
 impl ExtractionPreset {
+    /// Check the resolved actions before a nested or filtered extraction
+    /// replaces an instruction to move or trash the source with Keep.
+    #[cfg(target_os = "macos")]
+    pub fn has_post_actions(&self) -> bool {
+        !self.resolved.after.is_empty()
+    }
+
+    /// The Mac sheet applies a filter to its own draft and reviews the
+    /// resulting IDs. Leave the saved preset and its other choices intact.
+    #[cfg(target_os = "macos")]
+    pub fn take_filter(&mut self) -> Option<FilterRules> {
+        self.resolved.filter = None;
+        self.used.values.filter.take()
+    }
+
     pub fn plan(&self) -> PostActionPlan {
         let mut plan = self.resolved.after.clone();
         if self.nested {
@@ -633,6 +677,7 @@ impl ExtractionPreset {
             note.push(' ');
             note.push_str(&filter);
         }
+        #[cfg(not(target_os = "macos"))]
         if !self.resolved.after.is_empty() {
             note.push_str(" Afterward: ");
             note.push_str(words(values, PresetSetting::After));

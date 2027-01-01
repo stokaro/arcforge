@@ -105,6 +105,8 @@ pub(super) enum PreparedChange {
 
 pub(super) struct PreparedFilenameReview {
     document: Arc<PreparedDocument>,
+    #[cfg(target_os = "macos")]
+    needs_header: bool,
     selected: BTreeSet<EntryId>,
     comment_choice: CommentChoice,
     pub change: PreparedChange,
@@ -112,6 +114,10 @@ pub(super) struct PreparedFilenameReview {
 
 impl PreparedFilenameReview {
     pub fn can_apply(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.needs_header {
+            return false;
+        }
         match &self.change {
             PreparedChange::Interpretation(preview) => preview.can_apply,
             PreparedChange::Conversion(plan) => !plan.conversions.is_empty(),
@@ -278,6 +284,7 @@ impl FilenameTask {
         &self,
         cancel: &CancellationToken,
         progress: &ReportProgress,
+        order: super::columns::Order,
     ) -> Result<FilenameCompleted, ArchiveError> {
         match self {
             Self::Preview {
@@ -352,6 +359,15 @@ impl FilenameTask {
                 Ok(FilenameCompleted::Preview(Arc::new(
                     PreparedFilenameReview {
                         document: document.clone(),
+                        // The core allows a reset to Automatic for browsing.
+                        // Don't offer to apply an unchanged, conflicting
+                        // interpretation as if it resolved the two headers.
+                        // Check the rows here, never in the AppKit draw loop.
+                        #[cfg(target_os = "macos")]
+                        needs_header: matches!(&change, PreparedChange::Interpretation(preview)
+                            if !preview.can_place
+                                && preview.rows.iter().any(|row| row.state == NameState::Conflict)
+                                && preview.rows.iter().all(|row| row.previous_choice == row.proposed_choice)),
                         selected,
                         comment_choice: *comment_choice,
                         change,
@@ -443,7 +459,7 @@ impl FilenameTask {
                     folder.as_deref(),
                     view.mode,
                     &expanded,
-                    changed_only,
+                    order.filter(changed_only),
                     cancel,
                 )?;
                 check_cancel(cancel)?;

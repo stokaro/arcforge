@@ -6,7 +6,8 @@ struct ProbeFailure: Error, CustomStringConvertible { let description: String }
 func require(_ condition: Bool, _ message: String) throws {
     if !condition { throw ProbeFailure(description: message) }
 }
-func pause(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
+// NSWorkspace delivers foreground application changes on the main run loop.
+func pause(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
 
 let env = ProcessInfo.processInfo.environment
 let args = CommandLine.arguments
@@ -18,12 +19,30 @@ app.executableURL = URL(fileURLWithPath: args[1])
 if args.count == 4 { app.arguments = [args[3]] }
 app.environment = env.merging(["ARCFORGE_PORTABLE_HOME": out.appendingPathComponent("settings").path]) { _, new in new }
 try app.run()
-defer { if app.isRunning { app.terminate() } }
+defer { if app.isRunning { app.terminate(); app.waitUntilExit() } }
+let target = AXUIElementCreateApplication(app.processIdentifier)
+func attribute(_ node: AXUIElement, _ name: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(node, name as CFString, &value) == .success ? value : nil
+}
 func window() -> (CGWindowID, CGRect)? {
+    guard let main = attribute(target, "AXMainWindow"), CFGetTypeID(main) == AXUIElementGetTypeID() else { return nil }
+    let node = main as! AXUIElement
+    var position = CGPoint.zero
+    var size = CGSize.zero
+    guard let origin = attribute(node, "AXPosition"), CFGetTypeID(origin) == AXValueGetTypeID(),
+          let dimensions = attribute(node, "AXSize"), CFGetTypeID(dimensions) == AXValueGetTypeID(),
+          AXValueGetValue(origin as! AXValue, .cgPoint, &position),
+          AXValueGetValue(dimensions as! AXValue, .cgSize, &size),
+          (attribute(node, "AXSheets") as? [AXUIElement] ?? []).isEmpty else { return nil }
+    let expected = CGRect(origin: position, size: size)
     let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
     let owned = windows.filter {
-        ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == app.processIdentifier
-        && ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
+        guard let geometry = $0[kCGWindowBounds as String] as? NSDictionary,
+              let rect = CGRect(dictionaryRepresentation: geometry) else { return false }
+        return rect.integral == expected.integral
+            && ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == app.processIdentifier
+            && ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
     }
     guard owned.count == 1, let info = owned.first,
           let id = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
@@ -31,10 +50,18 @@ func window() -> (CGWindowID, CGRect)? {
           let frame = CGRect(dictionaryRepresentation: geometry) else { return nil }
     return (id, frame)
 }
-let target = AXUIElementCreateApplication(app.processIdentifier)
 var ax: CFTypeRef?
 for _ in 0..<90 {
-    if AXUIElementCopyAttributeValue(target, "AXMainWindow" as CFString, &ax) == .success && window() != nil { break }
+    if NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier {
+        _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate()
+    }
+    if AXUIElementCopyAttributeValue(target, "AXMainWindow" as CFString, &ax) == .success,
+       let current = ax, CFGetTypeID(current) == AXUIElementGetTypeID(), window() != nil,
+       NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+       args.count != 4 || attribute(current as! AXUIElement, "AXTitle") as? String == URL(fileURLWithPath: args[3]).lastPathComponent {
+        break
+    }
+    ax = nil
     pause(0.10)
 }
 guard let ax, CFGetTypeID(ax) == AXUIElementGetTypeID() else { throw ProbeFailure(description: "The app did not create its main window") }
@@ -47,13 +74,21 @@ let backingScale = NSScreen.screens.first {
 var size = CGSize(width: min(1174, display.width - 80), height: min(700, display.height - 140))
 var origin = CGPoint(x: display.midX - size.width / 2, y: display.midY - size.height / 2)
 _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate()
+pause(1.0)
 // Move to the target display before resizing so the size is not clamped
 // by the smaller default display.
 try require(AXUIElementSetAttributeValue(nativeWindow, "AXPosition" as CFString, AXValueCreate(.cgPoint, &origin)!) == .success, "Could not move the app window")
 pause(0.5)
 try require(AXUIElementSetAttributeValue(nativeWindow, "AXSize" as CFString, AXValueCreate(.cgSize, &size)!) == .success, "Could not size the app window")
 try require(AXUIElementSetAttributeValue(nativeWindow, "AXPosition" as CFString, AXValueCreate(.cgPoint, &origin)!) == .success, "Could not center the app window")
-pause(0.8)
+for _ in 0..<4 {
+    pause(0.85)
+    if let (_, rect) = window(), rect.size == size && display.contains(rect) { break }
+    // AppKit can finish restoring a saved frame after the initial resize.
+    try require(AXUIElementSetAttributeValue(nativeWindow, "AXSize" as CFString, AXValueCreate(.cgSize, &size)!) == .success, "Could not resize the loaded document")
+    try require(AXUIElementSetAttributeValue(nativeWindow, "AXPosition" as CFString, AXValueCreate(.cgPoint, &origin)!) == .success, "Could not position the loaded document")
+}
+pause(0.4)
 guard let (id, rect) = window() else { throw ProbeFailure(description: "No visible app window") }
 try require(display.contains(rect) && rect.size == size, "The app window is not on the requested display at the requested size: \(rect)")
 func checkFrame() throws {

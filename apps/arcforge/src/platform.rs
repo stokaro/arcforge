@@ -171,12 +171,29 @@ fn the_x11_input_method_spot_is_below_the_cursor() {
 
 #[cfg(target_os = "macos")]
 pub(crate) fn install_embedded_quick_look(workspace: &mut ArchiveWorkspace) {
-    use arcforge_platform_macos::{EmbeddedQuickLook, permits_pdf_preview};
+    use arcforge_platform_macos::{EmbeddedQuickLook, LoadStep, LoadWatch, permits_pdf_preview};
     use arcforge_ui_egui::{EmbeddedQuickLookRequest, QuickLookFile};
-    use std::sync::Arc;
+    use std::{
+        sync::{Arc, Weak},
+        time::Instant,
+    };
 
-    // Drop the view before the file it may still be reading.
-    let mut surface: Option<(EmbeddedQuickLook, Arc<QuickLookFile>)> = None;
+    struct Surface {
+        // Drop the view before the file it may still be reading.
+        view: EmbeddedQuickLook,
+        file: Arc<QuickLookFile>,
+        watch: LoadWatch,
+    }
+
+    struct Closed {
+        file: Weak<QuickLookFile>,
+        at: Instant,
+        /// Kept when ArcForge itself replaces a view that never loaded.
+        watch: Option<LoadWatch>,
+    }
+
+    let mut surface: Option<Surface> = None;
+    let mut closed: Option<Closed> = None;
     workspace.set_embedded_quick_look(permits_pdf_preview, move |request| {
         let (context, file, bounds) = match request {
             EmbeddedQuickLookRequest::Show {
@@ -185,25 +202,75 @@ pub(crate) fn install_embedded_quick_look(workspace: &mut ArchiveWorkspace) {
                 bounds,
             } => (context, file, bounds),
             EmbeddedQuickLookRequest::Hide => {
-                if let Some((view, _)) = &surface {
-                    view.hide();
+                if let Some(current) = &surface {
+                    current.view.hide();
                 }
                 return false;
             }
             EmbeddedQuickLookRequest::Release => {
-                surface = None;
+                if let Some(old) = surface.take() {
+                    let file = Arc::downgrade(&old.file);
+                    drop(old);
+                    closed = Some(Closed {
+                        file,
+                        at: Instant::now(),
+                        watch: None,
+                    });
+                }
                 return false;
             }
         };
         let bounds = [bounds.left(), bounds.top(), bounds.width(), bounds.height()]
             .map(|point| f64::from(point * context.zoom_factor()));
         eframe::with_immediate_window_handle(context.viewport_id(), |window| {
-            if surface.as_ref().is_some_and(|(view, active_file)| {
-                Arc::ptr_eq(active_file, file) && view.place(window, bounds)
-            }) {
+            if let Some(current) = &mut surface
+                && Arc::ptr_eq(&current.file, file)
+            {
+                let returned = current.view.is_hidden();
+                if current.view.place(window, bounds) {
+                    if returned {
+                        current.watch.shown();
+                    }
+                    match current
+                        .watch
+                        .observe(current.view.is_loading(), Instant::now())
+                    {
+                        LoadStep::Rest => return true,
+                        LoadStep::LookAgain(after) => {
+                            context.request_repaint_after(after);
+                            return true;
+                        }
+                        LoadStep::Replace => {
+                            if std::env::var_os("ARCFORGE_TRACE_PREVIEW_FRAMES").is_some() {
+                                eprintln!("ArcForge embedded Quick Look replaced");
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(Surface {
+                view,
+                file: old,
+                watch,
+            }) = surface.take()
+            {
+                drop(view);
+                closed = Some(Closed {
+                    file: Arc::downgrade(&old),
+                    at: Instant::now(),
+                    watch: Arc::ptr_eq(&old, file).then_some(watch),
+                });
+            }
+            // A view attached right after another one of the same file closed
+            // is the one that most often never loads.
+            let same_file = |last: &Closed| std::ptr::eq(last.file.as_ptr(), Arc::as_ptr(file));
+            if let Some(last) = closed.as_ref().filter(|last| same_file(last))
+                && let Some(left) = LoadWatch::pause_after_close(last.at, Instant::now())
+            {
+                context.request_repaint_after(left);
                 return true;
             }
-            drop(surface.take());
+            let watch = closed.take().filter(same_file).and_then(|last| last.watch);
             surface = EmbeddedQuickLook::attach(
                 window,
                 file.path(),
@@ -212,7 +279,16 @@ pub(crate) fn install_embedded_quick_look(workspace: &mut ArchiveWorkspace) {
                 file.browse_images(),
                 file.clone(),
             )
-            .map(|view| (view, Arc::clone(file)));
+            .map(|view| {
+                let mut watch = watch.unwrap_or_default();
+                watch.shown();
+                context.request_repaint_after(std::time::Duration::from_millis(500));
+                Surface {
+                    view,
+                    file: Arc::clone(file),
+                    watch,
+                }
+            });
             surface.is_some()
         })
         .unwrap_or(false)
@@ -403,6 +479,27 @@ pub(crate) fn install_alerts(workspace: &mut ArchiveWorkspace) {
             })
         })
     }));
+    #[cfg(target_os = "macos")]
+    workspace.set_native_conversion_review(Box::new(|alert, parent, approvals| {
+        use arcforge_platform_macos::review_inputs;
+        use arcforge_ui_egui::{NativeAlertAnswer, answer_from_callback};
+        answer_from_callback(|answer| {
+            let window = parent.window.ok_or("the archive window is unavailable")?;
+            let actions = alert_labels(&alert);
+            let mut review = mac_input_review(&alert, &actions);
+            let mut entries = alert.detail.clone();
+            if let Some(more) = &alert.details {
+                entries.push_str("\n\n");
+                entries.push_str(more);
+            }
+            review.summary = "Review the new archive. The original stays unchanged.";
+            review.entries = &entries;
+            review.approvals = approvals;
+            review_inputs(window, review, move |index| {
+                answer(index.map_or(NativeAlertAnswer::Cancel, NativeAlertAnswer::Action))
+            })
+        })
+    }));
     // An AppKit sheet with secure text fields, attached to the window.
     #[cfg(target_os = "macos")]
     workspace.set_native_password_prompt(Box::new(|request, parent| {
@@ -514,6 +611,28 @@ fn macos_file_picker(
         };
         return Some(picked_from_callback(|answer| {
             ask_access(window, panel, move |chosen| {
+                answer(Ok(chosen.map(|path| Picked::paths(vec![path]))));
+            })
+        }));
+    }
+    if let FilePickerMode::SaveCopy {
+        name,
+        prompt,
+        message,
+    } = &request.mode
+    {
+        let window = parent.window?;
+        let (_, extension) = request.filter.as_ref()?;
+        let panel = arcforge_platform_macos::CopyPanel {
+            title: &request.title,
+            directory: request.directory.as_deref(),
+            name,
+            extension,
+            prompt,
+            message,
+        };
+        return Some(picked_from_callback(|answer| {
+            arcforge_platform_macos::copy_panel(window, panel, move |chosen| {
                 answer(Ok(chosen.map(|path| Picked::paths(vec![path]))));
             })
         }));
@@ -909,6 +1028,8 @@ pub(crate) struct NativeShell {
     attempted: bool,
     #[cfg(target_os = "macos")]
     inner: Option<arcforge_platform_macos::NativeShell>,
+    #[cfg(target_os = "macos")]
+    share: Option<arcforge_ui_egui::ArchiveShare<arcforge_platform_macos::ShareFile>>,
     /// The edition that the menus and the toolbar are made for.
     #[cfg(target_os = "macos")]
     offered: Option<arcforge_core::Edition>,
@@ -1274,7 +1395,7 @@ impl NativeShell {
                     Err(arcforge_platform_macos::AttachError::WindowNotFound)
                 } else {
                     let edition = arcforge_platform_macos::Edition {
-                        name: workspace.edition().variant.edition(),
+                        name: Some(workspace.about_edition()),
                         application: workspace.edition().variant.application_name(),
                         command_line_tool: workspace.edition().variant.installs_command_line_tool()
                             && arcforge_platform_macos::own_bundle().is_some(),
@@ -1350,9 +1471,18 @@ impl NativeShell {
                         separator: color(colors.separator),
                     }
                 }));
+                if workspace.take_filter_search_reset() {
+                    shell.clear_archive_search();
+                }
                 for command in shell.drain_commands() {
                     match command {
                         arcforge_platform_macos::Command::FocusSearch => shell.focus_search(),
+                        arcforge_platform_macos::Command::ShareArchive => workspace
+                            .request_macos_share(
+                                context,
+                                &mut self.share,
+                                arcforge_platform_macos::ShareFile::bind,
+                            ),
                         arcforge_platform_macos::Command::LeaveSearch => {
                             shell.focus_workspace_view();
                             workspace.set_native_text_editing(shell.is_editing_text());
@@ -1652,7 +1782,7 @@ impl NativeShell {
                     serial: progress.serial,
                     heading: progress.heading,
                     destination: &progress.destination,
-                    phase: progress.phase,
+                    phase: &progress.phase,
                     fraction: progress.fraction,
                     counts: progress.counts.as_deref(),
                     item: progress.item.as_deref(),
@@ -1681,6 +1811,25 @@ impl NativeShell {
             })
             .collect();
         shell.update_extraction_form(Some(ExtractionForm {
+            filter_active: view.filter_active,
+            can_filter: view.can_filter,
+            can_choose_after: view.can_choose_after,
+            after: view
+                .after
+                .map(|choices| arcforge_platform_macos::ExtractionAfter {
+                    reveal: choices.reveal,
+                    notify: choices.notify,
+                    programs: choices.programs,
+                }),
+            filter: view
+                .filter
+                .as_ref()
+                .map(|filter| arcforge_platform_macos::ExtractionFilter {
+                    names: &filter.names,
+                    selected: filter.selected,
+                    include: &filter.include,
+                    exclude: &filter.exclude,
+                }),
             expanded: view.expanded,
             serial: view.serial,
             title: &view.title,
@@ -1693,6 +1842,8 @@ impl NativeShell {
             folder_name: &view.folder_name,
             flatten: view.flatten,
             skip_empty_folders: view.skip_empty_folders,
+            keep_download_mark: view.keep_download_mark,
+            show_limits: view.show_limits,
             policies: &policies,
             note: &view.note,
             folder_error: view.folder_error,
@@ -1808,9 +1959,14 @@ impl NativeShell {
                             }
                         })
                         .collect();
-                    shell.update_archive_path(Some(bounds), parts);
+                    shell.update_archive_path(
+                        Some(bounds),
+                        parts,
+                        workspace.native_archive_selection(),
+                        workspace.native_copy_notice(),
+                    );
                 } else {
-                    shell.update_archive_path(None, Vec::new());
+                    shell.update_archive_path(None, Vec::new(), None, None);
                 }
                 let zoom = context.zoom_factor().max(0.01);
                 let files_controls =
@@ -1830,7 +1986,10 @@ impl NativeShell {
                 if workspace.preview_window_title().is_none() {
                     shell.clear_preview_window();
                 }
-                shell.update_pdf_preview_control(workspace.native_pdf_preview_control());
+                shell.update_pdf_preview_control(
+                    workspace.native_pdf_preview_control(),
+                    workspace.showing_prepared_pdf(),
+                );
                 if let Some(preview) = workspace.native_quick_look() {
                     let file = preview.file;
                     let anchor = preview.anchor.map(overlay_bounds);
@@ -1866,6 +2025,15 @@ impl NativeShell {
                 shell.update_inspector_preview(
                     workspace.native_preview_control().map(overlay_bounds),
                 );
+                shell.update_inspector_hex_copy(
+                    workspace.native_hex_copy_control().map(overlay_bounds),
+                );
+                shell.update_inspector_metadata(
+                    workspace
+                        .native_metadata_control()
+                        .map(|(rect, expanded)| (overlay_bounds(rect), expanded)),
+                    workspace.native_encoding_control().map(overlay_bounds),
+                );
                 let startup_controls = workspace
                     .native_startup_controls()
                     .map(|place| place.map(overlay_bounds));
@@ -1886,6 +2054,9 @@ impl NativeShell {
                     &native_state(state, workspace, zoom, context.text_edit_focused()),
                     pane_widths,
                 );
+                if let Some(file) = workspace.take_macos_share(&mut self.share) {
+                    shell.show_archive_sharing(&file);
+                }
                 workspace.enter_native_control(context, |control| {
                     shell.focus_control(shell_control(control))
                 });
@@ -2721,6 +2892,8 @@ fn extraction_form_action(
         Native::FolderName(value) => Workspace::FolderName(value),
         Native::Flatten(value) => Workspace::Flatten(value),
         Native::SkipEmptyFolders(value) => Workspace::SkipEmptyFolders(value),
+        Native::KeepDownloadMark(value) => Workspace::KeepDownloadMark(value),
+        Native::ShowLimits(value) => Workspace::ShowLimits(value),
         Native::ConflictChoice { slot, choice } => Workspace::ConflictChoice {
             policy: [
                 ExtractionPolicy::ExistingFile,
@@ -2732,6 +2905,18 @@ fn extraction_form_action(
             choice,
         },
         Native::ChooseParent => Workspace::ChooseParent,
+        Native::ShowAll => Workspace::ShowAll,
+        Native::EditFilter => Workspace::EditFilter,
+        Native::RemoveFilter => Workspace::RemoveFilter,
+        Native::FilterChoice(index) => Workspace::FilterChoice(index),
+        Native::Include(value) => Workspace::Include(value),
+        Native::Exclude(value) => Workspace::Exclude(value),
+        Native::ApplyFilter => Workspace::ApplyFilter,
+        Native::EditAfter => Workspace::EditAfter,
+        Native::RevealAfter(value) => Workspace::RevealAfter(value),
+        Native::NotifyAfter(value) => Workspace::NotifyAfter(value),
+        Native::ProgramsAfter(value) => Workspace::ProgramsAfter(value),
+        Native::ApplyAfter => Workspace::ApplyAfter,
         Native::Continue => Workspace::Continue,
         Native::Cancel => Workspace::Cancel,
     })
@@ -2925,6 +3110,9 @@ fn workspace_control(
         Shell::ArchivePath => Workspace::ArchivePath,
         Shell::InspectorTabs => Workspace::InspectorTabs,
         Shell::InspectorPreview => Workspace::InspectorPreview,
+        Shell::InspectorHexCopy => Workspace::InspectorHexCopy,
+        Shell::InspectorMetadata => Workspace::InspectorMetadata,
+        Shell::InspectorEncoding => Workspace::InspectorEncoding,
         Shell::OpenArchive => Workspace::OpenArchive,
         Shell::NewArchive => Workspace::NewArchive,
         Shell::ToolbarOverflow => Workspace::ToolbarOverflow,
@@ -2944,6 +3132,9 @@ fn shell_control(
         Workspace::ArchivePath => Shell::ArchivePath,
         Workspace::InspectorTabs => Shell::InspectorTabs,
         Workspace::InspectorPreview => Shell::InspectorPreview,
+        Workspace::InspectorHexCopy => Shell::InspectorHexCopy,
+        Workspace::InspectorMetadata => Shell::InspectorMetadata,
+        Workspace::InspectorEncoding => Shell::InspectorEncoding,
         Workspace::OpenArchive => Shell::OpenArchive,
         Workspace::NewArchive => Shell::NewArchive,
         Workspace::ToolbarOverflow => Shell::ToolbarOverflow,
@@ -3047,6 +3238,8 @@ fn workspace_command(
         Native::ViewIcons => Workspace::ViewIcons,
         Native::ViewFlatList => Workspace::ViewFlatList,
         Native::OpenPreviewWindow => Workspace::OpenPreviewWindow,
+        Native::CopyInspectorHex => Workspace::CopyInspectorHex,
+        Native::ToggleInspectorMetadata => Workspace::ToggleInspectorMetadata,
         Native::BrowseImagesFullScreen => Workspace::BrowseImagesFullScreen,
         Native::SelectAllPreview => Workspace::SelectAllPreview,
         Native::CopyPreview => Workspace::CopyPreview,
@@ -3074,6 +3267,7 @@ fn workspace_command(
         Native::SwipeHistory { .. } => return None,
         Native::ToggleFavorites => Workspace::ToggleFavorites,
         Native::ToggleInspector => Workspace::ToggleInspector,
+        Native::ShareArchive => return None,
         Native::SelectInspectorTab(tab) => Workspace::SelectInspectorTab(tab),
         Native::FocusSearch => Workspace::FocusSearch,
         Native::FocusFilesSearch => Workspace::FocusFilesSearch,
@@ -3164,6 +3358,7 @@ fn mac_input_review<'a>(
         heading: shown.question,
         summary: shown.detail,
         entries: shown.details.unwrap_or_default(),
+        approvals: &[],
         actions: shown.actions,
         dismiss: shown.dismiss,
         dismiss_is_default: shown.dismiss_is_default,
@@ -3221,8 +3416,10 @@ fn native_state(
 ) -> arcforge_platform_macos::State {
     arcforge_platform_macos::State {
         title: state.title,
+        about_edition: Some(workspace.about_edition()),
         subtitle: state.subtitle,
         dirty: state.dirty,
+        can_share_archive: workspace.can_share_archive(),
         can_delete: state.can_delete,
         can_rename: state.can_rename,
         can_new_folder: state.can_new_folder,
@@ -3486,6 +3683,15 @@ impl crate::open_requests::OpenRequestSource for MacOpenRequests {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn macos_renderer() -> eframe::Renderer {
+    if arcforge_platform_macos::supports_native_shell() {
+        eframe::Renderer::Wgpu
+    } else {
+        eframe::Renderer::Glow
+    }
+}
+
 /// The window ArcForge opens, at `restored` size when one was saved
 /// (Windows and Linux; AppKit restores the frame on macOS).
 pub(crate) fn native_options(
@@ -3526,11 +3732,7 @@ pub(crate) fn native_options(
         // text (#55).
         clipboard_shortcuts: !cfg!(any(windows, target_os = "linux", target_os = "freebsd")),
         #[cfg(target_os = "macos")]
-        renderer: if arcforge_platform_macos::supports_native_shell() {
-            eframe::Renderer::Wgpu
-        } else {
-            eframe::Renderer::Glow
-        },
+        renderer: macos_renderer(),
         ..Default::default()
     }
 }

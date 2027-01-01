@@ -133,6 +133,192 @@ fn a_file_manager_test_checks_the_archive_it_opened() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn macos_replacement_cannot_finish_under_a_save_prompt_for_the_old_archive() {
+    let source = Fixture::new(b"first.txt");
+    let alternate = Fixture::new(b"second.txt");
+    let context = egui::Context::default();
+    let (mut workspace, _) =
+        workspace_with_native_alerts(&source, &context, NativeAlertAnswer::Cancel);
+    let (worker, requests, replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    workspace.open(alternate.path.clone(), &context);
+    workspace.answer_transition(Decision::Proceed, &context);
+    let request = requests
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .unwrap();
+    let report: crate::jobs::ReportProgress = Arc::new(|_| {});
+    let result = crate::jobs::execute(&request, &report);
+    assert!(matches!(result, Ok(Completed::Document { .. })));
+    assert!(workspace.hold_window_close());
+    assert_eq!(
+        asked(&workspace),
+        Some((Transition::CloseWindow, Prompt::SaveChanges))
+    );
+    replies
+        .send(crate::jobs::Reply {
+            ticket: request.ticket,
+            result,
+        })
+        .unwrap();
+    workspace.poll();
+    assert_eq!(open_path(&workspace).as_ref(), Some(&source.path));
+    workspace.answer_transition(Decision::Cancel, &context);
+    assert!(workspace.has_unsaved_changes());
+    assert!(workspace.toolbar_state().can_save);
+    assert_eq!(entry_name(&workspace, 0), "memo.txt");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_replacement_canceled_after_interrupting_a_filter_restores_the_displayed_query() {
+    let source = Fixture::new(b"first.txt");
+    let alternate = Fixture::new(b"second.txt");
+    let context = egui::Context::default();
+    let (mut workspace, requests, replies) = held_workspace();
+    workspace.open(source.path.clone(), &context);
+    run_held_jobs(&mut workspace, &requests, &replies);
+    workspace.query = "first".into();
+    workspace.filter(&context);
+    run_held_jobs(&mut workspace, &requests, &replies);
+    workspace.query = "no match".into();
+    workspace.filter(&context);
+    let request = requests
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .unwrap();
+    let report: crate::jobs::ReportProgress = Arc::new(|_| {});
+    let result = crate::jobs::execute(&request, &report);
+    workspace.open_files_from_system(vec![alternate.path.clone()], 0, &context);
+    assert!(workspace.reading_replacement());
+    workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
+    replies
+        .send(crate::jobs::Reply {
+            ticket: request.ticket,
+            result,
+        })
+        .unwrap();
+    workspace.poll();
+    assert_eq!(open_path(&workspace).as_ref(), Some(&source.path));
+    assert_eq!(workspace.query, "first");
+    assert_eq!(workspace.query, workspace.applied_query);
+    assert_eq!(workspace.rows.len(), 1);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_replacement_changed_during_recovery_does_not_invalidate_the_first_source() {
+    let source = Fixture::new(b"first.txt");
+    let alternate = Fixture::new(b"second.txt");
+    let context = egui::Context::default();
+    let (mut workspace, _) =
+        workspace_with_native_alerts(&source, &context, NativeAlertAnswer::Cancel);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let bytes = workspace.preview.as_ref().unwrap().preview.bytes.clone();
+    let (worker, requests, replies) = Worker::test_channels();
+    workspace.worker = Some(worker);
+    workspace.scan_for_entries(alternate.path.clone(), &context);
+    let request = requests
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .unwrap();
+    replies
+        .send(crate::jobs::Reply {
+            ticket: request.ticket,
+            result: Err(ArchiveError::SourceChanged),
+        })
+        .unwrap();
+    workspace.poll();
+    assert!(workspace.error.is_some());
+    assert!(!workspace.source_changed);
+    assert!(workspace.toolbar_state().can_save);
+    assert_eq!(open_path(&workspace).as_ref(), Some(&source.path));
+    assert!(Arc::ptr_eq(
+        &bytes,
+        &workspace.preview.as_ref().unwrap().preview.bytes
+    ));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_replacement_does_not_inherit_the_previous_documents_paid_level() {
+    use arcforge_core::{BuildVariant, Edition, Level};
+    let source = Fixture::new(b"first.txt");
+    let alternate = Fixture::new(b"second.txt");
+    let context = egui::Context::default();
+    let (mut workspace, requests, replies) = held_workspace();
+    workspace.edition = Edition {
+        variant: BuildVariant::AppStore,
+        level: Level::Ultimate,
+    };
+    workspace.open(source.path.clone(), &context);
+    run_held_jobs(&mut workspace, &requests, &replies);
+    workspace.edition.level = Level::Free;
+    for stop in [true, false] {
+        workspace.open(alternate.path.clone(), &context);
+        let request = requests
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        assert_eq!(request.edition.level, Level::Free);
+        let report: crate::jobs::ReportProgress = Arc::new(|_| {});
+        let result = crate::jobs::execute(&request, &report);
+        if stop {
+            workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
+        }
+        replies
+            .send(crate::jobs::Reply {
+                ticket: request.ticket,
+                result,
+            })
+            .unwrap();
+        workspace.poll_background(&context);
+        assert_eq!(
+            workspace.edition().level,
+            if stop { Level::Ultimate } else { Level::Free }
+        );
+        assert_eq!(
+            open_path(&workspace).as_ref(),
+            Some(if stop { &source.path } else { &alternate.path })
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_replacement_canceled_after_reading_rejects_a_late_success() {
+    let source = Fixture::new(b"first.txt");
+    let alternate = Fixture::new(b"second.txt");
+    let context = egui::Context::default();
+    let (mut workspace, requests, replies) = held_workspace();
+    workspace.open(source.path.clone(), &context);
+    run_held_jobs(&mut workspace, &requests, &replies);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    run_held_jobs(&mut workspace, &requests, &replies);
+    let owner = workspace.document.clone().unwrap();
+    let token = workspace.document_token;
+    workspace.open(alternate.path.clone(), &context);
+    let request = requests
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .unwrap();
+    let report: crate::jobs::ReportProgress = Arc::new(|_| {});
+    let result = crate::jobs::execute(&request, &report);
+    assert!(matches!(result, Ok(Completed::Document { .. })));
+    assert_eq!(open_path(&workspace).as_ref(), Some(&source.path));
+    workspace.dispatch_command(WorkspaceCommand::CancelOperation, &context);
+    replies
+        .send(crate::jobs::Reply {
+            ticket: request.ticket,
+            result,
+        })
+        .unwrap();
+    workspace.poll_background(&context);
+    assert!(Arc::ptr_eq(workspace.document.as_ref().unwrap(), &owner));
+    assert_eq!(workspace.document_token, token);
+    assert_eq!(entry_name(&workspace, 0), "first.txt");
+    assert!(workspace.preview.is_some());
+    assert!(!workspace.recent_archives.contains(&alternate.path));
+}
+
+#[test]
 fn a_canceled_file_manager_open_does_not_test_a_later_archive() {
     let fixture = Fixture::new(b"unused.txt");
     let selected = archive_named(&fixture, "Selected.zip");

@@ -238,6 +238,58 @@ fn extract(
     )
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_checking_a_solid_archive_does_not_count_the_same_selection_twice() {
+    let folder = Folder::new();
+    // Keep the five-file fixture's member order, but run beyond the
+    // first progress sample before reaching the metadata.
+    let names = (0..256)
+        .map(|id| format!("Notes/page-{id}"))
+        .collect::<Vec<_>>();
+    let mut items = files();
+    items.splice(1..1, names.iter().map(|name| (name.as_str(), vec![b'x'])));
+    let mut writer = sevenz_rust2::ArchiveWriter::new(std::io::Cursor::new(Vec::new())).unwrap();
+    writer
+        .push_archive_entries(
+            items
+                .iter()
+                .map(|(name, _)| sevenz_rust2::ArchiveEntry::new_file(name))
+                .collect(),
+            items
+                .iter()
+                .map(|(_, data)| sevenz_rust2::SourceReader::new(data.as_slice()))
+                .collect(),
+        )
+        .unwrap();
+    folder.write("many.7z", &writer.finish().unwrap().into_inner());
+    let snapshot = open(&folder.path("many.7z"));
+    let mut counts = Vec::new();
+    let result = extract_archive_reviewed(
+        &snapshot,
+        &ExtractionSelection::All,
+        &folder.path("result"),
+        &options(AppleDoubleChoice::Skip, Placement::NewDirectory),
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |sample| {
+            if sample.phase == ExtractionPhase::Checking && sample.completed_entries > 0 {
+                counts.push(sample.completed_entries);
+            }
+        },
+        ReviewPoint::OnConflicts,
+        &mut |_| panic!("no conflicts"),
+        None,
+    )
+    .unwrap();
+    assert!(matches!(result, Reviewed::Extracted(_)));
+    assert_eq!(counts, [256, 261]);
+    assert_eq!(
+        fs::read(folder.path("result/Notes/plain")).unwrap(),
+        b"plain"
+    );
+}
+
 fn reviewed(
     snapshot: &ArchiveSnapshot,
     output: &Path,

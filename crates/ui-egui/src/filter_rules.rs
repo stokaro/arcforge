@@ -314,6 +314,10 @@ const SIZE_UNITS: [(&str, u64); 6] = [
 fn parse_size(text: &str) -> Result<u64, String> {
     let wrong = || "enter a whole number with a unit, such as 10 MB or 512 KiB".to_owned();
     let text = text.trim();
+    #[cfg(target_os = "macos")]
+    if text.starts_with(['-', '−']) {
+        return Err("enter a nonnegative size, such as 0 bytes or 2 KiB".into());
+    }
     let digits = text
         .find(|character: char| !character.is_ascii_digit())
         .unwrap_or(text.len());

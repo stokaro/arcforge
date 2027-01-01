@@ -74,6 +74,8 @@ impl ArchiveWorkspace {
         let reveal = self.spatial_reveal_index();
         let lane = reveal.and_then(|index| self.rows.get(index)?.column);
         let location_id = ui.scope_id().with("column_location");
+        #[cfg(target_os = "macos")]
+        let location_id = location_id.with(self.levels.depth());
         let changed_folder = ui.data_mut(|data| {
             let previous = data.get_temp::<Option<String>>(location_id);
             let changed = previous.as_ref() != Some(&folder);
@@ -216,6 +218,14 @@ impl ArchiveWorkspace {
         let width = ui.available_width();
         self.icon_columns = ((width / ICON_CELL_WIDTH).floor() as usize).max(1);
         let columns = self.icon_columns;
+        // The layout knows the new grid width only after resizing the pane.
+        #[cfg(target_os = "macos")]
+        if let Some((old_columns, index)) = self.positions.grid.take()
+            && columns != old_columns
+            && self.reveal_keyboard_row.is_none()
+        {
+            self.reveal_keyboard_row = Some(index);
+        }
         let rows = self.rows.len().div_ceil(columns);
         if rows == 0 {
             ui.weak(if self.applied_query.is_empty() {
@@ -226,6 +236,11 @@ impl ArchiveWorkspace {
         }
         let scroll =
             self.contents_scroll_area(ui, egui::ScrollArea::vertical(), "archive_icon_grid");
+        #[cfg(target_os = "macos")]
+        let scroll = match self.positions.restore.take() {
+            Some(offset) => scroll.vertical_scroll_offset(offset),
+            None => scroll,
+        };
         let reveal = self.spatial_reveal_index();
         let scroll = if let Some(index) = reveal
             && (!self.windows_workspace || !self.visible_rows.contains(&index))
@@ -236,7 +251,8 @@ impl ArchiveWorkspace {
         } else {
             scroll
         };
-        if self.thumbnails.is_none() {
+        let can_request = !cfg!(target_os = "macos") || !self.source_changed;
+        if can_request && self.thumbnails.is_none() {
             self.thumbnails = super::thumbnails::Thumbnails::start(ui.ctx());
         }
         if let Some(thumbnails) = &mut self.thumbnails {
@@ -293,6 +309,10 @@ impl ArchiveWorkspace {
         if let Some(thumbnails) = &mut self.thumbnails {
             thumbnails.finish();
         }
+        #[cfg(target_os = "macos")]
+        {
+            self.positions.offset = output.state.clamped_offset().y;
+        }
         self.list_rect = Some(output.inner_rect);
         self.set_marquee_lane_viewport(output.inner_rect.intersect(ui.clip_rect()));
         self.spatial_empty_area(
@@ -322,6 +342,9 @@ impl ArchiveWorkspace {
         let row = self.rows[index];
         let key = row_key(document, row);
         let name = row_display_name(document, row, self.applied_view_mode);
+        #[cfg(target_os = "macos")]
+        let hidden = self.applied_list_order.show_hidden
+            && arcforge_core::archive::is_hidden_archive_path(super::columns::path(document, row));
         let folder = row.folder.map(|folder| &document.folders[folder]);
         let active_path = !grid
             && folder.is_some_and(|folder| {
@@ -363,6 +386,12 @@ impl ArchiveWorkspace {
             } else {
                 self.list_text_color(ui)
             }
+        };
+        #[cfg(target_os = "macos")]
+        let color = if hidden && !selected && !active_path && contrast.is_none() {
+            super::quiet_color(ui)
+        } else {
+            color
         };
         if self.menu_target() == Some(&key) {
             ui.painter().rect_stroke(
@@ -463,6 +492,14 @@ impl ArchiveWorkspace {
         // The selected state, not a toggle: UI Automation then offers a
         // selection item, and AppKit keeps the name (#688).
         response.widget_info(|| {
+            #[cfg(target_os = "macos")]
+            if hidden {
+                return egui::WidgetInfo::labeled(
+                    egui::Role::ListBoxOption,
+                    ui.is_enabled(),
+                    format!("{name}, Hidden"),
+                );
+            }
             egui::WidgetInfo::labeled(egui::Role::ListBoxOption, ui.is_enabled(), &name)
         });
         ui.ctx().accesskit_node_builder(response.id, |node| {
@@ -649,26 +686,34 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone().filter(|_| !self.rows.is_empty()) else {
             return;
         };
-        let modifiers = ui.input(|input| input.modifiers);
-        if modifiers.command || modifiers.ctrl || modifiers.alt {
-            return;
-        }
-        const ARROWS: &[Key] = &[
-            Key::ArrowUp,
-            Key::ArrowDown,
-            Key::ArrowLeft,
-            Key::ArrowRight,
-        ];
         const PAGES: &[Key] = &[Key::Home, Key::End, Key::PageUp, Key::PageDown];
-        let paging = self.windows_workspace && self.archive_focus_holder(ui.ctx()).is_some();
-        let Some(key) = ui.input_mut(|input| {
-            ARROWS
-                .iter()
-                .chain(if paging { PAGES } else { &[] })
-                .copied()
-                .find(|key| keys::consume(input, modifiers, *key))
-        }) else {
+        #[cfg(target_os = "macos")]
+        let Some((key, modifiers)) = ui.input_mut(keys::mac_archive_arrow) else {
             return;
+        };
+        #[cfg(not(target_os = "macos"))]
+        let (key, modifiers) = {
+            let modifiers = ui.input(|input| input.modifiers);
+            if modifiers.command || modifiers.ctrl || modifiers.alt {
+                return;
+            }
+            const ARROWS: &[Key] = &[
+                Key::ArrowUp,
+                Key::ArrowDown,
+                Key::ArrowLeft,
+                Key::ArrowRight,
+            ];
+            let paging = self.windows_workspace && self.archive_focus_holder(ui.ctx()).is_some();
+            let Some(key) = ui.input_mut(|input| {
+                ARROWS
+                    .iter()
+                    .chain(if paging { PAGES } else { &[] })
+                    .copied()
+                    .find(|key| keys::consume(input, modifiers, *key))
+            }) else {
+                return;
+            };
+            (key, modifiers)
         };
         let start = self.keyboard_row_index(&document);
         let target = if PAGES.contains(&key) {

@@ -286,6 +286,14 @@ fn a_damaged_volume_is_rebuilt_into_another_folder_only() {
     let context = egui::Context::default();
     let (mut workspace, _) = workspace_with_desktop();
 
+    // On Mac, the previous document keeps its own inputs while the
+    // replacement waits for the rebuilt volume from the other folder.
+    #[cfg(target_os = "macos")]
+    {
+        workspace.open(fixture.path.clone(), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.document.is_some());
+    }
     // From the recovery volume, which does not open.
     workspace.open(folder.join("rev5.part1.rev"), &context);
     finish_job(&mut workspace);
@@ -447,6 +455,104 @@ fn a_canceled_rebuild_leaves_nothing_behind() {
     assert!(workspace.workspace_idle());
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_rebuild_requires_another_review_when_the_checked_volume_set_changes() {
+    for choose_folder in [false, true] {
+        let fixture = Fixture::new(b"entry.txt");
+        let folder = set_folder(&fixture);
+        let destination = fixture.directory.join("rebuilt");
+        fs::create_dir(&destination).unwrap();
+        fs::remove_file(folder.join("rev5.part2.rar")).unwrap();
+        let context = egui::Context::default();
+        let (mut workspace, _) = workspace_with_desktop();
+        workspace.start_rebuild(folder.join("rev5.part1.rar"), &context);
+        finish_job(&mut workspace);
+        assert!(recovery_alert(&workspace).detail.contains("rev5.part2.rar"));
+        if choose_folder {
+            workspace.answer_recovery_alert(NativeAlertAnswer::Action(1), &context);
+            assert_eq!(
+                workspace.native_picker_request.take(),
+                Some(NativePickerPurpose::RebuildFolder)
+            );
+        }
+        fs::remove_file(folder.join("rev5.part3.rar")).unwrap();
+        let before = left_in(&folder);
+        if choose_folder {
+            workspace.rebuild_folder_chosen(Some(destination.clone()), &context);
+        } else {
+            workspace.answer_recovery_alert(NativeAlertAnswer::Action(0), &context);
+        }
+        finish_job(&mut workspace);
+        assert_eq!(left_in(&folder).len(), before.len());
+        assert_eq!(left_in(&folder), before);
+        assert!(left_in(&destination).is_empty());
+        let revised = recovery_alert(&workspace);
+        assert!(
+            revised.question.contains("2 missing volumes"),
+            "{}",
+            revised.question
+        );
+        assert!(revised.detail.contains("changed"));
+        assert!(revised.detail.contains("rev5.part3.rar"));
+        assert_eq!(
+            revised.default_action(),
+            None,
+            "a changed set needs explicit consent"
+        );
+        workspace.answer_recovery_alert(NativeAlertAnswer::Action(0), &context);
+        finish_job(&mut workspace);
+        assert!(folder.join("rev5.part2.rar").exists());
+        assert!(folder.join("rev5.part3.rar").exists());
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_rebuild_requires_another_review_when_a_part_was_replaced_in_kind() {
+    let fixture = Fixture::new(b"entry.txt");
+    let folder = set_folder(&fixture);
+    fs::remove_file(folder.join("rev5.part2.rar")).unwrap();
+    let context = egui::Context::default();
+    let (mut workspace, _) = workspace_with_desktop();
+    workspace.start_rebuild(folder.join("rev5.part1.rar"), &context);
+    finish_job(&mut workspace);
+    let active = folder.join("rev5.part3.rar");
+    let other = fixture.directory.join("different.rar");
+    fs::copy(&active, &other).unwrap();
+    fs::rename(&other, active).unwrap();
+    workspace.answer_recovery_alert(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    assert!(!folder.join("rev5.part2.rar").exists());
+    assert!(recovery_alert(&workspace).detail.contains("changed"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_repair_refuses_a_replacement_while_the_destination_sheet_is_open() {
+    let fixture = Fixture::new(b"entry.txt");
+    let (path, original, _) = damaged_rar(&fixture);
+    let context = egui::Context::default();
+    let (mut workspace, _) = workspace_with_desktop();
+    workspace.open(path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::RepairArchive, &context);
+    assert_eq!(
+        workspace.native_picker_request.take(),
+        Some(NativePickerPurpose::RepairDestination)
+    );
+    let other = fixture.directory.join("incoming.rar");
+    fs::write(&other, original).unwrap();
+    fs::rename(&other, &path).unwrap();
+    let before = left_in(&fixture.directory);
+    let destination = fixture.directory.join("Notes repaired.rar");
+    workspace.repair_destination_chosen(Some(destination.clone()), &context);
+    finish_job(&mut workspace);
+    assert!(!destination.exists());
+    assert_eq!(left_in(&fixture.directory), before);
+    assert!(recovery_alert(&workspace).detail.contains("changed"));
+}
+
 /// RAR 3.00 wrote one compressed file and a recovery record; its packed
 /// data runs from byte 67 to byte 9819, so byte 5000 is in it.
 fn damaged_rar(fixture: &Fixture) -> (PathBuf, Vec<u8>, Vec<u8>) {
@@ -457,6 +563,25 @@ fn damaged_rar(fixture: &Fixture) -> (PathBuf, Vec<u8>, Vec<u8>) {
     damaged[5_000] ^= 0x55;
     fs::write(&path, &damaged).unwrap();
     (path, original.to_vec(), damaged)
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_repair_sheet_names_the_new_copy_and_explains_verification_before_writing() {
+    let fixture = Fixture::new(b"entry.txt");
+    let (path, _, _) = damaged_rar(&fixture);
+    let FilePickerMode::SaveCopy {
+        name,
+        prompt,
+        message,
+    } = crate::recovery::repair_destination_mode(&path)
+    else {
+        panic!("expected a verified copy sheet");
+    };
+    assert_eq!(name, "Notes repaired.rar");
+    assert_eq!(prompt, "Repair Copy");
+    assert!(message.contains("verify the repaired copy"));
+    assert!(message.contains("original will stay unchanged"));
 }
 
 /// Archive > Repair Archive asks for the copy's name in the save panel, next

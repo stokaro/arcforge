@@ -262,6 +262,75 @@ fn encrypted_headers_ask_for_the_password_and_ask_again_after_a_wrong_one() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn macos_replacement_preserves_the_integrity_report_until_success() {
+    let previous = Fixture::new(b"guide.txt");
+    let locked = rar_copy("rar50/header_encrypted.rar", "locked.rar");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&previous, &context);
+    workspace.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Cancel))
+    }));
+    workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
+    finish_job(&mut workspace);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(workspace.test_verdict(0).is_some());
+    prompt_answers(&mut workspace, &[None, Some("password")]);
+    workspace.open(locked.path.clone(), &context);
+    settle(&mut workspace, &context);
+    assert!(workspace.test_verdict(0).is_some());
+    workspace.open(locked.path.clone(), &context);
+    settle(&mut workspace, &context);
+    assert!(workspace.test_verdict(0).is_none());
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn macos_replacement_retries_a_wrong_password_without_losing_the_original_archive() {
+    let previous = Fixture::new(b"guide.txt");
+    let locked = rar_copy("rar50/header_encrypted.rar", "locked.rar");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&previous, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let bytes = workspace.preview.as_ref().unwrap().preview.bytes.clone();
+    let owner = workspace.document_token;
+    let asked = prompt_answers(&mut workspace, &[Some(SENTINEL), None, Some("password")]);
+    workspace.open(locked.path.clone(), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.password_pending());
+    let reserved: Vec<_> = workspace.archive_window_paths().collect();
+    assert!(reserved.contains(&previous.path.as_path()));
+    assert!(reserved.contains(&locked.path.as_path()));
+    settle(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 2);
+    assert_eq!(workspace.document_token, owner);
+    assert_eq!(entry_name(&workspace, 0), "guide.txt");
+    assert_eq!(workspace.selected, Some(0));
+    assert!(Arc::ptr_eq(
+        &bytes,
+        &workspace.preview.as_ref().unwrap().preview.bytes
+    ));
+    assert!(
+        !workspace
+            .archive_window_paths()
+            .any(|path| path == locked.path)
+    );
+    assert!(!workspace.recent_archives.contains(&locked.path));
+    workspace.open(locked.path.clone(), &context);
+    settle(&mut workspace, &context);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        locked.path
+    );
+    assert_eq!(asked.lock().unwrap().len(), 3);
+    assert_no_sentinel(&workspace, &asked.lock().unwrap());
+    assert_ne!(workspace.document_token, owner);
+    assert!(workspace.selected.is_none() && workspace.preview.is_none());
+    assert!(!workspace.recent_archives.contains(&locked.path));
+}
+
+#[test]
 fn cancel_leaves_the_encrypted_file_closed_without_a_failure_alert() {
     let fixture = rar_copy("rar50/header_encrypted.rar", "locked.rar");
     let context = egui::Context::default();

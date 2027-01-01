@@ -4,6 +4,12 @@ A preset is a named set of choices for creating archives or for extracting them 
 
 A preset sets only what it names. Everything else is decided as it would be without the preset.
 
+## Editing a preset on Mac
+
+In **Settings → Presets**, choose the list for new archives or for extracting. **New** and **Edit** open a draft. The name pattern shows the output filename for a sample input named Photos. For example, `Release-{name}` and 7z produce `Release-Photos.7z`. A filename you type in New Archive takes priority.
+
+**Save** applies the preset, any change to its default and its Drop Bar choice together. The two lists have separate defaults. A running operation keeps its plan. If another window changed the same preset, reopen it to see the saved version. **Cancel** or closing the editor discards the draft, including a new password. ArcForge sends the password to Keychain only when you save.
+
 ## Which value wins
 
 For each setting, the first of these that has a value decides:
@@ -37,6 +43,11 @@ One preset of each kind can be the default, on its page in Settings or with `afc
 A preset that cannot be used, or whose programs nobody has allowed on this computer, starts nothing. Its window opens and says what is wrong, at the page **Afterward** when its programs wait for you to allow them. A default preset like that is left out, and the window of the operation says so.
 
 Settings > Presets makes, edits, duplicates, removes, imports and exports them.
+
+On macOS, **Reset Settings** keeps your presets and their remembered
+passwords. It clears the default presets, Drop Bar assignments and local
+program approvals when those choices are available. Review a program and
+approve it again before using that preset.
 
 ## Use one on the command line
 
@@ -100,13 +111,22 @@ A preset can name [actions for after the operation](post-actions.md), the same a
 A program of a preset runs only when the user approved it on this computer:
 
 - Importing a preset, opening its file or looking at it runs nothing. An imported preset is never approved, whatever its file says: the file has no place for an approval.
-- The Mac App Store edition runs no programs. Its preset window has no program step, and shows Remove Programs for a preset that already has one. Until then the preset starts nothing.
+- On Mac, review the program paths, arguments and time limits on **Afterward**. Choose **Allow These Programs**, then **Save**. Editing any of those values requires fresh approval.
+- The Mac App Store edition runs no programs. For a preset with programs, choose **Remove Programs** and **Save** before using it. Other actions such as notifications stay in the preset.
 - The approval is kept beside the presets, as a SHA-256 digest of the programs, their arguments and their time limits. A change to any of them, in an editor or in the file, takes the approval away. Other changes to the preset do not.
 - The command line refuses a preset with programs that are not approved, before it creates or extracts anything. `--allow-programs` allows them for one command. The preset of a `--preset-file` always needs it.
 - `--dry-run` shows the programs, their arguments and what happens to the sources, and runs none of them.
 - An `--after-*` option replaces all actions of the preset. What you type for one command needs no approval.
 
 ## Import and export
+
+On Mac, choose **Import…** in Settings → Presets. ArcForge reads the whole
+file before asking you to confirm the names. The sheet shows up to four,
+with renamed presets first. Cancel leaves the settings file untouched.
+Import adds the reviewed presets together. It never replaces a preset or
+changes a default. If another window takes a name or fills the list before
+you confirm, check the list and import again. The first imported preset
+is selected after the save.
 
 An exported file is JSON with one or more presets:
 

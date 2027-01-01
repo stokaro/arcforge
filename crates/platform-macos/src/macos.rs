@@ -21,10 +21,11 @@ use objc2_app_kit::{
     NSParagraphStyleAttributeName, NSPopUpButton, NSRectFillUsingOperation, NSScrollView,
     NSSearchField, NSSearchFieldDelegate, NSSearchToolbarItem, NSSplitView, NSSplitViewController,
     NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTextAlignment,
-    NSTextFieldDelegate, NSTextView, NSTitlebarAccessoryViewController, NSTitlebarSeparatorStyle,
-    NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarFlexibleSpaceItemIdentifier,
-    NSToolbarItem, NSToolbarItemGroup, NSToolbarItemGroupControlRepresentation,
-    NSToolbarItemGroupSelectionMode, NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
+    NSTextField, NSTextFieldDelegate, NSTextView, NSTitlebarAccessoryViewController,
+    NSTitlebarSeparatorStyle, NSToolbar, NSToolbarDelegate, NSToolbarDisplayMode,
+    NSToolbarFlexibleSpaceItemIdentifier, NSToolbarItem, NSToolbarItemGroup,
+    NSToolbarItemGroupControlRepresentation, NSToolbarItemGroupSelectionMode,
+    NSToolbarItemIdentifier, NSToolbarItemVisibilityPriorityHigh,
     NSToolbarSidebarTrackingSeparatorItemIdentifier, NSToolbarSpaceItemIdentifier,
     NSToolbarToggleSidebarItemIdentifier, NSView, NSWindow, NSWindowDidBecomeKeyNotification,
     NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
@@ -63,10 +64,12 @@ pub(crate) mod open_files;
 mod open_path;
 mod outbound_drag;
 mod password;
+mod report;
+pub use report::{copy_hex_if_current, copy_support_report, pasteboard_revision};
 mod spotlight;
 pub use image_io::decode_preview_thumbnail;
 mod quick_look;
-pub use quick_look::{EmbeddedQuickLook, permits_pdf_preview};
+pub use quick_look::{EmbeddedQuickLook, LoadStep, LoadWatch, permits_pdf_preview};
 pub(crate) mod quit_event;
 mod save_panel;
 mod sidebar_surface;
@@ -81,7 +84,7 @@ pub use form::FormWindow;
 pub use notification::{notifications_unavailable, notify};
 pub use outbound_drag::{ArchiveDrag, FilePromise, PromiseDelivery};
 pub use password::ask_password;
-pub use save_panel::save_panel;
+pub use save_panel::{copy_panel, save_panel};
 
 #[cfg(feature = "native-capture")]
 #[derive(Clone, Copy, Debug)]
@@ -217,7 +220,13 @@ fn present_input_review(
 
     if !review.entries.is_empty() {
         let width = 460.0;
-        let height = (review.entries.lines().count() as f64 * 21.0 + 14.0).clamp(64.0, 250.0);
+        // Start with room for each explicit line, even when TextKit
+        // defers laying out the rest of a long list.
+        let lines = review.entries.lines().take(12).count();
+        // Keep the checkboxes visible on a compact display. Only the
+        // read-only list scrolls, even with multiple kinds of loss.
+        let maximum = (250.0 - review.approvals.len() as f64 * 24.0).max(64.0);
+        let height = (lines as f64 * 21.0 + 14.0).clamp(64.0, maximum);
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height));
         let (scroll, text) = alert::review_views(mtm, frame);
         extraction_form::accessibility_label(&text, "Details");
@@ -226,12 +235,34 @@ fn present_input_review(
         text.setFont(Some(&NSFont::systemFontOfSize(13.0)));
         text.setString(&NSString::from_str(review.entries));
         show_scrolled_text(&scroll, &text);
+        // A single destination can occupy several lines. Measure it
+        // at the actual width, including any space taken by a scroller.
+        if height < maximum {
+            text.layoutSubtreeIfNeeded();
+            let needed = text.frame().size.height.ceil().clamp(height, maximum);
+            scroll.setFrameSize(NSSize::new(width, needed));
+        }
         alert.setAccessoryView(Some(&scroll));
     }
 
     let buttons = crate::alert_buttons(review.actions.len(), review.dismiss_is_default);
     alert::add_buttons(&alert, &buttons, review.actions, review.dismiss);
-    alert::begin_sheet(window, alert, buttons, review.close_requested, None, answer);
+    let approvals = alert::ApprovalTarget::install(&alert, &buttons, review.approvals);
+    alert::begin_sheet(
+        window,
+        alert,
+        buttons,
+        review.close_requested,
+        None,
+        move |index| {
+            // A programmatic sheet completion can bypass the disabled button.
+            answer(
+                index.filter(|&action| {
+                    action != 0 || approvals.as_ref().is_none_or(|a| a.approved())
+                }),
+            );
+        },
+    );
 }
 
 /// The key equivalent AppKit gives a button titled Cancel.
@@ -350,6 +381,14 @@ const SHARE: &str = "org.stokaro.arcforge.share";
 const SEARCH: &str = "org.stokaro.arcforge.search";
 const INSPECTOR: &str = "org.stokaro.arcforge.inspector";
 const INSPECTOR_GROUP: &str = "org.stokaro.arcforge.inspector-share";
+
+struct ToolbarSegment {
+    identifier: &'static str,
+    title: &'static str,
+    tooltip: &'static str,
+    symbol: &'static str,
+    action: Action,
+}
 
 #[derive(Clone, Copy)]
 #[repr(isize)]
@@ -491,6 +530,7 @@ enum Action {
     ExportMessages,
     ShowLevels,
     HelpPrivacyPolicy,
+    ShareArchive,
 }
 
 /// The tags of the View > Sort By and View > Columns items for each
@@ -740,6 +780,7 @@ impl Action {
             123 => Self::ExportMessages,
             124 => Self::ShowLevels,
             125 => Self::HelpPrivacyPolicy,
+            126 => Self::ShareArchive,
             tag if let Some((_, item)) = folder_item(tag) => match item {
                 crate::FolderItem::StopRead => Self::StopFolderRead,
                 _ => Self::ArchiveFolder,
@@ -759,6 +800,7 @@ impl Action {
     fn enabled(self, state: &State) -> bool {
         match self {
             Self::Unavailable => false,
+            Self::ShareArchive => state.can_share_archive && !state.dirty,
             Self::InstallCli | Self::RemoveCli => cli_tool::available(),
             Self::InstallSpotlight | Self::RemoveSpotlight => spotlight::available(),
             Self::NewArchive | Self::Open | Self::CreatePreset => state.can_open,
@@ -976,6 +1018,7 @@ impl Action {
             Self::GoToEnclosingFolder => Command::GoToEnclosingFolder,
             Self::Favorites => Command::ToggleFavorites,
             Self::Inspector => Command::ToggleInspector,
+            Self::ShareArchive => Command::ShareArchive,
             Self::Search => Command::FocusSearch,
             Self::FilesSearch => Command::FocusFilesSearch,
             Self::PreviousPane => Command::FocusPreviousPane,
@@ -1018,6 +1061,12 @@ impl Action {
         })
     }
 
+    // A window can accept undo: even with no editor or archive changes.
+    // Only let the text responder override document history while editing.
+    fn allows_native_edit(self, editing: bool) -> bool {
+        self.edit_selector().is_some() && (editing || !matches!(self, Self::Undo | Self::Redo))
+    }
+
     fn edit_selector(self) -> Option<Sel> {
         match self {
             Self::Cut => Some(sel!(cut:)),
@@ -1037,6 +1086,7 @@ struct TargetIvars {
     preview_window: RefCell<Option<Weak<NSWindow>>>,
     wake: Box<dyn Fn()>,
     toolbar: OnceCell<Retained<NSToolbar>>,
+    text_toolbar: Cell<Option<bool>>,
     /// The semantic split view tracked by AppKit's standard sidebar toolbar
     /// section. It is installed before the toolbar asks for default items.
     split_view: OnceCell<Retained<NSView>>,
@@ -1056,7 +1106,7 @@ struct TargetIvars {
     /// Items built for the customization sheet's palette are not: the sheet
     /// builds a fresh set each time it opens.
     register_items: Cell<bool>,
-    /// What About ArcForge calls the edition; `None` for the full one.
+    /// Initial About label before the first document update.
     edition: Option<String>,
     /// The application's name in its menus, ArcForge or ArcForge Unpacker.
     application: String,
@@ -1066,6 +1116,8 @@ struct TargetIvars {
     spotlight_importer: bool,
     /// The tags of the actions that the edition does not have now.
     left_out: RefCell<Vec<isize>>,
+    /// Positions of items removed by an edition change, never by customization.
+    withheld_items: RefCell<Vec<(usize, Retained<NSString>)>>,
     /// A context menu waiting to open outside winit's event handler, with
     /// its location in the view.
     pending_menu: RefCell<Option<PendingMenu>>,
@@ -1165,13 +1217,12 @@ define_class!(
     // SAFETY: The search field delegate adds only optional callbacks.
     unsafe impl NSSearchFieldDelegate for ShellTarget {}
 
-    // SAFETY: The signature matches pinned NSMenuDelegate. The method changes a
-    // title only, not the items that AppKit is about to show.
+    // SAFETY: The signature matches pinned NSMenuDelegate. Only properties
+    // of existing items change before AppKit displays the menu.
     unsafe impl NSMenuDelegate for ShellTarget {
-        /// The View menu opens. Its items do not enable themselves, and AppKit
-        /// then leaves their titles alone too (#732).
+        /// Both menus have automatic item validation turned off (#732).
         #[unsafe(method(menuNeedsUpdate:))]
-        fn view_menu_opens(&self, menu: &NSMenu) {
+        fn menu_opens(&self, menu: &NSMenu) {
             let full_screen = NSApplication::sharedApplication(self.mtm())
                 .keyWindow()
                 .is_some_and(|window| window.styleMask().contains(NSWindowStyleMask::FullScreen));
@@ -1180,9 +1231,24 @@ define_class!(
             } else {
                 "Enter Full Screen"
             });
+            // Read each result once for the whole menu. A worker can
+            // finish between the Install and Remove items.
+            let cli = cli_tool::is_installed();
+            let spotlight = spotlight::is_installed();
             for item in menu.itemArray() {
                 if item.action() == Some(sel!(toggleFullScreen:)) {
                     item.setTitle(&title);
+                } else if item.action() == Some(sel!(runMenuCommand:))
+                    && let Some(action) = Action::from_tag(item.tag())
+                    && let Some(hidden) = installer_hidden(action, cli, spotlight)
+                {
+                    item.setHidden(hidden || self.leaves_out(action));
+                    if !hidden {
+                        let available = self.ivars().open_path.borrow().is_none()
+                            && !self.extraction_sheet_visible()
+                            && action.enabled(&self.ivars().state.borrow());
+                        item.setEnabled(available);
+                    }
                 }
             }
         }
@@ -1241,15 +1307,22 @@ define_class!(
         // SAFETY: Installed only on About ArcForge of an edition with a name.
         #[unsafe(method(showAboutPanel:))]
         fn show_about_panel(&self, _sender: Option<&AnyObject>) {
-            let edition = self.ivars().edition.as_deref().unwrap_or_default();
+            let current = self.ivars().state.borrow().about_edition;
+            let edition = current.or(self.ivars().edition.as_deref()).unwrap_or_default();
             show_about_panel(self.mtm(), edition);
+            (self.ivars().wake)();
         }
 
-        // SAFETY: Installed only on the system Inspector/Share group.
-        // Inspector is its only enabled segment.
+        // SAFETY: Installed only on the Inspector and saved Inspector/Share groups.
+        // Share is momentary. Never latch it or change the pane selection.
         #[unsafe(method(toggleGroupedInspector:))]
-        fn toggle_grouped_inspector(&self, _sender: &AnyObject) {
-            self.perform(Action::Inspector);
+        fn toggle_grouped_inspector(&self, sender: &NSToolbarItemGroup) {
+            if sender.subitems().count() == 2 && sender.isSelectedAtIndex(1) {
+                sender.setSelected_atIndex(false, 1);
+                self.perform(Action::ShareArchive);
+            } else {
+                self.perform(Action::Inspector);
+            }
         }
 
         // SAFETY: Installed only on the Collect/Direct Mode group. The
@@ -1341,15 +1414,26 @@ define_class!(
                 }
                 return;
             }
+            if matches!(action, Action::Close) {
+                // AppKit's About panel shares the document's menu. A close
+                // there must never reach the archive behind the panel.
+                let Some(key) = NSApplication::sharedApplication(self.mtm()).keyWindow() else {
+                    return;
+                };
+                let document = self.ivars().split_view.get().and_then(|view| view.window());
+                if !document.is_some_and(|window| std::ptr::eq(&*window, &*key)) {
+                    key.performClose(Some(sender));
+                    return;
+                }
+            }
             if let Some(selector) = action.edit_selector() {
                 let app = NSApplication::sharedApplication(self.mtm());
-                let native_history = !matches!(action, Action::Undo | Action::Redo)
-                    || app.keyWindow().and_then(|window| window.firstResponder())
-                        .is_some_and(|responder| responder.downcast_ref::<NSTextView>().is_some());
-                if native_history {
+                let history = matches!(action, Action::Undo | Action::Redo);
+                if !history || app.keyWindow().is_some_and(|window| editing_text(&window)) {
                     // SAFETY: These are standard one-sender AppKit editing
                     // actions with the installed NSMenuItem as sender.
-                    if unsafe { app.sendAction_to_from(selector, None, Some(sender)) } {
+                    // A field with no undo stack must never undo a document edit.
+                    if unsafe { app.sendAction_to_from(selector, None, Some(sender)) } || history {
                         return;
                     }
                 }
@@ -1472,6 +1556,21 @@ define_class!(
         #[unsafe(method(openInspectorPreview:))]
         fn open_inspector_preview(&self, _sender: &NSButton) {
             self.enqueue(Command::OpenPreviewWindow);
+        }
+
+        #[unsafe(method(copyInspectorHex:))]
+        fn copy_inspector_hex(&self, _sender: &NSButton) {
+            self.enqueue(Command::CopyInspectorHex);
+        }
+
+        #[unsafe(method(toggleInspectorMetadata:))]
+        fn toggle_inspector_metadata(&self, _sender: &NSButton) {
+            self.enqueue(Command::ToggleInspectorMetadata);
+        }
+
+        #[unsafe(method(reviewInspectorEncoding:))]
+        fn review_inspector_encoding(&self, _sender: &NSButton) {
+            self.enqueue(Command::FilenameEncoding);
         }
 
         // SAFETY: Installed only on the PDF preview window's button.
@@ -1728,6 +1827,7 @@ impl ShellTarget {
             preview_window: RefCell::new(None),
             wake: Box::new(wake),
             toolbar: OnceCell::new(),
+            text_toolbar: Cell::new(Some(false)),
             split_view: OnceCell::new(),
             search_width: RefCell::new(None),
             filename_review: OnceCell::new(),
@@ -1746,16 +1846,13 @@ impl ShellTarget {
             command_line_tool: edition.command_line_tool,
             spotlight_importer: edition.spotlight_importer,
             left_out,
+            withheld_items: RefCell::new(Vec::new()),
             pending_menu: RefCell::new(None),
             menu_open: Cell::new(false),
             menu_choice: Cell::new(None),
             tracking_menu: RefCell::new(None),
             menu_dismiss: RefCell::new(None),
         });
-        if crate::DIRECT_DOWNLOAD && edition.spotlight_importer {
-            // An installed importer follows the app's updates.
-            spotlight::refresh();
-        }
         // SAFETY: NSObject.init has this exact signature; ivars are initialized
         // before the superclass initializer can expose the object to AppKit.
         unsafe { msg_send![super(allocated), init] }
@@ -1781,11 +1878,31 @@ impl ShellTarget {
         (self.ivars().wake)();
     }
 
+    fn extraction_sheet_visible(&self) -> bool {
+        let fields = self.ivars();
+        fields
+            .extraction_form
+            .get()
+            .is_some_and(extraction_form::ExtractionSheet::is_visible)
+            || fields
+                .extraction_conflicts
+                .get()
+                .is_some_and(extraction_conflicts::ConflictSheet::is_visible)
+            || fields
+                .extraction_progress
+                .get()
+                .is_some_and(extraction_progress::ProgressSheet::is_visible)
+    }
+
     fn action_enabled(&self, action: Action, state: &State) -> bool {
         action.enabled(state)
             && (!matches!(
                 action,
-                Action::FilesSearch | Action::PreviousPane | Action::NextPane
+                Action::FilesSearch
+                    | Action::PreviousPane
+                    | Action::NextPane
+                    | Action::Undo
+                    | Action::Redo
             ) || self
                 .ivars()
                 .split_view
@@ -1819,7 +1936,7 @@ impl ShellTarget {
             if let Some(submenu) = item.submenu() {
                 item.setHidden(!self.hide_left_out(&submenu));
             } else if (1..SORT_COLUMN_TAG).contains(&item.tag()) {
-                // Sort By hides items of its own, which have higher tags.
+                // Column and preset items use their own tag ranges.
                 item.setHidden(self.ivars().left_out.borrow().contains(&item.tag()));
             } else if [CREATE_PRESET_TAG, EXTRACT_PRESET_TAG]
                 .iter()
@@ -1857,23 +1974,82 @@ impl ShellTarget {
         self.hide_left_out(main);
     }
 
-    /// Make the groups of the toolbar again whose buttons depend on the edition, at
-    /// the place where the user has them.
+    /// Rebuild groups in place. If the edition removes the last button in
+    /// a group, keep its position until an edition offers it again.
     fn renew_toolbar(&self, toolbar: &NSToolbar) {
         let offered = self.offered_identifiers(&allowed_identifiers()).to_vec();
+        let mut withheld = self.ivars().withheld_items.take();
+        let autosave = toolbar.autosavesConfiguration();
+        toolbar.setAutosavesConfiguration(false);
         // From the end, as an item that goes moves the ones after it.
         for (index, item) in toolbar.items().to_vec().into_iter().enumerate().rev() {
-            let index = index as isize;
             let identifier = item.itemIdentifier();
-            let depends =
-                [ARCHIVE_GROUP, EDIT_GROUP, MODE_GROUP].contains(&identifier.to_string().as_str());
-            if depends {
-                toolbar.removeItemAtIndex(index);
-                if offered.contains(&identifier) {
-                    toolbar.insertItemWithItemIdentifier_atIndex(&identifier, index);
-                }
+            let id = identifier.to_string();
+            if !matches!(
+                id.as_str(),
+                ARCHIVE_GROUP | EDIT_GROUP | MODE_GROUP | INSPECTOR | INSPECTOR_GROUP | SHARE
+            ) {
+                continue;
+            }
+            if !offered.contains(&identifier) {
+                toolbar.removeItemAtIndex(index as isize);
+                withheld.push((index, identifier));
+            } else if matches!(id.as_str(), ARCHIVE_GROUP | EDIT_GROUP | MODE_GROUP) {
+                toolbar.removeItemAtIndex(index as isize);
+                toolbar.insertItemWithItemIdentifier_atIndex(&identifier, index as isize);
             }
         }
+        withheld.sort_by_key(|(index, _)| *index);
+        withheld.retain(|(index, identifier)| {
+            if !offered.contains(identifier) {
+                return true;
+            }
+            let items = toolbar.items();
+            if !items
+                .iter()
+                .any(|item| item.itemIdentifier() == *identifier)
+            {
+                let position = (*index).min(items.count());
+                toolbar.insertItemWithItemIdentifier_atIndex(identifier, position as isize);
+            }
+            false
+        });
+        self.ivars().withheld_items.replace(withheld);
+        toolbar.setAutosavesConfiguration(autosave);
+    }
+
+    // AppKit renders a segmented control as one inert group label in
+    // Text Only. Replace just those groups with individually routed titles.
+    // The toolbar context menu can also change the display mode.
+    fn refresh_toggle_style(&self, toolbar: &NSToolbar) {
+        let autosave = toolbar.autosavesConfiguration();
+        toolbar.setAutosavesConfiguration(false);
+        for (index, item) in toolbar.items().to_vec().into_iter().enumerate() {
+            let id = item.itemIdentifier();
+            if !matches!(
+                id.to_string().as_str(),
+                MODE_GROUP | INSPECTOR_GROUP | INSPECTOR
+            ) {
+                continue;
+            }
+            // Discard the old overflow validators as well as their buttons.
+            let retired = if let Some(group) = item.downcast_ref::<NSToolbarItemGroup>() {
+                group.subitems().to_vec()
+            } else {
+                vec![item]
+            };
+            let menus: Vec<_> = retired
+                .iter()
+                .filter_map(|button| button.menuFormRepresentation())
+                .collect();
+            self.ivars()
+                .menu_items
+                .borrow_mut()
+                .retain(|(_, item)| !menus.contains(item));
+            toolbar.removeItemAtIndex(index as isize);
+            toolbar.insertItemWithItemIdentifier_atIndex(&id, index as isize);
+        }
+        toolbar.setAutosavesConfiguration(autosave);
     }
 
     /// The toolbar items of `identifiers` with at least one button that the
@@ -1895,6 +2071,12 @@ impl ShellTarget {
                     Action::NewFolder,
                 ],
                 MODE_GROUP => &[Action::Collect, Action::DirectMode],
+                SHARE => &[Action::ShareArchive],
+                INSPECTOR => &[Action::Inspector],
+                INSPECTOR_GROUP => {
+                    return !self.leaves_out(Action::Inspector)
+                        && !self.leaves_out(Action::ShareArchive);
+                }
                 _ => return true,
             };
             buttons.iter().any(|action| !self.leaves_out(*action))
@@ -2016,10 +2198,13 @@ impl ShellTarget {
                 ],
             ),
             MODE_GROUP => self.modes_toolbar_group(),
-            SHARE => self.button(SHARE, "Share", "square.and.arrow.up", Action::Unavailable),
+            SHARE => {
+                let item = self.button(SHARE, "Share", "square.and.arrow.up", Action::ShareArchive);
+                item.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
+                item
+            }
             SEARCH => self.search_item(),
-            INSPECTOR => self.button(INSPECTOR, "Inspector", "sidebar.right", Action::Inspector),
-            INSPECTOR_GROUP => self.inspector_toolbar_group(),
+            INSPECTOR | INSPECTOR_GROUP => self.inspector_toolbar_group(identifier),
             _ => return None,
         };
         update_toolbar_item(&item, &self.ivars().state.borrow());
@@ -2061,13 +2246,20 @@ impl ShellTarget {
             NSToolbarItemGroup::alloc(self.mtm()),
             &NSString::from_str(identifier),
         );
-        group.setLabel(&NSString::from_str(label));
-        group.setPaletteLabel(&NSString::from_str(label));
         let offered: Vec<_> = items
             .iter()
             .filter(|item| !self.ivars().left_out.borrow().contains(&item.tag()))
             .cloned()
             .collect();
+        // AppKit presents the group label as the name of a lone button.
+        // Keep the customization identifier across edition changes, but
+        // name the action that remains (View in the read-only edition).
+        let label = match offered.as_slice() {
+            [only] if identifier == EDIT_GROUP => only.label(),
+            _ => NSString::from_str(label),
+        };
+        group.setLabel(&label);
+        group.setPaletteLabel(&label);
         group.setSubitems(&NSArray::from_retained_slice(&offered));
         group.setControlRepresentation(NSToolbarItemGroupControlRepresentation::Expanded);
         group.setAutovalidates(false);
@@ -2093,10 +2285,7 @@ impl ShellTarget {
         button
     }
 
-    /// Collect and Direct Mode. Direct Mode shows that it is on as a
-    /// selected segment, as Inspector shows its pane (#102).
-    /// The segments of the Modes group the edition has: Collect, then
-    /// Direct Mode.
+    /// The segments offered in this edition, in display order.
     fn mode_actions(&self) -> Vec<Action> {
         [Action::Collect, Action::DirectMode]
             .into_iter()
@@ -2109,121 +2298,134 @@ impl ShellTarget {
             .mode_actions()
             .into_iter()
             .map(|action| match action {
-                Action::Collect => (
-                    "collect",
-                    "Collect",
-                    "Collect copied files for a new archive",
-                    "tray.and.arrow.down",
+                Action::Collect => ToolbarSegment {
+                    identifier: "collect",
+                    title: "Collect",
+                    tooltip: "Collect copied files for a new archive",
+                    symbol: "tray.and.arrow.down",
                     action,
-                ),
-                _ => (
-                    "direct",
-                    "Direct Mode",
-                    "Direct Mode: save each change at once",
-                    "archivebox",
+                },
+                _ => ToolbarSegment {
+                    identifier: "direct",
+                    title: "Direct Mode",
+                    tooltip: "Direct Mode: save each change at once",
+                    symbol: "archivebox",
                     action,
-                ),
+                },
             })
+            .collect();
+        self.selectable_group(MODE_GROUP, "Modes", &segments)
+    }
+
+    // Existing customized toolbars may still contain the two-segment group.
+    fn inspector_toolbar_group(&self, identifier: &str) -> Retained<NSToolbarItem> {
+        let combined = identifier == INSPECTOR_GROUP;
+        let inspector = ToolbarSegment {
+            identifier: INSPECTOR,
+            title: "Inspector",
+            tooltip: "Inspector",
+            symbol: if combined { "info" } else { "sidebar.right" },
+            action: Action::Inspector,
+        };
+        if !combined {
+            return self.selectable_group(INSPECTOR, "Inspector", &[inspector]);
+        }
+        let share = ToolbarSegment {
+            identifier: SHARE,
+            title: "Share",
+            tooltip: "Share",
+            symbol: "square.and.arrow.up",
+            action: Action::ShareArchive,
+        };
+        self.selectable_group(INSPECTOR_GROUP, "Inspector and Share", &[inspector, share])
+    }
+
+    // SelectAny lets AppKit distinguish a selected toggle from a disabled
+    // action, including when Inspector is the only segment.
+    fn selectable_group(
+        &self,
+        identifier: &str,
+        title: &str,
+        segments: &[ToolbarSegment],
+    ) -> Retained<NSToolbarItem> {
+        let labels: Vec<_> = segments
+            .iter()
+            .map(|s| NSString::from_str(s.title))
             .collect();
         let images: Option<Vec<_>> = segments
             .iter()
-            .map(|(_, label, _, symbol, _)| {
+            .zip(&labels)
+            .map(|(segment, label)| {
                 NSImage::imageWithSystemSymbolName_accessibilityDescription(
-                    &NSString::from_str(symbol),
-                    Some(&NSString::from_str(label)),
+                    &NSString::from_str(segment.symbol),
+                    Some(label),
                 )
             })
             .collect();
-        let Some(images) = images.filter(|images| !images.is_empty()) else {
+        let text_only = self
+            .ivars()
+            .toolbar
+            .get()
+            .is_some_and(|toolbar| toolbar.displayMode() == NSToolbarDisplayMode::LabelOnly);
+        // The palette can reinstall the default set in another style
+        // and switch back before the next document update.
+        if self.ivars().register_items.get() && self.ivars().text_toolbar.get() != Some(text_only) {
+            self.ivars().text_toolbar.set(None);
+        }
+        let Some(images) = images.filter(|images| !images.is_empty() && !text_only) else {
             let buttons: Vec<_> = segments
                 .iter()
-                .map(|(identifier, label, _, symbol, action)| {
-                    self.button(identifier, label, symbol, *action)
+                .map(|s| {
+                    let item = self.button(s.identifier, s.title, s.symbol, s.action);
+                    item.setToolTip(Some(&NSString::from_str(s.tooltip)));
+                    item
                 })
                 .collect();
-            return self.group(MODE_GROUP, "Modes", &buttons);
+            if identifier == INSPECTOR {
+                let item = buttons
+                    .into_iter()
+                    .next()
+                    .expect("Inspector has one action");
+                item.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
+                return item;
+            }
+            let group = self.group(identifier, title, &buttons);
+            if identifier == INSPECTOR_GROUP {
+                group.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
+            }
+            return group;
         };
-        let labels: Vec<_> = segments
-            .iter()
-            .map(|(_, label, _, _, _)| NSString::from_str(label))
-            .collect();
-        // SAFETY: The shell retains this target, and toggleGroupedMode:
-        // takes the action's one AppKit sender. Images and labels align.
+        let selector = if identifier == MODE_GROUP {
+            sel!(toggleGroupedMode:)
+        } else {
+            sel!(toggleGroupedInspector:)
+        };
+        // SAFETY: The shell retains this target. Each selector takes one
+        // NSToolbarItemGroup sender. The images and labels align by index.
         let group = unsafe {
             NSToolbarItemGroup::groupWithItemIdentifier_images_selectionMode_labels_target_action(
-                &NSString::from_str(MODE_GROUP),
+                &NSString::from_str(identifier),
                 &NSArray::from_retained_slice(&images),
                 NSToolbarItemGroupSelectionMode::SelectAny,
                 Some(&NSArray::from_retained_slice(&labels)),
                 Some(self),
-                Some(sel!(toggleGroupedMode:)),
+                Some(selector),
                 self.mtm(),
             )
         };
-        let label = NSString::from_str("Modes");
+        let label = NSString::from_str(title);
         group.setLabel(&label);
         group.setPaletteLabel(&label);
         group.setControlRepresentation(NSToolbarItemGroupControlRepresentation::Expanded);
         group.setAutovalidates(false);
-        for (item, (_, label, tooltip, _, action)) in group.subitems().into_iter().zip(segments) {
-            item.setTag(action as isize);
-            item.setAutovalidates(false);
-            item.setToolTip(Some(&NSString::from_str(tooltip)));
-            let overflow = self.make_menu_item(label, "", action);
-            item.setMenuFormRepresentation(Some(&overflow));
+        if identifier != MODE_GROUP {
+            group.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
         }
-        group.into_super()
-    }
-
-    fn inspector_toolbar_group(&self) -> Retained<NSToolbarItem> {
-        let inspector = NSString::from_str("Inspector");
-        let share = NSString::from_str("Share");
-        let (Some(info_image), Some(share_image)) = (
-            NSImage::imageWithSystemSymbolName_accessibilityDescription(
-                &NSString::from_str("info"),
-                Some(&inspector),
-            ),
-            NSImage::imageWithSystemSymbolName_accessibilityDescription(
-                &NSString::from_str("square.and.arrow.up"),
-                Some(&share),
-            ),
-        ) else {
-            return self.group(
-                INSPECTOR_GROUP,
-                "Inspector and Share",
-                &[
-                    self.button(INSPECTOR, "Inspector", "info", Action::Inspector),
-                    self.button(SHARE, "Share", "square.and.arrow.up", Action::Unavailable),
-                ],
-            );
-        };
-        // SAFETY: The shell retains this target, and toggleGroupedInspector:
-        // takes the action's one AppKit sender. Images and labels align.
-        let group = unsafe {
-            NSToolbarItemGroup::groupWithItemIdentifier_images_selectionMode_labels_target_action(
-                &NSString::from_str(INSPECTOR_GROUP),
-                &NSArray::from_retained_slice(&[info_image, share_image]),
-                NSToolbarItemGroupSelectionMode::SelectAny,
-                Some(&NSArray::from_retained_slice(&[inspector, share])),
-                Some(self),
-                Some(sel!(toggleGroupedInspector:)),
-                self.mtm(),
-            )
-        };
-        let label = NSString::from_str("Inspector and Share");
-        group.setLabel(&label);
-        group.setPaletteLabel(&label);
-        group.setControlRepresentation(NSToolbarItemGroupControlRepresentation::Expanded);
-        group.setAutovalidates(false);
-        group.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
-        for (item, (label, action)) in group.subitems().into_iter().zip([
-            ("Inspector", Action::Inspector),
-            ("Share", Action::Unavailable),
-        ]) {
-            item.setTag(action as isize);
+        for (item, segment) in group.subitems().into_iter().zip(segments) {
+            item.setTag(segment.action as isize);
             item.setAutovalidates(false);
-            item.setToolTip(Some(&NSString::from_str(label)));
-            let overflow = self.make_menu_item(label, "", action);
+            item.setToolTip(Some(&NSString::from_str(segment.tooltip)));
+            let overflow = self.make_menu_item(segment.title, "", segment.action);
             item.setMenuFormRepresentation(Some(&overflow));
         }
         group.into_super()
@@ -2359,6 +2561,11 @@ impl ShellTarget {
         });
         for item in menu.itemArray() {
             menu.removeItem(&item);
+        }
+        // A restricted build has no volumes to manage. Leave the submenu
+        // empty so a later change of purchase level cannot bring it back.
+        if state.no_folders.is_some() {
+            return;
         }
         for (folder, index) in state.archive_folders.iter().zip(0..) {
             let commands = new_menu(self.mtm(), &folder.title);
@@ -2507,9 +2714,7 @@ impl ShellTarget {
             )
         };
         item.setTag(action as isize);
-        item.setEnabled(
-            action.edit_selector().is_some() || action.enabled(&self.ivars().state.borrow()),
-        );
+        item.setEnabled(action.enabled(&self.ivars().state.borrow()));
         // SAFETY: The retained ShellTarget implements this item's exact action.
         unsafe { item.setTarget(Some(self)) };
         if self.ivars().register_items.get() {
@@ -2525,7 +2730,7 @@ impl ShellTarget {
 /// The standard About panel with the edition below the version. AppKit reads
 /// the rest from the bundle.
 fn show_about_panel(mtm: MainThreadMarker, edition: &str) {
-    let text = NSString::from_str(&format!("{edition} edition"));
+    let text = NSString::from_str(edition);
     let style = NSMutableParagraphStyle::new();
     style.setAlignment(NSTextAlignment::Center);
     let font = NSFont::systemFontOfSize(NSFont::smallSystemFontSize());
@@ -2557,6 +2762,107 @@ pub struct ArchivePathItem {
     pub label: String,
     pub icon: PathIcon,
     pub rgba: Option<Arc<[u8]>>,
+}
+
+// Leave space for the path control's navigation and overflow affordances.
+fn selection_width(available: f64, full: f64, short: f64) -> f64 {
+    let remaining = available - 100.0 - 8.0;
+    if full <= remaining {
+        full
+    } else if short <= remaining {
+        short
+    } else {
+        0.0
+    }
+}
+
+#[derive(PartialEq)]
+enum PathSummary {
+    Selection(usize, Option<String>),
+    Notice(&'static str),
+}
+
+const FILES_SEARCH: &str = "Search Files";
+const SHORT_SEARCH: &str = "Search";
+
+// Measure before installing the delegate. Reserve the native clear button
+// even while empty so editing and clearing never change the chosen hint.
+fn files_search_widths(mtm: MainThreadMarker) -> [f64; 2] {
+    let sample = NSSearchField::new(mtm);
+    sample.setFrameSize(NSSize::new(220., 24.));
+    sample.setStringValue(&NSString::from_str("x"));
+    let insets = sample.bounds().size.width - sample.searchTextBounds().size.width;
+    [FILES_SEARCH, SHORT_SEARCH].map(|text| {
+        let label = NSTextField::labelWithString(&NSString::from_str(text), mtm);
+        label.setFont(sample.font().as_deref());
+        label.sizeToFit();
+        (insets + label.frame().size.width).ceil()
+    })
+}
+
+struct SelectionLabel {
+    field: Retained<NSTextField>,
+    previous: RefCell<Option<PathSummary>>,
+    full_size: Cell<NSSize>,
+    short_width: Cell<f64>,
+    compact: Cell<bool>,
+}
+
+impl SelectionLabel {
+    fn new(mtm: MainThreadMarker) -> Self {
+        let field = NSTextField::labelWithString(&NSString::new(), mtm);
+        field.setFont(Some(&NSFont::systemFontOfSize(
+            NSFont::smallSystemFontSize(),
+        )));
+        field.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        field.setHidden(true);
+        Self {
+            field,
+            previous: RefCell::default(),
+            full_size: Cell::new(NSSize::new(0.0, 0.0)),
+            short_width: Cell::new(0.0),
+            compact: Cell::new(false),
+        }
+    }
+
+    fn fit(&self, selection: Option<PathSummary>, available: f64) -> NSSize {
+        let Some(summary) = selection.as_ref() else {
+            self.field.setHidden(true);
+            return NSSize::new(0.0, 0.0);
+        };
+        let short = || match summary {
+            PathSummary::Notice(message) => NSString::from_str(message),
+            PathSummary::Selection(count, _) => NSString::from_str(&format!("{count} selected")),
+        };
+        let full = || match summary {
+            PathSummary::Selection(count, Some(size)) => {
+                NSString::from_str(&format!("{count} selected · {size}"))
+            }
+            _ => short(),
+        };
+        // Measure with the control's system font only when the text changes.
+        // Keep the label out of the key loop and avoid repeated AX changes.
+        if *self.previous.borrow() != selection {
+            self.field.setStringValue(&short());
+            self.short_width
+                .set(self.field.intrinsicContentSize().width.ceil());
+            let title = full();
+            self.field.setStringValue(&title);
+            self.field.setToolTip(Some(&title));
+            self.full_size.set(self.field.intrinsicContentSize());
+            self.compact.set(false);
+        }
+        let full_size = self.full_size.get();
+        let width = selection_width(available, full_size.width.ceil(), self.short_width.get());
+        let compact = width < full_size.width;
+        if width > 0.0 && self.compact.replace(compact) != compact {
+            let text = if compact { short() } else { full() };
+            self.field.setStringValue(&text);
+        }
+        self.previous.replace(selection);
+        self.field.setHidden(width == 0.0);
+        NSSize::new(width, full_size.height.ceil())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2627,9 +2933,7 @@ fn default_identifiers() -> Retained<NSArray<NSString>> {
     // SAFETY: AppKit exports this immutable NSString constant for all supported
     // macOS versions. Reading it does not transfer or extend a raw lifetime.
     let flexible = unsafe { NSToolbarFlexibleSpaceItemIdentifier };
-    // Keep Preview's restrained visual break between Search and the compact
-    // Inspector/Share group. Without the standard space macOS 27 merges their
-    // glass backgrounds into one oversized capsule.
+    // Keep the native Search field separate from the preceding Share button.
     let space = unsafe { NSToolbarSpaceItemIdentifier };
     let sidebar_separator = unsafe { NSToolbarSidebarTrackingSeparatorItemIdentifier };
     let sidebar = unsafe { NSToolbarToggleSidebarItemIdentifier };
@@ -2643,10 +2947,12 @@ fn default_identifiers() -> Retained<NSArray<NSString>> {
         NSString::from_str(&flexible.to_string()),
         NSString::from_str(ARCHIVE_GROUP),
         NSString::from_str(EDIT_GROUP),
+        NSString::from_str(MODE_GROUP),
         NSString::from_str(&flexible.to_string()),
-        NSString::from_str(INSPECTOR_GROUP),
+        NSString::from_str(SHARE),
         NSString::from_str(&space.to_string()),
         NSString::from_str(SEARCH),
+        NSString::from_str(INSPECTOR),
     ])
 }
 
@@ -2660,12 +2966,9 @@ fn allowed_identifiers() -> Retained<NSArray<NSString>> {
         )
     };
     let mut identifiers = default_identifiers().to_vec();
-    identifiers.retain(|identifier| **identifier != *flexible);
-    identifiers.push(NSString::from_str(MODE_GROUP));
-    // Keep the historical standalone identifiers available to customized
-    // toolbars while the default uses Preview's compact trailing group.
-    identifiers.push(NSString::from_str(INSPECTOR));
-    identifiers.push(NSString::from_str(SHARE));
+    identifiers.retain(|identifier| **identifier != *flexible && **identifier != *space);
+    // Preserve the combined item and the saved order under the same toolbar ID.
+    identifiers.push(NSString::from_str(INSPECTOR_GROUP));
     identifiers.push(NSString::from_str(&space.to_string()));
     identifiers.push(NSString::from_str(&flexible.to_string()));
     NSArray::from_retained_slice(&identifiers)
@@ -2783,7 +3086,7 @@ pub(crate) fn toolbar_items(edition: Edition<'_>) -> Result<Vec<(String, Vec<Str
                 }
             }
         }
-        found.push((identifier, titles));
+        found.push((item.label().to_string(), titles));
     }
     Ok(found)
 }
@@ -2807,6 +3110,14 @@ fn search_field(toolbar: &NSToolbar) -> Option<Retained<NSSearchField>> {
         .map(|item| item.searchField())
 }
 
+fn editing_text(window: &NSWindow) -> bool {
+    window.firstResponder().is_some_and(|responder| {
+        responder
+            .downcast_ref::<NSTextView>()
+            .is_some_and(NSTextView::isEditable)
+    })
+}
+
 /// Begin typing in the toolbar's search field, with its text selected.
 fn focus_search_field(window: &NSWindow, field: &NSSearchField) -> bool {
     let focused = window.makeFirstResponder(Some(field));
@@ -2826,6 +3137,109 @@ fn is_overflow_button(toolbar: &NSToolbar, view: &NSView) -> bool {
             .iter()
             .any(|item| Some(item.menu()) == menu)
     })
+}
+
+fn accessibility_toolbar(window: &NSWindow) -> Option<Retained<NSView>> {
+    use objc2_app_kit::NSAccessibility;
+
+    window
+        .accessibilityChildren()?
+        .into_iter()
+        .find_map(|child| {
+            child.downcast::<NSView>().ok().filter(|view| {
+                view.accessibilityRole()
+                    .is_some_and(|role| role.to_string() == "AXToolbar")
+            })
+        })
+}
+
+/// In Text Only, AppKit can expose enabled cells for disabled group
+/// members. These cells have no action tag and may display the overflow
+/// title. Match only our grouped commands inside this window's toolbar.
+fn sync_text_buttons(window: &NSWindow, toolbar: &NSToolbar) {
+    use objc2_app_kit::{NSAccessibility, NSCell};
+
+    let Some(views) = accessibility_toolbar(window).and_then(|view| view.accessibilityChildren())
+    else {
+        return;
+    };
+    let mut titles = Vec::new();
+    for item in toolbar.items() {
+        if let Some(group) = item.downcast_ref::<NSToolbarItemGroup>() {
+            for button in group.subitems() {
+                if Action::from_tag(button.tag()).is_some() {
+                    let enabled = button.isEnabled();
+                    titles.push((button.label(), enabled));
+                    if let Some(menu) = button.menuFormRepresentation() {
+                        titles.push((menu.title(), enabled));
+                    }
+                }
+            }
+        }
+    }
+    for cell in views
+        .into_iter()
+        .filter_map(|view| view.downcast::<NSView>().ok())
+        .filter_map(|view| view.accessibilityChildren())
+        .flatten()
+        .filter_map(|child| child.downcast::<NSCell>().ok())
+    {
+        if let Some(label) = cell.accessibilityLabel()
+            && let Some((_, enabled)) = titles
+                .iter()
+                .find(|(title, _)| title.isEqualToString(&label))
+            && cell.isAccessibilityEnabled() != *enabled
+        {
+            cell.setAccessibilityEnabled(*enabled);
+        }
+    }
+}
+
+/// AppKit can draw a standard toolbar group without exposing an item view.
+/// Limit the search to that window's toolbar, excluding document content
+/// such as an archive member named Share.
+fn share_segment(window: &NSWindow) -> Option<(Retained<NSView>, NSRect)> {
+    fn find(node: &NSObject, depth: u8) -> Option<NSRect> {
+        if node.respondsToSelector(sel!(accessibilityLabel))
+            && node.respondsToSelector(sel!(accessibilityFrame))
+        {
+            // SAFETY: AppKit's accessibility children include non-view
+            // segments. These public getters return NSString? and NSRect
+            // respectively, on the owning window's main thread.
+            let label: Option<Retained<NSString>> = unsafe { msg_send![node, accessibilityLabel] };
+            if label.is_some_and(|label| {
+                matches!(
+                    label.to_string().as_str(),
+                    "Share" | "Share the saved archive"
+                )
+            }) {
+                let frame: NSRect = unsafe { msg_send![node, accessibilityFrame] };
+                if frame.size.width > 0. && frame.size.height > 0. {
+                    return Some(frame);
+                }
+            }
+        }
+        if depth == 0 || !node.respondsToSelector(sel!(accessibilityChildren)) {
+            return None;
+        }
+        // SAFETY: This is the documented nullable array of child objects
+        // on the same AppKit accessibility element.
+        let children: Option<Retained<NSArray>> = unsafe { msg_send![node, accessibilityChildren] };
+        children?
+            .into_iter()
+            .find_map(|child| find(child.downcast_ref::<NSObject>()?, depth - 1))
+    }
+
+    let toolbar = accessibility_toolbar(window)?;
+    // A full-screen toolbar can belong to a separate window. A stale
+    // segment during a layout change must use the document fallback.
+    let frame = toolbar.window()?.convertRectFromScreen(find(&toolbar, 6)?);
+    let local = toolbar.convertRect_fromView(frame, None);
+    let bounds = toolbar.bounds();
+    let center = local.mid();
+    ((bounds.min().x..bounds.max().x).contains(&center.x)
+        && (bounds.min().y..bounds.max().y).contains(&center.y))
+    .then_some((toolbar, local))
 }
 
 /// The visible overflow button in the window of `near`, a view of the toolbar.
@@ -2858,14 +3272,14 @@ pub(crate) fn overflow_items(state: &State) -> Result<Vec<(String, bool, bool)>,
     let target = ShellTarget::new(mtm, Edition::default(), || {});
     target.ivars().state.replace(state.clone());
     let mut found = Vec::new();
-    for group in [ARCHIVE_GROUP, EDIT_GROUP, INSPECTOR_GROUP] {
-        let group = target
-            .make_item(group)
-            .ok_or("the toolbar has no such group")?;
-        let group = group
-            .downcast_ref::<NSToolbarItemGroup>()
-            .ok_or("the item is not a group")?;
-        for item in group.subitems() {
+    for identifier in [ARCHIVE_GROUP, EDIT_GROUP, MODE_GROUP, SHARE, INSPECTOR] {
+        let parent = target.make_item(identifier).ok_or("missing toolbar item")?;
+        let items = if let Some(group) = parent.downcast_ref::<NSToolbarItemGroup>() {
+            group.subitems().to_vec()
+        } else {
+            vec![parent.clone()]
+        };
+        for item in items {
             let Some(form) = item.menuFormRepresentation() else {
                 return Err(format!(
                     "{} has no item for the overflow menu",
@@ -3065,11 +3479,24 @@ fn add_standard(
     item
 }
 
+fn installer_hidden(action: Action, cli: bool, spotlight: bool) -> Option<bool> {
+    match action {
+        Action::InstallCli => Some(cli),
+        Action::RemoveCli => Some(!cli),
+        Action::InstallSpotlight => Some(spotlight),
+        Action::RemoveSpotlight => Some(!spotlight),
+        _ => None,
+    }
+}
+
 fn build_menus(target: &ShellTarget) -> (Retained<NSMenu>, Retained<NSMenu>, Retained<NSMenu>) {
     let mtm = target.mtm();
     let name = target.ivars().application.as_str();
     let main = new_menu(mtm, name);
     let application = new_menu(mtm, name);
+    if target.ivars().command_line_tool || target.ivars().spotlight_importer {
+        application.setDelegate(Some(ProtocolObject::from_ref(target)));
+    }
     let about = add_standard(
         &application,
         &format!("About {name}"),
@@ -3583,8 +4010,10 @@ fn update_toolbar_item(item: &NSToolbarItem, state: &State) {
         return;
     }
     if let Some(group) = item.downcast_ref::<NSToolbarItemGroup>() {
-        if group.itemIdentifier().to_string() == INSPECTOR_GROUP
-            && group.selectionMode() == NSToolbarItemGroupSelectionMode::SelectAny
+        if matches!(
+            group.itemIdentifier().to_string().as_str(),
+            INSPECTOR | INSPECTOR_GROUP
+        ) && group.selectionMode() == NSToolbarItemGroupSelectionMode::SelectAny
             && group.isSelectedAtIndex(0) != state.inspector_visible
         {
             group.setSelected_atIndex(state.inspector_visible, 0);
@@ -3605,12 +4034,53 @@ fn update_toolbar_item(item: &NSToolbarItem, state: &State) {
                 }
             }
         }
-        for subitem in group.subitems() {
+        let buttons = group.subitems();
+        for subitem in &buttons {
             update_toolbar_item(&subitem, state);
+        }
+        if group.itemIdentifier().to_string() == MODE_GROUP
+            && group.selectionMode() != NSToolbarItemGroupSelectionMode::SelectAny
+            && buttons.count() == 1
+        {
+            let label = buttons.objectAtIndex(0).label();
+            if group.label() != label {
+                group.setLabel(&label);
+            }
         }
         return;
     }
     if let Some(action) = Action::from_tag(item.tag()) {
+        // Standalone text buttons have no selection property. Mark the
+        // active choice in its label, keeping the overflow title stable.
+        if matches!(
+            action,
+            Action::Collect | Action::DirectMode | Action::Inspector
+        ) && item.action() == Some(sel!(runToolbarCommand:))
+        {
+            let (title, checked) = match action {
+                Action::Collect => ("Collect", state.collecting),
+                Action::DirectMode => ("Direct Mode", state.direct_mode),
+                _ => ("Inspector", state.inspector_visible),
+            };
+            let label = if checked {
+                format!("✓ {title}")
+            } else {
+                title.to_owned()
+            };
+            if item.label().to_string() != label {
+                item.setLabel(&NSString::from_str(&label));
+            }
+        }
+        if matches!(action, Action::ShareArchive) {
+            let hint = if state.dirty {
+                "Save changes before sharing the archive."
+            } else if state.can_share_archive {
+                "Share the saved archive"
+            } else {
+                "Share requires one saved archive file."
+            };
+            item.setToolTip(Some(&NSString::from_str(hint)));
+        }
         let enabled = if matches!(action, Action::ExtractAll)
             && item.downcast_ref::<NSMenuToolbarItem>().is_some()
         {
@@ -3624,7 +4094,11 @@ fn update_toolbar_item(item: &NSToolbarItem, state: &State) {
         let width = search_field_width(state);
         search.setPreferredWidthForSearchField(width);
         let field = search.searchField();
-        if field.stringValue().to_string() != state.search_query {
+        // A frame can run between a keystroke and searchChanged:, even
+        // with immediate search enabled. Leave the field editor's newer
+        // text and any uncommitted input alone until editing ends.
+        if field.currentEditor().is_none() && field.stringValue().to_string() != state.search_query
+        {
             field.setStringValue(&NSString::from_str(&state.search_query));
         }
     }
@@ -3679,12 +4153,157 @@ unsafe fn set_collapsed_without_animation(item: &AnyObject, collapsed: bool) {
 type PendingMenu = (Retained<NSMenu>, NSPoint, Retained<NSView>);
 
 struct DocumentMenus {
+    document: Weak<NSWindow>,
+    launch_frame: NSRect,
+    // The owner's frame and display during a full-screen preview.
+    preview_return: Cell<Option<(NSRect, NSRect)>>,
+    // The document itself can move to another Space independently of a viewer.
+    document_return: Cell<Option<(NSRect, NSRect)>>,
+    // A move or resize began at the intermediate Space transition frame.
+    possible_launch_reset: Cell<bool>,
+    late_return: Cell<Option<(NSRect, NSRect, std::time::Instant)>>,
     menu: Retained<NSMenu>,
     windows: Retained<NSMenu>,
     help: Retained<NSMenu>,
 }
 
+// A viewport can set its title before the Window menu exists. AppKit
+// cannot rely on another setTitle: to add that document to the list.
+fn register_document(app: &NSApplication, window: &NSWindow) {
+    let title = window.title();
+    if !window.isExcludedFromWindowsMenu() && !title.is_empty() {
+        app.changeWindowsItem_title_filename(window, &title, false);
+    }
+}
+
 impl DocumentMenus {
+    fn geometry_will_change(&self, resizing: bool) {
+        let phase = if resizing { "live resize" } else { "move" };
+        // On a Space change AppKit can signal either a move or a live
+        // resize with the inactive owner already at its launch origin
+        // but still at its chosen size. Defer the decision until exit.
+        if let Some((frame, display)) = self.preview_return.get()
+            && let Some(window) = self.document.load()
+            && !window.isKeyWindow()
+            && window.frame().origin == self.launch_frame.origin
+            && window.frame().size == frame.size
+            && window
+                .screen()
+                .is_some_and(|screen| screen.frame() == display)
+        {
+            self.possible_launch_reset.set(true);
+            self.trace_preview(phase);
+            return;
+        }
+        // After Space closes the viewer, the owner can already be key
+        // when AppKit repeats this sequence. The origin changes first,
+        // without a move notification or a drag. Wait for the final
+        // frame rather than treating this as a user resize.
+        if resizing
+            && let Some((frame, display, _)) = self.late_return.get()
+            && frame.origin != self.launch_frame.origin
+            && let Some(window) = self.document.load()
+            && window.frame().origin == self.launch_frame.origin
+            && window.frame().size == frame.size
+            && window
+                .screen()
+                .is_some_and(|screen| screen.frame() == display)
+            && NSEvent::pressedMouseButtons() == 0
+        {
+            self.trace_preview("return resize");
+            return;
+        }
+        if self.preview_return.get().is_some() || self.late_return.get().is_some() {
+            self.trace_preview(phase);
+        }
+        self.preview_return.set(None);
+        self.late_return.set(None);
+    }
+
+    // The disposable keyboard run compares these AppKit measurements with
+    // the external AX frames. The owner is absent from AX in another Space.
+    fn trace_preview(&self, phase: &str) {
+        if std::env::var_os("ARCFORGE_TRACE_PREVIEW_FRAMES").is_some()
+            && let Some(window) = self.document.load()
+        {
+            eprintln!(
+                "Preview frame {phase} owner {:?} key {} launch {:?} saved {:?} screen {:?}",
+                window.frame(),
+                window.isKeyWindow(),
+                self.launch_frame,
+                self.preview_return.get().map(|(frame, _)| frame),
+                window.screen().map(|screen| screen.frame())
+            );
+        }
+    }
+
+    fn restore_document(&self) {
+        self.trace_preview("return");
+        let Some((frame, display)) = self.preview_return.take() else {
+            return;
+        };
+        let Some(window) = self.document.load() else {
+            return;
+        };
+        // A gesture at the same origin that ended at a different size
+        // belongs to the user. Only reverse the exact automatic reset.
+        if self.possible_launch_reset.replace(false)
+            && (window.isKeyWindow() || window.frame() != self.launch_frame)
+        {
+            return;
+        }
+        if window.inLiveResize()
+            || window.isMiniaturized()
+            || window.styleMask().contains(NSWindowStyleMask::FullScreen)
+        {
+            return;
+        }
+        // The animation and the subsequent Space change can both resize
+        // the owner. Watch for its launch frame even if we had to correct
+        // it once already or AppKit has not yet returned it to a screen.
+        if frame != self.launch_frame {
+            self.late_return
+                .set(Some((frame, display, std::time::Instant::now())));
+        }
+        if let Some(screen) = window.screen()
+            && screen.frame() == display
+            && window.frame() != frame
+        {
+            window.setFrame_display(fit_document_frame(frame, screen.visibleFrame()), true);
+            self.trace_preview("restored");
+        }
+    }
+
+    fn check_late_return(&self, document_exit: bool) {
+        let Some((_, _, since)) = self.late_return.get() else {
+            return;
+        };
+        let Some(window) = self.document.load() else {
+            return;
+        };
+        // Closing the preview with Space can make the owner key before
+        // AppKit applies the launch frame a second time. A real move or
+        // live resize cancels the observation in geometry_will_change.
+        if since.elapsed() >= std::time::Duration::from_secs(2) {
+            self.trace_preview("return expired");
+            self.late_return.set(None);
+        } else if let Some(screen) = window.screen()
+            && !window.isMiniaturized()
+            && !window.styleMask().contains(NSWindowStyleMask::FullScreen)
+            && let Some((frame, display)) = take_return_frame(
+                &self.late_return,
+                self.launch_frame,
+                window.frame(),
+                window.inLiveResize(),
+                document_exit.then(|| screen.visibleFrame()),
+            )
+            && screen.frame() == display
+        {
+            window.setFrame_display(fit_document_frame(frame, screen.visibleFrame()), true);
+            self.trace_preview("restored after Space change");
+        }
+    }
+
     fn activate(&self, mtm: MainThreadMarker) {
         let app = NSApplication::sharedApplication(mtm);
         if !app
@@ -3694,6 +4313,9 @@ impl DocumentMenus {
             app.setMainMenu(Some(&self.menu));
             app.setWindowsMenu(Some(&self.windows));
             app.setHelpMenu(Some(&self.help));
+            if let Some(window) = self.document.load() {
+                register_document(app.as_ref(), &window);
+            }
         }
     }
 }
@@ -3706,10 +4328,80 @@ define_class!(
     struct DocumentMenuObserver;
 
     impl DocumentMenuObserver {
+        // SAFETY: Only the owner's main-thread full-screen notifications.
+        #[unsafe(method(documentWillEnterFullScreen:))]
+        fn entering_document_space(&self, _notification: &NSNotification) {
+            let menus = self.ivars();
+            menus.late_return.set(None);
+            menus.document_return.set(menus.document.load().and_then(|window| {
+                let name = window.frameAutosaveName();
+                if !name.is_empty() {
+                    window.saveFrameUsingName(&name);
+                }
+                Some((window.frame(), window.screen()?.frame()))
+            }));
+            menus.trace_preview("document entering");
+        }
+
+        // SAFETY: Only the owner's main-thread full-screen notifications.
+        #[unsafe(method(documentDidExitFullScreen:))]
+        fn leaving_document_space(&self, _notification: &NSNotification) {
+            let menus = self.ivars();
+            menus.trace_preview("document leaving");
+            if let Some((frame, display)) = menus.document_return.take() {
+                // A small screen can return the entire usable desktop at
+                // didExit. Only a reset to the launch frame is valid later.
+                menus.late_return.set(Some((frame, display, std::time::Instant::now())));
+                menus.check_late_return(true);
+                if frame == menus.launch_frame {
+                    menus.late_return.set(None);
+                }
+            }
+        }
+
         // SAFETY: Only NSWindowDidBecomeKeyNotification is installed for this selector.
         #[unsafe(method(documentWindowBecameKey:))]
         fn became_key(&self, _notification: &NSNotification) {
             self.ivars().activate(self.mtm());
+        }
+
+        // SAFETY: Only the registered preview's main-thread NSWindow notification.
+        #[unsafe(method(previewWillEnterFullScreen:))]
+        fn remember_document(&self, _notification: &NSNotification) {
+            self.ivars().late_return.set(None);
+            self.ivars().possible_launch_reset.set(false);
+            let frame = self.ivars().document.load().and_then(|window| {
+                if window.inLiveResize() || window.isMiniaturized()
+                    || window.styleMask().contains(NSWindowStyleMask::FullScreen)
+                {
+                    return None;
+                }
+                let name = window.frameAutosaveName();
+                if !name.is_empty() {
+                    window.saveFrameUsingName(&name);
+                }
+                Some((window.frame(), window.screen()?.frame()))
+            });
+            self.ivars().preview_return.set(frame);
+            self.ivars().trace_preview("enter");
+        }
+
+        // SAFETY: Only the registered preview's main-thread NSWindow notification.
+        #[unsafe(method(previewDidExitFullScreen:))]
+        fn restore_document(&self, _notification: &NSNotification) {
+            self.ivars().restore_document();
+        }
+
+        // SAFETY: Only the owner's NSWindowWillMoveNotification.
+        #[unsafe(method(documentWillMove:))]
+        fn will_move(&self, _notification: &NSNotification) {
+            self.ivars().geometry_will_change(false);
+        }
+
+        // SAFETY: Observes the document's live resize notification.
+        #[unsafe(method(documentWillResize:))]
+        fn will_resize(&self, _notification: &NSNotification) {
+            self.ivars().geometry_will_change(true);
         }
     }
 );
@@ -3724,6 +4416,35 @@ impl DocumentMenuObserver {
         // SAFETY: NSObject's initializer preserves the allocated subclass.
         let observer: Retained<Self> = unsafe { msg_send![super(observer), init] };
         observer.observe_window(window);
+        // SAFETY: These notifications have an NSNotification argument and
+        // are delivered on the owning document's main thread.
+        unsafe {
+            for (name, action) in [
+                (
+                    objc2_app_kit::NSWindowWillEnterFullScreenNotification,
+                    sel!(documentWillEnterFullScreen:),
+                ),
+                (
+                    objc2_app_kit::NSWindowDidExitFullScreenNotification,
+                    sel!(documentDidExitFullScreen:),
+                ),
+                (
+                    objc2_app_kit::NSWindowWillStartLiveResizeNotification,
+                    sel!(documentWillResize:),
+                ),
+                (
+                    objc2_app_kit::NSWindowWillMoveNotification,
+                    sel!(documentWillMove:),
+                ),
+            ] {
+                NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                    &observer,
+                    action,
+                    Some(name),
+                    Some(window),
+                );
+            }
+        }
         observer
     }
 
@@ -3740,12 +4461,33 @@ impl DocumentMenuObserver {
         }
     }
 
-    fn stop_observing_window(&self, window: &NSWindow) {
-        // SAFETY: Remove only this window's registration, on the AppKit thread.
+    fn observe_preview(&self, window: &NSWindow) {
+        self.observe_window(window);
+        // SAFETY: Only this preview sends the corresponding main-thread
+        // notifications to the two NSNotification selectors above.
+        unsafe {
+            let center = NSNotificationCenter::defaultCenter();
+            center.addObserver_selector_name_object(
+                self,
+                sel!(previewWillEnterFullScreen:),
+                Some(objc2_app_kit::NSWindowWillEnterFullScreenNotification),
+                Some(window),
+            );
+            center.addObserver_selector_name_object(
+                self,
+                sel!(previewDidExitFullScreen:),
+                Some(objc2_app_kit::NSWindowDidExitFullScreenNotification),
+                Some(window),
+            );
+        }
+    }
+
+    fn stop_observing_preview(&self, window: &NSWindow) {
+        // SAFETY: Remove only this preview's registrations on the AppKit thread.
         unsafe {
             NSNotificationCenter::defaultCenter().removeObserver_name_object(
                 self,
-                Some(NSWindowDidBecomeKeyNotification),
+                None,
                 Some(window),
             );
         }
@@ -3763,6 +4505,7 @@ impl ShellTarget {
     }
 
     fn bind_preview_window(&self, window: Option<&NSWindow>, menu: &DocumentMenuObserver) {
+        menu.ivars().check_late_return(false);
         let old = self
             .ivars()
             .preview_window
@@ -3771,21 +4514,77 @@ impl ShellTarget {
             .and_then(Weak::load);
         if match (&old, window) {
             (Some(old), Some(window)) => std::ptr::eq(&**old, window),
-            (None, None) => true,
+            (None, None) => self.ivars().preview_window.borrow().is_none(),
             _ => false,
         } {
             return;
         }
+        // Closing with Space can release a full-screen window before
+        // AppKit sends the exit notification. The first path consumes
+        // the saved frame, so neither the second nor a later close can
+        // undo a user resize.
+        menu.ivars().restore_document();
         if let Some(old) = &old {
-            menu.stop_observing_window(old);
+            menu.stop_observing_preview(old);
         }
         *self.ivars().preview_window.borrow_mut() = window.map(Weak::new);
         if let Some(window) = window {
-            menu.observe_window(window);
+            // A new viewer supersedes the last Space transition. When
+            // closing, keep watching the owner without retaining its viewer.
+            menu.ivars().late_return.set(None);
+            menu.observe_preview(window);
+            menu.ivars().trace_preview("bound");
             if window.isKeyWindow() {
                 menu.ivars().activate(self.mtm());
             }
         }
+    }
+}
+
+// A key window can already be at its launch frame while AppKit is
+// still resizing it. Consume the correction only once it settles.
+fn take_return_frame(
+    pending: &Cell<Option<(NSRect, NSRect, std::time::Instant)>>,
+    launch: NSRect,
+    current: NSRect,
+    resizing: bool,
+    visible_at_document_exit: Option<NSRect>,
+) -> Option<(NSRect, NSRect)> {
+    if resizing || (current != launch && Some(current) != visible_at_document_exit) {
+        return None;
+    }
+    pending.take().map(|(frame, display, _)| (frame, display))
+}
+
+/// AppKit uses bottom-left screen coordinates. A secondary display can
+/// start below or to the left of the main one.
+fn fit_document_frame(mut frame: NSRect, visible: NSRect) -> NSRect {
+    frame.size.width = frame.size.width.min(visible.size.width);
+    frame.size.height = frame.size.height.min(visible.size.height);
+    frame.origin.x = frame.origin.x.clamp(
+        visible.origin.x,
+        visible.origin.x + (visible.size.width - frame.size.width),
+    );
+    frame.origin.y = frame.origin.y.clamp(
+        visible.origin.y,
+        visible.origin.y + (visible.size.height - frame.size.height),
+    );
+    frame
+}
+
+/// A file reference retained from the background check through the picker.
+pub struct ShareFile(Retained<objc2_foundation::NSURL>);
+
+impl ShareFile {
+    /// Return the reference and the file it resolves to for verification
+    /// against the open document, before dispatching to AppKit.
+    pub fn bind(path: &std::path::Path) -> Option<(Self, std::path::PathBuf)> {
+        let url = objc2_foundation::NSURL::from_file_path(path)?.fileReferenceURL()?;
+        if !url.isFileReferenceURL() {
+            return None;
+        }
+        let resolved = url.filePathURL()?.to_file_path()?;
+        Some((Self(url), resolved))
     }
 }
 
@@ -3794,6 +4593,7 @@ impl ShellTarget {
 pub struct NativeShell {
     quit_route: quit_event::Route,
     quick_look: RefCell<Option<quick_look::QuickLook>>,
+    sharing: RefCell<Option<Retained<objc2_app_kit::NSSharingServicePicker>>>,
     swipe_monitor: Option<Retained<AnyObject>>,
     tab_monitor: Option<Retained<AnyObject>>,
     window: Retained<NSWindow>,
@@ -3805,14 +4605,19 @@ pub struct NativeShell {
     render_view: Retained<NSView>,
     inspector_tabs: Retained<NSControl>,
     inspector_preview: Retained<NSButton>,
+    inspector_hex_copy: Retained<NSButton>,
+    inspector_metadata: Retained<NSButton>,
+    inspector_encoding: Retained<NSButton>,
     pdf_quick_look: Retained<NSButton>,
     pdf_quick_look_accessory: Retained<NSTitlebarAccessoryViewController>,
     pdf_quick_look_window: RefCell<Option<Weak<NSWindow>>>,
     startup_buttons: [Retained<NSButton>; 2],
     previous_inspector_tab: Cell<u8>,
     files_search: Retained<NSSearchField>,
+    files_search_widths: [f64; 2],
     files_refresh: Retained<NSButton>,
     archive_path: Retained<NSControl>,
+    path_selection: SelectionLabel,
     path_items: RefCell<Vec<ArchivePathItem>>,
     target: Retained<ShellTarget>,
     menu_observer: Retained<DocumentMenuObserver>,
@@ -3867,6 +4672,13 @@ impl NativeShell {
         let previous_titlebar_transparent = window.titlebarAppearsTransparent();
         let previous_titlebar_separator = window.titlebarSeparatorStyle();
 
+        if crate::DIRECT_DOWNLOAD && edition.command_line_tool {
+            cli_tool::refresh();
+        }
+        if crate::DIRECT_DOWNLOAD && edition.spotlight_importer {
+            // An installed importer follows the app's updates.
+            spotlight::refresh();
+        }
         let target = ShellTarget::new(mtm, edition, wake);
         let render_view = window.contentView().ok_or(AttachError::WindowNotFound)?;
         // SAFETY: AppKit retains the frame view for at least as long as its
@@ -4035,6 +4847,39 @@ impl NativeShell {
             let identifier = NSString::from_str("ArcForge.InspectorPreview");
             let _: () = msg_send![&*inspector_preview, setAccessibilityIdentifier: &*identifier];
         }
+        let inspector_hex_copy = NSButton::new(mtm);
+        inspector_hex_copy.setTitle(&NSString::from_str("Copy All Hex"));
+        inspector_hex_copy.setBezelStyle(NSBezelStyle::Push);
+        inspector_hex_copy.setHidden(true);
+        // SAFETY: The shell retains the target and the selector accepts NSButton.
+        unsafe {
+            inspector_hex_copy.setTarget(Some(&*target));
+            inspector_hex_copy.setAction(Some(sel!(copyInspectorHex:)));
+            let identifier = NSString::from_str("ArcForge.InspectorHexCopy");
+            let _: () = msg_send![&*inspector_hex_copy, setAccessibilityIdentifier: &*identifier];
+        }
+        let inspector_metadata = NSButton::new(mtm);
+        inspector_metadata.setButtonType(objc2_app_kit::NSButtonType::PushOnPushOff);
+        inspector_metadata.setBezelStyle(NSBezelStyle::Disclosure);
+        inspector_metadata.setTitle(&NSString::from_str(""));
+        inspector_metadata.setHidden(true);
+        let inspector_encoding = NSButton::new(mtm);
+        inspector_encoding.setTitle(&NSString::from_str("Filename Encoding…"));
+        inspector_encoding.setBezelStyle(NSBezelStyle::Push);
+        inspector_encoding.setHidden(true);
+        // SAFETY: Each selector accepts the button and the shell owns its target.
+        unsafe {
+            inspector_metadata.setTarget(Some(&*target));
+            inspector_metadata.setAction(Some(sel!(toggleInspectorMetadata:)));
+            let label = NSString::from_str("Filename and Archive Metadata");
+            let _: () = msg_send![&*inspector_metadata, setAccessibilityLabel: &*label];
+            let identifier = NSString::from_str("ArcForge.InspectorMetadata");
+            let _: () = msg_send![&*inspector_metadata, setAccessibilityIdentifier: &*identifier];
+            inspector_encoding.setTarget(Some(&*target));
+            inspector_encoding.setAction(Some(sel!(reviewInspectorEncoding:)));
+            let identifier = NSString::from_str("ArcForge.InspectorEncoding");
+            let _: () = msg_send![&*inspector_encoding, setAccessibilityIdentifier: &*identifier];
+        }
         let pdf_quick_look = NSButton::new(mtm);
         pdf_quick_look.setTitle(&NSString::from_str("Open in Quick Look"));
         pdf_quick_look.setBezelStyle(NSBezelStyle::Push);
@@ -4069,8 +4914,7 @@ impl NativeShell {
             ),
         ];
         let files_search = NSSearchField::new(mtm);
-        let search_label = NSString::from_str("Search Files");
-        files_search.setPlaceholderString(Some(&search_label));
+        let search_label = NSString::from_str(FILES_SEARCH);
         files_search.setSendsWholeSearchString(false);
         files_search.setSendsSearchStringImmediately(true);
         files_search.setHidden(true);
@@ -4112,6 +4956,7 @@ impl NativeShell {
             control
         };
         archive_path.setHidden(true);
+        let path_selection = SelectionLabel::new(mtm);
         // AccessKit answers the WinitView's AXChildren and hit tests from its
         // own tree alone, so VoiceOver never reaches a subview of the content
         // view (#705). Each AppKit control is a sibling of the content view
@@ -4119,12 +4964,15 @@ impl NativeShell {
         // order: Files, the archive path, then the Inspector. No class is
         // changed, so AccessKit's subclass and key-value observing of the
         // first responder are left as they are.
-        let controls: [&NSView; 7] = [
+        let controls: [&NSView; 10] = [
             &files_search,
             &files_refresh,
             &archive_path,
             &inspector_tabs,
             &inspector_preview,
+            &inspector_hex_copy,
+            &inspector_metadata,
+            &inspector_encoding,
             &startup_buttons[0],
             &startup_buttons[1],
         ];
@@ -4137,11 +4985,15 @@ impl NativeShell {
             );
             below = view;
         }
+        frame_view.addSubview_positioned_relativeTo(
+            &path_selection.field,
+            NSWindowOrderingMode::Above,
+            Some(&archive_path),
+        );
         link_key_views(&window, &render_view, &controls);
         let toolbar = NSToolbar::initWithIdentifier(
             NSToolbar::alloc(mtm),
-            // Version the autosaved layout so the Preview-style grouping is
-            // not overwritten by an older installation's item order.
+            // Reuse v7 so a custom layout retains its original groups.
             &NSString::from_str("org.stokaro.arcforge.main-toolbar-v7"),
         );
         let _ = target.ivars().toolbar.set(toolbar.clone());
@@ -4175,14 +5027,34 @@ impl NativeShell {
         #[cfg(feature = "native-capture")]
         let _ = primary;
         #[cfg(not(feature = "native-capture"))]
-        if primary {
+        {
             let name = NSString::from_str("ArcForge Main Window");
-            window.setFrameUsingName(&name);
-            window.setFrameAutosaveName(&name);
+            if primary {
+                window.setFrameUsingName(&name);
+            }
+            if let Some(screen) = window.screen() {
+                let visible = screen.visibleFrame();
+                let frame = window.frame();
+                // A new document can start at 1280 × 800 on a smaller Mac.
+                // Leave deliberate placement alone if the window fits.
+                if frame.size.width > visible.size.width || frame.size.height > visible.size.height
+                {
+                    window.setFrame_display(fit_document_frame(frame, visible), false);
+                }
+            }
+            if primary {
+                window.setFrameAutosaveName(&name);
+            }
         }
 
         let (menu, windows, help) = build_menus(&target);
         let menus = DocumentMenus {
+            document: Weak::new(&window),
+            launch_frame: window.frame(),
+            preview_return: Cell::new(None),
+            document_return: Cell::new(None),
+            possible_launch_reset: Cell::new(false),
+            late_return: Cell::new(None),
             menu,
             windows,
             help,
@@ -4215,7 +5087,7 @@ impl NativeShell {
             true
         });
         let swipe_monitor = monitor_history_swipes(&window, &target);
-        let tab_monitor = monitor_control_tabs(
+        let tab_monitor = monitor_control_keys(
             &window,
             &target,
             [
@@ -4236,6 +5108,18 @@ impl NativeShell {
                     inspector_preview.clone().into_super().into_super(),
                 ),
                 (
+                    WorkspaceControl::InspectorHexCopy,
+                    inspector_hex_copy.clone().into_super().into_super(),
+                ),
+                (
+                    WorkspaceControl::InspectorMetadata,
+                    inspector_metadata.clone().into_super().into_super(),
+                ),
+                (
+                    WorkspaceControl::InspectorEncoding,
+                    inspector_encoding.clone().into_super().into_super(),
+                ),
+                (
                     WorkspaceControl::OpenArchive,
                     startup_buttons[0].clone().into_super().into_super(),
                 ),
@@ -4248,6 +5132,7 @@ impl NativeShell {
         let shell = Self {
             quit_route,
             quick_look: RefCell::new(None),
+            sharing: RefCell::new(None),
             swipe_monitor,
             tab_monitor,
             window,
@@ -4259,14 +5144,19 @@ impl NativeShell {
             render_view,
             inspector_tabs,
             inspector_preview,
+            inspector_hex_copy,
+            inspector_metadata,
+            inspector_encoding,
             pdf_quick_look,
             pdf_quick_look_accessory,
             pdf_quick_look_window: RefCell::new(None),
             startup_buttons,
             previous_inspector_tab: Cell::new(0),
             files_search,
+            files_search_widths: files_search_widths(mtm),
             files_refresh,
             archive_path,
+            path_selection,
             path_items: RefCell::default(),
             target,
             menu_observer,
@@ -4465,6 +5355,23 @@ impl NativeShell {
         } else {
             width
         };
+        if self.files_search.frame().size.width != search_width || self.files_search.isHidden() {
+            let [full, short] = self.files_search_widths;
+            let hint = if search_width >= full {
+                Some(FILES_SEARCH)
+            } else if search_width >= short {
+                Some(SHORT_SEARCH)
+            } else {
+                None
+            };
+            self.files_search
+                .setPlaceholderString(hint.map(NSString::from_str).as_deref());
+            self.files_search.setToolTip(
+                (search_width < full)
+                    .then(|| NSString::from_str(FILES_SEARCH))
+                    .as_deref(),
+            );
+        }
         self.place_over_workspace(
             &self.files_search,
             NSRect::new(NSPoint::new(x, bottom), NSSize::new(search_width, height)),
@@ -4482,6 +5389,57 @@ impl NativeShell {
         );
         self.files_refresh.setEnabled(refresh_enabled);
         self.files_refresh.setHidden(!show_refresh);
+    }
+
+    /// AppKit supplies services eligible for this URL and handles dismissal.
+    /// Never pick a service on behalf of the user.
+    pub fn show_archive_sharing(&self, file: &ShareFile) -> bool {
+        use objc2_app_kit::NSSharingServicePicker;
+        use objc2_foundation::NSRectEdge;
+        if !self.window.isKeyWindow() || self.window.attachedSheet().is_some() {
+            return false;
+        }
+        let items = NSArray::<AnyObject>::from_slice(&[&*file.0]);
+        // SAFETY: The array contains only a file NSURL, which conforms
+        // to NSPasteboardWriting. AppKit retains the item for the picker.
+        let picker = unsafe {
+            NSSharingServicePicker::initWithItems(NSSharingServicePicker::alloc(), &items)
+        };
+        let anchor = self.toolbar.visibleItems().and_then(|items| {
+            let item = items.into_iter().find(|item| {
+                matches!(
+                    item.itemIdentifier().to_string().as_str(),
+                    SHARE | INSPECTOR_GROUP
+                )
+            })?;
+            share_segment(&self.window).or_else(|| {
+                let view = item.view()?;
+                let bounds = view.bounds();
+                Some((view, bounds))
+            })
+        });
+        // An overflow menu has already closed by the time the check
+        // returns. Anchor its picker to the top of the owning document.
+        let (view, rect) = if let Some((view, rect)) = &anchor {
+            (&**view, *rect)
+        } else {
+            let bounds = self.render_view.bounds();
+            let top = if self.render_view.isFlipped() {
+                0.
+            } else {
+                bounds.size.height
+            };
+            (
+                &*self.render_view,
+                NSRect::new(
+                    NSPoint::new(bounds.size.width / 2., top),
+                    NSSize::new(1., 1.),
+                ),
+            )
+        };
+        self.sharing.replace(Some(picker.clone()));
+        picker.showRelativeToRect_ofView_preferredEdge(rect, view, NSRectEdge::MinY);
+        true
     }
 
     /// Present the system preview and hold its private file for the item lifetime.
@@ -4572,7 +5530,7 @@ impl NativeShell {
     }
 
     /// Keep the system viewer action in the separate preview's AppKit title bar.
-    pub fn update_pdf_preview_control(&self, enabled: Option<bool>) {
+    pub fn update_pdf_preview_control(&self, enabled: Option<bool>, reload: bool) {
         let window = self
             .target
             .ivars()
@@ -4589,6 +5547,14 @@ impl NativeShell {
             self.remove_pdf_preview_control();
             window.addTitlebarAccessoryViewController(&self.pdf_quick_look_accessory);
             *self.pdf_quick_look_window.borrow_mut() = Some(Weak::new(&*window));
+        }
+        let title = if reload {
+            "Reload Quick Look"
+        } else {
+            "Open in Quick Look"
+        };
+        if self.pdf_quick_look.title().to_string() != title {
+            self.pdf_quick_look.setTitle(&NSString::from_str(title));
         }
         self.pdf_quick_look.setEnabled(enabled);
     }
@@ -4667,6 +5633,23 @@ impl NativeShell {
         self.position_workspace_button(&self.inspector_preview, bounds);
     }
 
+    pub fn update_inspector_hex_copy(&self, bounds: Option<[f64; 4]>) {
+        self.position_workspace_button(&self.inspector_hex_copy, bounds);
+    }
+
+    pub fn update_inspector_metadata(
+        &self,
+        toggle: Option<([f64; 4], bool)>,
+        encoding: Option<[f64; 4]>,
+    ) {
+        self.position_workspace_button(&self.inspector_metadata, toggle.map(|(bounds, _)| bounds));
+        if let Some((_, expanded)) = toggle {
+            self.inspector_metadata
+                .setState(if expanded { NSControlStateValueOn } else { 0 });
+        }
+        self.position_workspace_button(&self.inspector_encoding, encoding);
+    }
+
     fn position_workspace_button(&self, button: &NSButton, bounds: Option<[f64; 4]>) {
         button.setHidden(bounds.is_none());
         if let Some([x, y, width, height]) = bounds {
@@ -4691,13 +5674,16 @@ impl NativeShell {
     /// Whether `view` is the workspace or one of its AppKit controls, so
     /// that the selection keeps its emphasized color while one is focused.
     fn is_workspace_view(&self, view: &NSView) -> bool {
-        let workspace: [&NSView; 8] = [
+        let workspace: [&NSView; 11] = [
             &self.render_view,
             &self.files_search,
             &self.files_refresh,
             &self.archive_path,
             &self.inspector_tabs,
             &self.inspector_preview,
+            &self.inspector_hex_copy,
+            &self.inspector_metadata,
+            &self.inspector_encoding,
             &self.startup_buttons[0],
             &self.startup_buttons[1],
         ];
@@ -4707,9 +5693,16 @@ impl NativeShell {
     }
 
     /// Shows a virtual path in the archive body's reserved AppKit rectangle.
-    pub fn update_archive_path(&self, bounds: Option<[f64; 4]>, parts: Vec<ArchivePathItem>) {
+    pub fn update_archive_path(
+        &self,
+        bounds: Option<[f64; 4]>,
+        parts: Vec<ArchivePathItem>,
+        selection: Option<(usize, Option<String>)>,
+        notice: Option<&'static str>,
+    ) {
         self.archive_path.setHidden(bounds.is_none());
         let Some([x, y, width, height]) = bounds else {
+            self.path_selection.field.setHidden(true);
             return;
         };
         let rect = self.render_view.bounds();
@@ -4718,11 +5711,30 @@ impl NativeShell {
         } else {
             rect.size.height - y - height
         };
+        let available = (width - 12.0).max(0.0);
+        let summary = notice
+            .map(PathSummary::Notice)
+            .or_else(|| selection.map(|(count, size)| PathSummary::Selection(count, size)));
+        let size = self.path_selection.fit(summary, available);
+        let mut path_width = available;
+        if size.width > 0.0 {
+            self.place_over_workspace(
+                &self.path_selection.field,
+                NSRect::new(
+                    NSPoint::new(
+                        x + width - 6.0 - size.width,
+                        bottom + ((height - size.height) / 2.0).round(),
+                    ),
+                    size,
+                ),
+            );
+            path_width -= size.width + 8.0;
+        }
         self.place_over_workspace(
             &self.archive_path,
             NSRect::new(
                 NSPoint::new(x + 6.0, bottom),
-                NSSize::new((width - 12.0).max(0.0), height),
+                NSSize::new(path_width, height),
             ),
         );
         let mut previous = self.path_items.borrow_mut();
@@ -4775,11 +5787,7 @@ impl NativeShell {
     }
 
     pub fn is_editing_text(&self) -> bool {
-        self.window.firstResponder().is_some_and(|responder| {
-            responder
-                .downcast_ref::<NSTextView>()
-                .is_some_and(NSTextView::isEditable)
-        })
+        editing_text(&self.window)
     }
 
     pub fn workspace_colors(&self) -> Option<crate::WorkspaceColors> {
@@ -5014,13 +6022,15 @@ impl NativeShell {
         {
             self.target.update_recent_menu(menu, state);
         }
-        if before.archive_folders != state.archive_folders
+        let restriction_changed = before.no_folders != state.no_folders;
+        if (restriction_changed || before.archive_folders != state.archive_folders)
             && let Some(menu) = self.target.ivars().folder_menu.get()
         {
             self.target.update_folder_menu(menu, state);
         }
-        if before.no_folders != state.no_folders {
+        if restriction_changed {
             self.target.explain_folders(state);
+            self.target.hide_left_out(&self.menu_observer.ivars().menu);
         }
         if before.move_places != state.move_places
             || before.can_move_archive != state.can_move_archive
@@ -5035,10 +6045,22 @@ impl NativeShell {
         if self.window.title().to_string() != state.title {
             self.window.setTitle(&NSString::from_str(&state.title));
         }
+        if before.title != state.title
+            && (self.shows_menus() || self.window.isVisible() || self.window.isMiniaturized())
+        {
+            let app = NSApplication::sharedApplication(self.target.mtm());
+            register_document(&app, &self.window);
+        }
         self.window.setDocumentEdited(state.dirty);
         let subtitle = crate::window_subtitle(state);
         if self.window.subtitle().to_string() != subtitle {
             self.window.setSubtitle(&NSString::from_str(subtitle));
+        }
+        let text_only = self.toolbar.displayMode() == NSToolbarDisplayMode::LabelOnly;
+        if !self.toolbar.customizationPaletteIsRunning()
+            && self.target.ivars().text_toolbar.replace(Some(text_only)) != Some(text_only)
+        {
+            self.target.refresh_toggle_style(&self.toolbar);
         }
         for item in self.toolbar.items() {
             update_toolbar_item(&item, state);
@@ -5054,6 +6076,17 @@ impl NativeShell {
         // enqueue commands without a reentrant borrow of the menu collection.
         let items = self.target.ivars().menu_items.borrow().clone();
         let open_path_active = self.target.ivars().open_path.borrow().is_some();
+        let extraction_form_active = self.target.extraction_sheet_visible();
+        // About can be opened even from Untitled or during background work.
+        // This only enables the shortcut. The handler checks the key window
+        // again and still requires can_close for a document.
+        let panel_is_key = !self.window.isKeyWindow()
+            && NSApplication::sharedApplication(self.target.mtm())
+                .keyWindow()
+                .is_some_and(|key| key.sheetParent().is_none());
+        let native_editing = NSApplication::sharedApplication(self.target.mtm())
+            .keyWindow()
+            .is_some_and(|key| editing_text(&key));
         for (action, item) in items {
             // Keep native text editing available in an Open sheet even while
             // the archive workspace itself cannot change its selection.
@@ -5068,31 +6101,15 @@ impl NativeShell {
                     .filename_review
                     .get()
                     .is_some_and(filename_review::FilenameReviewSheet::is_visible);
-            let extraction_form_active = self
-                .target
-                .ivars()
-                .extraction_form
-                .get()
-                .is_some_and(extraction_form::ExtractionSheet::is_visible)
-                || self
-                    .target
-                    .ivars()
-                    .extraction_conflicts
-                    .get()
-                    .is_some_and(extraction_conflicts::ConflictSheet::is_visible)
-                || self
-                    .target
-                    .ivars()
-                    .extraction_progress
-                    .get()
-                    .is_some_and(extraction_progress::ProgressSheet::is_visible);
             let closes_extraction_form = extraction_form_active && matches!(action, Action::Close);
-            let edits_text = action.edit_selector().is_some();
+            let closes_panel = panel_is_key && matches!(action, Action::Close);
+            let edits_text = action.allows_native_edit(native_editing);
             item.setEnabled(
                 !customizing
                     && (!open_path_active || edits_text)
                     && (!extraction_form_active || edits_text || closes_extraction_form)
                     && (closes_extraction_form
+                        || closes_panel
                         || closes_form
                         || closes_filename_review
                         || edits_text
@@ -5131,18 +6148,12 @@ impl NativeShell {
                 _ => false,
             };
             item.setState(if checked { 1 } else { 0 });
-            match action {
-                // Sort By lists the shown columns and the sorted one.
-                Action::SortColumn => item.setHidden(
-                    !checked
-                        && !column_index(item.tag(), SORT_COLUMN_TAG)
-                            .is_some_and(|column| state.column_mask & (1 << column) != 0),
-                ),
-                // The Name column is always shown.
-                Action::ToggleColumn if column_index(item.tag(), TOGGLE_COLUMN_TAG) == Some(0) => {
-                    item.setEnabled(false)
-                }
-                _ => {}
+            // Column visibility never limits the available sort keys.
+            // The Name column itself must always be visible.
+            if matches!(action, Action::ToggleColumn)
+                && column_index(item.tag(), TOGGLE_COLUMN_TAG) == Some(0)
+            {
+                item.setEnabled(false);
             }
             match action {
                 Action::Favorites => {
@@ -5180,6 +6191,9 @@ impl NativeShell {
                 }
                 _ => {}
             }
+        }
+        if text_only && !self.toolbar.customizationPaletteIsRunning() {
+            sync_text_buttons(&self.window, &self.toolbar);
         }
     }
 
@@ -5346,6 +6360,9 @@ impl NativeShell {
             WorkspaceControl::ArchivePath => &self.archive_path,
             WorkspaceControl::InspectorTabs => &self.inspector_tabs,
             WorkspaceControl::InspectorPreview => &self.inspector_preview,
+            WorkspaceControl::InspectorHexCopy => &self.inspector_hex_copy,
+            WorkspaceControl::InspectorMetadata => &self.inspector_metadata,
+            WorkspaceControl::InspectorEncoding => &self.inspector_encoding,
             WorkspaceControl::OpenArchive => &self.startup_buttons[0],
             WorkspaceControl::NewArchive => &self.startup_buttons[1],
             WorkspaceControl::ToolbarOverflow => {
@@ -5370,6 +6387,21 @@ impl NativeShell {
 
     pub fn files_search_focused(&self) -> bool {
         self.files_search.currentEditor().is_some()
+    }
+
+    /// An applied filter supersedes the active edit. Clear the editor
+    /// before returning focus so end editing cannot send the old query.
+    pub fn clear_archive_search(&self) {
+        // The last edit may already be queued for the next frame.
+        // Keep Files searches and all other commands in their order.
+        self.target
+            .ivars()
+            .queue
+            .borrow_mut()
+            .retain(|command| !matches!(command, Command::SearchQuery(_)));
+        if let Some(field) = search_field(&self.toolbar) {
+            field.setStringValue(&NSString::new());
+        }
     }
 
     pub fn focus_workspace_view(&self) {
@@ -5521,13 +6553,15 @@ impl NativeShell {
                     .visibleItems()
                     .and_then(|items| {
                         items.into_iter().find_map(|item| {
-                            if item.itemIdentifier().to_string() == INSPECTOR_GROUP
-                                && item
-                                    .downcast_ref::<NSToolbarItemGroup>()
-                                    .is_some_and(|group| {
-                                        group.selectionMode()
-                                            == NSToolbarItemGroupSelectionMode::SelectAny
-                                    })
+                            if matches!(
+                                item.itemIdentifier().to_string().as_str(),
+                                INSPECTOR | INSPECTOR_GROUP
+                            ) && item
+                                .downcast_ref::<NSToolbarItemGroup>()
+                                .is_some_and(|group| {
+                                    group.selectionMode()
+                                        == NSToolbarItemGroupSelectionMode::SelectAny
+                                })
                             {
                                 return Some(item);
                             }
@@ -5547,13 +6581,17 @@ impl NativeShell {
                 if let Some(group) = item.downcast_ref::<NSToolbarItemGroup>() {
                     let visible = self.target.ivars().state.borrow().inspector_visible;
                     let items = group.subitems().to_vec();
-                    let [inspector, share] = items.as_slice() else {
+                    let combined = group.itemIdentifier().to_string() == INSPECTOR_GROUP;
+                    if items.len() != 1 + usize::from(combined) {
                         return Err("the native Inspector group has the wrong segment count".into());
-                    };
+                    }
                     if group.isSelectedAtIndex(0) != visible
-                        || group.isSelectedAtIndex(1)
-                        || !inspector.isEnabled()
-                        || share.isEnabled()
+                        || !items[0].isEnabled()
+                        || (combined
+                            && (group.isSelectedAtIndex(1)
+                                || items[1].isEnabled()
+                                    != Action::ShareArchive
+                                        .enabled(&self.target.ivars().state.borrow())))
                     {
                         return Err(
                             "the native Inspector and Share selection is out of sync".into()
@@ -5918,13 +6956,15 @@ fn link_key_views(window: &NSWindow, workspace: &NSView, controls: &[&NSView]) {
 /// Tab and Shift-Tab in an AppKit control over the workspace. The workspace is
 /// one view to AppKit, with many stops of its own, and only it knows which one
 /// is next to the control (#718). The search field takes these keys in its
-/// field editor instead.
-fn monitor_control_tabs(
+/// field editor instead. Return activates just the focused preview button
+/// without making it the default for the entire document.
+fn monitor_control_keys(
     window: &NSWindow,
     target: &ShellTarget,
-    controls: [(WorkspaceControl, Retained<NSView>); 6],
+    controls: [(WorkspaceControl, Retained<NSView>); 9],
 ) -> Option<Retained<AnyObject>> {
     const TAB: u16 = 48;
+    const RETURN: u16 = 36;
     let window = window.retain();
     let target = target.retain();
     let handler = RcBlock::new(move |event: std::ptr::NonNull<NSEvent>| {
@@ -5935,7 +6975,8 @@ fn monitor_control_tabs(
             | NSEventModifierFlags::Option
             | NSEventModifierFlags::Command;
         let forward = !modifiers.contains(NSEventModifierFlags::Shift);
-        let focused = (key.keyCode() == TAB
+        let code = key.keyCode();
+        let focused = ((code == TAB || (code == RETURN && forward))
             && !modifiers.intersects(others)
             && key
                 .window(target.mtm())
@@ -5949,6 +6990,25 @@ fn monitor_control_tabs(
         let control = controls
             .iter()
             .find(|(_, control)| focused.isDescendantOf(control));
+        if code == RETURN {
+            let Some((WorkspaceControl::InspectorPreview, view)) = control else {
+                return event.as_ptr();
+            };
+            if !std::ptr::eq(&*focused, &**view)
+                || !window.isKeyWindow()
+                || window.attachedSheet().is_some()
+                || view.isHidden()
+                || !view
+                    .downcast_ref::<NSButton>()
+                    .is_some_and(|button| button.isEnabled())
+            {
+                return event.as_ptr();
+            }
+            if !key.isARepeat() {
+                target.enqueue(Command::OpenPreviewWindow);
+            }
+            return std::ptr::null_mut();
+        }
         if let Some((control, _)) = control {
             target.enqueue(Command::LeaveControl {
                 control: *control,
@@ -6002,8 +7062,12 @@ impl Drop for NativeShell {
         self.files_search.removeFromSuperview();
         self.files_refresh.removeFromSuperview();
         self.archive_path.removeFromSuperview();
+        self.path_selection.field.removeFromSuperview();
         self.inspector_tabs.removeFromSuperview();
         self.inspector_preview.removeFromSuperview();
+        self.inspector_hex_copy.removeFromSuperview();
+        self.inspector_metadata.removeFromSuperview();
+        self.inspector_encoding.removeFromSuperview();
         self.remove_pdf_preview_control();
         for button in &self.startup_buttons {
             button.removeFromSuperview();
@@ -6035,6 +7099,7 @@ impl Drop for NativeShell {
         }
         self.toolbar.setDelegate(None);
         let app = NSApplication::sharedApplication(self.target.mtm());
+        app.removeWindowsItem(&self.window);
         if app
             .mainMenu()
             .is_some_and(|current| std::ptr::eq(&*current, &*self.menu_observer.ivars().menu))
@@ -6044,6 +7109,29 @@ impl Drop for NativeShell {
             app.setHelpMenu(self.previous_help_menu.as_deref());
         }
     }
+}
+
+/// Ask Finder to select the entire set together. Called on a worker.
+pub fn reveal_files(files: &[std::path::PathBuf]) -> Result<(), String> {
+    use objc2_foundation::NSURL;
+    if files.is_empty() {
+        return Err("There are no files to show.".into());
+    }
+    if let [file] = files {
+        return crate::reveal(file);
+    }
+    objc2::rc::autoreleasepool(|_| {
+        let urls = files
+            .iter()
+            .map(|file| {
+                std::fs::symlink_metadata(file).map_err(|error| error.to_string())?;
+                NSURL::from_file_path(file).ok_or_else(|| "The path is not a file URL.".to_owned())
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        NSWorkspace::sharedWorkspace()
+            .activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&urls));
+        Ok(())
+    })
 }
 
 /// See [`crate::trash`].
@@ -6164,7 +7252,27 @@ pub(crate) fn desktop_setup() -> Vec<&'static str> {
             "This bundle does not register Finder Services. Use Open With and the commands in ArcForge."
         }
     });
-    vec![open_with, finder]
+    let mut report = vec![open_with, finder];
+    if !cfg!(arcforge_variant = "unpacker-free") {
+        report.push(quick_look_setup(&path));
+    }
+    report
+}
+
+/// Check the installed files without invoking or enabling an extension.
+fn quick_look_setup(bundle: &std::path::Path) -> &'static str {
+    use std::os::unix::fs::PermissionsExt;
+    let contents = bundle.join("Contents/PlugIns/ArcForgeQuickLook.appex/Contents");
+    if contents.join("Info.plist").is_file()
+        && contents
+            .join("MacOS/arcforge-quicklook")
+            .metadata()
+            .is_ok_and(|file| file.is_file() && file.permissions().mode() & 0o111 != 0)
+    {
+        "Quick Look is included. If previews are missing, check Quick Look extensions in System Settings."
+    } else {
+        "The Quick Look extension is missing or incomplete. Reinstall ArcForge."
+    }
 }
 
 /// See [`crate::make_default`].
@@ -6288,6 +7396,163 @@ mod tests {
     use objc2_foundation::NSUnderlyingErrorKey;
 
     use super::*;
+
+    #[test]
+    fn history_menu_follows_the_document_except_in_a_text_editor() {
+        for can_undo in [false, true] {
+            for can_redo in [false, true] {
+                let state = State {
+                    can_undo,
+                    can_redo,
+                    ..State::default()
+                };
+                for (action, enabled) in [(Action::Undo, can_undo), (Action::Redo, can_redo)] {
+                    assert_eq!(
+                        action.enabled(&state) || action.allows_native_edit(false),
+                        enabled
+                    );
+                    assert!(action.allows_native_edit(true));
+                }
+            }
+        }
+        assert!(Action::Copy.allows_native_edit(false));
+        assert!(!Action::Delete.allows_native_edit(true));
+    }
+
+    #[test]
+    fn share_reference_cannot_follow_a_replacement_after_the_worker_returns() {
+        let folder = tempfile::tempdir().unwrap();
+        let saved = folder.path().join("Saved.zip");
+        let moved = folder.path().join("Moved.zip");
+        std::fs::write(&saved, b"saved document").unwrap();
+        let input = saved.clone();
+        let (file, resolved) = std::thread::spawn(move || ShareFile::bind(&input).unwrap())
+            .join()
+            .unwrap();
+        assert_eq!(std::fs::read(resolved).unwrap(), b"saved document");
+        std::fs::rename(&saved, &moved).unwrap();
+        std::fs::write(&saved, b"unrelated file").unwrap();
+        let target = file.0.filePathURL().unwrap().to_file_path().unwrap();
+        assert_eq!(std::fs::read(target).unwrap(), b"saved document");
+        assert!(file.0.isFileReferenceURL());
+    }
+
+    #[test]
+    fn installer_menu_offers_one_action_per_component() {
+        for cli in [false, true] {
+            for spotlight in [false, true] {
+                let hidden = |action| installer_hidden(action, cli, spotlight);
+                assert_eq!(hidden(Action::InstallCli), Some(cli));
+                assert_eq!(hidden(Action::RemoveCli), Some(!cli));
+                assert_eq!(hidden(Action::InstallSpotlight), Some(spotlight));
+                assert_eq!(hidden(Action::RemoveSpotlight), Some(!spotlight));
+                assert_eq!(hidden(Action::Settings), None);
+                assert_eq!(hidden(Action::ShowLevels), None);
+            }
+        }
+    }
+
+    #[test]
+    fn quick_look_setup_checks_the_bundle_without_running_or_installing_anything() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        let bundle = tempfile::tempdir().unwrap();
+        let contents = bundle
+            .path()
+            .join("Contents/PlugIns/ArcForgeQuickLook.appex/Contents");
+        let program = contents.join("MacOS/arcforge-quicklook");
+        let status = || quick_look_setup(bundle.path());
+        assert!(status().contains("Reinstall"));
+        fs::create_dir_all(program.parent().unwrap()).unwrap();
+        fs::write(&program, b"fixture").unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::write(contents.join("Info.plist"), b"<plist/>").unwrap();
+        assert!(status().contains("Reinstall"));
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(status().contains("Quick Look is included"));
+        assert!(!status().contains(&*bundle.path().to_string_lossy()));
+        fs::remove_file(contents.join("Info.plist")).unwrap();
+        assert!(status().contains("Reinstall"));
+        assert_eq!(fs::read(program).unwrap(), b"fixture");
+    }
+
+    #[test]
+    fn a_document_exiting_full_screen_can_fill_the_visible_desktop_instead_of_its_launch_frame() {
+        let frame = |x, y, w, h| NSRect::new(NSPoint::new(x, y), NSSize::new(w, h));
+        let screen = frame(0.0, 0.0, 1024.0, 768.0);
+        let visible = frame(0.0, 58.0, 1024.0, 680.0);
+        let launch = frame(0.0, 60.0, 1024.0, 678.0);
+        let original = frame(62.0, 94.0, 900.0, 580.0);
+        let pending = Cell::new(Some((original, screen, std::time::Instant::now())));
+        assert_eq!(
+            take_return_frame(&pending, launch, visible, true, Some(visible)),
+            None
+        );
+        // A later zoom, or closing a viewer, does not get this exception.
+        assert_eq!(
+            take_return_frame(&pending, launch, visible, false, None),
+            None
+        );
+        let changed = frame(0.0, 59.0, 1024.0, 679.0);
+        assert_eq!(
+            take_return_frame(&pending, launch, changed, false, Some(visible)),
+            None
+        );
+        assert_eq!(
+            take_return_frame(&pending, launch, visible, false, Some(visible)),
+            Some((original, screen))
+        );
+        assert!(pending.get().is_none());
+    }
+
+    #[test]
+    fn a_late_resize_can_reach_the_launch_size_before_it_finishes() {
+        let frame = |x, y, w, h| NSRect::new(NSPoint::new(x, y), NSSize::new(w, h));
+        let display = frame(0.0, 0.0, 1280.0, 960.0);
+        let original = frame(94.0, 147.0, 1092.0, 666.0);
+        let launch = frame(128.0, 254.0, 1024.0, 681.0);
+        let pending = Cell::new(Some((original, display, std::time::Instant::now())));
+        assert_eq!(
+            take_return_frame(&pending, launch, original, false, None),
+            None
+        );
+        assert_eq!(
+            take_return_frame(&pending, launch, launch, true, None),
+            None
+        );
+        assert_eq!(
+            take_return_frame(&pending, launch, launch, false, None),
+            Some((original, display))
+        );
+        assert_eq!(
+            take_return_frame(&pending, launch, launch, false, None),
+            None
+        );
+    }
+
+    #[test]
+    fn a_full_screen_image_cannot_leave_its_owning_document_beyond_the_display() {
+        let frame = |x, y, w, h| NSRect::new(NSPoint::new(x, y), NSSize::new(w, h));
+        let visible = frame(0.0, 58.0, 1024.0, 679.0);
+        let original = frame(62.0, 94.0, 900.0, 580.0);
+        let reset = frame(-128.0, -16.0, 1280.0, 800.0);
+        assert_eq!(fit_document_frame(reset, visible), visible);
+        assert_eq!(fit_document_frame(original, visible), original);
+        let secondary = frame(-1280.0, 40.0, 1280.0, 890.0);
+        let saved = frame(-1200.0, 160.0, 1092.0, 666.0);
+        assert_eq!(fit_document_frame(saved, secondary), saved);
+        assert_eq!(
+            fit_document_frame(reset, secondary),
+            frame(-1280.0, 40.0, 1280.0, 800.0)
+        );
+    }
+
+    #[test]
+    fn macos_path_bar_gives_up_size_then_count_before_it_loses_navigation() {
+        assert_eq!(selection_width(520.0, 130.0, 55.0), 130.0);
+        assert_eq!(selection_width(200.0, 130.0, 55.0), 55.0);
+        assert_eq!(selection_width(115.0, 130.0, 55.0), 0.0);
+        assert_eq!(selection_width(0.0, 130.0, 55.0), 0.0);
+    }
 
     #[test]
     fn path_bar_uses_a_square_icon_even_while_the_worker_is_busy() {

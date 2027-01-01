@@ -160,6 +160,33 @@ Normal archive opening must use the native platform file picker. Manual path ent
 
 ## Workspace contract
 
+### Selection across Mac views
+
+[Mac archive windows](../../screenshots/macos-workspace/README.md) show
+the path and count at two widths, an edited document in Dark appearance
+and the first keyboard selection in the direct package.
+
+The [Mac opening checks](../../screenshots/macos-workspace/README.md#choosing-an-archive-reader-and-missing-files)
+keep the selected file on Cancel or when Preview opens the picture.
+Choosing an embedded archive replaces the listing in the same window.
+Offer File > Open As when another archive reader can handle the file.
+
+The [Mac review](../verification/macos-workspace.md) starts with a disclosure
+in Outline. The folder is expanded, but the document still shows the root.
+When the user switches to Columns with a file selected, show its containing
+folder alongside the ancestor columns. Use the existing history so Back
+returns to the earlier scope. Preserve the selected physical record, its
+verified preview and Inspector tab. Filtered results stay in their scope.
+Collapsing a branch still clears selections it hides.
+
+The B02 study puts the selection count and size in the path strip. Keep the
+path as an AppKit path control. An adjacent static label uses the same small
+system font and secondary color without adding a Tab stop. Prefer navigation
+over the size in a narrow pane. Count selected rows while summing each
+subtree once. Show only the count if a total would require an unbounded
+scan or a size is unknown. This leaves the separate status strip for work
+and messages that need attention.
+
 ### macOS toolbar, semantic side panes, and pane motion — 2026-12-01
 
 Preview is the visual reference for corresponding AppKit materials, controls,
@@ -176,12 +203,22 @@ button action through the same command as the View menu and Command-B.
 
 Search uses a compact standalone width derived from the window and capped at
 240 points. In the integrated-inspector variant it follows the inspector's
-animated width; in the Preview-gap variant it remains an independent toolbar
-item. The Inspector/Share group and Search retain a standard AppKit space so
-their glass backgrounds do not merge into one control. The system toolbar
-group reflects the Inspector's open state in its first segment. A toolbar
-click and the View menu use the same workspace command. Share stays disabled
-while its command is unavailable. The separate inspector uses AppKit's large
+animated width. In the Preview-gap variant it remains independent.
+The [workspace design](https://github.com/stokaro/arcforge/issues/1203)
+puts Collect and Direct Mode after New Folder in editions that offer them.
+This keeps both modes visible while editing. Share precedes Search with
+a standard AppKit space between them. Inspector is the trailing toggle.
+AppKit shows the state of each mode and the Inspector independently of
+whether it is enabled. A click and the View menu use the same command.
+Existing custom layouts keep their order and can still use the combined
+Inspector and Share group. Share is momentary in both layouts. The system
+picker offers services for the saved file URL and owns dismissal.
+In Text Only, AppKit shows one label for a segmented control. Give
+Collect and Direct Mode separate native text buttons and mark active
+toggles with a checkmark. Restore the selected segments when symbols
+return. Both representations keep the same customization identifiers.
+
+The separate inspector uses AppKit's large
 segmented control with the system-selected appearance. Overview places the
 preview directly below the file name. It uses roughly half the remaining pane
 height while reserving space for the property card and closed metadata
@@ -1176,7 +1213,10 @@ archive contents, and the Inspector in visual order. A hidden pane is
 skipped. A menu command starts from the pane active before the menu opened.
 Files focuses its search field. Archive contents keeps the selected rows
 and accepts the archive's navigation keys. In the Inspector, Tab moves
-into its controls.
+into its controls. On the Mac, [choosing Information with the pane
+hidden](../../screenshots/macos-workspace/README.md#b20-and-m09-on-apple-silicon)
+reveals it directly. On Overview, closing a separate Preview window
+with Escape returns focus to the button that opened it.
 
 On macOS, use **Option+Command+Right Arrow** and **Option+Command+Left
 Arrow**, which follow the BetterZip shortcuts recorded in [#146](https://github.com/stokaro/arcforge/issues/146).
@@ -1614,6 +1654,46 @@ sizing measures all rows, use the widest visible date or the heading.
 Keep the timestamp allowance if more rows exist outside the sample.
 The [seven file previews](../../screenshots/file-views/README.md) show
 these cases on macOS, Windows and Linux.
+
+### Resize a fresh Mac workspace
+
+The [B02 captures](../../screenshots/macos-workspace/README.md) showed
+how retaining the startup widths squeezed the list after AppKit changed
+the window frame. At 1092 points the Size column lost its right edge.
+Use the [Mac workspace proportions](../verification/macos-workspace.md)
+until a user moves a divider. Keep the chosen widths after that. For
+automatic Outline and Flat List columns, measure the standard headers
+and values and reserve the width of Name before allowing horizontal
+scrolling. Keep the full date allowance when the sample is incomplete.
+List keeps the extra width for paths. Manual column widths take priority.
+
+### Narrow a selection in Mac search
+
+The [B12 frame on macOS 26](https://github.com/stokaro/arcforge/actions/runs/52584098075/job/162708351015)
+showed Alpine lake.png highlighted, “1 selected” beside the path and
+“Select an item” in the Inspector. The [Mac replay](../verification/macos-workspace.md)
+now compares the selected row, path and image after both searches and
+a refresh. Follow a remaining selected image even if the last row of
+the range disappeared. A search with no remaining selection leaves
+the Inspector on the archive. Keep focus in the search field.
+
+Large List Icons changes the icon and the space between rows. Leave
+the text at the same size. If the last row was visible before the
+change, the footer must still leave room for the entire row afterward.
+The [B26 layout test](../../crates/ui-egui/src/tests/layout.rs) also
+checks the case where the user has scrolled away from the selection.
+
+### Find the active row with Increase Contrast
+
+The [M14 reference](https://github.com/stokaro/arcforge/blob/6ef218692b7fbdc76ba3c79b0839641ad0313cf7/docs/design/macos-workspace/M.md#m14)
+distinguishes the keyboard target by shape. In the packaged Mac list
+the selection fill alone could not show which end of a range would
+move with Shift. Keep the system selection colors. Draw an inset
+outline in the corresponding text color on the active row in the
+custom archive table. The outer point of fill keeps a light stroke
+visible against light rows. Moving focus to Search or another window
+removes the outline without changing the selection. AppKit continues
+to draw the native sidebar material, toolbar and controls.
 
 ### Partition names
 

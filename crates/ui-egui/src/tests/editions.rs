@@ -57,6 +57,39 @@ fn sold(level: Level) -> Edition {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_settings_reset_cannot_expand_to_automation_after_a_restore() {
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        edition: sold(Level::Free),
+        ..Default::default()
+    };
+    workspace.set_native_alerts(Box::new(|alert, _| {
+        assert!(!alert.detail.contains("Saved filters"));
+        let mut pending = true;
+        Box::pin(std::future::poll_fn(move |_| {
+            if std::mem::take(&mut pending) {
+                std::task::Poll::Pending
+            } else {
+                std::task::Poll::Ready(NativeAlertAnswer::Action(0))
+            }
+        }))
+    }));
+    workspace.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
+    workspace.service_reset_settings(&NoNativeParent, &context);
+    workspace.edition = sold(Level::Ultimate);
+    workspace.service_reset_settings(&NoNativeParent, &context);
+    assert!(workspace.reset_settings_dialog.is_none());
+    assert!(
+        workspace
+            .error
+            .as_deref()
+            .is_some_and(|s| s.contains("reset"))
+    );
+    assert!(!workspace.status.contains("were reset"));
+}
+
 /// RAR and 7z archives, which need Pro.
 fn archives_of_pro(fixture: &Fixture) -> [PathBuf; 2] {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
@@ -591,6 +624,13 @@ fn an_open_archive_keeps_its_commands_when_the_level_goes_down() {
     workspace.edition = sold(Level::Free);
     workspace.poll_background(&context);
     assert_eq!(workspace.edition().level, Level::Ultimate);
+    #[cfg(target_os = "macos")]
+    assert!(
+        workspace
+            .diagnostics(&context)
+            .contains("Edition: Mac App Store · Free"),
+        "support must describe the current purchase even while this archive retains Ultimate"
+    );
     run(&mut workspace, C::Undo, &context);
     run(&mut workspace, C::Redo, &context);
     run(&mut workspace, C::NewFolder, &context);

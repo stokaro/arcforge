@@ -103,6 +103,8 @@ commands! {
     C::ExtractWith(_) => C::ExtractWith(PresetChoice::Nothing), ONE_PER_PRESET, PRO;
     C::OpenPresetSettings => C::OpenPresetSettings, IN_A_MENU, PRO;
     C::OpenArchive => C::OpenArchive, IN_A_MENU, EVERY;
+    #[cfg(target_os = "macos")]
+    C::OpenRecentArchive(_) => C::OpenRecentArchive("/example/notes.zip".into()), Some("one per recent archive"), EVERY;
     C::OpenByPath => C::OpenByPath, IN_A_MENU, EVERY;
     C::OpenAs => C::OpenAs, IN_A_MENU, EVERY;
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
@@ -160,6 +162,10 @@ commands! {
     C::BrowseImagesFullScreen => C::BrowseImagesFullScreen, IN_A_MENU, EVERY;
     C::SelectAllPreview => C::SelectAllPreview, Some("Edit > Select All in the Preview window"), EVERY;
     C::CopyPreview => C::CopyPreview, Some("Edit > Copy in the Preview window"), EVERY;
+    #[cfg(target_os = "macos")]
+    C::CopyInspectorHex => C::CopyInspectorHex, Some("Copy All Hex in the Inspector"), EVERY;
+    #[cfg(target_os = "macos")]
+    C::ToggleInspectorMetadata => C::ToggleInspectorMetadata, Some("disclosure in Information"), EVERY;
     C::ViewOutline => C::ViewOutline, IN_A_MENU, EVERY;
     C::ViewFlat => C::ViewFlat, IN_A_MENU, EVERY;
     C::ViewColumns => C::ViewColumns, IN_A_MENU, EVERY;

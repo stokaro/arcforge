@@ -123,6 +123,8 @@ pub(crate) struct DocumentDesktop {
     #[cfg(target_os = "linux")]
     desktop_activation: Option<(ViewportId, String)>,
     children: BTreeMap<ViewportId, Child>,
+    #[cfg(target_os = "macos")]
+    title_sources: HashMap<ViewportId, PathBuf>,
     next_child: u64,
     settings: Option<PathBuf>,
     source: OpenRequestRouter,
@@ -139,6 +141,32 @@ pub(crate) struct DocumentDesktop {
     folders_agreed: bool,
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     wayland_targets: crate::wayland_drop::WaylandDropTargets,
+}
+
+/// Sort by file name, then by successive parents. Matching suffixes
+/// are contiguous, so each path needs only its two neighbors. Include
+/// just enough of each parent to distinguish it in the Window menu.
+#[cfg(target_os = "macos")]
+fn title_depths(sources: &HashMap<ViewportId, PathBuf>) -> HashMap<ViewportId, usize> {
+    let mut paths: Vec<_> = sources.iter().collect();
+    paths.sort_unstable_by(|(_, a), (_, b)| a.components().rev().cmp(b.components().rev()));
+    let mut depths = HashMap::new();
+    for pair in paths.windows(2) {
+        let [(first, a), (second, b)] = [pair[0], pair[1]];
+        let common = a
+            .components()
+            .rev()
+            .zip(b.components().rev())
+            .take_while(|(left, right)| left == right)
+            .count();
+        if common > 0 {
+            for id in [*first, *second] {
+                let depth = depths.entry(id).or_insert(0_usize);
+                *depth = (*depth).max(common);
+            }
+        }
+    }
+    depths
 }
 
 impl DocumentDesktop {
@@ -163,6 +191,8 @@ impl DocumentDesktop {
             #[cfg(target_os = "linux")]
             desktop_activation: None,
             children: BTreeMap::new(),
+            #[cfg(target_os = "macos")]
+            title_sources: HashMap::new(),
             next_child: 0,
             settings,
             source,
@@ -325,7 +355,14 @@ impl DocumentDesktop {
         self.next_child += 1;
         let id = ViewportId::from_hash_of(("archive document", self.next_child));
         let mut window = Box::new(DesktopApp {
-            workspace: configured_workspace(None, self.settings.as_deref(), context, false),
+            workspace: configured_workspace(
+                None,
+                self.settings.as_deref(),
+                context,
+                false,
+                #[cfg(target_os = "macos")]
+                Some(&mut self.root.workspace),
+            ),
             ..Default::default()
         });
         #[cfg(target_os = "macos")]
@@ -486,6 +523,7 @@ impl DocumentDesktop {
         self.root_hidden = true;
         #[cfg(target_os = "macos")]
         {
+            self.observe_window_title(ViewportId::ROOT, context);
             self.root.native_shell.forget_commands();
             if self.root.native_shell.shows_menus() {
                 self.hand_over_menus();
@@ -523,6 +561,7 @@ impl DocumentDesktop {
         child.window.workspace.save_layout(context);
         #[cfg(target_os = "macos")]
         {
+            self.observe_window_title(id, context);
             self.folders_agreed |= child.window.workspace.agreed_to_eject_folders();
         }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -632,6 +671,9 @@ impl DocumentDesktop {
             .chain(self.children.keys().copied())
             .collect::<Vec<_>>()
         {
+            if sight(id, context) != Sight::Seen {
+                self.observe_window_title(id, context);
+            }
             let window = match self.children.get(&id) {
                 Some(child) => &child.window,
                 None => &self.root,
@@ -710,7 +752,43 @@ impl DocumentDesktop {
             .any(|window| window.native_shell.show_menus());
     }
 
+    /// Recompute matching names only on open, replacement or close. The
+    /// native Window menu also lists minimized documents. Ask them to
+    /// refresh their titles without activating or restoring them.
+    #[cfg(target_os = "macos")]
+    fn observe_window_title(&mut self, id: ViewportId, context: &egui::Context) {
+        let current = if id == ViewportId::ROOT {
+            (!self.root_hidden).then_some(&self.root)
+        } else {
+            self.children.get(&id).map(|child| &child.window)
+        };
+        let path = current.and_then(|window| window.workspace.macos_title_source());
+        if self.title_sources.get(&id).map(PathBuf::as_path) == path {
+            return;
+        }
+        if let Some(path) = path {
+            self.title_sources.insert(id, path.to_owned());
+        } else {
+            self.title_sources.remove(&id);
+        }
+        let depths = title_depths(&self.title_sources);
+        let root = std::iter::once((ViewportId::ROOT, &mut self.root));
+        let children = self
+            .children
+            .iter_mut()
+            .map(|(&id, child)| (id, &mut child.window));
+        for (window_id, window) in root.chain(children) {
+            let depth = depths.get(&window_id).copied().unwrap_or_default();
+            if window.workspace.set_macos_title_depth(depth) {
+                context.send_viewport_cmd_to(window_id, ViewportCommand::RequestPaintWhileHidden);
+                context.request_repaint_of(window_id);
+            }
+        }
+    }
+
     fn observe_window_requests(&mut self, id: ViewportId, context: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        self.observe_window_title(id, context);
         let window = if id == ViewportId::ROOT {
             &mut self.root
         } else if let Some(child) = self.children.get_mut(&id) {
@@ -789,9 +867,7 @@ impl DocumentDesktop {
             return;
         }
         if target == ViewportId::ROOT && !self.root_hidden {
-            if self.root.workspace.finish_window_open_request(&path) {
-                self.root.workspace.open_routed_archive(path, context);
-            }
+            self.root.workspace.open_window_request(path, context);
         } else if let Some(child) = self.children.get_mut(&target)
             && child.window.workspace.is_routing_window_open(&path)
         {
@@ -1140,6 +1216,13 @@ impl eframe::App for DocumentDesktop {
             self.wayland_targets
                 .associate(frame, context, &self.root.wayland_drops);
             self.route(context);
+            // While the Finder request waits for StoreKit or file identities,
+            // a recovery sheet would make the empty window unavailable. The
+            // router would put the archive in a new window above the sheet.
+            #[cfg(target_os = "macos")]
+            self.root
+                .workspace
+                .set_open_routing_pending(self.resolving.is_some() || !self.queued.is_empty());
         }
         // A routed file-manager action may start a picker in the same frame.
         // Consume its activation before the owning workspace runs its logic.
@@ -1207,10 +1290,8 @@ impl eframe::App for DocumentDesktop {
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             self.wayland_targets
                 .associate(frame, context, &child.window.wayland_drops);
-            if let Some(path) = child.pending_open.take()
-                && child.window.workspace.finish_window_open_request(&path)
-            {
-                child.window.workspace.open_routed_archive(path, context);
+            if let Some(path) = child.pending_open.take() {
+                child.window.workspace.open_window_request(path, context);
             }
             #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             for (path, action) in std::mem::take(&mut child.pending_file_actions) {
@@ -1286,6 +1367,24 @@ impl eframe::App for DocumentDesktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_matching_parent_needs_only_one_more_part_of_the_path() {
+        let sources = [
+            "/Outer/A/Photos/Trip.zip",
+            "/Outer/B/Photos/Trip.zip",
+            "/Other/Drawings/Trip.zip",
+            "/Other/Photos/Notes.zip",
+        ];
+        let ids = sources.map(ViewportId::from_hash_of);
+        let names = ids.into_iter().zip(sources.map(PathBuf::from)).collect();
+        let depths = title_depths(&names);
+        assert_eq!(
+            ids.map(|id| depths.get(&id).copied().unwrap_or_default()),
+            [2, 2, 1, 0]
+        );
+    }
 
     #[cfg(target_os = "macos")]
     #[test]
@@ -1550,6 +1649,36 @@ mod tests {
                 "{commands:?}"
             );
             assert_eq!(windows.pass(None, None), []);
+        }
+
+        #[cfg(target_os = "macos")]
+        #[test]
+        fn the_window_menu_distinguishes_matching_archive_names_until_one_closes() {
+            let mut windows = Minimized::new("matching-mac-titles", false);
+            let desktop = &mut windows.desktop;
+            let context = &windows.context;
+            let root = ViewportId::ROOT;
+            desktop.observe_window_requests(root, context);
+            assert_eq!(desktop.root.workspace.toolbar_state().title, "notes.zip");
+            let second = windows.folder.join("Sketches");
+            std::fs::create_dir(&second).unwrap();
+            let copy = second.join("notes.zip");
+            std::fs::copy(windows.folder.join("notes.zip"), &copy).unwrap();
+            let id = desktop.new_child(Some(copy), context);
+            Minimized::wait(desktop.workspace_mut(id).unwrap(), context, |state| {
+                state.title.starts_with("notes.zip")
+            });
+            desktop.observe_window_requests(id, context);
+            let first = desktop.root.workspace.toolbar_state();
+            let other = desktop.workspace_mut(id).unwrap().toolbar_state();
+            assert_ne!(first.title, other.title);
+            assert!(first.title.contains("matching-mac-titles"));
+            assert!(other.title.contains("Sketches"));
+            assert!(first.dirty && !other.dirty);
+            desktop.remove_child(id, context);
+            let remaining = desktop.root.workspace.toolbar_state();
+            assert_eq!(remaining.title, "notes.zip");
+            assert!(remaining.dirty);
         }
 
         #[test]

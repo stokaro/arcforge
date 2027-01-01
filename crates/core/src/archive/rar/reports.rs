@@ -49,6 +49,34 @@ pub struct CheckedRecoveryVolume {
     pub problem: Option<String>,
 }
 
+/// A pending Mac review keeps the identities of the volumes in the report.
+/// These handles belong only to the current operation and are never serialized.
+#[cfg(target_os = "macos")]
+pub struct VolumeReview {
+    pub(super) check: VolumeSetCheck,
+    pub(super) source: PathBuf,
+    #[cfg(not(arcforge_variant = "unpacker-free"))]
+    pub(super) parts: std::sync::Arc<super::super::source::Parts>,
+}
+
+#[cfg(target_os = "macos")]
+impl VolumeReview {
+    pub fn source(&self) -> &std::path::Path {
+        &self.source
+    }
+
+    pub fn check(&self) -> &VolumeSetCheck {
+        &self.check
+    }
+}
+
+/// A different set needs its own decision before a staging file exists.
+#[cfg(target_os = "macos")]
+pub enum ReviewedRebuild {
+    Revised(VolumeReview),
+    Rebuilt(RebuildReport),
+}
+
 /// A RAR volume set checked against its recovery volumes.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct VolumeSetCheck {

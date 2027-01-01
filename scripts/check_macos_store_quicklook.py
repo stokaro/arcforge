@@ -70,6 +70,74 @@ def remove_test_app(installed: Path) -> list:
     return errors
 
 
+# Finder's scripting command "open ... using" can report that "(null)"
+# lacks permission. Exercise the visible menu for the selected ZIP.
+FINDER_OPEN = """on run argv
+    set archiveItem to POSIX file (item 1 of argv) as alias
+    tell application "Finder"
+        activate
+        set picked to selection
+        if (count picked) is not 1 or (item 1 of picked as alias) is not archiveItem then error "ZIP selection changed"
+    end tell
+    tell application "System Events" to tell process "Finder"
+        click menu bar item "File" of menu bar 1
+        -- File can be visible before System Events exposes the menu bar
+        -- again. Retry only the lookup, never a click or AXPress.
+        repeat with attempt from 1 to 20
+            try
+                set openWith to menu item "Open With" of menu 1 of menu bar item "File" of menu bar 1
+                exit repeat
+            on error reasonText number reasonCode
+                if reasonCode is not -1719 or (attempt as integer) is 20 then
+                    try
+                        perform action "AXCancel" of menu 1 of menu bar item "File" of menu bar 1
+                    end try
+                    error reasonText number reasonCode
+                end if
+                delay 0.1
+            end try
+        end repeat
+        perform action "AXPress" of openWith
+        repeat 50 times
+            delay 0.2
+            set choices to menu items of menu 1 of openWith whose name is "ArcForge" or name is "ArcForge.app"
+            if (count choices) > 1 then error "Ambiguous ArcForge handlers"
+            if (count choices) is 1 then
+                set caption to name of item 1 of choices
+                click item 1 of choices
+                return caption
+            end if
+        end repeat
+        error "Finder did not offer ArcForge in Open With"
+    end tell
+end run"""
+
+
+def open_after_preview(fixture: Path, installed: Path) -> str:
+    """I15. Open With in Finder must deliver the same ZIP to the Store app."""
+    executable = installed / "Contents/MacOS/arcforge"
+    if open_documents.executable_processes(executable):
+        raise RuntimeError("The Store app was running before Finder opened the ZIP")
+    choice = quicklook.run("osascript", "-e", FINDER_OPEN, fixture, timeout=35, check=False)
+    if choice.returncode:
+        raise RuntimeError(f"Finder Open With failed. {choice.stderr.strip()}")
+    caption = choice.stdout.strip()
+    if caption not in ("ArcForge", "ArcForge.app"):
+        raise RuntimeError("Finder did not choose ArcForge in Open With")
+    pid = open_documents.wait_for(
+        "the installed Store app to start", lambda: open_documents.executable_processes(executable), 35,
+    )[0]
+    try:
+        quicklook.wait_for_panel_archives(pid, [fixture], 35)
+        if open_documents.executable_processes(executable) != [pid]:
+            raise RuntimeError("Finder did not open the ZIP in one Store app")
+    finally:
+        quit_status = open_documents.quit_application(pid, 20)
+    if quit_status != "quit (asked)":
+        raise RuntimeError(f"The Store app did not quit cleanly: {quit_status}")
+    return caption
+
+
 def inspect(source: Path, output: Path, commit: str) -> dict:
     installed = Path.home() / "Applications" / quicklook.APP_NAME
     if installed.exists():
@@ -111,8 +179,6 @@ def inspect(source: Path, output: Path, commit: str) -> dict:
             time.sleep(1)
             report["panel_closed"] = all(window.get("id") != panel["id"] for window in quicklook.screen_windows(helper))
             report["closed_logged"] = any("preview closed" in line for line in quicklook.log_lines(preview["since"]))
-            report["source_unchanged"] = fixture.read_bytes() == original
-            report["left_sidecars"] = sorted(path.name for path in fixtures.iterdir() if path != fixture)
             recognized = button["recognized"]
             accessibility = button["accessibility"]
             report["archive_rows_visible"] = isinstance(recognized, list) and any(
@@ -122,12 +188,20 @@ def inspect(source: Path, output: Path, commit: str) -> dict:
                 report["archive_rows_visible"] and accessibility["status"] == "observed"
                 and accessibility["trusted"] and accessibility["visited"] > 1 and button["rect"] is None
             )
+            if not (report["panel_closed"] and report["open_in_arcforge_absent"] and report["closed_logged"]):
+                raise RuntimeError("The Store extension did not finish its read-only preview")
+            if fixture.read_bytes() != original or set(fixtures.iterdir()) != {fixture}:
+                raise RuntimeError("The preview changed the ZIP or left other files behind")
+            report["finder_menu_item"] = open_after_preview(fixture, installed)
+            report["opened_in_store_app_from_finder"] = True
+            report["source_unchanged"] = fixture.read_bytes() == original
+            report["left_sidecars"] = sorted(path.name for path in fixtures.iterdir() if path != fixture)
             if all((report["registered_exact_extension"], report["offered_before_removal"],
                     report["open_in_arcforge_absent"],
                     preview["shown"][-1]["state"] == "Complete", report["panel_closed"],
                     report["closed_logged"], report["source_unchanged"], not report["left_sidecars"])):
                 report["preview_verified"] = True
-        except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
+        except (open_documents.CheckFailed, RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
             report["error"] = str(error)
             report["failure_capture"] = quicklook.failure_screenshot(output / "failure.png")
         finally:

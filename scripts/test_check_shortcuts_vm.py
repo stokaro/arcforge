@@ -14,6 +14,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -87,7 +88,11 @@ class CaseTableTest(unittest.TestCase):
         full = {case.name for case in check.cases_for("full")}
         self.assertIn("af-7z", free)
         self.assertNotIn("af-7z", full)
-        self.assertEqual(free - {"af-7z", "af-preset"}, full)
+        self.assertEqual(free - {"af-7z", "af-preset", "af-long-zip"}, full - {"af-long"})
+        for edition, expected in (("free", "zip"), ("full", "tar.bz2")):
+            long = [case for case in check.cases_for(edition) if case.min_job_seconds]
+            self.assertEqual([case.steps[0][1]["format"] for case in long], [expected])
+            self.assertEqual(long[0].min_job_seconds, 65)
 
     def test_the_removal_runs_after_the_other_cases(self):
         setups = [case.setup for case in check.CASES]
@@ -126,6 +131,15 @@ class ShortcutTest(unittest.TestCase):
         uuids = [step["WFWorkflowActionParameters"]["UUID"] for case in check.CASES
                  for step in check.shortcut_actions(case)]
         self.assertEqual(len(uuids), len(set(uuids)))
+
+    def test_creation_uses_the_folder_returned_by_extraction(self):
+        for name, index in (("af-extract-chain", 1), ("af-encrypted-extract", 0)):
+            actions = check.shortcut_actions(self.case(name))
+            self.assertGreater(len(actions), index + 1)
+            source = actions[index]["WFWorkflowActionParameters"]
+            folder = actions[index + 1]["WFWorkflowActionParameters"]["folder"]
+            self.assertEqual(folder["Value"]["OutputName"], "Extracted Folder")
+            self.assertEqual(folder["Value"]["OutputUUID"], source["UUID"])
 
     def test_every_shortcut_serializes(self):
         for case in check.CASES:
@@ -222,7 +236,11 @@ class OutputTest(unittest.TestCase):
         self.assertEqual(len(events), 4)
         self.assertEqual(events[0][0].utcoffset(), datetime.timedelta(hours=1))
         self.assertEqual(check.job_seconds(events), 196.8)
-        self.assertEqual(check.cancel_seconds(events), 1.4)
+        end = events[1][0]
+        self.assertIsNone(check.job_seconds([events[0], (end, "extract ends: completed , 1 outputs, 0 missing")]))
+        self.assertIsNone(check.job_seconds([events[0], (end, "create ends: failed"), events[1]]))
+        self.assertIsNone(check.job_seconds([events[0], (end, "create ends: completed , 0 outputs, 0 missing")]))
+        self.assertEqual(check.cancellation(events, "extract"), (1.4, False))
         self.assertEqual(check.parse_log(""), [])
         self.assertEqual(check.parse_log("not json"), [])
 
@@ -287,14 +305,75 @@ class EvaluateTest(unittest.TestCase):
         checks = check.evaluate(case, passing_run(exit=1, kind="error", text="other"), self.documents, {}, [], False)
         self.assertEqual(self.failed(checks), ["message"])
 
+    def test_a_long_free_job_must_publish_all_three_files_intact(self):
+        case = next(c for c in check.CASES if c.name == "af-long-zip")
+        start = datetime.datetime.now()
+        events = [(start, "create starts with 2 files format=zip level=9"),
+                  (start + datetime.timedelta(seconds=70), "create ends: completed , 1 outputs, 0 missing")]
+        source = self.documents / "in/big3"
+        source.mkdir(parents=True)
+        path = self.documents / "out/big3.zip"
+        items = [("big3/blob%d.bin" % n, bytes([n]) * 29) for n in range(1, 4)]
+        for name, data in items:
+            (self.documents / "in" / name).write_bytes(data)
+
+        def failures():
+            return self.failed(check.evaluate(case, passing_run(), self.documents, {}, events, False))
+
+        with patch.object(check, "BLOB_BYTES", 29, create=True):
+            path.touch()
+            self.assertTrue(failures())
+            for entries in (items[:-1], [*items[:-1], ("big3/four.bin", b"x" * 29)],
+                            [*items[:-1], (items[-1][0], b"x" * 29)], items):
+                with zipfile.ZipFile(path, "w") as archive:
+                    archive.writestr("big3/", b"")
+                    for name, data in entries:
+                        archive.writestr(name, data)
+                self.assertEqual(bool(failures()), entries != items)
+            valid = path.read_bytes()
+            path.write_bytes(valid[:-12])
+            self.assertTrue(failures())
+            path.write_bytes(valid.replace(items[0][1], b"x" * 29))
+            self.assertTrue(failures())
+
+    def test_direct_cancellation_needs_both_the_request_and_the_terminal_result(self):
+        case = check.Case("af-x", "row", (check.extract("in/example.zip"),), exit=1,
+                          message="Running was cancelled", canceled=True, cancel_within=3)
+        start = datetime.datetime(2026, 12, 19, 10, tzinfo=datetime.timezone.utc)
+        events = [(start, "extract starts with 1 files"),
+                  (start + datetime.timedelta(seconds=1), "Shortcuts requested cancellation"),
+                  (start + datetime.timedelta(seconds=2), "extract ends: canceled canceled, 0 outputs, 0 missing")]
+        run = passing_run(exit=1, kind="error", text="Running was cancelled", interrupted=True)
+        for missing in (1, 2):
+            logs = events[:missing] + events[missing+1:]
+            self.assertTrue(self.failed(check.evaluate(case, run, self.documents, {}, logs, False)))
+        self.assertEqual(self.failed(check.evaluate(case, run, self.documents, {}, events, False)), [])
+        previous = (start - datetime.timedelta(seconds=1), "create ends: canceled canceled, 0 outputs, 0 missing")
+        for unrelated in ([previous, *events[:2]], [*events[:2], previous], [events[1], events[0], events[2]],
+                          [events[0], events[2], events[1]], [events[0], events[1], events[0], events[2]]):
+            self.assertTrue(self.failed(check.evaluate(case, run, self.documents, {}, unrelated, False)))
+        no_signal = passing_run(exit=1, kind="error", text="Running was cancelled")
+        self.assertTrue(self.failed(check.evaluate(case, no_signal, self.documents, {}, events, False)))
+
+    def test_an_encrypted_input_must_stop_before_a_dependent_action(self):
+        case = next(c for c in check.CASES if c.name == "af-encrypted-extract")
+        run = passing_run(exit=1, kind="error", text=check.PASSWORD)
+        start = datetime.datetime.now()
+        events = [(start, "extract starts with 2 files"),
+                  (start, "extract ends: failed password_unavailable, 0 outputs, 0 missing")]
+        self.assertFalse(self.failed(check.evaluate(case, run, self.documents, {}, events, False)))
+        for wrong in ([], events[:-1], [*events, (start, "create starts with 2 files")],
+                      [events[0], (start, "extract ends: failed invalid_archive, 0 outputs, 0 missing")]):
+            self.assertTrue(self.failed(check.evaluate(case, run, self.documents, {}, wrong, False)))
+
     def test_cancel_and_long_job_checks_read_the_log(self):
-        case = check.Case("af-x", "row", (), exit=1, message="Running was cancelled", canceled=True,
+        case = check.Case("af-x", "row", (check.extract("in/example.zip"),), exit=1, message="Running was cancelled", canceled=True,
                           cancel_within=2, min_job_seconds=65)
         start = datetime.datetime(2026, 12, 19, 10, tzinfo=datetime.timezone.utc)
         events = [(start, "extract starts with 1 files"),
                   (start + datetime.timedelta(seconds=3), check.CANCEL_LINE),
                   (start + datetime.timedelta(seconds=4), "extract ends: canceled canceled, 0 outputs, 0 missing")]
-        run = passing_run(exit=1, kind="error", text="Running was cancelled")
+        run = passing_run(exit=1, kind="error", text="Running was cancelled", interrupted=True)
         checks = check.evaluate(case, run, self.documents, {}, events, False)
         self.assertEqual(self.failed(checks), ["canceled within 2 s of the start",
                                                "the job ran past 65 s and completed"])
@@ -345,6 +424,32 @@ class ReportTest(unittest.TestCase):
 
 
 class HostTest(unittest.TestCase):
+    def test_only_the_newer_guest_needs_a_larger_clone(self):
+        with tempfile.TemporaryDirectory() as folder:
+            package = Path(folder) / "arcforge-0.1.0-dev-aarch64-apple-darwin-free.zip"
+            package.touch()
+            argv = ["check_shortcuts_vm.py", "--host", "test-host", "vm", "27", "15", "26",
+                    "--package", str(package), "--output", folder]
+            with patch.object(sys, "argv", argv), patch.object(check.subprocess, "run") as run, \
+                    patch.object(sys, "stderr", io.StringIO()):
+                self.assertEqual(check.main(), 1)
+            commands = [call.args[0] for call in run.call_args_list]
+            self.assertEqual(len(commands), 3)
+            self.assertEqual(commands[0][commands[0].index("--disk-size") + 1], "60")
+            for command in commands[1:]:
+                self.assertNotIn("--disk-size", command)
+
+    def test_selects_each_supported_shortcuts_guest_without_running_locally(self):
+        argv = ["check_shortcuts_vm.py", "--host", "test-host", "vm", "27", "26", "15",
+                "--package", "dist-free"]
+        with patch.object(sys, "argv", argv), patch.object(check, "vm", return_value=0) as run:
+            self.assertEqual(check.main(), 0)
+        run.assert_called_once()
+        options = run.call_args.args[0]
+        self.assertEqual(options.versions, ["27", "26", "15"])
+        self.assertEqual(options.host, "test-host")
+        self.assertFalse(options.keep)
+
     def test_only_a_disposable_mac_runs_the_guest(self):
         self.assertTrue(check.disposable_mac({"ARCFORGE_DISPOSABLE_MAC": "1"}))
         self.assertFalse(check.disposable_mac({}))

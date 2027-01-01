@@ -389,6 +389,8 @@ impl ArchiveWorkspace {
         self.record_activity(Finished::new(
             ActivityEntry {
                 kind: ActivityKind::PostActions,
+                #[cfg(target_os = "macos")]
+                retained: None,
                 outcome,
                 source: match actions.operation() {
                     PostActionOperation::Extract => actions.archives().first().cloned(),
@@ -475,8 +477,15 @@ impl ArchiveWorkspace {
         let status = self.status.clone();
         match to {
             Some(to) => {
-                self.relocated_status = Some(status);
+                #[cfg(not(target_os = "macos"))]
+                {
+                    self.relocated_status = Some(status);
+                }
                 self.open_document(to, context);
+                #[cfg(target_os = "macos")]
+                {
+                    self.relocated_status = self.current.map(|ticket| (ticket, status));
+                }
             }
             None => {
                 self.close_document();

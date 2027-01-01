@@ -9,7 +9,12 @@ use super::super::extract_into::{ConflictStep, Conflicts, TopLevel, allowed};
 use super::*;
 
 pub(super) mod mac_metadata;
+#[cfg(target_os = "macos")]
+mod macos_passwords;
+#[cfg(target_os = "macos")]
+mod macos_workspace;
 mod memory;
+mod stale_passwords;
 
 fn archive(entries: &[(&[u8], &[u8])]) -> Fixture {
     let fixture = Fixture::new(b"placeholder.txt");
@@ -1088,6 +1093,85 @@ fn a_choice_made_before_a_new_conflict_appears_is_kept() {
     assert_eq!(fs::read(out.join("Project/b.txt")).unwrap(), b"theirs");
 }
 
+/// D01–D09. A directory takes the last filename after two separate decisions.
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_field_notes_rechecks_only_the_late_directory_before_writing() {
+    let fixture = Fixture::new(b"unused.txt");
+    let source = stored_zip_records(
+        &[
+            (b"Illustrations/Alpine lake.png", b"lake", 0),
+            (b"Illustrations/Blue hour.png", b"blue", 0),
+            (b"Illustrations/First light.png", b"light", 0),
+            (b"Illustrations/Unselected.png", b"leave out", 0),
+        ],
+        Some((1_700_000_000, 0o100644)),
+    );
+    fs::write(&fixture.path, &source).unwrap();
+    let out = folder(&fixture);
+    let pictures = out.join("Illustrations");
+    fs::create_dir(&pictures).unwrap();
+    let lake = pictures.join("Alpine lake.png");
+    let blue = pictures.join("Blue hour.png");
+    let late = pictures.join("First light.png");
+    fs::write(&lake, b"prior lake").unwrap();
+    fs::write(&blue, b"older blue").unwrap();
+    fs::File::open(&blue)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000))
+        .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = open(&fixture);
+    workspace.selected_entries = BTreeSet::from([0, 1, 2]);
+    workspace.review_extraction_parent(ExtractionScope::Selected, out.clone(), false);
+    extract(&mut workspace, &context);
+    let list = conflicts(&mut workspace);
+    assert_eq!(list.rows.len(), 2);
+    for row in 0..2 {
+        let choice = match list.item(row).path.as_str() {
+            "Illustrations/Alpine lake.png" => ConflictChoice::KeepBoth,
+            "Illustrations/Blue hour.png" => ConflictChoice::KeepNewer,
+            path => panic!("Unexpected conflict {path}"),
+        };
+        list.set(row, choice);
+    }
+    assert!(list.complete());
+    fs::create_dir(&late).unwrap();
+    workspace.apply_conflict_step(ConflictStep::Extract, &context);
+    finish_job(&mut workspace);
+    if workspace.extraction.recheck {
+        frame(&mut workspace);
+        finish_job(&mut workspace);
+    }
+    let list = conflicts(&mut workspace);
+    assert_eq!(list.rows.len(), 1);
+    assert_eq!(list.item(0).path, "Illustrations/First light.png");
+    assert!(!allowed(list.item(0)).contains(&ConflictChoice::Replace));
+    assert_eq!(fs::read(&blue).unwrap(), b"older blue");
+    assert_eq!(fs::read_dir(&pictures).unwrap().count(), 3);
+    list.set(0, ConflictChoice::KeepBoth);
+    workspace.apply_conflict_step(ConflictStep::Extract, &context);
+    finish_job(&mut workspace);
+    let result = report(&workspace);
+    assert_eq!(result.status, ExtractionStatus::Completed);
+    assert_eq!(result.kept_both.len(), 2);
+    assert_eq!(result.replaced.len(), 1);
+    assert_eq!(fs::read(&lake).unwrap(), b"prior lake");
+    assert_eq!(
+        fs::read(pictures.join("Alpine lake 2.png")).unwrap(),
+        b"lake"
+    );
+    assert_eq!(fs::read(&blue).unwrap(), b"blue");
+    assert!(fs::read_dir(&late).unwrap().next().is_none());
+    assert_eq!(
+        fs::read(pictures.join("First light 2.png")).unwrap(),
+        b"light"
+    );
+    assert_eq!(fs::read_dir(&pictures).unwrap().count(), 5);
+    assert_eq!(fs::read_dir(&out).unwrap().count(), 1);
+    assert_eq!(fs::read(&fixture.path).unwrap(), source);
+}
+
 /// Two entries of an archive can have one name (#990). The second one gets a
 /// number, and nothing is asked (#1059).
 #[test]
@@ -1463,6 +1547,11 @@ fn a_background_extraction_that_needs_its_password_waits_for_the_original_archiv
 
 #[test]
 fn a_background_7z_extraction_rejects_a_wrong_password_before_opening_outputs() {
+    let (fixture, payload) = encrypted_7z();
+    background_extraction_password(&fixture, |_| payload.to_vec());
+}
+
+fn encrypted_7z() -> (Fixture, &'static [u8]) {
     use super::archive_passwords::CORPUS_PASSWORD;
     use arcforge_core::archive::sevenz::SevenZipWriteOptions;
     use arcforge_core::archive::{
@@ -1493,7 +1582,7 @@ fn a_background_7z_extraction_rejects_a_wrong_password_before_opening_outputs() 
         &mut |_| {},
     )
     .unwrap();
-    background_extraction_password(&fixture, |_| payload.to_vec());
+    (fixture, payload)
 }
 
 fn background_extraction_password(fixture: &Fixture, expected: impl FnOnce(&str) -> Vec<u8>) {
@@ -1561,6 +1650,18 @@ fn background_extraction_password(fixture: &Fixture, expected: impl FnOnce(&str)
     );
     assert!(workspace.operations.has_extraction_question(id));
 
+    // The ZIP provider may accept a tentative password until the next
+    // read. It must keep the session-only prompt even with a Keychain.
+    #[cfg(target_os = "macos")]
+    let keychain = {
+        use arcforge_core::archive::credentials::{MemoryStore, RememberedPasswords, StoreKind};
+        let memory = Arc::new(MemoryStore::new(StoreKind::Keychain));
+        if fixture.path.extension().is_some_and(|ext| ext == "zip") {
+            assert!(!document.snapshot.verifies_extraction_password());
+            workspace.set_credential_store(RememberedPasswords::new(memory.clone()));
+        }
+        memory
+    };
     workspace.dispatch_command(WorkspaceCommand::TestArchive, &context);
     let other_test = tasks
         .try_recv()
@@ -1629,6 +1730,8 @@ fn background_extraction_password(fixture: &Fixture, expected: impl FnOnce(&str)
     assert!(shown.iter().all(|request| request.heading == heading));
     assert!(shown[2].retry);
     assert!(shown.iter().all(|request| request.remember.is_none()));
+    #[cfg(target_os = "macos")]
+    assert!(keychain.calls().is_empty());
     assert_eq!(fs::read(out.join(&name)).unwrap(), expected(&name));
     assert_eq!(workspace.activity.entries().len(), 2);
     assert!(
@@ -2169,6 +2272,7 @@ fn reviewed(
         destination: destination.to_string_lossy().into_owned(),
         placement: Placement::ExistingDirectory,
         created: 1,
+        creations: Vec::new(),
         items,
         blocked,
         changed_names: Vec::new(),
@@ -2191,6 +2295,8 @@ fn the_review_shows_why_an_item_cannot_be_replaced() {
     workspace.review_extraction_parent(ExtractionScope::All, out.clone(), false);
     let warning = "No protected folder for extraction staging on the file system of \"out\"";
     let item = arcforge_core::archive::PreviewItem {
+        #[cfg(target_os = "macos")]
+        observed: None,
         entry_id: Some(0),
         path: "target".into(),
         directory: false,
@@ -3062,6 +3168,22 @@ fn native_extraction_progress_cancels_only_its_current_stage() {
     assert_eq!(estimating.fraction, None);
     assert_eq!(estimating.counts, None);
 
+    #[cfg(target_os = "macos")]
+    {
+        workspace.show_extraction_progress(arcforge_core::archive::ExtractionProgress {
+            phase: ExtractionPhase::Checking,
+            completed_entries: 28_512,
+            total_entries: 0,
+            bytes_written: 0,
+            total_bytes: 0,
+            current_entry: None,
+        });
+        let measured = workspace.native_extraction_progress().unwrap();
+        assert_eq!(measured.fraction, None);
+        assert_eq!(measured.counts.as_deref(), Some("28,512 entries checked"));
+        assert!(measured.can_cancel && measured.item.is_none());
+    }
+
     // A held worker can resume on the same ticket. The second stage must
     // still reject a click made against the first stage's progress window.
     workspace.begin_extraction_progress(false);
@@ -3084,6 +3206,22 @@ fn native_extraction_progress_cancels_only_its_current_stage() {
     let view = workspace.native_extraction_progress().unwrap();
     assert_eq!(view.fraction, Some(500));
     assert!(view.counts.unwrap().starts_with("5 of 10 entries"));
+
+    #[cfg(target_os = "macos")]
+    {
+        let ExtractionState::Running {
+            progress: Some(sample),
+            ..
+        } = &mut workspace.extraction.state
+        else {
+            panic!("writing stage has no sample");
+        };
+        sample.bytes_written = 13;
+        sample.total_bytes = 0;
+        let unknown = workspace.native_extraction_progress().unwrap();
+        assert_eq!(unknown.fraction, None);
+        assert!(unknown.counts.unwrap().starts_with("5 of 10 entries"));
+    }
 
     workspace.cancel_native_extraction_progress(writing.serial, &context);
     let stopping = workspace.native_extraction_progress().unwrap();

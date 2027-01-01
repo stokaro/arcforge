@@ -68,6 +68,9 @@ The desktop **Archive → Export Listing** submenu offers **Full archive**, **Cu
 view** and **Selection**, each with **CSV…** and **Text…**. Choosing a command
 prepares that scope in the archive worker and opens the operating system's native
 Save dialog directly, with the selected format filter and a suggested filename.
+On macOS the panel shows the prepared record count and explains the order
+or how selected folders contribute their contents. With pending edits it
+also explains that the export uses staged names and omits staged deletions.
 Selection export is enabled only when records or folders are selected. Archive
 and entry properties remain in the existing Info inspector.
 

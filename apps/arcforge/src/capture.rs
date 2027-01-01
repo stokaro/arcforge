@@ -346,6 +346,8 @@ pub(crate) struct Session {
     pending_input: VecDeque<egui::Event>,
     native_history_shortcut: Option<bool>,
     #[cfg(target_os = "macos")]
+    history_focus_requested: bool,
+    #[cfg(target_os = "macos")]
     native_filename_action: Option<arcforge_ui_egui::FilenameReviewAction>,
     wide_workspace_size: Option<egui::Vec2>,
     restore_wide_workspace: bool,
@@ -427,6 +429,8 @@ impl Session {
             filename_selection_sent: false,
             pending_input: VecDeque::new(),
             native_history_shortcut: None,
+            #[cfg(target_os = "macos")]
+            history_focus_requested: false,
             #[cfg(target_os = "macos")]
             native_filename_action: None,
             wide_workspace_size: None,
@@ -1599,6 +1603,24 @@ impl Session {
                 context,
             );
             return;
+        }
+        #[cfg(target_os = "macos")]
+        if self.native_history_shortcut.is_some() {
+            // After the filename review closes, hosted macOS can leave the
+            // document inactive. Keep the action until focus returns, within
+            // the scene deadline. AppKit still has to enable and route it.
+            if self.finished() {
+                return;
+            }
+            if context.input(|input| input.viewport().focused != Some(true)) {
+                if !self.history_focus_requested {
+                    self.history_focus_requested = true;
+                    context.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                context.request_repaint_after(Duration::from_millis(25));
+                return;
+            }
+            self.history_focus_requested = false;
         }
         if let Some(redo) = self.native_history_shortcut.take()
             && let Err(error) = shell.capture_history_menu_action(redo)
@@ -3163,6 +3185,51 @@ mod tests {
             capture_timeout(SESSION_DEADLINE, Duration::from_secs(4)),
             Some(("session", SESSION_DEADLINE))
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn native_history_waits_for_document_focus_after_the_review_sheet() {
+        for redo in [false, true] {
+            let context = egui::Context::default();
+            let shell = NativeShell::default();
+            let outcome = Outcome::default();
+            let mut session = Session::new(
+                PathBuf::from("unused-native-history-focus/shots"),
+                context.clone(),
+                outcome.clone(),
+                std::rc::Rc::default(),
+            )
+            .unwrap();
+            session.native_history_shortcut = Some(redo);
+            for (focused, should_raise) in [(false, true), (false, false), (true, false)] {
+                let mut input = egui::RawInput::default();
+                input
+                    .viewports
+                    .entry(egui::ViewportId::ROOT)
+                    .or_default()
+                    .focused = Some(focused);
+                let mut output = context.run_ui(input, |ui| {
+                    session.service_native_capture_input(&shell, ui.ctx());
+                });
+                output.textures_delta.clear();
+                assert_eq!(session.native_history_shortcut, (!focused).then_some(redo));
+                let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
+                assert_eq!(
+                    commands.contains(&egui::ViewportCommand::Focus),
+                    should_raise
+                );
+                if !focused {
+                    assert!(outcome.lock().unwrap().is_none());
+                }
+            }
+            // After focus returns the native action is mandatory. A missing
+            // AppKit shell must still fail the capture.
+            assert_eq!(
+                *outcome.lock().unwrap(),
+                Some(Err("native shell is unavailable".into()))
+            );
+        }
     }
 
     #[test]

@@ -115,6 +115,24 @@ pub(crate) fn largest_file(handle: impl std::os::windows::io::AsHandle) -> Optio
     matches!(name.as_str(), "FAT" | "FAT32").then_some(LARGEST_FAT_FILE)
 }
 
+/// A point-in-time measurement for the Mac extraction sheet. The write
+/// path still checks the open destination independently.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ExtractionSpace {
+    pub available: u64,
+    pub reserve: u64,
+}
+
+/// Read only the chosen parent, even for an extraction into a new folder.
+/// A missing folder or a volume that reports no size has no estimate.
+#[cfg(target_os = "macos")]
+pub fn extraction_space(folder: &std::path::Path) -> Option<ExtractionSpace> {
+    let handle = cap_std::fs::Dir::open_ambient_dir(folder, cap_std::ambient_authority()).ok()?;
+    let Space { available, reserve } = volume_space(handle)?;
+    Some(ExtractionSpace { available, reserve })
+}
+
 /// Refuse up front when the recorded sizes already show that the output would
 /// leave less than the reserve.
 pub(crate) fn check_needed(space: Option<Space>, needed: u64) -> Result<(), ArchiveError> {
@@ -463,6 +481,19 @@ mod tests {
     }
 
     const MIB: u64 = 1024 * 1024;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_limits_disclosure_reads_the_extraction_reserve_without_creating_a_folder() {
+        let dir = std::env::temp_dir();
+        let absent = dir.join(format!("arcforge-missing-volume-{}", std::process::id()));
+        let _space = test_space::set(37 * MIB);
+        assert_eq!(extraction_space(&absent), None);
+        assert!(!absent.exists());
+        let measured = extraction_space(&dir).unwrap();
+        assert_eq!(measured.available, 37 * MIB);
+        assert_eq!(measured.reserve, FREE_SPACE_RESERVE);
+    }
 
     /// An extraction asks about the volume through the handle of the
     /// folder it writes a file in, which on Linux is an `O_PATH` handle:

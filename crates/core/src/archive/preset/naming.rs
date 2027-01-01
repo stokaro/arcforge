@@ -28,6 +28,12 @@ impl NamePattern {
         &self.0
     }
 
+    /// Show a concrete example using the same validation as the writer.
+    #[cfg(target_os = "macos")]
+    pub fn example_filename(&self, extension: &str) -> Result<String, &'static str> {
+        self.filename("Photos", extension)
+    }
+
     pub(in crate::archive) fn filename(
         &self,
         name: &str,

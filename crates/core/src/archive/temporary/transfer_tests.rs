@@ -67,6 +67,185 @@ fn a_published_transfer_lists_only_the_items_that_exist() {
     assert_eq!(paths, vec![outgoing.items_path().join("Docs")]);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn move_authority_ends_on_withdrawal_even_when_finder_keeps_the_files() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let target = scratch.session();
+    let (outgoing, paths) = published(&source, "Docs", true);
+    let imported = import(&target, &paths, &CancellationToken::new())
+        .unwrap()
+        .unwrap();
+    let saved = BTreeSet::from(["Docs/a.txt".to_owned()]);
+    assert!(
+        imported.tickets[0]
+            .ticket
+            .report_moved("new.zip", &saved)
+            .unwrap()
+    );
+    outgoing.withdraw();
+    assert_eq!(outgoing.moved().unwrap(), None);
+    assert_eq!(fs::read(paths[0].join("a.txt")).unwrap(), b"alpha");
+    assert!(outgoing.published.lock().unwrap().is_none());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn two_pastes_must_report_the_items_each_one_actually_read() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let target = scratch.session();
+    let (outgoing, paths) = published(&source, "Docs", true);
+    let mut first = import(&target, &paths, &CancellationToken::new())
+        .unwrap()
+        .unwrap();
+    fs::write(paths[0].join("sub/b.txt"), b"edit").unwrap();
+    let second = import(&target, &paths, &CancellationToken::new())
+        .unwrap()
+        .unwrap();
+    let one = &mut first.tickets[0].ticket;
+    let two = &second.tickets[0].ticket;
+    let mut saved = BTreeSet::from(["Docs/a.txt".to_owned()]);
+    let more = BTreeSet::from(["Docs/sub/b.txt".to_owned()]);
+    one.include_paste(two, &more);
+    saved.extend(more);
+    assert!(one.report_moved("new.zip", &saved).unwrap());
+    assert!(outgoing.moved().unwrap().unwrap().paths.is_empty());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_private_copy_changed_before_its_first_stamp_cannot_authorize_removal() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let target = scratch.session();
+    let (_outgoing, paths) = published(&source, "Docs", true);
+    let mut imported = import(&target, &paths, &CancellationToken::new())
+        .unwrap()
+        .unwrap();
+    let copy = imported.sources[0].join("a.txt");
+    // Model a writer changing a prefix before the recipient observes
+    // the completed file. Both the review and the final stamp agree.
+    fs::write(&copy, b"other").unwrap();
+    let mut input = StagedInput::new_for_test(copy.clone());
+    imported.copies.stamps.get_mut(&copy).unwrap().stamp = input.stamp;
+    imported.check_copies([&mut input]).unwrap();
+    let result =
+        crate::archive::provider::copy_verified(&input, &CancellationToken::new(), |_| Ok(()));
+    assert!(matches!(result, Err(ArchiveError::InputUnavailable { .. })));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_add_review_must_observe_the_copy_that_paste_created() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let target = scratch.session();
+    let (_outgoing, paths) = published(&source, "Docs", true);
+    let imported = import(&target, &paths, &CancellationToken::new())
+        .unwrap()
+        .unwrap();
+    let copy = imported.sources[0].join("a.txt");
+    let mut good = StagedInput::new_for_test(copy.clone());
+    imported.check_copies([&mut good]).unwrap();
+    assert_eq!(
+        good.expected_sha256().copied(),
+        Some(Sha256::digest(b"alpha").into())
+    );
+    fs::write(&copy, b"other").unwrap();
+    let mut changed = StagedInput::new_for_test(copy);
+    assert!(imported.check_copies([&mut changed]).is_err());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn restoring_the_original_clipboard_after_a_paste_cannot_move_another_file() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let target = scratch.session();
+    let (outgoing, paths) = published(&source, "Docs", true);
+    let original = scratch.0.join("original");
+    fs::rename(outgoing.items_path(), &original).unwrap();
+    fs::create_dir_all(&paths[0]).unwrap();
+    fs::write(paths[0].join("a.txt"), b"other").unwrap();
+    let imported = import(&target, &paths, &CancellationToken::new())
+        .unwrap()
+        .unwrap();
+    fs::rename(outgoing.items_path(), scratch.0.join("other")).unwrap();
+    fs::rename(original, outgoing.items_path()).unwrap();
+    let saved = BTreeSet::from(["Docs/a.txt".to_owned()]);
+    assert!(
+        imported.tickets[0]
+            .ticket
+            .report_moved("new.zip", &saved)
+            .unwrap()
+    );
+    assert!(outgoing.moved().unwrap().unwrap().paths.is_empty());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_receipt_from_another_cut_cannot_remove_the_same_names() {
+    let scratch = Scratch::new();
+    let source = scratch.session();
+    let target = scratch.session();
+    let (one, paths) = published(&source, "Docs", true);
+    let (two, _) = published(&source, "Docs", true);
+    let imported = import(&target, &paths, &CancellationToken::new())
+        .unwrap()
+        .unwrap();
+    let saved = BTreeSet::from(["Docs/a.txt".to_owned()]);
+    assert!(
+        imported.tickets[0]
+            .ticket
+            .report_moved("new.zip", &saved)
+            .unwrap()
+    );
+    assert_eq!(one.moved().unwrap().unwrap().paths, saved);
+    fs::copy(one.path().join(MOVED), two.path().join(MOVED)).unwrap();
+    assert_eq!(two.moved().unwrap(), None);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_changed_clipboard_file_does_not_authorize_a_cut() {
+    for replace in [false, true] {
+        let scratch = Scratch::new();
+        let source = scratch.session();
+        let target = scratch.session();
+        let (outgoing, paths) = published(&source, "Docs", true);
+        let item = paths[0].join("sub/b.txt");
+        let modified = fs::metadata(&item).unwrap().modified().unwrap();
+        if replace {
+            fs::rename(&item, scratch.0.join("original")).unwrap();
+        }
+        fs::write(&item, b"edit").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&item)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        let imported = import(&target, &paths, &CancellationToken::new())
+            .unwrap()
+            .unwrap();
+        let copy = &imported.sources[0];
+        assert_eq!(fs::read(copy.join("sub/b.txt")).unwrap(), b"edit");
+        let ticket = &imported.tickets[0];
+        let saved = ticket.saved([
+            (copy.join("a.txt").as_path(), false),
+            (copy.join("sub/b.txt").as_path(), false),
+        ]);
+        assert!(ticket.ticket.report_moved("new.zip", &saved).unwrap());
+        let moved = outgoing.moved().unwrap().unwrap();
+        assert!(
+            moved.paths.is_empty(),
+            "A stale cut must stay a copy: {moved:?}"
+        );
+    }
+}
+
 #[test]
 fn another_window_finds_a_transfer_by_its_clipboard_text_and_never_by_names() {
     let scratch = Scratch::new();

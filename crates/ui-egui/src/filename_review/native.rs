@@ -82,6 +82,8 @@ impl FilenameReviewPreview {
         match &self.0.change {
             PreparedChange::Interpretation(preview) => {
                 let row = preview.rows.get(index)?;
+                #[cfg(target_os = "macos")]
+                self.header_bytes(row.entry_id, &mut lines);
                 lines.extend(row.problems.iter().cloned());
                 lines.extend(row.diagnostics.iter().cloned());
                 if row.declarations_overridden {
@@ -97,6 +99,11 @@ impl FilenameReviewPreview {
             }
             PreparedChange::Conversion(plan) => {
                 let row = plan.rows.get(index)?;
+                #[cfg(target_os = "macos")]
+                {
+                    self.header_bytes(row.entry_id, &mut lines);
+                    conversion_bytes(row, &mut lines);
+                }
                 if row.representation_changed {
                     lines.push("The filename representation will be converted to UTF-8.".into());
                 }
@@ -107,6 +114,7 @@ impl FilenameReviewPreview {
                         escape_display(&row.comment_after),
                     ));
                 }
+                #[cfg(not(target_os = "macos"))]
                 if !row.removed_central_unicode_fields.is_empty()
                     || !row.removed_local_unicode_fields.is_empty()
                 {
@@ -115,6 +123,95 @@ impl FilenameReviewPreview {
             }
         }
         Some(lines.join("\n"))
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl FilenameReviewPreview {
+    fn header_bytes(&self, id: arcforge_core::archive::EntryId, lines: &mut Vec<String>) {
+        let source = &self.0.document.source;
+        let Some(entry) = source.entry(id) else {
+            return;
+        };
+        if source.capabilities().format.id.starts_with("zip") {
+            lines.push(format!(
+                "Central directory bytes: {}",
+                grouped_hex(&entry.raw_name_hex)
+            ));
+            lines.push(format!(
+                "Local header bytes: {}",
+                grouped_hex(&entry.raw_local_name_hex)
+            ));
+        } else {
+            lines.push(format!(
+                "Filename bytes: {}",
+                grouped_hex(&entry.raw_name_hex)
+            ));
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn grouped_hex(hex: &str) -> String {
+    let mut result = String::new();
+    for (index, ch) in hex.chars().enumerate() {
+        if index > 0 && index % 2 == 0 {
+            result.push(' ');
+        }
+        result.push(ch.to_ascii_uppercase());
+    }
+    result
+}
+
+#[cfg(target_os = "macos")]
+fn conversion_bytes(row: &arcforge_core::archive::Utf8ConversionRow, lines: &mut Vec<String>) {
+    use std::fmt::Write as _;
+    fn utf8(text: &str) -> String {
+        let mut output = String::new();
+        for byte in text.bytes() {
+            if !output.is_empty() {
+                output.push(' ');
+            }
+            write!(output, "{byte:02X}").expect("writing to a string");
+        }
+        output
+    }
+    lines.push(format!("UTF-8 name bytes: {}", utf8(&row.name_after)));
+    if !row.comment_after.is_empty() {
+        lines.push(format!("UTF-8 comment bytes: {}", utf8(&row.comment_after)));
+    }
+    for (name, flags, removed) in [
+        (
+            "Central directory",
+            row.central_flags_before,
+            &row.removed_central_unicode_fields,
+        ),
+        (
+            "Local header",
+            row.local_flags_before,
+            &row.removed_local_unicode_fields,
+        ),
+    ] {
+        // A staged payload replacement can also change unrelated bits,
+        // for example the data descriptor bit. Show only the encoding bit.
+        let state = |bits: u16| if bits & 0x0800 == 0 { "off" } else { "on" };
+        lines.push(format!(
+            "{name} UTF-8 flag: {} → {}",
+            state(flags),
+            state(row.flags_after)
+        ));
+        if !removed.is_empty() {
+            let fields = removed
+                .iter()
+                .map(|id| format!("0x{id:04X}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            lines.push(format!("{name} fields removed: {fields}"));
+        }
+    }
+    if row.removed_central_unicode_fields.is_empty() && row.removed_local_unicode_fields.is_empty()
+    {
+        lines.push("No Unicode fields will be removed.".into());
     }
 }
 
@@ -214,12 +311,21 @@ impl ArchiveWorkspace {
             && review.prepared.as_ref().is_some_and(|prepared| {
                 prepared.can_apply() && (review.placement.is_none() || prepared.can_place())
             });
+        #[cfg(target_os = "macos")]
+        let needs_header = review
+            .prepared
+            .as_ref()
+            .is_some_and(|prepared| prepared.needs_header);
+        #[cfg(not(target_os = "macos"))]
+        let needs_header = false;
         let summary = if review.applying {
             "Applying filename changes…".into()
         } else if review.preparing || review.needs_preview {
             "Checking filenames…".into()
         } else if let Some(error) = &self.error {
             error.clone()
+        } else if needs_header {
+            "The headers disagree. Choose a name for the affected entry.".into()
         } else {
             match review.prepared.as_deref().map(|prepared| &prepared.change) {
                 Some(PreparedChange::Interpretation(preview)) => {
@@ -306,6 +412,16 @@ impl ArchiveWorkspace {
                     return;
                 }
                 self.filename_review.scope = scope;
+                #[cfg(target_os = "macos")]
+                if !conversion && let Some(document) = &self.document {
+                    // A reset or header choice for one path cannot become
+                    // a request to discard every entry override.
+                    self.filename_review.choice_changed = false;
+                    self.filename_review.choice = match scope {
+                        ReviewScope::Entry(id) => document.source.policy.choice_for(id),
+                        _ => document.source.policy.archive,
+                    };
+                }
                 if !matches!(scope, ReviewScope::Entry(_))
                     && self.filename_review.choice.representation.take().is_some()
                 {

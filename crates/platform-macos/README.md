@@ -63,8 +63,19 @@ Rust buffer. The macOS calls of the core and the command-line program are in
   worker inspects a private file with Core Graphics before creating a preview
   item. It requires an unencrypted document with a nonzero page count within
   ArcForge's current preview limit.
+  The system service can lose the request to open the file. `EmbeddedQuickLook`
+  tells whether the view shows a progress indicator, and `LoadWatch` decides
+  when to replace it. The desktop entry point waits 300 ms between two views of
+  the same file. [What was measured](../../docs/verification/macos-workspace.md#a-quick-look-view-that-never-loads)
   [QuickLookUI preview view](https://developer.apple.com/documentation/quicklookui/qlpreviewview) ·
   [Core Graphics PDF document](https://developer.apple.com/documentation/coregraphics/cgpdfdocument)
+
+- The Share action takes one retained, immutable `NSURL` from the worker.
+  The worker requires a [file reference URL](https://developer.apple.com/documentation/foundation/nsurl/filereferenceurl%28%29)
+  and returns its resolved file to the caller for verification. The
+  reference stays in memory. The main thread passes only that URL, which
+  implements `NSPasteboardWriting`, to `NSSharingServicePicker`. The
+  window retains the picker and leaves service selection to the user.
 
 - The custom class subclasses `NSObject`, has no custom `Drop`, and is
   `MainThreadOnly`. Its toolbar delegate methods have the exact signatures in
@@ -119,6 +130,14 @@ Rust buffer. The macOS calls of the core and the command-line program are in
 - Standard Edit actions first use AppKit's responder chain, preserving native
   search-field and sheet editing. Only an unhandled action enters the Rust queue
   for egui's clipboard/selection commands.
+- Help prepares a plain string on an owned pasteboard item on the main thread.
+  The imported `NSPasteboardTypeString` constant lives for the process. The
+  item stays retained through the write. Only a successful write can replace
+  the selection label with a temporary copy confirmation.
+- The Spotlight installer reads a bounded, local property list through Foundation.
+  Its file URL is retained for the synchronous dictionary read. The keys are
+  strings and the values stay untyped until checked. Both the top-level bundle
+  identifier and executable must match before a copy can be replaced or removed.
 - An expiring Save confirmation uses a main-run-loop timer with one retained
   target. The target checks the specific retained sheet against the document
   window's sheets before calling `endSheet:returnCode:` with Cancel. The

@@ -253,6 +253,156 @@ impl PaneReplay {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_default_panes_follow_the_window_until_a_divider_moves() {
+    for scale in [1.0, 2.0] {
+        let replay = PaneReplay::new(scale);
+        let folder = Folder::new();
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.load_settings(folder.settings(), &replay.context);
+        workspace.set_native_toolbar_attached(true);
+        let mut layout = [0.0, 0.0];
+        for width in [1280.0, 1092.0, 900.0, 1174.0] {
+            layout = replay.frame(&mut workspace, width, vec![]);
+            let [files, inspector] = layout;
+            assert!((files - width * 0.18).abs() <= 1.0, "{width} {layout:?}");
+            assert!(
+                (inspector - width * 0.33).abs() <= 1.0,
+                "{width} {layout:?}"
+            );
+            assert!(width - files - inspector >= width * 0.49 - 1.0);
+        }
+        workspace.dispatch_command(WorkspaceCommand::ToggleInspector, &replay.context);
+        let [files, hidden] = replay.frame(&mut workspace, 1092.0, vec![]);
+        assert_eq!(hidden, 0.0);
+        assert!((files - 1092.0 * 0.18).abs() <= 1.0);
+        workspace.dispatch_command(WorkspaceCommand::ToggleInspector, &replay.context);
+        assert_eq!(replay.frame(&mut workspace, 1174.0, vec![]), layout);
+        replay.drag(&mut workspace, layout[0], &[(268.0, [268.0, layout[1]])]);
+        let manual = [268.0, layout[1]];
+        assert_eq!(replay.frame(&mut workspace, 1092.0, vec![]), manual);
+        workspace.save_layout(&replay.context);
+        drop(workspace);
+        let saved = Settings::load(&folder.settings())
+            .unwrap()
+            .pane_sizes()
+            .unwrap();
+        // Settings store whole points even on a Retina display.
+        let persisted = manual.map(f32::round);
+        assert_eq!([saved.favorites, saved.inspector], persisted);
+        assert_eq!(
+            PaneReplay::new(scale).frame(&mut restarted(&folder), 1280.0, vec![]),
+            persisted
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_default_panes_do_not_turn_into_manual_sizes_on_quit() {
+    let replay = PaneReplay::new(1.0);
+    let folder = Folder::new();
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.load_settings(folder.settings(), &replay.context);
+    replay.frame(&mut workspace, 1280.0, vec![]);
+    workspace.dispatch_command(WorkspaceCommand::ToggleInspector, &replay.context);
+    replay.frame(&mut workspace, 1092.0, vec![]);
+    workspace.save_layout(&replay.context);
+    drop(workspace);
+    let saved = Settings::load(&folder.settings()).unwrap();
+    assert!(!saved.inspector_visible());
+    assert!(saved.pane_sizes().is_none());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_default_width_of_the_hidden_inspector_is_current_when_files_moves() {
+    let replay = PaneReplay::new(1.0);
+    let mut workspace = ArchiveWorkspace::new(None);
+    replay.frame(&mut workspace, 1280.0, vec![]);
+    workspace.dispatch_command(WorkspaceCommand::ToggleInspector, &replay.context);
+    let [left, hidden] = replay.frame(&mut workspace, 1174.0, vec![]);
+    assert_eq!(hidden, 0.0);
+    replay.drag(&mut workspace, left, &[(268.0, [268.0, 0.0])]);
+    workspace.dispatch_command(WorkspaceCommand::ToggleInspector, &replay.context);
+    let [left, right] = replay.frame(&mut workspace, 1174.0, vec![]);
+    assert_eq!(left, 268.0);
+    assert!((right - 1174.0 * 0.33).abs() <= 1.0, "{right}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_reset_releases_the_manual_divider_without_restarting() {
+    let replay = PaneReplay::new(1.0);
+    let folder = Folder::new();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(folder.settings(), &replay.context);
+    let default = replay.frame(&mut workspace, 1174.0, vec![]);
+    replay.drag(&mut workspace, default[0], &[(268.0, [268.0, default[1]])]);
+    workspace.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    workspace.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
+    workspace.service_reset_settings(&NoNativeParent, &replay.context);
+    settle_settings_reset(&mut workspace, &replay.context);
+    assert_eq!(replay.frame(&mut workspace, 1174.0, vec![]), default);
+    let [files, inspector] = replay.frame(&mut workspace, 1092.0, vec![]);
+    assert!((files - 1092.0 * 0.18).abs() <= 1.0);
+    assert!((inspector - 1092.0 * 0.33).abs() <= 1.0);
+    workspace.save_layout(&replay.context);
+    drop(workspace);
+    assert!(
+        Settings::load(&folder.settings())
+            .unwrap()
+            .pane_sizes()
+            .is_none()
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_default_outline_fits_past_the_metadata_sample() {
+    let fixture = Fixture::new(b"unused.txt");
+    let names: Vec<_> = (0..=columns::AUTO_SIZE_SAMPLE_ROWS)
+        .map(|number| format!("Lake {number:02}.png"))
+        .collect();
+    let entries: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"payload".as_slice()))
+        .collect();
+    fs::write(&fixture.path, stored_zip_entries(&entries)).unwrap();
+    check_default_columns(&fixture, "Lake 00.png", 1050.0);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_default_outline_fits_the_measured_metadata_in_the_reference_window() {
+    let fixture = Fixture::new(b"Alpine lake.png");
+    check_default_columns(&fixture, "Alpine lake.png", 1092.0);
+}
+
+#[cfg(target_os = "macos")]
+fn check_default_columns(fixture: &Fixture, first: &str, width: f32) {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.sort_archive_rows(Column::Ratio, &context);
+    finish_job(&mut workspace);
+    let size = egui::vec2(width, 666.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    for name in [first, "Modified", "Size", "Kind", "Ratio", "100%"] {
+        let (text, clip) =
+            painted_text_rect(&output, name).unwrap_or_else(|| panic!("missing {name}"));
+        assert!(
+            text.left() >= clip.left() && text.right() <= clip.right(),
+            "{name} {text:?} {clip:?}"
+        );
+    }
+}
+
 #[test]
 fn files_can_use_the_spare_space_beside_the_inspector() {
     // At this width the old fixed split stopped Files at 335 points.
@@ -766,6 +916,189 @@ fn toggling_side_panes_animates_the_archive_viewport() {
     assert_eq!(closed, bounds(&mut workspace, 0.72));
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn narrow_mac_names_with_the_same_label_show_the_correct_tooltip() {
+    let names = [
+        "Report number 1 with a long name.txt",
+        "Report number 2 with a long name.txt",
+    ];
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(names[0].as_bytes(), b"one"), (names[1].as_bytes(), b"two")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.all_styles_mut(|style| {
+        style.animation_time = 0.0;
+        style.interaction.tooltip_delay = 0.0;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    context.set_zoom_factor(2.0);
+    let mut time = 0.0;
+    let mut render = |workspace: &mut ArchiveWorkspace, position: Option<egui::Pos2>| {
+        time += 0.2;
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(450.0, 400.0),
+                )),
+                time: Some(time),
+                events: position
+                    .map(egui::Event::PointerMoved)
+                    .into_iter()
+                    .collect(),
+                ..Default::default()
+            },
+            |ui| workspace.show(ui),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render(&mut workspace, None);
+    let output = render(&mut workspace, None);
+    assert!(workspace.favorites_names_only);
+    let texts = painted_texts(&output);
+    let label = texts
+        .iter()
+        .find(|text| text.starts_with('R') && text.contains('…'))
+        .unwrap_or_else(|| panic!("Missing short names in {texts:?}"));
+    let mut rows = painted_text_rects(&output, label);
+    assert_eq!(rows.len(), 2, "{texts:?}");
+    rows.sort_by(|a, b| a.0.top().total_cmp(&b.0.top()));
+    assert!(
+        names
+            .iter()
+            .all(|name| !texts.iter().any(|text| text == name))
+    );
+    for (index, (rect, clip)) in rows.into_iter().enumerate() {
+        let pos = rect.intersect(clip).center();
+        for _ in 0..3 {
+            render(&mut workspace, Some(pos));
+        }
+        let hovered = painted_texts(&render(&mut workspace, Some(pos)));
+        assert!(
+            hovered.iter().any(|text| text == names[index]),
+            "{hovered:?}"
+        );
+        assert!(!hovered.iter().any(|text| text == names[1 - index]));
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn narrow_mac_names_keep_accents_and_joined_characters_with_their_base() {
+    use unicode_segmentation::UnicodeSegmentation as _;
+
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        for name in [
+            "re\u{301}sume\u{301} du voyage a\u{300} Montre\u{301}al.pdf",
+            "集合写真-👩‍👩‍👧‍👦-旅行記-🇯🇵.png",
+            "किताब-2026-報告書-👩🏽‍💻.txt",
+        ] {
+            let boundaries = name
+                .grapheme_indices(true)
+                .map(|(i, _)| i)
+                .chain([name.len()])
+                .collect::<Vec<_>>();
+            let mut shortened = false;
+            for width in (12..=320).step_by(2) {
+                let shown = elide(ui, name, width as f32, NAME_ELISION);
+                if shown == name {
+                    break;
+                }
+                shortened = true;
+                let (left, right) = shown.split_once('…').unwrap();
+                assert!(name.starts_with(left) && name.ends_with(right));
+                assert!(
+                    boundaries.contains(&left.len())
+                        && boundaries.contains(&(name.len() - right.len())),
+                    "{name:?} split at {width} points as {shown:?}"
+                );
+            }
+            assert!(shortened);
+            assert_eq!(elide(ui, name, 2048.0, NAME_ELISION), name);
+        }
+    });
+    output.textures_delta.clear();
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn large_list_icons_keep_the_keyboard_row_above_the_footer() {
+    let fixture = Fixture::new(b"unused.txt");
+    let names = (0..14)
+        .map(|i| format!("Report {i:02}.txt"))
+        .collect::<Vec<_>>();
+    let entries = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"text".as_slice()))
+        .collect::<Vec<_>>();
+    let bytes = stored_zip_entries(&entries);
+    fs::write(&fixture.path, &bytes).unwrap();
+    for scale in [1.0, 2.0] {
+        let context = egui::Context::default();
+        configure_style(&context);
+        context.set_pixels_per_point(scale);
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.set_native_toolbar_attached(true);
+        let last = RowKey::Entry(13);
+        workspace.select_row_key(&last, egui::Modifiers::NONE, &context);
+        finish_job(&mut workspace);
+        let size = egui::vec2(1280.0, 446.0);
+        let mut font_height = None;
+        for (frame, large) in [(0, false), (2, true), (4, false)] {
+            if frame != 0 {
+                workspace.dispatch_command(WorkspaceCommand::ToggleLargeListIcons, &context);
+            }
+            native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+            let output = native_workspace_frame(&context, &mut workspace, size, frame + 1, vec![]);
+            assert_eq!(context.pixels_per_point(), scale);
+            assert_eq!(workspace.keyboard_row_key().as_ref(), Some(&last));
+            assert!(workspace.row_selected(&last));
+            let lane = &workspace.marquee_lanes[0];
+            let (entry, icon) = workspace.quick_look_anchor.expect("visible file icon");
+            assert_eq!(Some(entry), workspace.selected);
+            assert_eq!(
+                icon.size(),
+                egui::Vec2::splat(if large { 32.0 } else { 16.0 })
+            );
+            assert!(lane.viewport.contains_rect(icon));
+            let height = lane.footprint().height() / names.len() as f32;
+            assert_eq!(height, if large { 36.0 } else { METRICS.list_row });
+            let bottom = lane.footprint().bottom();
+            assert!(
+                bottom <= lane.viewport.bottom() + 0.5
+                    && bottom - height >= lane.viewport.top() - 0.5,
+                "large={large}, scale={scale}, row bottom {bottom} outside {:?}",
+                lane.viewport
+            );
+            let label = painted_text_rects(&output, &names[13])
+                .into_iter()
+                .find(|(rect, clip)| {
+                    lane.viewport.contains(rect.center()) && clip.contains_rect(*rect)
+                })
+                .expect("fully visible last filename in the archive list")
+                .0;
+            assert_eq!(*font_height.get_or_insert(label.height()), label.height());
+        }
+        // After scrolling away from the lead, changing the size must
+        // neither bring that row back nor discard the current viewport.
+        workspace.visible_rows = 0..5;
+        workspace.set_large_list_icons(true, &context);
+        assert_eq!(workspace.visible_rows, 0..5);
+        assert_eq!(workspace.reveal_keyboard_row, None);
+    }
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+}
+
 #[test]
 fn the_three_scrolled_lists_keep_their_rows_when_each_pane_slides() {
     let fixture = Fixture::new(b"unused.txt");
@@ -811,6 +1144,11 @@ fn the_three_scrolled_lists_keep_their_rows_when_each_pane_slides() {
         );
         rect.center()
     };
+    // On Mac, the selected file comes before the archive card. Track a
+    // visible property during the slide and reach the archive card below.
+    #[cfg(target_os = "macos")]
+    let labels = ["Place 04", "Report 05.txt", "Encryption"];
+    #[cfg(not(target_os = "macos"))]
     let labels = ["Place 04", "Report 05.txt", "Encrypted entries"];
     // Let the toolbar and bottom strip settle before targeting the rows.
     for _ in 0..3 {
@@ -879,6 +1217,23 @@ fn the_three_scrolled_lists_keep_their_rows_when_each_pane_slides() {
         }
         assert_eq!(labels.map(|label| position(&output, label)), scrolled);
     }
+    #[cfg(target_os = "macos")]
+    {
+        show(
+            &mut workspace,
+            vec![
+                egui::Event::PointerMoved(scrolled[2]),
+                wheel(0.0, egui::TouchPhase::Start),
+            ],
+        );
+        show(&mut workspace, vec![wheel(-350.0, egui::TouchPhase::Move)]);
+        show(&mut workspace, vec![wheel(0.0, egui::TouchPhase::End)]);
+        for _ in 0..10 {
+            output = show(&mut workspace, vec![]);
+        }
+        position(&output, "Encrypted entries");
+        assert_eq!(workspace.selected_keys(), selected);
+    }
 }
 
 #[test]
@@ -912,6 +1267,210 @@ fn side_pane_contents_stay_attached_to_their_window_edges_during_motion() {
     assert_eq!(open_favorites.left(), closing_favorites.left());
     assert!(closing_clip.right() < open_clip.right());
     assert!(closing_clip.intersects(closing_favorites));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_folder_overview_samples_visible_images_without_losing_hidden_totals() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"Art/.private.png", b"hidden"),
+            (b"Art/a.png", b"one"),
+            (b"Art/b.png", b"other"),
+            (b"Art/sub/c.jpg", b"four"),
+            (b"Art/sub/notes.txt", b"two"),
+            (b"Artist/d.png", b"outside"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let document = fixture.document();
+    let mut workspace = ArchiveWorkspace {
+        document: Some(document.clone()),
+        selected_folder: Some("Art/".to_owned()),
+        ..Default::default()
+    };
+    workspace.mark_row(&RowKey::Folder("Art/".into()), true);
+    let paint = |workspace: &mut ArchiveWorkspace| {
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            ui.set_width(260.0);
+            workspace.inspector_overview(ui, &document);
+        });
+        output.textures_delta.clear();
+        painted_texts(&output)
+    };
+    let hidden = paint(&mut workspace);
+    for expected in ["Art", "3 sample images", "21 bytes", "5"] {
+        assert!(
+            hidden.iter().any(|label| label == expected),
+            "{expected}: {hidden:?}"
+        );
+    }
+    workspace.applied_list_order.show_hidden = true;
+    assert!(
+        paint(&mut workspace)
+            .iter()
+            .any(|label| label == "4 sample images")
+    );
+    workspace.source_changed = true;
+    assert!(
+        !paint(&mut workspace)
+            .iter()
+            .any(|label| label.contains("sample images"))
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_overview_summarizes_the_entire_selection() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"Illustrations/Alpine lake.png", b"one"),
+            (b"Illustrations/Blue hour.png", b"second"),
+            (b"Illustrations/First light.png", b"12345"),
+            (b"Other/Notes.txt", b"four"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let document = fixture.document();
+    let mut workspace = ArchiveWorkspace {
+        document: Some(document.clone()),
+        selected: Some(2),
+        ..Default::default()
+    };
+    for id in 0..3 {
+        workspace.mark_row(&RowKey::Entry(id), true);
+    }
+    let paint = |workspace: &mut ArchiveWorkspace| {
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            ui.set_width(320.0);
+            workspace.inspector_overview(ui, &document);
+        });
+        output.textures_delta.clear();
+        painted_texts(&output)
+    };
+    let overview = paint(&mut workspace);
+    for expected in [
+        "3 Items",
+        "Alpine lake.png",
+        "Blue hour.png",
+        "First light.png",
+        "14 B",
+        "Illustrations",
+    ] {
+        assert!(
+            overview.iter().any(|label| label == expected),
+            "{expected}: {overview:?}"
+        );
+    }
+    workspace.mark_row(&RowKey::Entry(3), true);
+    let mixed = paint(&mut workspace);
+    for expected in ["4 Items", "18 B", "Multiple folders"] {
+        assert!(
+            mixed.iter().any(|label| label == expected),
+            "{expected}: {mixed:?}"
+        );
+    }
+    workspace.clear_selection();
+    let empty = paint(&mut workspace);
+    assert!(empty.iter().any(|label| label == "Archive info"));
+    assert!(!empty.iter().any(|label| label == "4 Items"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_selection_count_appears_only_once_above_the_status_strip() {
+    let fixture = Fixture::new(b"Notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        native_toolbar_attached: true,
+        document: Some(fixture.document()),
+        status: "Data verified".into(),
+        ..Default::default()
+    };
+    workspace.mark_row(&RowKey::Entry(0), true);
+    let render = |workspace: &mut ArchiveWorkspace| {
+        let mut output = context.run_ui(Default::default(), |ui| workspace.status_bar(ui));
+        output.textures_delta.clear();
+        painted_texts(&output)
+    };
+    let status = render(&mut workspace);
+    assert!(status.iter().any(|label| label == "Data verified"));
+    assert!(!status.iter().any(|label| label == "1 selected"));
+    assert_eq!(workspace.native_archive_selection().unwrap().0, 1);
+    workspace.native_toolbar_attached = false;
+    assert!(
+        render(&mut workspace)
+            .iter()
+            .any(|label| label == "1 selected")
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_path_bar_counts_records_but_sums_overlapping_subtrees_only_once() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"A/sub/photo.png", b"one"),
+            (b"A/sub/photo.png", b"two!"),
+            (b"A/notes", b"ok"),
+            (b"AA/photo.png", b"three"),
+        ]),
+    )
+    .unwrap();
+    let mut workspace = ArchiveWorkspace {
+        document: Some(fixture.document()),
+        ..Default::default()
+    };
+    assert_eq!(workspace.native_archive_selection(), None);
+    workspace.mark_row(&RowKey::Entry(0), true);
+    assert_eq!(
+        workspace.native_archive_selection(),
+        Some((1, Some("3 B".into())))
+    );
+    workspace.mark_row(&RowKey::Entry(1), true);
+    assert_eq!(
+        workspace.native_archive_selection(),
+        Some((2, Some("7 B".into())))
+    );
+    workspace.mark_row(&RowKey::Folder("A/sub/".into()), true);
+    workspace.mark_row(&RowKey::Folder("A/".into()), true);
+    workspace.mark_row(&RowKey::Entry(3), true);
+    assert_eq!(
+        workspace.native_archive_selection(),
+        Some((5, Some("14 B".into())))
+    );
+    workspace.mark_row(&RowKey::Entry(92), true);
+    assert_eq!(workspace.native_archive_selection(), Some((6, None)));
+    workspace.clear_selection();
+    assert_eq!(workspace.native_archive_selection(), None);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_path_bar_includes_staged_copies_in_the_displayed_size() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    let size = workspace.document.as_ref().unwrap().entry(0).unwrap().size;
+    workspace.copy_items(vec![RowKey::Entry(0)], "Archive".into(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.native_archive_selection(),
+        Some((1, Some(format_bytes(size))))
+    );
+    workspace.mark_row(&RowKey::Entry(0), true);
+    assert_eq!(
+        workspace.native_archive_selection(),
+        Some((2, Some(format_bytes(size * 2))))
+    );
 }
 
 #[cfg(target_os = "macos")]
@@ -1279,6 +1838,12 @@ fn the_portable_path_identifies_the_selected_entry_and_opens_a_parent_on_click()
         );
     }
     assert_eq!(workspace.folder.as_deref(), Some("Documents/Notes/"));
+    #[cfg(target_os = "macos")]
+    {
+        assert_eq!(workspace.history.steps(), [None]);
+        finish_job(&mut workspace);
+        assert_eq!(workspace.applied_folder, workspace.folder);
+    }
     assert_eq!(
         workspace.history.steps(),
         [None, Some("Documents/Notes/".into())]

@@ -1,4 +1,4 @@
-//! Small pictures of the images in the Icons view.
+//! Small pictures for Icons and the Mac selection summary.
 //!
 //! A thread of its own reads and decodes them, so neither the window nor the
 //! archive's other work waits. It only reads what is on screen, one image at a
@@ -186,6 +186,14 @@ impl Thumbnails {
         self.missing.clear();
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn contains(&self, document: &PreparedDocument, entry: EntryId) -> bool {
+        self.source
+            .as_ref()
+            .is_some_and(|source| Arc::ptr_eq(source, &document.source))
+            && self.pictures.contains_key(&entry)
+    }
+
     /// Paint the picture of `entry` in `rect`, or ask for it and return false.
     pub fn paint(
         &mut self,
@@ -264,7 +272,11 @@ impl Thumbnails {
 
     /// Give the thread the images this frame missed, in the order on screen.
     pub fn finish(&mut self) {
-        while self.recent.len() > MAX_KEPT + self.visible {
+        self.finish_with_limit(MAX_KEPT);
+    }
+
+    pub fn finish_with_limit(&mut self, keep: usize) {
+        while self.recent.len() > keep + self.visible {
             if let Some(oldest) = self.recent.pop_front() {
                 self.pictures.remove(&oldest);
             }

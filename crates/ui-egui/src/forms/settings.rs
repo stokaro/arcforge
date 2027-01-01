@@ -79,6 +79,8 @@ mod key {
     pub const SYSTEM_PREVIEW: u16 = 7;
     #[cfg(target_os = "macos")]
     pub const FOLDERS_IN_FINDER: u16 = 8;
+    #[cfg(target_os = "macos")]
+    pub const REVEAL_SETTINGS: u16 = 9;
     pub const TOOLBAR_VISIBLE: u16 = 10;
     pub const TOOLBAR_LABELS: u16 = 11;
     pub const TOOLBAR_ITEMS: u16 = 12;
@@ -379,7 +381,11 @@ impl ArchiveWorkspace {
                 ..row(
                     key::HIDDEN_FILES,
                     "Show hidden items in Files",
-                    "Lists the files and folders that the system hides.",
+                    if cfg!(target_os = "macos") {
+                        "Also shows dot files, hidden folders and __MACOSX in archives."
+                    } else {
+                        "Lists the files and folders that the system hides."
+                    },
                     Control::Toggle(self.show_hidden_files),
                 )
             },
@@ -424,6 +430,33 @@ impl ArchiveWorkspace {
                     "",
                     Control::Heading,
                 ),
+            );
+        }
+        #[cfg(target_os = "macos")]
+        if self.settings_read_only() {
+            let (label, detail) = if self.settings_recovery.is_some() {
+                (
+                    "ArcForge couldn’t read settings.json",
+                    "Your file is untouched. Changes last until you quit. Activity stays in this session.",
+                )
+            } else {
+                (
+                    "Settings file",
+                    "This version of ArcForge will leave the original file untouched.",
+                )
+            };
+            rows.insert(
+                usize::from(self.settings_from_newer_version),
+                Row {
+                    enabled: self.help_item_enabled(crate::HelpItem::RevealSettings),
+                    keywords: &["preferences", "settings.json", "recovery"],
+                    ..row(
+                        key::REVEAL_SETTINGS,
+                        label,
+                        detail,
+                        press("Show Settings File in Finder"),
+                    )
+                },
             );
         }
         rows
@@ -572,6 +605,17 @@ impl ArchiveWorkspace {
 
     fn extracting_rows(&self) -> Vec<Row> {
         vec![
+            #[cfg(target_os = "macos")]
+            Row {
+                keywords: &["expanded", "compact", "more options", "sheet"],
+                ..row(
+                    key::EXTRACTION_OPTIONS,
+                    "Open Extract with all options",
+                    "Show More Options when a new extraction starts.",
+                    Control::Toggle(self.stored.extraction_options()),
+                )
+            },
+            #[cfg(not(target_os = "macos"))]
             row(
                 key::EXTRACTION_OPTIONS,
                 "Show more options when extracting",
@@ -848,8 +892,9 @@ impl ArchiveWorkspace {
                 )
             },
             Row {
-                enabled: !self.windows_workspace || self.settings_recovery.is_none(),
                 keywords: &["log", "history", "transcript"],
+                enabled: self.settings_recovery.is_none()
+                    || !(cfg!(target_os = "macos") || self.windows_workspace),
                 ..row(
                     key::RETENTION,
                     "Keep the activity log",
@@ -873,12 +918,18 @@ impl ArchiveWorkspace {
             Row {
                 enabled: !self.file_job_active()
                     && !self.edit_pending
-                    && self.can_reset_preferences(),
+                    && self.can_reset_preferences()
+                    && !(cfg!(target_os = "macos")
+                        && (self.settings_read_only() || self.reset_settings_dialog.is_some())),
                 keywords: &["restore", "defaults"],
                 ..row(
                     key::RESET,
                     "Settings",
-                    if self.has(EditionFeature::Automation) {
+                    if cfg!(target_os = "macos") && self.settings_read_only() {
+                        "Reset is unavailable because ArcForge cannot safely replace this settings file."
+                    } else if cfg!(target_os = "macos") && self.has(EditionFeature::Automation) {
+                        "Restores preferences, panes and favorite folders. Removes saved filters and keeps presets and passwords."
+                    } else if self.has(EditionFeature::Automation) {
                         "Returns every choice, the panes and the folders in Files to their defaults, and removes the saved filters and presets."
                     } else {
                         "Returns every choice, the panes and the folders in Files to their defaults."
@@ -890,6 +941,10 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn apply_settings_event(&mut self, event: FormEvent, context: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        if self.reset_settings_dialog.is_some() {
+            return;
+        }
         match event {
             FormEvent::Page(index) => {
                 if let Some(page) = self.settings_pages().get(index).copied()
@@ -1047,7 +1102,10 @@ impl ArchiveWorkspace {
                     self.save_setting(Change::JobConcurrency(choice), context);
                 }
             }
-            key::RETENTION => {
+            key::RETENTION
+                if self.settings_recovery.is_none()
+                    || !(cfg!(target_os = "macos") || self.windows_workspace) =>
+            {
                 if let Some(retention) = ActivityRetention::ALL.get(option) {
                     self.set_activity_retention(*retention, context);
                 }
@@ -1094,6 +1152,10 @@ impl ArchiveWorkspace {
 
     fn press_setting(&mut self, row: u16, context: &egui::Context) {
         match row {
+            #[cfg(target_os = "macos")]
+            key::REVEAL_SETTINGS if self.settings_read_only() => {
+                self.run_help(crate::HelpItem::RevealSettings, context);
+            }
             key::ENCODING_REVIEW => {
                 let Some(state) = &self.forms.settings else {
                     return;

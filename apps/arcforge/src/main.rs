@@ -273,8 +273,14 @@ fn main() -> ExitCode {
             });
             #[cfg(target_os = "macos")]
             arcforge_store_macos::start();
-            let workspace =
-                configured_workspace(None, settings.as_deref(), &creation.egui_ctx, true);
+            let workspace = configured_workspace(
+                None,
+                settings.as_deref(),
+                &creation.egui_ctx,
+                true,
+                #[cfg(target_os = "macos")]
+                None,
+            );
             let root = DesktopApp {
                 workspace,
                 window_size: window_size::WindowSizeKeeper::new(restored),
@@ -333,8 +339,13 @@ fn configured_workspace(
     settings: Option<&std::path::Path>,
     context: &eframe::egui::Context,
     recover: bool,
+    #[cfg(target_os = "macos")] activity_owner: Option<&mut ArchiveWorkspace>,
 ) -> ArchiveWorkspace {
     let mut workspace = desktop_workspace(path);
+    #[cfg(target_os = "macos")]
+    if let Some(owner) = activity_owner {
+        workspace.share_activity_with(owner, context);
+    }
     #[cfg(target_os = "macos")]
     folder_access::install(&mut workspace, settings);
     if let Some(settings) = settings {

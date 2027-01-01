@@ -114,6 +114,42 @@ fn opening_a_dropped_archive_without_an_extension_checks_unsaved_changes() {
     assert_eq!(fs::read(&fixture.path).unwrap(), original);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn canceling_a_switch_keeps_edits_without_reviving_the_drop_question() {
+    let current = Fixture::new(b"guide.txt");
+    let incoming = Fixture::new(b"postcard.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&current, &context);
+    workspace.edit(EditAction::Comment("Pending".into()), &context);
+    finish_job(&mut workspace);
+    let alerts = record_alerts(&mut workspace, NativeAlertAnswer::Action(0));
+
+    for newer in [None, Some("Hex copied")] {
+        drop_from_disk(&mut workspace, &context, [incoming.path.clone()]);
+        assert_eq!(
+            workspace.status,
+            "Choose how to handle the dropped archive."
+        );
+        if let Some(message) = newer {
+            workspace.status = message.into();
+        }
+        workspace.service_native_picker(&NoNativeParent, &context);
+        assert_eq!(
+            asked(&workspace).map(|(transition, _)| transition),
+            Some(Transition::Open(incoming.path.clone()))
+        );
+        workspace.answer_transition(Decision::Cancel, &context);
+        assert_eq!(workspace.status, newer.unwrap_or_default());
+        assert!(workspace.has_staged_edits());
+        assert_eq!(
+            workspace.document.as_ref().unwrap().snapshot.path(),
+            current.path
+        );
+    }
+    assert_eq!(alerts.lock().unwrap().len(), 2);
+}
+
 #[test]
 fn adding_a_dropped_archive_stages_it_as_one_file_after_the_existing_review() {
     let fixture = Fixture::new(b"guide.txt");

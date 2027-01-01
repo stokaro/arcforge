@@ -135,6 +135,8 @@ impl Record {
                 private_folder: None,
                 recovery_save: None,
                 saved_child_parent: None,
+                #[cfg(target_os = "macos")]
+                pasted_sha256: None,
                 live: None,
                 raw_path: self.raw_path.map(Into::into),
                 hard_link: None,

@@ -6,6 +6,29 @@ The free ARM64 `ArcForge.app` from `cargo xtask package --target aarch64-apple-d
 
 The test files were made in `~/Documents` of each VM: `in/Photos` (a 1.6 MB text file, a 3 MB random file, a Markdown file and an empty folder), `in/big/blob.bin` (1.5 GB of random data), `in/enc.zip` (made with `zip -P`), and `in/damaged.zip`, a ZIP from the CLI with four bytes of `Photos/a.txt` inverted. Archives go to `out`, extractions to `ex`.
 
+## I20–I22 on macOS 27
+
+The [Free ARM64 package](https://github.com/stokaro/arcforge/actions/runs/52597688935/job/162758702966)
+from clean merge `b28c58ac06b5f9a2dfc091ad50d056ad3bf1c2e3` ran on
+macOS 27.3 (26C62). The [disposable VM replay](../../docs/development.md#shortcuts-actions-in-a-test-vm)
+passed all 21 cases and six CLI comparisons. The app stayed closed.
+
+- Create returned a ZIP to Test. Extract with Keep Both returned a
+  folder to Create, which produced Report.zip for Test. A protected
+  input stopped before the next action. Repeating an extraction with
+  an existing target left its bytes unchanged.
+- Test and the CLI agreed on the damaged member. With partial extraction
+  enabled the CLI skipped only that member. Interrupting Create and
+  Extract reached the extension and stopped both workers. The output
+  folders stayed unchanged, including hidden files.
+- The long ZIP job ran for 202.76 seconds. All three 1,500 MiB members
+  matched their source bytes. The shorter ZIP and TAR.GZ archives were
+  byte-identical to the CLI outputs. The extension's extracted files
+  retained their quarantine attribute.
+
+This run covers the development package through `shortcuts run`.
+The editor screenshots below belong to the earlier builds.
+
 ## macOS 26
 
 macOS 26.6.2 (25G83).
@@ -31,6 +54,11 @@ macOS 15.7.7 (24G720), the same package.
 | Existing archive | [03-existing-archive.png](macos-15-arm64/03-existing-archive.png) |
 
 ## Runs from the `shortcuts` command
+
+These are historical results. The [current VM check](../../docs/development.md#shortcuts-actions-in-a-test-vm)
+also passes the extracted folder to another action, verifies a large
+ZIP in Free and expects the CLI to skip only the damaged entry (exit
+11). The table retains the messages from the packages pictured here.
 
 Every shortcut below also ran with `shortcuts run NAME` over SSH, with ArcForge not running, on both systems. The results were the same on macOS 15 and 26; the messages are quoted from macOS 26.
 

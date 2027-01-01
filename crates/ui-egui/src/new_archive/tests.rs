@@ -3,6 +3,8 @@
 
 mod choices;
 mod closing;
+#[cfg(target_os = "macos")]
+mod macos_results;
 mod names;
 
 use std::collections::VecDeque;
@@ -28,6 +30,8 @@ pub(crate) struct Asked {
     pub question: String,
     pub detail: String,
     pub labels: Vec<String>,
+    #[cfg(target_os = "macos")]
+    close_requested: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 /// Whatever has a workspace whose New Archive a test uses.
@@ -245,6 +249,8 @@ impl Window {
                     question: alert.question.to_string(),
                     detail: alert.detail.to_string(),
                     labels: labels.clone(),
+                    #[cfg(target_os = "macos")]
+                    close_requested: alert.close_requested.clone(),
                 });
                 let answers = answers.clone();
                 Box::pin(std::future::poll_fn(move |_| {
@@ -1013,6 +1019,14 @@ fn parts_of_an_earlier_archive_are_named_before_anything_is_written() {
 struct Shows(Mutex<Vec<PathBuf>>);
 
 impl crate::Desktop for Shows {
+    #[cfg(target_os = "macos")]
+    fn reveal_files(&self, files: &[PathBuf]) -> Result<(), String> {
+        let mut selection = self.0.lock().unwrap();
+        assert!(selection.is_empty(), "expected one request");
+        selection.extend_from_slice(files);
+        Ok(())
+    }
+
     fn reveal(&self, path: &Path) -> Result<(), String> {
         self.0.lock().unwrap().push(path.to_owned());
         Ok(())

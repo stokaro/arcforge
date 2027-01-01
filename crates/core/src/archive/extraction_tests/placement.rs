@@ -2095,6 +2095,59 @@ fn rejected_darwin_replacement_discards_a_staged_deny_delete_file() {
 }
 
 #[test]
+fn detailed_preview_lists_new_descendants_inside_the_renamed_parent() {
+    let fixture = Fixture::new(&[
+        Entry::file("docs/sub/one.txt", b"new"),
+        Entry::file("docs/two.txt", b"second"),
+        Entry::file("top.txt", b"top"),
+        Entry::file("leave.txt", b"unused"),
+    ]);
+    fixture.existing("docs/other.txt", b"untouched");
+    fixture.existing("leave.txt", b"existing");
+    let mut both = options(ConflictChoice::Skip, ConflictChoice::KeepBoth);
+    let ordinary = fixture.preview(&both);
+    assert!(ordinary.creations.is_empty());
+    both.list_outputs = true;
+    let review = fixture.preview(&both);
+    let renamed = keep_both_name("docs", 2, true);
+    let mut paths: Vec<_> = review
+        .creations
+        .iter()
+        .map(|row| (row.path.clone(), row.directory, row.entry_id))
+        .collect();
+    paths.sort();
+    assert_eq!(review.created, 4);
+    assert_eq!(
+        paths,
+        [
+            (format!("{renamed}/sub"), true, None),
+            (format!("{renamed}/sub/one.txt"), false, Some(0)),
+            (format!("{renamed}/two.txt"), false, Some(1)),
+            ("top.txt".into(), false, Some(2)),
+        ]
+    );
+    assert_eq!(review.items, ordinary.items);
+    // Each open gets a different snapshot ID.
+    let public = |preview: &ExtractionPreview| {
+        let mut fields = serde_json::to_value(preview).unwrap();
+        fields.as_object_mut().unwrap().remove("snapshot_id");
+        fields
+    };
+    assert_eq!(public(&review), public(&ordinary));
+    assert!(!fixture.existing_root().join(&renamed).exists());
+    completed(fixture.extract_with(&both).unwrap());
+    for (path, directory, _) in paths {
+        let target = fixture.existing_root().join(path);
+        assert!(target.exists());
+        assert_eq!(target.is_dir(), directory);
+    }
+    assert_eq!(
+        fs::read(fixture.existing_root().join("leave.txt")).unwrap(),
+        b"existing"
+    );
+}
+
+#[test]
 fn keep_both_writes_the_next_free_name_like_the_file_manager() {
     let fixture = Fixture::new(&[
         Entry::file("a.txt", b"new"),
@@ -2625,6 +2678,83 @@ fn the_archive_being_extracted_is_never_replaced() {
         }
         assert_eq!(fs::read(fixture.archive()).unwrap(), source);
     }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_reviewed_replacement_detects_a_new_owner_while_staging_the_copy() {
+    let fixture = Fixture::new(&[Entry::file("a.txt", b"archive")]);
+    let target = fixture.existing("a.txt", b"disk");
+    let mut chosen = options(ConflictChoice::Replace, ConflictChoice::Merge);
+    let preview = fixture.preview(&chosen);
+    let row = &preview.items[0];
+    std::sync::Arc::make_mut(&mut chosen.reviewed_targets)
+        .insert(row.path.clone(), (row.entry_id, row.observed.unwrap()));
+    let result = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &chosen,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if let TestStage::BeforeReplace(_) = stage {
+                fs::write(&target, b"other editor").unwrap();
+            }
+            Ok(())
+        }),
+    );
+    assert_eq!(fs::read(&target).unwrap(), b"other editor");
+    let report = result.unwrap();
+    assert_eq!(report.status, ExtractionStatus::Failed);
+    assert!(report.replaced.is_empty());
+    assert_eq!(report.files_written, 0);
+    assert_no_temporary_files(&fixture.output());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_reviewed_link_cannot_replace_a_file_changed_after_preflight() {
+    let fixture = Fixture::new(&[
+        Entry::file("file", b"bytes"),
+        Entry {
+            mode: 0o120777,
+            ..Entry::file("shortcut", b"file")
+        },
+    ]);
+    let target = fixture.existing("shortcut", b"disk");
+    let mut chosen = options(ConflictChoice::Replace, ConflictChoice::Merge);
+    let preview = fixture.preview(&chosen);
+    let row = preview
+        .items
+        .iter()
+        .find(|row| row.path == "shortcut")
+        .unwrap();
+    assert_eq!(row.action, OutputAction::Replace);
+    std::sync::Arc::make_mut(&mut chosen.reviewed_targets)
+        .insert(row.path.clone(), (row.entry_id, row.observed.unwrap()));
+    let report = extract_impl(
+        &fixture.snapshot(),
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &chosen,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |_| {},
+        Some(&|stage| {
+            if let TestStage::DestinationOpened = stage {
+                fs::write(&target, b"other editor")?;
+            }
+            Ok(())
+        }),
+    )
+    .unwrap();
+    assert!(target.symlink_metadata().unwrap().is_file());
+    assert_eq!(fs::read(&target).unwrap(), b"other editor");
+    assert_eq!(report.links_created, 0);
+    assert!(report.replaced.is_empty());
+    assert_no_temporary_files(&fixture.output());
 }
 
 #[test]

@@ -146,6 +146,16 @@ def gone(name):
     eventually(f"{name} is still there", lambda: name not in volumes())
 
 
+def wait_for_ejection():
+    # Finder removes the mount point before DiskImages2 detaches the
+    # backing device. Observe both phases without ejecting it ourselves.
+    def detached():
+        info = subprocess.run(["hdiutil", "info"], capture_output=True, text=True, check=True).stdout
+        return "arcforge-volumes-" not in info and not volumes()
+
+    eventually("An ArcForge disk image remained attached after Eject", detached)
+
+
 def check_open_and_eject(desktop):
     path = Path("Photos.zip").resolve()
     write_zip(path, One_txt="first", Two_txt="second")
@@ -267,7 +277,7 @@ def check_long_read(desktop):
     start = time.monotonic()
     desktop.press("Stop")
     reader.join(60)
-    assert outcome and isinstance(outcome[0], OSError), outcome
+    assert not reader.is_alive() and len(outcome) == 1 and isinstance(outcome[0], OSError), outcome
     event(f"a stopped read ends with an error after {time.monotonic() - start:.1f} s")
     eventually("The row stays", lambda: not desktop.shows("A program is waiting"), 60)
     desktop.eject(path.name)
@@ -279,14 +289,16 @@ def check_long_read(desktop):
     outcome.clear()
     reader = threading.Thread(target=read)
     reader.start()
-    desktop.find("A program is waiting for “Late.txt”")
+    event(desktop.find("A program is waiting for “Late.txt”"))
+    assert reader.is_alive(), "The folder read finished before Extract"
     desktop.press("Extract…")
     desktop.find("Cancel", 60)
+    assert reader.is_alive(), "The reader did not overlap the extraction sheet"
     screenshot("extract", APP)
     desktop.press("Cancel")
     reader.join(600)
-    assert outcome and isinstance(outcome[0], str), outcome
-    event("a file can be extracted while a program waits for it")
+    assert not reader.is_alive() and outcome == ["late"], outcome
+    event("Canceling the extraction left the folder read intact. Late.txt matched its four bytes.")
     desktop.eject(path.name)
     gone(path.name)
 
@@ -391,8 +403,7 @@ def main():
     for check in checks:
         if len(sys.argv) < 2 or check.__name__ in sys.argv:
             check(desktop)
-    left = subprocess.run(["hdiutil", "info"], capture_output=True, text=True).stdout
-    assert "arcforge-volumes-" not in left, left
+    wait_for_ejection()
     event("everything passed")
 
 

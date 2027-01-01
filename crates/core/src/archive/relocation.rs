@@ -369,6 +369,26 @@ mod tests {
         assert_eq!(fs::read(&source).unwrap(), b"bytes");
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_stop_before_verification_removes_the_stage_and_preserves_both_files() {
+        let folder = Folder::new();
+        let source = folder.0.join("report.zip");
+        let destination = folder.0.join("copied.zip");
+        fs::write(&source, b"source").unwrap();
+        fs::write(&destination, b"previous").unwrap();
+        let metadata = fs::symlink_metadata(&source).unwrap();
+        let cancel = CancellationToken::new();
+        // Enter the cross-volume branch directly. Its first cancellation
+        // check follows the copy and flush, before publication.
+        cancel.cancel();
+        let result = copy_then_remove(&source, &destination, &metadata, true, &cancel);
+        assert!(matches!(result, Err(ArchiveError::Cancelled)), "{result:?}");
+        assert_eq!(fs::read(&source).unwrap(), b"source");
+        assert_eq!(fs::read(&destination).unwrap(), b"previous");
+        assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 2);
+    }
+
     #[test]
     fn the_verified_copy_replaces_the_source_and_keeps_its_date() {
         // The cross-volume path, run on one volume.

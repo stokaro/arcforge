@@ -33,6 +33,10 @@ pub(super) fn heading(report: &ExtractionReport) -> &'static str {
         ExtractionStatus::Completed if report.left_out() > 0 => "Some files were not extracted",
         ExtractionStatus::Completed if report.contents_in_doubt => "Some files may be damaged",
         ExtractionStatus::Completed if !report.is_whole() => "Some files may be missing",
+        #[cfg(target_os = "macos")]
+        ExtractionStatus::Completed if report.download_mark == DownloadMarkOutcome::NotStored => {
+            "Extraction finished with a warning"
+        }
         ExtractionStatus::Completed => "Extraction complete",
         ExtractionStatus::Cancelled => "Extraction canceled",
         ExtractionStatus::Failed => "Extraction failed",
@@ -83,6 +87,29 @@ pub(super) fn counts_lines(report: &ExtractionReport) -> Vec<String> {
     lines.extend(extract_into::report_counts(report));
     lines.extend(guessed_names_text(&report.guessed_names));
     lines.extend(extract_into::report_apple_double(report));
+    #[cfg(target_os = "macos")]
+    if report.destination_created
+        || report.files_written > 0
+        || report.directories_created > 0
+        || report
+            .incomplete
+            .as_ref()
+            .is_some_and(|entry| !entry.replacing)
+    {
+        match report.download_mark {
+            DownloadMarkOutcome::Kept if report.status == ExtractionStatus::Completed => {
+                lines.push("Download mark kept.".into())
+            }
+            DownloadMarkOutcome::LeftOut => {
+                lines.push("Download mark omitted for this extraction.".into())
+            }
+            // A failure to store a mark has its own warning from the worker.
+            DownloadMarkOutcome::Absent
+            | DownloadMarkOutcome::NotStored
+            | DownloadMarkOutcome::Kept => {}
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
     if report.download_mark == DownloadMarkOutcome::LeftOut {
         lines.push("Without the archive’s download mark, as chosen in Settings.".into());
     }
@@ -93,6 +120,19 @@ pub(super) fn counts_lines(report: &ExtractionReport) -> Vec<String> {
 pub(super) fn failure_lines(report: &ExtractionReport) -> Vec<String> {
     let mut lines = Vec::new();
     if let Some(incomplete) = &report.incomplete {
+        #[cfg(target_os = "macos")]
+        if incomplete.replacing {
+            lines.push(format!(
+                "Replacement stopped for {}. ArcForge left the existing file in place.",
+                escape_display(&incomplete.path)
+            ));
+            lines.push(format!(
+                "{} bytes written to a temporary copy",
+                incomplete.bytes_written
+            ));
+            lines.extend(report.error.as_ref().map(native_path::archive_error));
+            return lines;
+        }
         lines.push(format!(
             "Incomplete file: {}",
             escape_display(&incomplete.path)
@@ -141,6 +181,64 @@ pub(super) fn destination_text(target: &std::path::Path) -> String {
 }
 
 impl ArchiveWorkspace {
+    /// Only a refusal before writing can return directly to the folder
+    /// panel. A low-space stop during a write has a retained-output report.
+    #[cfg(target_os = "macos")]
+    fn offer_other_folder(&self, error: &ArchiveError) -> bool {
+        !self.extraction.background_review
+            && self.extraction.request.is_some()
+            && matches!(
+                error,
+                ArchiveError::InsufficientSpace {
+                    needed: Some(_),
+                    ..
+                } | ArchiveError::DestinationNotWritable { .. }
+                    | ArchiveError::InvalidDestination(_)
+                    | ArchiveError::FolderNotGranted { .. }
+            )
+    }
+
+    #[cfg(target_os = "macos")]
+    fn choose_other_folder(&mut self) {
+        let scope = self.extraction.scope;
+        // The panel may be canceled. Keep the draft but retire the old
+        // review, including all decisions about the first destination.
+        let current = self.extraction.request.take().is_some_and(|request| {
+            self.document
+                .as_ref()
+                .is_some_and(|owner| Arc::ptr_eq(owner, &request.document))
+                && request.destination == self.extraction.target()
+                && match (&request.selection, scope) {
+                    (super::ExtractionSelection::All, super::ExtractionScope::All) => true,
+                    (super::ExtractionSelection::ExactEntries(ids), _) => {
+                        self.extraction.filters.active()
+                            && !self.extraction.filters.editing()
+                            && self.extraction.filters.ids(self) == Some(ids.as_slice())
+                    }
+                    (
+                        super::ExtractionSelection::Entries(ids),
+                        super::ExtractionScope::Selected,
+                    ) => {
+                        ids.iter().eq(self.selected_entries.iter())
+                            && request.folders == self.selected_folders
+                    }
+                    _ => false,
+                }
+        });
+        self.extraction.state = ExtractionState::Editing;
+        self.extraction_form_serial = self.extraction_form_serial.wrapping_add(1);
+        // The panel may be canceled, returning to this same destination.
+        // Discard the old reading even if the user picks no new folder.
+        self.extraction.space =
+            super::extraction_space::Disclosure::new(self.extraction.space.visible());
+        if current && self.can_open_extraction(scope) {
+            self.request_extraction_parent(scope, super::ExtractionParent::Browse);
+        } else {
+            self.close_extraction_sheet();
+            self.status = "Check the archive and selection before extracting again.".into();
+        }
+    }
+
     pub(super) fn extraction_native_report_pending(&self) -> bool {
         self.extraction.open
             && self.extraction.metadata_review.is_none()
@@ -150,6 +248,14 @@ impl ArchiveWorkspace {
                 self.extraction.state,
                 ExtractionState::Finished(_) | ExtractionState::Interrupted(_)
             )
+    }
+
+    #[cfg(target_os = "macos")]
+    fn can_show_unmarked_output(&self, report: &ExtractionReport) -> bool {
+        report.status == ExtractionStatus::Completed
+            && report.download_mark == DownloadMarkOutcome::NotStored
+            && report.retained.is_some()
+            && self.help.desktop.is_some()
     }
 
     fn extraction_report_alert(&self) -> Option<NativeAlert> {
@@ -172,6 +278,12 @@ impl ArchiveWorkspace {
                 alert.question = heading(report).into();
                 alert.kind = match report.status {
                     ExtractionStatus::Completed if !report.is_complete() => AlertKind::Warning,
+                    #[cfg(target_os = "macos")]
+                    ExtractionStatus::Completed
+                        if report.download_mark == DownloadMarkOutcome::NotStored =>
+                    {
+                        AlertKind::Warning
+                    }
                     ExtractionStatus::Completed => AlertKind::Information,
                     ExtractionStatus::Cancelled => AlertKind::Warning,
                     ExtractionStatus::Failed => AlertKind::Error,
@@ -188,8 +300,31 @@ impl ArchiveWorkspace {
                 if !report.guessed_names.is_empty() {
                     alert.actions.push(report_action("Choose Encoding…", 'E'));
                 }
+                #[cfg(target_os = "macos")]
+                if self.can_show_unmarked_output(report) {
+                    alert.actions.push(report_action("Show in Finder", 'F'));
+                }
             }
             ExtractionState::Finished(Err(error)) => {
+                #[cfg(target_os = "macos")]
+                if self.offer_other_folder(error) {
+                    alert.question = match error {
+                        ArchiveError::InsufficientSpace { .. } => "Not enough space to extract",
+                        ArchiveError::InvalidDestination(_) => "Cannot use this destination",
+                        _ => "Cannot write to this folder",
+                    }
+                    .into();
+                    alert.kind = AlertKind::Warning;
+                    alert.detail = format!(
+                        "{target}\n\n{}\n\nChoose a different folder or cancel extraction.",
+                        native_path::archive_error(error)
+                    );
+                    alert.dismiss = Dismiss::Cancel;
+                    alert
+                        .actions
+                        .push(report_action("Choose Another Folder…", 'F'));
+                    return Some(alert);
+                }
                 let cancelled = matches!(error, ArchiveError::Cancelled);
                 alert.question = if cancelled {
                     "Extraction canceled"
@@ -278,13 +413,32 @@ impl ArchiveWorkspace {
             (ExtractionState::Finished(Ok(_)), NativeAlertAnswer::Action(0)) => {
                 context.copy_text(destination_text(&self.extraction.target()));
             }
-            (ExtractionState::Finished(Ok(_)), NativeAlertAnswer::Action(1)) => {
+            #[cfg(target_os = "macos")]
+            (ExtractionState::Finished(Ok(report)), NativeAlertAnswer::Action(index))
+                if self.can_show_unmarked_output(report)
+                    && index == 1 + usize::from(!report.guessed_names.is_empty()) =>
+            {
+                if let Some(outputs) = report.retained.clone() {
+                    let folder = self.extraction.target();
+                    self.close_extraction_sheet();
+                    self.show_retained_output(Some(folder), outputs, context);
+                }
+            }
+            (ExtractionState::Finished(Ok(report)), NativeAlertAnswer::Action(1))
+                if !cfg!(target_os = "macos") || !report.guessed_names.is_empty() =>
+            {
                 self.close_extraction_sheet();
                 self.begin_filename_review(
                     ReviewPurpose::Interpretation,
                     ReviewScope::Archive,
                     context,
                 );
+            }
+            #[cfg(target_os = "macos")]
+            (ExtractionState::Finished(Err(error)), NativeAlertAnswer::Action(0))
+                if self.offer_other_folder(error) =>
+            {
+                self.choose_other_folder();
             }
             (ExtractionState::Finished(Err(_)), NativeAlertAnswer::Action(0)) => {
                 self.extraction.state = ExtractionState::Editing;

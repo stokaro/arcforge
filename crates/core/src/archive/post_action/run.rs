@@ -306,6 +306,10 @@ impl PreparedPostActions {
         let finished = report.status == ExtractionStatus::Completed;
         let mut actions = PostActions::new(self, files, Evidence::Extracted(whole));
         actions.hides_names = snapshot.names_encrypted() || snapshot.inside_encrypted_layer();
+        #[cfg(target_os = "macos")]
+        if finished && !actions.hides_names && actions.prepared.plan.reveal {
+            actions.retained = report.retained.clone();
+        }
         if !finished {
             actions.refuse_all("the extraction did not finish");
         }
@@ -372,6 +376,8 @@ pub struct PostActions {
     /// Why nothing runs at all.
     refused: Option<String>,
     hides_names: bool,
+    #[cfg(target_os = "macos")]
+    retained: Option<crate::archive::RetainedOutputs>,
 }
 
 impl PostActions {
@@ -397,6 +403,8 @@ impl PostActions {
             report: PostActionReport { steps },
             refused: None,
             hides_names: false,
+            #[cfg(target_os = "macos")]
+            retained: None,
         }
     }
 
@@ -555,8 +563,22 @@ impl PostActions {
                 self.report.steps[at].sources = sources;
             }
             PostActionStep::Reveal => {
-                let shown: Vec<PathBuf> = match self.prepared.operation {
-                    PostActionOperation::Extract => vec![self.prepared.result.clone()],
+                let shown: Vec<PathBuf> = match (&self.prepared.operation, &self.evidence) {
+                    #[cfg(target_os = "macos")]
+                    (PostActionOperation::Extract, _) => self
+                        .retained
+                        .as_ref()
+                        .and_then(|files| files.files(&self.prepared.result))
+                        .filter(|files| !files.is_empty())
+                        .unwrap_or_else(|| vec![self.prepared.result.clone()]),
+                    #[cfg(not(target_os = "macos"))]
+                    (PostActionOperation::Extract, _) => vec![self.prepared.result.clone()],
+                    #[cfg(target_os = "macos")]
+                    (PostActionOperation::Create, Evidence::Written(written)) => written
+                        .iter()
+                        .flat_map(WrittenArchive::published_files)
+                        .cloned()
+                        .collect(),
                     _ => self
                         .archives
                         .iter()

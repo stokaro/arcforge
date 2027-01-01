@@ -122,12 +122,17 @@ impl ArchiveWorkspace {
             .map(|choice| choice.path.as_path());
         let starting = self.initial_path.as_deref();
         let reading = self.opening_document.as_ref().and_then(|(ticket, path)| {
-            (self.current == Some(*ticket)
-                || self.can_resume_open(ticket.generation, path)
-                    && (self.password_pending()
-                        || self.open_failure.is_some()
-                        || self.sidecar_choice.is_some()))
-            .then_some(path.as_path())
+            #[cfg(not(target_os = "macos"))]
+            let waiting = self.can_resume_open(ticket.generation, path) && (self.password_pending() || self.open_failure.is_some() || self.sidecar_choice.is_some());
+        #[cfg(target_os = "macos")]
+            let waiting = self.can_resume_open(ticket.generation, path)
+                && (self.password_prompt.as_ref().is_some_and(|prompt| matches!(
+                    prompt.purpose(), super::password_prompt::Purpose::Open { path: asked, .. } if asked == path
+                )) || self.open_failure.as_ref().is_some_and(|prompt| match prompt {
+                    super::open_failure::Pending::Ask(failed) | super::open_failure::Pending::Asking { failed, .. } => failed.path == *path,
+                }) || self.file_access.as_ref().is_some_and(|request| request.opening == Some(*ticket))
+                   || self.sidecar_choice.as_ref().is_some_and(|choice| choice.path == *path));
+            (self.current == Some(*ticket) || waiting).then_some(path.as_path())
         });
         let replacing = self
             .transition
@@ -431,12 +436,11 @@ impl ArchiveWorkspace {
             .filter(|choice| choice.routed && choice.path == source && choice.action.is_none())
         {
             choice.action = Some(action);
-        } else if self
-            .opening_document
-            .as_ref()
-            .is_some_and(|(ticket, path)| {
-                path == source && self.can_resume_open(ticket.generation, path)
-            })
+        } else if self.can_resume_open(self.generation, source)
+            && self
+                .opening_document
+                .as_ref()
+                .is_some_and(|(_, path)| path == source)
             && self.archive_window_paths().any(|path| path == source)
         {
             self.file_manager_action =

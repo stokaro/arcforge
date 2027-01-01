@@ -263,11 +263,51 @@ pub(super) struct Sort {
 pub(super) struct Order {
     pub sort: Option<Sort>,
     pub folders_first: bool,
+    #[cfg(target_os = "macos")]
+    pub show_hidden: bool,
 }
 
 impl Order {
     pub fn active(self) -> bool {
         self.sort.is_some() || self.folders_first
+    }
+
+    pub fn filter(self, changed_only: bool) -> RowFilter {
+        RowFilter {
+            changed_only,
+            #[cfg(target_os = "macos")]
+            show_hidden: self.show_hidden,
+        }
+    }
+}
+
+/// Scope for building a view, separate from the archive and its totals.
+#[derive(Clone, Copy)]
+pub(super) struct RowFilter {
+    pub changed_only: bool,
+    #[cfg(target_os = "macos")]
+    show_hidden: bool,
+}
+
+impl RowFilter {
+    /// Opening a standalone AppleDouble file explicitly requests its
+    /// only record. The provider synthesizes the ._ name for extraction.
+    #[cfg(target_os = "macos")]
+    pub fn for_document(mut self, document: &PreparedDocument) -> Self {
+        if !self.show_hidden && document.snapshot.capabilities().format.id == "appledouble" {
+            self.show_hidden = true;
+        }
+        self
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn includes(self, path: &str) -> bool {
+        self.show_hidden || !arcforge_core::archive::is_hidden_archive_path(path)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn includes(self, _path: &str) -> bool {
+        true
     }
 }
 
@@ -338,7 +378,7 @@ pub(super) fn modified(entry: &ArchiveEntry) -> String {
     )
 }
 
-fn path(document: &PreparedDocument, row: ViewRow) -> &str {
+pub(super) fn path(document: &PreparedDocument, row: ViewRow) -> &str {
     row.folder.map_or_else(
         || {
             row.entry

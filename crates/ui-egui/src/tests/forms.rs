@@ -81,6 +81,43 @@ fn toggle(workspace: &mut ArchiveWorkspace, label: &str, on: bool, context: &egu
     workspace.apply_form_event(SETTINGS, FormEvent::Toggle { row, on }, context);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_extraction_options_apply_to_the_next_sheet_and_survive_a_restart() {
+    let fixture = Fixture::new(b"Notes.txt");
+    let path = fixture.path.with_file_name("preferences.json");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_form_host(FormHost::Modeless);
+    workspace.set_native_extraction_form_attached(true);
+    workspace.load_settings(path.clone(), &context);
+    workspace.dispatch_command(WorkspaceCommand::OpenSettings, &context);
+    let parent = fixture.path.parent().unwrap().to_owned();
+    let review = |workspace: &mut ArchiveWorkspace, keep| {
+        workspace.review_extraction_parent(ExtractionScope::All, parent.clone(), keep);
+        workspace.native_extraction_form().unwrap()
+    };
+    let label = "Open Extract with all options";
+    assert_eq!(
+        row(&mut workspace, label, &context).control,
+        Control::Toggle(false)
+    );
+    assert!(!review(&mut workspace, false).expanded);
+    toggle(&mut workspace, label, true, &context);
+    assert!(!workspace.native_extraction_form().unwrap().expanded);
+    assert!(!review(&mut workspace, true).expanded);
+    assert!(review(&mut workspace, false).expanded);
+    workspace.settings_saver = None;
+    let mut saved = Settings::load(&path).unwrap();
+    assert!(saved.extraction_options());
+    assert!(!saved.new_archive_steps());
+    saved.reset_owned();
+    assert!(!saved.extraction_options());
+    toggle(&mut workspace, label, false, &context);
+    assert!(review(&mut workspace, true).expanded);
+    assert!(!review(&mut workspace, false).expanded);
+}
+
 #[test]
 fn every_choice_in_settings_is_saved_and_comes_back_after_a_restart() {
     let fixture = Fixture::new(b"unused.txt");
@@ -103,7 +140,11 @@ fn every_choice_in_settings_is_saved_and_comes_back_after_a_restart() {
     );
     toggle(
         &mut workspace,
-        "Show more options when extracting",
+        if cfg!(target_os = "macos") {
+            "Open Extract with all options"
+        } else {
+            "Show more options when extracting"
+        },
         true,
         &context,
     );

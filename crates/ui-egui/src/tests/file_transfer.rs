@@ -668,6 +668,15 @@ fn a_cut_moves_rows_only_after_the_other_window_saved_them() {
     target.dispatch_command(WorkspaceCommand::Save, &other);
     finish_job(&mut target);
     assert!(target.error.is_none(), "{:?}", target.error);
+    #[cfg(target_os = "macos")]
+    assert!(
+        target
+            .status
+            .contains("before saving it to remove the originals"),
+        "{}",
+        target.status
+    );
+    #[cfg(not(target_os = "macos"))]
     assert!(
         target.status.contains("removes the moved items"),
         "{}",
@@ -713,6 +722,100 @@ fn a_cut_whose_target_kept_some_rows_removes_only_the_saved_ones() {
         .collect();
     assert_eq!(names, ["Docs/guide.txt"]);
     source.selected_entries.clear();
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_cut_reports_the_saved_copy_and_removes_the_group_in_one_undo_step() {
+    save_pasted_folder(false);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn an_edited_recipient_copy_cannot_replace_the_original_after_a_cut() {
+    save_pasted_folder(true);
+}
+
+#[cfg(target_os = "macos")]
+fn save_pasted_folder(alter_copy: bool) {
+    let _serial = serial();
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut source = moving_workspace(&fixture, &context);
+    let original = fs::read(&fixture.path).unwrap();
+    let before = entry_paths(&source);
+    let clipboard = TestClipboard::default();
+    clipboard.install(&mut source);
+    select_folder(&mut source, "Docs/");
+    source.dispatch_command(WorkspaceCommand::Cut, &context);
+    clipboard.set_text(&copied_text(&source));
+    frames_until(&mut source, &context, true, |workspace| {
+        workspace.current_transfer_folder().is_some()
+    });
+
+    let other = egui::Context::default();
+    let mut target = ArchiveWorkspace::default();
+    let target_path = second_archive(&fixture, "target.zip");
+    let original_target = fs::read(&target_path).unwrap();
+    target.open(target_path.clone(), &other);
+    finish_job(&mut target);
+    clipboard.install(&mut target);
+    paste_from(&mut source, &mut target, &context, &other);
+    target.answer_add_alert(NativeAlertAnswer::Action(0), &other);
+    finish_job(&mut target);
+    assert!(target.has_staged_edits());
+    assert_eq!(entry_paths(&source), before);
+    assert!(!source.has_staged_edits());
+
+    let saved = fixture.directory.join("Revised.zip");
+    if alter_copy {
+        let document = target.document.as_ref().unwrap();
+        let files = document.edits.files();
+        let input = files
+            .added
+            .values()
+            .find(|input| input.source.ends_with("guide.txt"))
+            .unwrap();
+        let modified = fs::metadata(&input.source).unwrap().modified().unwrap();
+        fs::write(&input.source, b"other").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&input.source)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        target.start_save_as(saved.clone(), &other);
+        finish_job(&mut target);
+        assert!(!saved.exists(), "Save published a changed private copy");
+        assert!(target.has_staged_edits());
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+        assert_eq!(fs::read(&target_path).unwrap(), original_target);
+        assert_eq!(entry_paths(&source), before);
+        return;
+    }
+    target.start_save_as(saved.clone(), &other);
+    finish_job(&mut target);
+    assert!(target.error.is_none(), "{:?}", target.error);
+    assert_eq!(target.document.as_ref().unwrap().snapshot.path(), saved);
+    assert_eq!(fs::read(&target_path).unwrap(), original_target);
+    frames_until(
+        &mut source,
+        &context,
+        true,
+        ArchiveWorkspace::has_staged_edits,
+    );
+    finish_job(&mut source);
+    assert_eq!(entry_paths(&source), ["Archive/old.txt", "notes.txt"]);
+    assert!(
+        source.status.starts_with("Moved 2 items to “Revised.zip”."),
+        "{}",
+        source.status
+    );
+    source.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut source);
+    assert_eq!(entry_paths(&source), before);
+    assert!(!source.has_staged_edits());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
 }
 
 #[test]

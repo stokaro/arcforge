@@ -259,12 +259,19 @@ impl<T: SavedValue> SavedList<T> {
     /// `base`, or with the first number that makes it free: "Logs 2".
     pub fn free_name(&self, base: &str) -> String {
         let base = one_line(base);
+        // A collision on the original name still needs a number when
+        // making room for the suffix cuts off the end of that name.
+        #[cfg(target_os = "macos")]
+        let taken = base.len() > MAX_SAVED_NAME_BYTES - 8 && self.named(&base).is_some();
         let mut end = base.len().min(MAX_SAVED_NAME_BYTES - 8);
         while !base.is_char_boundary(end) {
             end -= 1;
         }
         let base = base[..end].trim();
-        std::iter::once(base.to_owned())
+        let plain = std::iter::once(base.to_owned());
+        #[cfg(target_os = "macos")]
+        let plain = plain.filter(|_| !taken);
+        plain
             .chain((2..).map(|number| format!("{base} {number}")))
             .find(|name| self.named(name).is_none())
             .expect("a list is finite")

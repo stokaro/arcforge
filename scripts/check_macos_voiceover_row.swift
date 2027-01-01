@@ -33,7 +33,8 @@ func run(_ executable: String, _ arguments: [String], timeout: TimeInterval = 10
     process.arguments = arguments
     let pipe = Pipe()
     process.standardOutput = pipe
-    process.standardError = pipe
+    // Keep diagnostics out of numeric preference readbacks.
+    process.standardError = executable == "/usr/bin/defaults" ? FileHandle.nullDevice : pipe
     do { try process.run() } catch { return (-1, String(describing: error)) }
     let deadline = Date().addingTimeInterval(timeout)
     while process.isRunning && Date() < deadline { pause(0.1) }
@@ -393,7 +394,7 @@ let productCheck = ["--unpacker-link", "--new-archive"].contains(CommandLine.arg
 application.arguments = productCheck ? [] : [CommandLine.arguments[2]]
 let settings = output.deletingLastPathComponent().appendingPathComponent("voiceover-settings", isDirectory: true)
 try? FileManager.default.createDirectory(at: settings, withIntermediateDirectories: true)
-application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": settings.path]) { _, new in new }
+application.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": settings.path, "TMPDIR": settings.path + "/"]) { _, new in new }
 var phrases: [String] = []
 var problems: [String] = []
 var spokeRow = false
@@ -470,14 +471,36 @@ func readPackagedControl(_ app: AXUIElement, link: Bool) {
         problems.append("The packaged app was not frontmost.")
         return
     }
-    if !link { send(45, .maskCommand) } // Command-N
+    // Invoke the enabled File command once, without routing another
+    // shortcut through the reader. The keyboard workflow exercises
+    // Command-N separately.
+    if !link {
+        let until = Date().addingTimeInterval(15)
+        var command: AXUIElement?
+        while Date() < until && foreground() {
+            if let item = titled(menuItems(titled(menuBarItems(app), "File")), "New Archive…"),
+               ["true", "1"].contains(string(item, "AXEnabled") ?? "") {
+                command = item
+                break
+            }
+            pause(0.25)
+        }
+        guard let item = command, foreground() else { problems.append("New Archive did not become available."); return }
+        let response = AXUIElementPerformAction(item, "AXPress" as CFString)
+        report["new_archive_press"] = response.rawValue
+    }
     let deadline = Date().addingTimeInterval(15)
     var matches: [AXUIElement] = []
+    var previous: CGRect?
+    var settled: CGRect?
     while Date() < deadline {
+        matches.removeAll()
         let windows = attribute(app, "AXWindows") as? [AXUIElement] ?? []
+        var sheetCount = 0
         // A sheet may be listed both as a window and as a child of its owner.
         for window in windows {
             let sheets = attribute(window, "AXSheets") as? [AXUIElement] ?? []
+            sheetCount += sheets.count
             for root in [window] + sheets {
                 for node in tree(root) where string(node, "AXRole") == role
                     && (name(node) ?? string(node, "AXValue")) == target
@@ -486,13 +509,23 @@ func readPackagedControl(_ app: AXUIElement, link: Bool) {
                 }
             }
         }
-        if !matches.isEmpty { break }
+        report["target_windows"] = windows.count
+        report["target_sheets"] = sheetCount
+        report["target_foreground"] = foreground()
+        // Wait for the sheet to finish moving before aiming the pointer.
+        // Do not combine nodes from two different layout passes.
+        let box = matches.count == 1 ? frame(matches[0]) : nil
+        if let box, !box.isEmpty, box == previous, foreground() {
+            settled = box
+            break
+        }
+        previous = box
         pause(0.25)
     }
     report["role"] = role
     report["count"] = matches.count
-    guard matches.count == 1, let box = frame(matches[0]), !box.isEmpty, foreground() else {
-        problems.append("Expected one visible \(role) named \(target).")
+    guard matches.count == 1, let box = settled, foreground() else {
+        problems.append("Expected one stationary, visible \(role) named \(target) in the active app.")
         return
     }
     spoken.start()
@@ -542,10 +575,579 @@ func readPackagedControl(_ app: AXUIElement, link: Bool) {
     spokeRow = problems.isEmpty
 }
 
+/// M08 and M16. Start with a keyboard range, then move only the
+/// VoiceOver cursor to its middle row. A spoken name cannot prove the
+/// selection survived, so read all physical rows again after the move.
+func announcesWorkspace(_ phrase: String) -> Bool {
+    let line = phrase.lowercased()
+    return line.contains("field notes.zip") || line.contains("first light.png")
+        || line.contains("archive contents")
+}
+
+// The hosted workflow saves the original preference and restores it on exit.
+// Check the launch value separately from the value after VoiceOver and the
+// destination panel. Only reapply a known setting in this hosted scene.
+func workspaceKeyboardOff(beforePreview: Bool) -> Bool {
+    func read(_ phase: String) -> Int? {
+        let (status, text) = run("/usr/bin/defaults", ["read", "-g", "AppleKeyboardUIMode"])
+        report[phase + "_status"] = status
+        guard status == 0, let value = Int(text), (0...3).contains(value) else { return nil }
+        report[phase] = value
+        return value
+    }
+    guard let mode = read(beforePreview ? "keyboard_after_panel" : "keyboard_at_launch") else { return false }
+    if mode == 0 { return true }
+    guard beforePreview, report["keyboard_at_launch"] as? Int == 0 else { return false }
+    let restored = run("/usr/bin/defaults", ["write", "-g", "AppleKeyboardUIMode", "-int", "0"])
+    report["keyboard_write_status"] = restored.0
+    return restored.0 == 0 && read("keyboard_readback") == 0
+}
+
+/// VoiceOver can speak the outline row and its selection in two phrases.
+func selectedBlueHour(_ phrases: [String]) -> Bool {
+    let speech = phrases.joined(separator: " ").lowercased()
+    return speech.contains("blue hour") && !speech.contains("not selected") && !speech.contains("deselected")
+        && speech.split(whereSeparator: { !$0.isLetter }).contains("selected")
+}
+
+// A static text control can expose its text as AXValue alongside a
+// generic description. The visible string has to match in full.
+func renderedHeading(_ name: String?, _ value: String?) -> Bool {
+    let expected = "Morning ferry"
+    guard (value ?? name) == expected else { return false }
+    let description = name?.lowercased() ?? ""
+    return !description.contains("#") && !description.contains("fixture.invalid")
+        && !description.contains("hidden script")
+}
+
+func readWorkspaceRange(_ app: AXUIElement) {
+    let names = ["Alpine lake.png", "Blue hour.png", "First light.png"]
+    report["source_commit"] = environment["GITHUB_SHA"]
+    func active() -> Bool {
+        application.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == application.processIdentifier
+    }
+    func waitFor(timeout: TimeInterval = 15, _ predicate: () -> Bool) -> Bool {
+        let until = Date().addingTimeInterval(timeout)
+        while Date() < until && application.isRunning {
+            if predicate() { return true }
+            pause(0.2)
+        }
+        return false
+    }
+    guard waitFor({
+        if !active() { NSRunningApplication(processIdentifier: application.processIdentifier)?.activate() }
+        return active() && rowLabels(app).contains("Illustrations")
+    }), let window = mainWindow(app) else {
+        problems.append("The workspace did not list Illustrations.")
+        return
+    }
+    let groups = tree(window).filter { string($0, "AXRole") == "AXGroup" }.compactMap { name($0) }
+    for pane in ["Files sidebar", "Archive", "Inspector"] where groups.filter({ $0 == pane }).count != 1 {
+        problems.append("Expected one group named \(pane).")
+    }
+    for _ in 0..<8 where active() && !selection(app).contains("Illustrations") {
+        send(125, [])
+        pause(0.25)
+    }
+    guard active(), selection(app) == ["Illustrations"] else {
+        problems.append("Down did not select Illustrations.")
+        return
+    }
+    if !rowLabels(app).contains(names[0]) { send(124, []) }
+    guard waitFor({ active() && rowLabels(app).contains(names[0]) }) else {
+        problems.append("Right did not disclose the images.")
+        return
+    }
+    for i in names.indices {
+        guard active() else { problems.append("The archive lost focus."); return }
+        send(125, i == 0 ? [] : .maskShift)
+        guard waitFor({ selection(app) == Array(names[...i]) }) else {
+            problems.append("The keyboard range ended at \(selection(app)).")
+            return
+        }
+    }
+    report["range_before"] = selection(app)
+    let starter = "/System/Library/CoreServices/VoiceOver.app/Contents/MacOS/VoiceOverStarter"
+    let started = run(starter, [], timeout: 15)
+    note("VoiceOverStarter", ["status": started.0])
+    // VoiceOver can answer Apple events while its welcome message still
+    // owns the cursor. Wait for speech about this window before asking
+    // for a different row. Never accept startup speech as the result.
+    spoken.start()
+    var status: Int32 = -1
+    var announced = false
+    let routeAfter = Date().addingTimeInterval(4)
+    var summarizeAfter = Date().addingTimeInterval(8)
+    var routed = false
+    var summaries = 0
+    var startupPhrases = 0
+    let ready = waitFor(timeout: 22) {
+        if !active() { NSRunningApplication(processIdentifier: application.processIdentifier)?.activate() }
+        if status != 0 {
+            let first = lastPhrase()
+            status = first.0
+            announced = announced || (status == 0 && announcesWorkspace(first.1))
+        }
+        let fresh = spoken.take()
+        startupPhrases += fresh.count
+        announced = announced || fresh.contains { announcesWorkspace($0.phrase) }
+        guard status == 0, active(), let current = mainWindow(app), CFEqual(current, window),
+              focusIsIn(app, "Archive contents"), selection(app) == names else { return false }
+        // The welcome message can leave the reader outside the archive.
+        // Route only its cursor to the existing keyboard focus, once.
+        if !announced && !routed && Date() >= routeAfter {
+            routed = true
+            send(118, [.maskControl, .maskAlternate, .maskShift], extra: .maskSecondaryFn)
+        } else if !announced && routed && summaries < 2 && Date() >= summarizeAfter {
+            // Routing to a cursor that is already on the focused row can
+            // be silent. Ask for the current window without moving focus.
+            summaries += 1
+            summarizeAfter = Date().addingTimeInterval(6)
+            send(120, [.maskControl, .maskAlternate], extra: .maskSecondaryFn)
+        }
+        return announced
+    }
+    note("VoiceOver readiness", ["status": status, "announced_workspace": announced,
+          "routed_to_focus": routed, "requested_window_summary": summaries != 0,
+          "summary_requests": summaries, "startup_phrase_count": startupPhrases,
+          "active": active(), "archive_focus": focusIsIn(app, "Archive contents"),
+          "range_intact": selection(app) == names])
+    guard ready else {
+        problems.append(status == 0 ? "VoiceOver did not reach the focused archive during startup."
+                                    : "VoiceOver did not make its last phrase available.")
+        return
+    }
+    // VoiceOver can announce the archive before AX has the final frames.
+    // Reacquire the row by name. Never use a previous frame after a focus
+    // change or move the pointer to an offscreen part of the selection.
+    var target: CGRect?
+    var missing = "window"
+    let located = waitFor {
+        missing = "window"
+        guard active(), let current = mainWindow(app), CFEqual(current, window) else { return false }
+        missing = "archive focus"
+        guard focusIsIn(app, "Archive contents") else { return false }
+        missing = "three selected images"
+        guard selection(app) == names else { return false }
+        missing = "outline bounds"
+        guard let list = outline(app, "Archive contents"), let area = frame(list) else { return false }
+        missing = "middle row bounds"
+        guard let row = tree(list).first(where: { string($0, "AXRole") == "AXRow" && rowName($0) == names[1] }),
+              let box = frame(row) else { return false }
+        missing = "visible part of middle row"
+        let clipped = area.intersection(box)
+        guard !clipped.isEmpty else { return false }
+        target = clipped
+        return true
+    }
+    guard located, let visible = target else {
+        problems.append("Missing \(missing) after starting the reader.")
+        return
+    }
+    let point = CGPoint(x: visible.midX, y: visible.midY)
+    CGWarpMouseCursorPosition(point)
+    CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)?
+        .post(tap: .cghidEventTap)
+    pause(1)
+    _ = spoken.take()
+    guard active(), let current = mainWindow(app), CFEqual(current, window),
+          focusIsIn(app, "Archive contents"), selection(app) == names else {
+        problems.append("The archive lost focus or selection before VO-Shift-F5.")
+        return
+    }
+    let rowCommand = Date()
+    send(96, [.maskControl, .maskAlternate, .maskShift], extra: .maskSecondaryFn)
+    phrases = []
+    var latencies: [Double] = []
+    let spokeSelection = waitFor {
+        let fresh = spoken.take().filter { $0.time >= rowCommand }
+        phrases += fresh.map { $0.phrase }
+        latencies += fresh.map { $0.time.timeIntervalSince(rowCommand) }
+        return selectedBlueHour(phrases)
+    }
+    report["row_phrase_seconds"] = latencies
+    if !spokeSelection {
+        problems.append("VoiceOver did not identify Blue hour as selected.")
+    }
+    let after = selection(app)
+    report["range_after"] = after
+    report["archive_focus"] = focusIsIn(app, "Archive contents")
+    if !active() || !focusIsIn(app, "Archive contents") || after != names {
+        problems.append("The reader changed the archive range or left the list.")
+        return
+    }
+    spokeRow = problems.isEmpty
+    guard spokeRow else { return }
+
+    // Keep VoiceOver running while the document lends focus to the
+    // system panel. Only inspect the sheet belonging to this archive.
+    func sheets() -> [AXUIElement] {
+        let attached = attribute(window, "AXSheets") as? [AXUIElement] ?? []
+        if !attached.isEmpty { return attached }
+        return kids(window).filter { string($0, "AXRole") == "AXSheet" }
+    }
+    func destinationCancel() -> CGRect? {
+        for sheet in sheets() {
+            let buttons = tree(sheet).filter { string($0, "AXRole") == "AXButton" }
+            guard buttons.contains(where: { ["Open", "Choose"].contains(name($0) ?? "") }),
+                  let cancel = buttons.first(where: { name($0) == "Cancel" }),
+                  let bounds = frame(cancel), !bounds.isEmpty else { continue }
+            return bounds
+        }
+        return nil
+    }
+    guard sheets().isEmpty else { problems.append("A sheet was already open."); return }
+    send(15, [.maskCommand, .maskShift]) // Extract Selected
+    guard waitFor({ active() && destinationCancel() != nil }),
+          let cancel = destinationCancel() else {
+        problems.append("Shift-Command-R did not open the system destination panel.")
+        return
+    }
+    let button = CGPoint(x: cancel.midX, y: cancel.midY)
+    CGWarpMouseCursorPosition(button)
+    CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: button, mouseButton: .left)?
+        .post(tap: .cghidEventTap)
+    pause(1)
+    _ = spoken.take()
+    guard active() else { problems.append("Lost the destination before reading Cancel."); return }
+    send(96, [.maskControl, .maskAlternate, .maskShift], extra: .maskSecondaryFn)
+    pause(5)
+    // Do not publish file panel paths, volume names or recent folders.
+    let heard = spoken.take().map { $0.phrase }.joined(separator: " ").lowercased()
+    let readCancel = heard.contains("cancel") && heard.contains("button")
+    report["cancel_spoken"] = readCancel
+    if !readCancel { problems.append("VoiceOver did not name the Cancel button.") }
+    guard active(), destinationCancel() != nil else {
+        problems.append("Moving the VoiceOver cursor dismissed the destination panel.")
+        return
+    }
+    send(53, []) // Escape
+    let returned = waitFor {
+        guard active(), let current = mainWindow(app), CFEqual(current, window) else { return false }
+        return sheets().isEmpty && focusIsIn(app, "Archive contents")
+    }
+    report["focus_restored"] = returned
+    report["range_restored"] = selection(app)
+    if !returned || selection(app) != names {
+        problems.append("Cancel did not restore the same archive, focus and three selected images.")
+        return
+    }
+
+    // M09. With Keyboard navigation off, Tab skips the Inspector button.
+    // Move the reader itself to that button, then use its activation key.
+    guard workspaceKeyboardOff(beforePreview: true) else {
+        problems.append("Keyboard navigation must be off for the reader after closing the panel.")
+        return
+    }
+    report["keyboard_navigation"] = false
+    func focusedWindow() -> AXUIElement? {
+        guard let value = attribute(app, "AXFocusedWindow"), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return (value as! AXUIElement)
+    }
+    func currentDocument() -> Bool {
+        active() && focusedWindow().map { CFEqual($0, window) } == true && sheets().isEmpty
+    }
+    guard currentDocument() else { problems.append("The archive lost focus before Preview."); return }
+    send(126, []) // Up collapses the range to one image.
+    guard waitFor({ currentDocument() && selection(app).count == 1 }),
+          let selected = selection(app).first, names.contains(selected) else {
+        problems.append("Could not select one of the three images for Preview.")
+        return
+    }
+    report["preview_selection"] = [selected]
+    func previewButton() -> CGRect? {
+        guard currentDocument(), selection(app) == [selected],
+              let control = tree(window).first(where: {
+                  string($0, "AXRole") == "AXButton" && name($0) == "Open Preview Window"
+              }), let rect = frame(control), !rect.isEmpty, frame(window)?.contains(rect) == true else { return nil }
+        return rect
+    }
+    guard waitFor({ previewButton() != nil }), let rect = previewButton() else {
+        problems.append("No Inspector preview button for the selected image.")
+        return
+    }
+    let previewPoint = CGPoint(x: rect.midX, y: rect.midY)
+    CGWarpMouseCursorPosition(previewPoint)
+    CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: previewPoint, mouseButton: .left)?
+        .post(tap: .cghidEventTap)
+    pause(1)
+    _ = spoken.take()
+    guard previewButton() == rect else { problems.append("The preview button moved."); return }
+    send(96, [.maskControl, .maskAlternate, .maskShift], extra: .maskSecondaryFn)
+    pause(5)
+    let announcement = spoken.take().map { $0.phrase }.joined(separator: " ").lowercased()
+    let named = announcement.contains("open preview window") && announcement.contains("button")
+    report["inspector_spoken"] = named
+    guard named, previewButton() == rect else {
+        problems.append("VoiceOver did not identify the Inspector preview button on the same image.")
+        return
+    }
+    // The reader can move its cursor independently of keyboard focus.
+    // Remember which of these two places had the keyboard at activation.
+    func keyboardTarget() -> String? {
+        if focusIsIn(app, "Archive contents") { return "archive list" }
+        let focus = focusDescription(app)
+        if focus["AXRole"] == "AXButton",
+           [focus["AXTitle"], focus["AXDescription"]].contains("Open Preview Window") {
+            return "preview button"
+        }
+        return nil
+    }
+    guard let target = keyboardTarget() else {
+        problems.append("Keyboard focus left both the selected image and the preview button.")
+        return
+    }
+    report["preview_focus_before"] = target
+    send(49, [.maskControl, .maskAlternate]) // VO-Space
+    func focusedPreview() -> AXUIElement? {
+        guard active(), let candidate = focusedWindow(), !CFEqual(candidate, window),
+              string(candidate, "AXTitle") == "\(selected) — Preview" else { return nil }
+        return candidate
+    }
+    guard waitFor({ focusedPreview() != nil }), let preview = focusedPreview() else {
+        problems.append("VO-Space did not open the selected image in Preview.")
+        return
+    }
+    report["inspector_pressed"] = true
+    send(53, []) // Escape
+    let closed = waitFor {
+        guard currentDocument(), let windows = attribute(app, "AXWindows") as? [AXUIElement] else { return false }
+        return windows.contains { CFEqual($0, window) } && !windows.contains { CFEqual($0, preview) }
+            && keyboardTarget() == target
+    }
+    report["preview_closed"] = closed
+    report["preview_focus_after"] = keyboardTarget()
+    report["preview_restored"] = selection(app)
+    if !closed || selection(app) != [selected] {
+        problems.append("Escape did not restore the archive, keyboard focus and image after Preview.")
+        return
+    }
+
+    // M16. Moving the reader should leave the last keyboard selection
+    // intact. Only VO-Backslash may disclose the private directory.
+    guard currentDocument(),
+          let originalWindows = attribute(app, "AXWindows") as? [AXUIElement] else {
+        problems.append("No stable workspace for the Files check.")
+        return
+    }
+    // Keep diagnostics from the same observation as the verdict. Never
+    // include an unrelated window title, file name or spoken phrase.
+    func documentChecks() -> [String: Bool] {
+        let windows = attribute(app, "AXWindows") as? [AXUIElement]
+        let sameWindows = windows.map { current in
+            current.count == originalWindows.count && originalWindows.allSatisfy { original in
+                current.contains { CFEqual(original, $0) }
+            }
+        } ?? false
+        return ["frontmost": active(), "owner_focused": focusedWindow().map { CFEqual($0, window) } == true,
+                "no_sheet": sheets().isEmpty, "same_selection": selection(app) == [selected],
+                "same_windows": sameWindows]
+    }
+    func sameDocument() -> Bool { documentChecks().values.allSatisfy { $0 } }
+    func filesRow(_ title: String) -> AXUIElement? {
+        guard let list = outline(app, "Files") else { return nil }
+        return tree(list).first { string($0, "AXRole") == "AXRow" && rowName($0) == title }
+    }
+    func filesState() -> [String] {
+        rowStates(app, in: "Files").map { row in
+            [row["name"], row["AXDisclosing"], row["AXSelected"]].compactMap { $0 }.joined(separator: "|")
+        }
+    }
+    func visit(_ title: String, listeningFor name: String, expanded: Bool) -> Bool {
+        // After Preview closes or a folder opens, wait for the same rows
+        // and hit target across a full second before moving the pointer.
+        // After that move, take one reading and fail on any change.
+        var target: CGRect?
+        var before: [String] = []
+        var since: TimeInterval?
+        var checks: [String: Bool] = [:]
+        guard waitFor(timeout: 8, {
+            checks = documentChecks()
+            guard checks.values.allSatisfy({ $0 }), let list = outline(app, "Files").flatMap(frame),
+                  let row = filesRow(title).flatMap(frame), let folder = filesRow("Travel plans"),
+                  string(folder, "AXDisclosing") == (expanded ? "true" : "false"),
+                  (filesRow("Postcards.zip") != nil) == expanded else {
+                since = nil
+                return false
+            }
+            let visible = row.intersection(list)
+            let rows = filesState()
+            guard visible.width > 1, visible.height > 1, !rows.isEmpty else {
+                since = nil
+                return false
+            }
+            let now = ProcessInfo.processInfo.systemUptime
+            guard let started = since, target == visible, before == rows else {
+                since = now
+                target = visible
+                before = rows
+                return false
+            }
+            return now - started >= 1
+        }), let visible = target else {
+            checks["stable_before_pointer"] = false
+            note(title, checks)
+            return false
+        }
+        let center = CGPoint(x: visible.midX, y: visible.midY)
+        CGWarpMouseCursorPosition(center)
+        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: center, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        pause(1)
+        _ = spoken.take()
+        checks = documentChecks()
+        checks["same_files"] = before == filesState()
+        guard checks.values.allSatisfy({ $0 }) else {
+            checks["stable_after_pointer"] = false
+            note(title, checks)
+            return false
+        }
+        send(96, [.maskControl, .maskAlternate, .maskShift], extra: .maskSecondaryFn)
+        pause(5)
+        let heard = spoken.take().map { $0.phrase }.joined(separator: " ").lowercased()
+        let identified = heard.contains(name)
+        checks = documentChecks()
+        checks["same_files"] = before == filesState()
+        let stable = checks.values.allSatisfy { $0 }
+        checks["unchanged"] = stable
+        checks["spoken"] = identified
+        note(title, checks)
+        return identified && stable
+    }
+    var disclosure: String?
+    let restored = waitFor(timeout: 8) {
+        guard sameDocument(), let folder = filesRow("Travel plans") else { return false }
+        disclosure = string(folder, "AXDisclosing")
+        return disclosure != nil
+    }
+    note("Files after Preview", ["document": sameDocument(), "folder": restored,
+                                "collapsed": disclosure == "false", "child": filesRow("Postcards.zip") != nil])
+    guard restored, disclosure == "false",
+          filesRow("Postcards.zip") == nil, visit("Travel plans", listeningFor: "travel plans", expanded: false),
+          filesRow("Postcards.zip") == nil else {
+        problems.append("VoiceOver did not read the pinned folder without opening it.")
+        return
+    }
+    report["folder_spoken"] = true
+    send(42, [.maskControl, .maskAlternate]) // VO-Backslash
+    guard waitFor({ sameDocument() && filesRow("Postcards.zip") != nil }),
+          visit("Postcards.zip", listeningFor: "postcards", expanded: true) else {
+        problems.append("VoiceOver did not read the file without changing the workspace.")
+        return
+    }
+    report["file_spoken"] = true
+    report["files_preserved"] = selection(app)
+    func readRenderedNote() {
+        // C07. A visible heading must reach the reader as text. Archive
+        // names, URLs and hidden HTML cannot stand in for the rendered label.
+        let entry = "README.md"
+        // The VoiceOver cursor just visited Files. Keyboard focus may
+        // have followed it. Use a known starting pane before cycling.
+        guard sameDocument() else {
+            problems.append("The archive selection changed while reading Files.")
+            return
+        }
+        report["heading_started_in_files"] = focusIsIn(app, "Files")
+        send(3, [.maskAlternate, .maskCommand]) // Search in Files
+        let filesFocused = waitFor {
+            let focus = focusDescription(app)
+            return sameDocument() && focus["AXRole"] == "AXTextField"
+                && [focus["AXTitle"], focus["AXDescription"]].contains("Search Files")
+        }
+        report["heading_files_focus"] = filesFocused
+        guard filesFocused else {
+            problems.append("Search Files did not take the keyboard with the image still selected.")
+            return
+        }
+        send(124, [.maskAlternate, .maskCommand]) // Focus Next Pane from Files
+        guard waitFor({ sameDocument() && focusIsIn(app, "Archive contents") }) else {
+            problems.append("The archive list did not take the keyboard for the rendered note.")
+            return
+        }
+        let rows = rowLabels(app)
+        guard let start = rows.firstIndex(of: selected), let end = rows.firstIndex(of: entry) else {
+            problems.append("The rendered document row is unavailable.")
+            return
+        }
+        let direction = end > start ? 1 : -1
+        for index in stride(from: start, to: end, by: direction) {
+            send(direction == 1 ? 125 : 126, [])
+            guard waitFor({ currentDocument() && focusIsIn(app, "Archive contents")
+                && selection(app) == [rows[index + direction]] }) else {
+                problems.append("Keyboard selection did not reach the next archive row.")
+                return
+            }
+        }
+        report["heading_keyboard_steps"] = abs(end - start)
+        // Keep only counts and fixture checks. An unrelated AX label or
+        // phrase from another window does not belong in the report.
+        var observed: [String: Any] = [:]
+        func heading() -> CGRect? {
+            let focused = currentDocument(), selected = selection(app) == [entry]
+            observed = ["document": focused, "selected": selected]
+            guard focused, selected else { return nil }
+            let groups = tree(window).filter { string($0, "AXRole") == "AXGroup" && name($0) == "Inspector" }
+            observed["inspectors"] = groups.count
+            guard groups.count == 1, let bounds = frame(groups[0]) else { return nil }
+            let nodes = tree(groups[0])
+            let text = nodes.filter { string($0, "AXRole") == "AXStaticText" }
+            let labels = text.filter { renderedHeading(name($0), string($0, "AXValue")) }
+            observed["static_text"] = text.count
+            observed["load_preview"] = nodes.contains { name($0) == "Load preview" }
+            observed["headings"] = labels.count
+            guard labels.count == 1, let box = frame(labels[0]) else { return nil }
+            observed["contained"] = bounds.contains(box)
+            guard box.width > 1, box.height > 1, bounds.contains(box) else { return nil }
+            return box
+        }
+        guard waitFor({ heading() != nil }), let field = heading() else {
+            note("Rendered Markdown heading", observed)
+            problems.append("Expected one rendered heading in the Inspector.")
+            return
+        }
+        note("Rendered Markdown heading", observed)
+        let location = CGPoint(x: field.midX, y: field.midY)
+        CGWarpMouseCursorPosition(location)
+        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: location, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        pause(1)
+        _ = spoken.take()
+        guard heading() == field else { problems.append("The rendered heading moved."); return }
+        send(96, [.maskControl, .maskAlternate, .maskShift], extra: .maskSecondaryFn)
+        pause(5)
+        let heard = spoken.take().map { $0.phrase }.joined(separator: " ").lowercased()
+        let namedHeading = heard.contains("morning ferry") && !heard.contains("fixture.invalid")
+            && !heard.contains("hidden script") && !heard.contains("number sign")
+        report["heading_spoken"] = namedHeading
+        report["heading_selection"] = selection(app)
+        if !namedHeading || heading() == nil { problems.append("VoiceOver did not read the Markdown heading.") }
+    }
+    readRenderedNote()
+}
+
+
 main: do {
+    if environment["ARCFORGE_VOICEOVER_SCENE"] == "workspace", !workspaceKeyboardOff(beforePreview: false) {
+        problems.append("Keyboard navigation must be off before launching ArcForge.")
+        break main
+    }
+    if environment["ARCFORGE_VOICEOVER_SCENE"] == "workspace" {
+        let directory = settings.appendingPathComponent("Travel plans", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        let source = URL(fileURLWithPath: CommandLine.arguments[2]).deletingLastPathComponent()
+            .appendingPathComponent("Delivery.zip")
+        try FileManager.default.copyItem(at: source, to: directory.appendingPathComponent("Postcards.zip"))
+        let path = directory.path.utf8.map { String(format: "%02x", $0) }.joined()
+        let json = #"{"favorite_places":[{"label":"Travel plans","path":{"encoding":"unix-bytes-hex","value":"\#(path)"}}]}"#
+        try Data(json.utf8).write(to: settings.appendingPathComponent("settings.json"), options: .withoutOverwriting)
+    }
     try application.run()
     let app = AXUIElementCreateApplication(application.processIdentifier)
     AXUIElementSetMessagingTimeout(app, 0.8)
+    if environment["ARCFORGE_VOICEOVER_SCENE"] == "workspace" {
+        readWorkspaceRange(app)
+        break main
+    }
     if productCheck {
         readPackagedControl(app, link: CommandLine.arguments[2] == "--unpacker-link")
         break main

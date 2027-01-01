@@ -60,6 +60,7 @@ enum StoreWindow {
             made.center()
             window = made
         }
+        if window?.isVisible != true { store.beginPresentation() }
         store.notice = nil
         if store.prices == .unavailable { Task { await store.loadPrices() } }
         NSApp.activate(ignoringOtherApps: true)
@@ -249,7 +250,9 @@ struct LevelsView: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let notice = store.notice {
-                Label(notice.text, systemImage: notice.isProblem ? "exclamationmark.triangle" : "checkmark.circle")
+                let symbol = notice == .alreadyRequested ? "info.circle"
+                    : notice.isProblem ? "exclamationmark.triangle" : "checkmark.circle"
+                Label(notice.text, systemImage: symbol)
                     .fixedSize(horizontal: false, vertical: true)
             } else if store.prices == .unavailable {
                 HStack {

@@ -983,6 +983,7 @@ impl ArchiveWorkspace {
         // for the next one, a password or a way to read it. Any other
         // failure may come from a wrong choice, so the next open starts
         // without them and can ask again.
+        let inputs = self.sidecars_for_open(&failed.path);
         if !matches!(
             failure,
             OpenFailure::MissingSidecar { .. }
@@ -990,18 +991,17 @@ impl ArchiveWorkspace {
                 | OpenFailure::InterpretationRequired { .. }
                 | OpenFailure::PasswordRequired { .. }
                 | OpenFailure::WrongPassword { .. }
-        ) && self
-            .sidecar_files
+        ) && inputs
             .as_ref()
             .is_some_and(|(path, _)| *path == failed.path)
         {
-            self.sidecar_files = None;
+            *inputs = None;
         }
         // A file refused for a name may be one the user chose, which is
         // used before any file beside the archive: it is dropped, so the
         // next open looks beside the archive again or asks for the file.
         if let OpenFailure::SidecarDenied { native, .. } = failure
-            && let Some((path, files)) = &mut self.sidecar_files
+            && let Some((path, files)) = inputs
             && *path == failed.path
         {
             let previous = files.len();
@@ -1030,6 +1030,10 @@ impl ArchiveWorkspace {
         let refused_file = need.path == failed.path;
         self.status = format!("“{name}” needs your permission.");
         self.ask_access([need], None, move |workspace, allowed, context| {
+            #[cfg(target_os = "macos")]
+            if !workspace.can_resume_open(failed.generation, &failed.path) {
+                return;
+            }
             if allowed {
                 let password = failed.password.as_ref().map(ArchivePassword::share);
                 workspace.open_document_within(
@@ -1046,6 +1050,10 @@ impl ArchiveWorkspace {
                     format!("“{name}” was not opened: ArcForge is not allowed to read it.");
             }
         });
+        #[cfg(target_os = "macos")]
+        if let Some(waiting) = &mut self.file_access {
+            waiting.opening = self.opening_document.as_ref().map(|(ticket, _)| *ticket);
+        }
     }
 
     /// The archive is open, but some of its data is in files beside it, and
@@ -1172,18 +1180,21 @@ impl ArchiveWorkspace {
         }
     }
 
-    /// Open the failed path read-only through the local-header scan.
-    /// The caller checks that the original attempt is still current.
+    /// Open a read-only listing from the local headers. The caller checks
+    /// that this is still the same open attempt.
     pub(super) fn scan_for_entries(&mut self, path: PathBuf, context: &egui::Context) {
-        if !self.next_generation() {
+        let replacing = cfg!(target_os = "macos") && self.document.is_some();
+        if !self.begin_open(replacing) {
             return;
         }
-        self.prepare_open(false);
+        if !replacing {
+            self.prepare_open(false);
+        }
         let name = archive_label(&path);
         self.submit(
             Task::Open {
                 path: path.clone(),
-                policy: Default::default(),
+                policy: super::FilenamePolicy::default(),
                 preferences: self.filename_preferences_path.clone(),
                 how: super::jobs::OpenAs::Scan,
                 mode: self.preferred_view,
@@ -1221,7 +1232,13 @@ impl ArchiveWorkspace {
             return;
         }
         match action {
-            None => {}
+            None =>
+            {
+                #[cfg(target_os = "macos")]
+                if self.can_resume_open(failed.generation, &failed.path) {
+                    self.incoming_sidecars = None;
+                }
+            }
             Some(
                 action @ (FailureAction::RetryOpen
                 | FailureAction::ChooseArchive
@@ -1571,6 +1588,10 @@ impl ArchiveWorkspace {
             return;
         }
         let Some(file) = chosen else {
+            #[cfg(target_os = "macos")]
+            if self.can_resume_open(choice.generation, &choice.path) {
+                self.incoming_sidecars = None;
+            }
             self.status = format!("“{name}” was not opened: no file was chosen.");
             return;
         };
@@ -1578,7 +1599,7 @@ impl ArchiveWorkspace {
             self.status = format!("“{name}” was not opened: another archive was opened.");
             return;
         }
-        let files = match &mut self.sidecar_files {
+        let files = match self.sidecars_for_open(&choice.path) {
             Some((path, files)) if *path == choice.path => files,
             slot => &mut slot.insert((choice.path.clone(), Vec::new())).1,
         };

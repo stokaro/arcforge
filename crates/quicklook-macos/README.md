@@ -261,6 +261,40 @@ small archive of every format with the bundled CLI, records the content
 type macOS assigns it, opens it with `qlmanage -p`, captures the panel,
 reads the state the extension logged and how many seconds after the
 launch it logged it, writes `report.json` and removes what it installed.
+
+The package manifest selects the expected results. Free previews ZIP, TAR,
+TAR.GZ and TAR.XZ. A single gzip stream and a compressed TAR exercise
+different decisions. For each recognized format above Free, the same
+extension process must prepare the request and explicitly decline that
+request by level. A settings exclusion, silence, another build or a visible
+outline fails the check. The [Free corpus cases](../../tests/fixtures/quicklook-free-declines.txt)
+are checked against the core detector on the actual fixture bytes. The
+full edition must show every expected state. Finder must also report the
+close when automation is requested. The second item after ZIP in the
+reselect check is TAR.GZ for Free and 7z for the full edition.
+
+During rapid selection the panel prefetches adjacent files. Multiple
+controllers in one extension process can each start at request 1 before
+either replies. Count each preparation once and consume it on the matching
+response. A single-file check still rejects overlapping identical request
+numbers. The final panel must show Trip Photos.zip, a separate Trip Photos
+folder, the empty folder and Readme.txt. An outline in the log alone could
+be a prefetched file.
+
+The driver sends the Right arrows 80 ms apart. When the observed title
+is one or two files short, bring the panel forward and read the same
+window again before each extra key. Stop if it already shows the target.
+Require the distance to decrease and the panel to have focus before
+sending another key. In the [Intel replay](https://github.com/stokaro/arcforge/actions/runs/52831473334/job/163543972300)
+the title was Weather.xapk before a correction, but the final frame
+showed the first file, Compressed.tar.gz. This result still fails even
+when the extension logged an 11-row response.
+
+On a 1× display Vision sometimes reads the folder icon as a leading
+digit. If the title is right but the outline check fails, the capture
+helper reads the same PNG again with its small-text mode. Keep both
+readings in the report. One reading must contain all four labels.
+
 Before the judged previews it previews a copy of one fixture that is not
 judged: the first preview after registration starts Quick Look in the
 host and the extension for the first time and is the slowest, in Finder
@@ -269,7 +303,7 @@ does not show. A qlmanage preview that stalls before Quick Look enters
 the extension's code, with no extension line at all (not even "building
 the view"), no crash report and qlmanage running without a window, is
 started once more and both attempts are recorded; a preview that reached
-the extension and showed nothing fails the check. With `--automation` it
+the extension without a matching response fails the check. With `--automation` it
 also presses Space on each fixture in Finder and Escape to close the
 panel, and requires the expected state and the extension's "preview
 closed" line for each; it moves to the next file inside one qlmanage

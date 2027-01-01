@@ -13,6 +13,10 @@ No version has been released yet. Development bundles contain the following.
 
 ### Browsing and previews
 
+- ArcForge Unpacker now names the ArcForge level that reads a recognized format and omits the store link for unsupported formats. When a PDF inside a ZIP is encrypted, choose View in Hex or extract the original PDF.
+- On the Mac, the Inspector offers View in Hex if the PDF preview cannot open a document.
+- On the Mac, a Quick Look preview that keeps spinning is opened again without a click. macOS sometimes never loads the document, and before you had to choose Reload Quick Look.
+- A selection rectangle that scrolls the list past its edge now marks every row in view when you release the button. Before, the list moved one more step after the release, and a row that came into view then stayed unselected.
 - Open ZIP and ZIP64 archives and browse them as an outline or a flat list, with search, Favorites for folders on disk, and an inspector.
 - Preview text and images in small entries, checked against their CRC.
 - PDF previews use a current renderer. Pages with many transparent objects, soft masks or pattern cells, which the preview refused before, are shown, and most pages appear sooner. A page that would need too much memory or time still ends with an error, and closing the preview stops the work (#1003).
@@ -178,6 +182,8 @@ No version has been released yet. Development bundles contain the following.
 
 - Extract selected items or the whole archive into a new or an existing folder, with a list of existing items and a choice for each.
 - Extraction never writes outside of its folder, creates only links that stay inside, and carries the download mark to extracted files.
+- On the Mac, a downloaded archive can be extracted to a shared folder whose server refuses `._` files. Before, the extraction ended with an error. The files are written, and a warning says that they have no download mark.
+- On Windows, macOS and Linux, ArcForge checks a saved 7z password before extraction writes any files. This catches a stale password when the archive at a remembered path has changed. ArcForge asks again, and an extraction in the background waits for the password in Activity. `afc extract` ends with exit code 14 before it makes the folder. A large file that is stored without compression can still show it only at its end.
 - A file that `zip` or `7z` read from a pipe, as in `mysqldump | zip dump.zip -`, is extracted (#1109). Before, it was listed as a special file, nothing was written, and `afc extract` ended with exit code 0.
 - An extraction that leaves something out says so in its last line, and `afc extract` ends with exit code 11 (#1109). This now also holds for devices, pipes and links that are not created. The app shows the alert **Some files were not extracted** for them. What you choose to leave out does not count. Copy for other apps passes nothing on when an item would be missing, and names it.
 - Names in UTF-8 in ZIP files without the flag for it, as `zip` on Linux, the Finder and Perl write them, are shown and extracted without a question (#1110). Info says how many names were read by their bytes. A short name from DOS or Windows still asks, because it can be UTF-8 by accident. See [filename encodings](filename-codecs.md#names-in-utf-8-without-a-mark).

@@ -25,7 +25,15 @@ fn destination() -> PathBuf {
 #[test]
 fn extraction_sheet_progress_and_reports_keep_native_path_units() {
     let target = destination();
+    // Mac progress redacts the destination if the owner is unknown. Use
+    // a real public document to exercise the exact native path.
+    #[cfg(target_os = "macos")]
+    let fixture = Fixture::new(b"public.txt");
     let mut workspace = ArchiveWorkspace {
+        #[cfg(target_os = "macos")]
+        document: opened_workspace(&fixture, &egui::Context::default())
+            .document
+            .take(),
         extraction: ExtractionDialog {
             open: true,
             destination: target.clone(),

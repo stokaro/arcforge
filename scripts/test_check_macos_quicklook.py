@@ -1,6 +1,6 @@
 """Exercise the Quick Look check's log and provider parsing without a Mac."""
 
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 import io
 import json
 import subprocess
@@ -53,6 +53,56 @@ class LhaOpenWithTests(unittest.TestCase):
 class StoreCleanupTests(unittest.TestCase):
     app = Path("/Applications/ArcForge.app")
     fixture = Path("/tmp/Preview.zip")
+
+    def test_store_finder_open_refuses_a_running_app(self):
+        with (patch.object(store.open_documents, "executable_processes", return_value=[11]),
+              patch.object(check, "run") as run, patch.object(store.open_documents, "quit_application") as quit_app):
+            with self.assertRaises(RuntimeError):
+                store.open_after_preview(self.fixture, self.app)
+            run.assert_not_called()
+            quit_app.assert_not_called()
+
+    def test_store_finder_open_requires_the_original_zip_and_clean_exit(self):
+        for held, quit_status, success in [
+            (True, "quit (asked)", True),
+            (False, "quit (asked)", False),
+            (True, "killed after timeout", False),
+        ]:
+            with (self.subTest(held=held, quit_status=quit_status),
+                  patch.object(store.open_documents, "executable_processes", side_effect=[[], [12], [12]]),
+                  patch.object(check, "run", return_value=completed("ArcForge\n")) as run,
+                  patch.object(check, "wait_for_panel_archives") as opened,
+                  patch.object(store.open_documents, "quit_application", return_value=quit_status) as quit_app):
+                if not held:
+                    opened.side_effect = store.open_documents.CheckFailed("not the same file")
+                if success:
+                    self.assertEqual(store.open_after_preview(self.fixture, self.app), "ArcForge")
+                else:
+                    with self.assertRaises((RuntimeError, store.open_documents.CheckFailed)):
+                        store.open_after_preview(self.fixture, self.app)
+                self.assertEqual(run.call_args.args[-1], self.fixture)
+                opened.assert_called_once_with(12, [self.fixture], 35)
+                quit_app.assert_called_once_with(12, 20)
+
+    def test_store_finder_open_requires_the_arcforge_menu_item(self):
+        for caption in ["", "ArcForge Unpacker", "ArcForge\nArcForge"]:
+            with (self.subTest(caption=caption),
+                  patch.object(store.open_documents, "executable_processes", return_value=[]),
+                  patch.object(check, "run", return_value=completed(caption)),
+                  patch.object(store.open_documents, "quit_application") as quit_app,
+                  patch.object(store.open_documents, "wait_for", side_effect=AssertionError("unexpected launch")) as wait):
+                with self.assertRaisesRegex(RuntimeError, "Open With"):
+                    store.open_after_preview(self.fixture, self.app)
+                wait.assert_not_called()
+                quit_app.assert_not_called()
+
+    def test_store_finder_open_preserves_the_reason_for_a_menu_failure(self):
+        response = subprocess.CompletedProcess([], 1, stdout="ArcForge", stderr="ZIP selection changed\n")
+        with (patch.object(store.open_documents, "executable_processes", return_value=[]),
+              patch.object(check, "run", return_value=response),
+              patch.object(store.open_documents, "wait_for", side_effect=AssertionError("unexpected launch"))):
+            with self.assertRaisesRegex(RuntimeError, "ZIP selection changed"):
+                store.open_after_preview(self.fixture, self.app)
 
     def test_handler_query_checks_both_the_default_and_the_open_with_list(self):
         for handlers, default, expected in [
@@ -165,6 +215,61 @@ class StoreReportTests(unittest.TestCase):
 
 
 class LogTests(unittest.TestCase):
+    def test_requested_finder_checks_cannot_disappear_in_either_package(self):
+        for variant in ["full", "free"]:
+            scenes = [{"fixture": name, "finder": {"status": "unavailable"}}
+                      for name, _ in check.package_scenes(variant)]
+            scenes[1].pop("finder")
+            self.assertEqual(len(check.finder_failures(scenes, True)), 30)
+            self.assertEqual(check.finder_failures(scenes, False), [])
+            for scene in scenes:
+                scene["finder"] = {"passed": True}
+            self.assertEqual(check.finder_failures(scenes, True), [])
+
+    def test_only_the_expected_edition_can_decline_a_request(self):
+        declined = PREPARING.split("preparing")[0] + "declining request 1: above the level"
+        scene = {}
+        check.evaluate(scene, [PREPARING, declined, CLOSED], "Declined(Level)", "0.1.0 (0.1.0)")
+        self.assertTrue(scene["matches_expected"])
+        self.assertTrue(scene["version_matches"])
+        self.assertFalse(scene["shown"])
+        for log in (
+            [], [PREPARING], [declined], [declined, PREPARING],
+            [PREPARING, declined.replace("1:", "2:")],
+            [PREPARING, declined.replace("[33976:", "[33000:")],
+            [PREPARING, declined.replace("above the level", "excluded by settings")],
+            [PREPARING, declined, SHOWN], [PREPARING, SHOWN, declined],
+            [PREPARING, declined, PREPARING],
+        ):
+            with self.subTest(log=log):
+                check.evaluate(scene, log, "Declined(Level)", "0.1.0 (0.1.0)")
+                self.assertFalse(scene["matches_expected"])
+        check.evaluate(scene, [PREPARING, declined], "Declined(Level)", "another version")
+        self.assertFalse(scene["version_matches"])
+        check.evaluate(scene, [PREPARING, declined], "Complete", "0.1.0 (0.1.0)")
+        self.assertFalse(scene["matches_expected"])
+        check.evaluate(scene, [PREPARING, declined, SHOWN], "Complete", "0.1.0 (0.1.0)")
+        self.assertFalse(scene["matches_expected"])
+
+    def test_the_manifest_selects_only_the_free_exceptions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory)
+            info = app / "Contents/Resources/BUILD-INFO.json"
+            info.parent.mkdir(parents=True)
+            for variant in ["full", "free"]:
+                info.write_text(json.dumps({"variant": variant}))
+                self.assertEqual(check.package_variant(app), variant)
+                expected = dict(check.package_scenes(variant))
+                self.assertEqual(len(expected), len(check.SCENES))
+                self.assertEqual(expected["Sample.tar.gz"], "Complete")
+                self.assertEqual(expected["Sample.tar.xz"], "Complete")
+                self.assertEqual(expected["Truncated.zip"], "Unavailable(Corrupt)")
+                self.assertEqual(expected["Sample.7z"], "Complete" if variant == "full" else "Declined(Level)")
+                self.assertEqual(list(expected.values()).count("Declined(Level)"), 0 if variant == "full" else 20)
+            info.write_text('{"variant":"app-store"}')
+            with self.assertRaises(ValueError):
+                check.package_variant(app)
+
     def test_only_the_extension_lines_are_kept(self):
         with patch.object(check, "run", return_value=completed("\n".join([LOG_TOOL, PREPARING, SHOWN]))):
             self.assertEqual(check.log_lines("2026-12-08 12:14:59"), [PREPARING, SHOWN])
@@ -191,6 +296,21 @@ class LogTests(unittest.TestCase):
             if "fixture" not in case:
                 self.assertEqual(check.corpus.content(case), made[case["file"]], case["file"])
 
+    def test_the_second_space_must_end_the_same_finder_preview_before_cleanup(self):
+        closed = CLOSED.replace("[34332:", "[33976:")
+        for log, status, expected in [
+            ([PREPARING, SHOWN, closed], 0, True),
+            ([PREPARING, SHOWN, CLOSED], 0, False),
+            ([PREPARING, SHOWN], 0, False),
+            ([PREPARING, SHOWN, closed], 1, False),
+        ]:
+            with (self.subTest(log=log, status=status),
+                  patch.object(check, "run", return_value=subprocess.CompletedProcess([], status)) as run,
+                  patch.object(check, "log_lines", return_value=log),
+                  patch.object(check.time, "sleep")):
+                self.assertEqual(check.close_outline_with_space("start"), expected)
+                self.assertIn("keystroke space", run.call_args.args[-1])
+
     def test_a_scene_records_the_close_without_requiring_it(self):
         scene = {}
         check.evaluate(scene, [PREPARING, SHOWN], "Complete", "0.1.0 (0.1.0)")
@@ -199,7 +319,15 @@ class LogTests(unittest.TestCase):
         self.assertTrue(scene["focus_ok"])
         self.assertFalse(scene["closed_logged"])
         check.evaluate(scene, [PREPARING, SHOWN, CLOSED], "Complete", "0.1.0 (0.1.0)")
+        self.assertFalse(scene["closed_logged"], "a different process closed")
+        closed = CLOSED.replace("[34332:", "[33976:")
+        check.evaluate(scene, [PREPARING, closed, SHOWN], "Complete", "0.1.0 (0.1.0)")
+        self.assertFalse(scene["closed_logged"], "the close came before the response")
+        check.evaluate(scene, [PREPARING, SHOWN, closed], "Complete", "0.1.0 (0.1.0)")
         self.assertTrue(scene["closed_logged"])
+        for shown in [SHOWN.replace("[33976:", "[101:"), SHOWN.replace("request 1:", "request 2:")]:
+            check.evaluate(scene, [PREPARING, shown, closed], "Complete", "0.1.0 (0.1.0)")
+            self.assertFalse(scene["matches_expected"])
 
     def test_another_version_does_not_match(self):
         scene = {}
@@ -555,9 +683,161 @@ class QuickSelectionTests(unittest.TestCase):
     def title(self, *texts, status="observed"):
         return {"status": status, "texts": list(texts)}
 
+    def test_prefetch_controllers_can_both_start_at_request_one(self):
+        version = "0.1.0 (0.1.0)"
+        neighbor = SHOWN.replace("11 rows", "4 rows")
+        # Two controllers in one process prepared before either replied.
+        pair = [PREPARING, PREPARING, neighbor, SHOWN]
+        dropped = PREPARING.split("preparing")[0] + "dropped request 1: no longer current"
+        excluded = PREPARING.split("preparing")[0] + "declining request 1: excluded by settings"
+        self.assertTrue(check.shows_outline(pair, version, 11))
+        self.assertTrue(check.shows_outline(pair, version, 4))
+        self.assertTrue(check.shows_outline([PREPARING, PREPARING, dropped, SHOWN], version, 11))
+        self.assertEqual(check.preview_responses(pair), [])  # Single-file check stays strict.
+        for log in [
+            [PREPARING, neighbor, SHOWN],
+            [PREPARING, PREPARING.replace("[33976:", "[101:"), neighbor, SHOWN],
+            [PREPARING, PREPARING.replace("request 1", "request 2"), neighbor, SHOWN],
+            [PREPARING, PREPARING, neighbor, neighbor, SHOWN],
+            [PREPARING, PREPARING, dropped, neighbor, SHOWN],
+            [PREPARING, PREPARING, excluded, neighbor, SHOWN],
+        ]:
+            self.assertFalse(check.shows_outline(log, version, 11), log)
+
+    def test_last_panel_needs_the_expected_rows_as_well_as_its_title(self):
+        texts = ["[DEBUG] Trip Photos.zip", "> empty|", "÷ Readme.txt |", "> Trip Photos"]
+        self.assertTrue(check.shows_trip_photos(self.title(*texts)))
+        for index in range(len(texts)):
+            self.assertFalse(check.shows_trip_photos(self.title(*texts[:index], *texts[index + 1:])))
+        # A stale Solid.7z outline also contains Empty and README.txt.
+        self.assertFalse(check.shows_trip_photos(self.title("Trip Photos.zip", "Empty", "README.txt", "Solid")))
+        self.assertFalse(check.shows_trip_photos(self.title(*texts, status="unavailable")))
+
+    def test_two_titles_and_two_outlines_are_required_even_with_prefetch(self):
+        second = SHOWN.replace("11 rows", "8 rows")
+        for variant, name in [("free", "Sample.tar.gz"), ("full", "Sample.7z")]:
+            options = SimpleNamespace(variant=variant, automation=True)
+            for logs, passed in [
+                ([PREPARING, SHOWN, PREPARING, second, PREPARING, SHOWN], True),
+                ([PREPARING, SHOWN], False),
+                ([PREPARING, SHOWN, PREPARING, second, "declining request 1: above the level"], False),
+            ]:
+                captures = [
+                    {"log": [PREPARING, line], "capture": {}} for line in (SHOWN, second)
+                ]
+                captures.append({"log": logs, "capture": {}, "before_key": self.title("Trip Photos.zip"),
+                                 "titles": {**self.title(name), "shows": True}, "next_key": {"status": "pressed"}})
+                with patch.object(check, "previewed", side_effect=captures):
+                    result = check.reselect(Path("fixtures"), Path("output"), None, options, "0.1.0 (0.1.0)")
+                self.assertEqual(result["passed"], passed)
+                self.assertEqual(result["second"]["fixture"], name)
+
+    def test_title_and_neighboring_previews_are_not_the_last_file(self):
+        cases = check.selection_cases()
+        self.assertCountEqual([c["file"] for c in cases], [c["file"] for c in check.corpus.cases()])
+        last = cases[-1]
+        self.assertEqual(last["file"], "Trip Photos.zip")
+        self.assertEqual([len(c["preview"].get("rows", [])) for c in cases].count(11), 1)
+        version = "0.1.0 (0.1.0)"
+        other = SHOWN.replace("11 rows", "8 rows")
+        self.assertTrue(check.shows_outline([PREPARING, SHOWN, PREPARING, other], version, 11))
+        for log in [[PREPARING, other], [SHOWN], [PREPARING, SHOWN.replace("1:", "2:")],
+                    [PREPARING, SHOWN.replace("[33976:", "[101:")], [PREPARING, SHOWN.replace("outline", "none")],
+                    [PREPARING.replace("0.1", "0.2"), SHOWN]]:
+            self.assertFalse(check.shows_outline(log, version, 11), log)
+        self.assertIsNone(check.moved(self.title("Untitled"), {"shows": True}, "Trip Photos.zip"))
+
+    def test_read_the_same_panel_again_without_combining_incomplete_observations(self):
+        labels = ["[DEBUG] Trip Photos.zip", "> • Trip Photos", "empty", "Readme.txt"]
+        first = dict(self.title(labels[0], "1 Trip Photos", *labels[2:]), capture={"status": "captured"})
+        self.assertFalse(check.shows_trip_photos(first))
+        png = Path("final.png")
+        for missing in [None, *labels]:
+            observed = [{"text": name} for name in labels if name != missing]
+            with patch.object(check, "helper_json", return_value={"status": "observed", "observations": observed}) as read:
+                report = dict(first)
+                self.assertEqual(check.verify_final_outline(report, Path("helper"), png), missing is None)
+                read.assert_called_once_with(Path("helper"), "--find-text", png)
+                self.assertEqual(report["texts"], first["texts"])
+                self.assertEqual(report["detail_read"]["texts"], [item["text"] for item in observed])
+        with patch.object(check, "helper_json") as read:
+            self.assertTrue(check.verify_final_outline(self.title(*labels), None, png))
+            self.assertFalse(check.verify_final_outline(dict(first, capture={}), Path("helper"), png))
+            self.assertFalse(check.verify_final_outline(dict(first, texts=["Compressed.tar.gz"]), Path("helper"), png))
+            read.assert_not_called()
+
+    def test_a_second_read_timeout_keeps_the_failed_capture_in_the_report(self):
+        first = dict(self.title("Trip Photos.zip", "1 Trip Photos", "empty", "Readme.txt"),
+                     capture={"status": "captured"})
+        with patch.object(check, "helper_json", side_effect=subprocess.TimeoutExpired("helper", 60)):
+            self.assertFalse(check.verify_final_outline(first, Path("helper"), Path("final.png")))
+        self.assertEqual(first["detail_read"], {"status": "timeout"})
+        self.assertEqual(first["capture"]["status"], "captured")
+
     def test_a_panel_one_file_short_lost_one_press(self):
         title = self.title("8 < > [DEBUG] Compressed.tar.gz", "Name", "7 items, 24 bytes, 1 hidden")
         self.assertEqual(check.presses_short(title, self.FILES), 1)
+
+    def replay_burst(self, after, before_keys, final="Trip Photos.zip", fail_key=False):
+        # A prefetched 11-row response is present even in the wraparound case.
+        def panel(name):
+            return dict(self.title(name), shows=name == "Trip Photos.zip", capture={"window_id": 662})
+
+        calls = []
+
+        def send(*args, **kwargs):
+            calls.append(args)
+            failed = fail_key and len(calls) > 1 and "key code 124" in args
+            return SimpleNamespace(returncode=int(failed), stderr="failed" if failed else "", stdout="51")
+
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(check, "run", side_effect=send))
+            for name, value in {
+                "stop": None, "now_for_log": "start", "wait_for_shown": [SHOWN],
+                "shown_requests": [SHOWN], "extension_processes": [],
+                "log_lines": [PREPARING, SHOWN], "system_log": {"crash_reports": []},
+            }.items():
+                stack.enter_context(patch.object(check, name, return_value=value))
+            stack.enter_context(patch.object(check.time, "sleep"))
+            stack.enter_context(patch.object(check.subprocess, "Popen", return_value=SimpleNamespace(pid=51)))
+            stack.enter_context(patch.object(check, "wait_for_title", side_effect=[panel(after), panel(final)]))
+            last = panel(final)
+            last["texts"].extend(["Trip Photos", "Empty", "Readme.txt"])
+            stack.enter_context(patch.object(check, "panel_title", side_effect=[*map(panel, before_keys), last]))
+            result = check.rapid_selection(
+                Path("fixtures"), Path("output"), None, SimpleNamespace(timeout=2, settle=1), "0.1.0 (0.1.0)",
+            )
+        self.assertIn("delay 0.08", calls[0])
+        return result, [args for args in calls[1:] if "key code 124" in args]
+
+    def test_a_delayed_final_title_must_not_trigger_an_extra_right_arrow(self):
+        result, presses = self.replay_burst("Weather.xapk", ["Trip Photos.zip"])
+        self.assertEqual(presses, [])
+        self.assertEqual(result["status"], "passed")
+
+    def test_recheck_each_lost_press_and_never_accept_a_wrap_to_the_first_file(self):
+        for titles, expected in [
+            (["Weather.apk", "Weather.xapk"], 2), (["Weather.xapk"], 1), (["Weather.apk", "Trip Photos.zip"], 1),
+        ]:
+            result, presses = self.replay_burst("Weather.apk", titles)
+            self.assertEqual(len(presses), expected)
+            self.assertEqual(result["lost_presses"], expected)
+            self.assertEqual(result["status"], "passed")
+        result, presses = self.replay_burst("Weather.apk", ["Weather.apk", "Weather.apk"])
+        self.assertEqual(len(presses), 1)
+        self.assertEqual(result["status"], "failed")
+        result, presses = self.replay_burst("Weather.xapk", ["Weather.xapk"], "Compressed.tar.gz")
+        self.assertEqual(len(presses), 1)
+        self.assertEqual(result["status"], "failed")
+
+    def test_do_not_guess_a_new_position_or_ignore_a_failed_arrow(self):
+        for title in ["Untitled", "Weather.apk", "Compressed.tar.gz"]:
+            result, presses = self.replay_burst("Weather.xapk", [title])
+            self.assertEqual(presses, [])
+            self.assertEqual(result["status"], "failed")
+        result, presses = self.replay_burst("Weather.xapk", ["Weather.xapk"], fail_key=True)
+        self.assertEqual(len(presses), 1)
+        self.assertEqual(result["status"], "failed")
 
     def test_the_count_is_the_distance_to_the_last_file(self):
         self.assertEqual(check.presses_short(self.title("TripPhotos.zip"), self.FILES), 3)

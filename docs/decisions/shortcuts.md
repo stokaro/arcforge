@@ -127,7 +127,7 @@ shaped the rest:
   shortcut waits. The action holds a user-initiated activity
   (`ProcessInfo.beginActivity`) for the job; 100-second jobs then finished on
   both systems.
-- **A stop in Shortcuts never reaches the extension.** Neither Swift task
+- **Some systems do not forward a stop directly.** Neither Swift task
   cancellation, nor the progress's cancellation handler, nor macOS 26.4's
   `CancellableIntent` was called on macOS 26.6. What does change is the
   extension's scheduling: RunningBoard lowers its threads' base priority from
@@ -136,7 +136,10 @@ shaped the rest:
   The extension samples that priority four times a second; once it has been
   at most 4 for a second, after it was seen at 20 or more, the job's
   cancellation token is set and the job stops at the core's next check. A
-  canceled job leaves no archive and no folder.
+  canceled job leaves no archive and no folder. The extension also
+  records a direct cancellation request when the system delivers one.
+  The VM check requires a request from either route and a canceled
+  result for the same operation.
 
 One extension process serves concurrent shortcuts, so a stop that lowers the
 process lowers every job in it. Two shortcuts running ArcForge actions at once,

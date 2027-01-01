@@ -25,7 +25,11 @@ impl Applications for Opener {
         Ok(Vec::new())
     }
 
-    fn open(&self, path: &Path, _: &str, _: &Application) -> Result<(), String> {
+    fn open(&self, path: &Path, _: &str, _app: &Application) -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        if _app.id == "reject-test-copy" {
+            return Err(format!("Could not open {}", path.display()));
+        }
         self.0.lock().unwrap().push(path.to_path_buf());
         Ok(())
     }
@@ -558,6 +562,43 @@ fn editor_save_stages_the_approved_bytes_for_one_entry_and_can_be_undone() {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_delete_restores_the_staged_replacement_and_its_selection() {
+    let fixture = Fixture::new(b"unused.txt");
+    let original = stored_zip_entries(&[(b"B.txt", b"second"), (b"C.txt", b"third")]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(0)]);
+    let path = open_first_file(&mut workspace, &context);
+    let mut now = Instant::now();
+    fs::write(&path, b"edited").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(staged_bytes(&workspace).unwrap(), b"edited");
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    for (command, id) in [
+        (WorkspaceCommand::DeleteSelected, 1),
+        (WorkspaceCommand::Undo, 0),
+        (WorkspaceCommand::Redo, 1),
+    ] {
+        workspace.dispatch_command(command, &context);
+        finish_job(&mut workspace);
+        assert_eq!(workspace.selected, Some(id));
+        assert_eq!(workspace.keyboard_row_key(), Some(RowKey::Entry(id)));
+        assert_eq!(
+            staged_bytes(&workspace),
+            (id == 0).then(|| b"edited".to_vec())
+        );
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    }
+}
+
 #[test]
 fn editor_follows_a_folder_rename_and_preserves_its_copy_after_deletion() {
     let fixture = Fixture::new(b"unused.txt");
@@ -737,6 +778,95 @@ fn external_archive_change_routes_editor_bytes_to_save_copy() {
     assert!(!workspace.toolbar_state().dirty);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_canceling_keep_after_save_as_returns_to_the_original_editor_decision() {
+    let fixture = Fixture::new(b"Notes.txt");
+    let original = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(0), NativeAlertAnswer::Action(0)],
+    );
+    let path = open_first_file(&mut workspace, &context);
+    let mut now = Instant::now();
+    fs::write(&path, b"first revision").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    settle(&mut workspace, &context);
+    assert!(workspace.has_staged_edits());
+    let saved = fixture.directory.join("Separate.zip");
+    workspace.start_save_as(saved.clone(), &context);
+    settle(&mut workspace, &context);
+    assert_eq!(workspace.document.as_ref().unwrap().snapshot.path(), saved);
+    let separate = fs::read(&saved).unwrap();
+    PANEL_ANSWER.with(|answer| *answer.borrow_mut() = None);
+    PANEL_REQUESTS.with(|requests| requests.borrow_mut().clear());
+    fs::write(&path, b"second revision").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    settle(&mut workspace, &context);
+    show_editor_offer(&mut workspace, &context);
+    let alerts = asked.lock().unwrap();
+    assert_eq!(alerts[1].actions[0].label, "Keep…", "{alerts:?}");
+    assert!(
+        alerts[1].question.contains("fixture.zip") || alerts[1].detail.contains("fixture.zip"),
+        "{alerts:?}"
+    );
+    PANEL_REQUESTS.with(|requests| assert_eq!(requests.borrow().len(), 1));
+    assert_eq!(alerts.len(), 3, "Cancel should restore the Keep decision");
+    assert_eq!(alerts[1].detail, alerts[2].detail);
+    assert_eq!(alerts[1].question, alerts[2].question);
+    drop(alerts);
+    settle(&mut workspace, &context);
+    assert_eq!(fs::read(path).unwrap(), b"second revision");
+    assert_eq!(fs::read(saved).unwrap(), separate);
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert!(!workspace.has_staged_edits());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_a_new_save_while_canceling_keep_replaces_the_old_offer() {
+    let fixture = Fixture::new(b"Notes.txt");
+    let original = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(0), NativeAlertAnswer::Action(0)],
+    );
+    let path = open_first_file(&mut workspace, &context);
+    let mut now = Instant::now();
+    workspace.source_changed = true;
+    PANEL_ANSWER.with(|answer| *answer.borrow_mut() = None);
+    PANEL_REQUESTS.with(|requests| requests.borrow_mut().clear());
+    fs::write(&path, b"old revision").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    show_editor_offer(&mut workspace, &context);
+    show_editor_offer(&mut workspace, &context);
+    PANEL_REQUESTS.with(|requests| assert_eq!(requests.borrow().len(), 1));
+    // The first Save panel is waiting to return Cancel.
+    fs::write(&path, b"a later revision").unwrap();
+    sample_editor(&mut workspace, &mut now);
+    sample_editor(&mut workspace, &mut now);
+    let kept = fixture.directory.join("kept.txt");
+    PANEL_ANSWER.with(|answer| *answer.borrow_mut() = Some(kept.clone()));
+    settle(&mut workspace, &context);
+    PANEL_REQUESTS.with(|requests| assert_eq!(requests.borrow().len(), 2));
+    let alerts = asked.lock().unwrap();
+    assert_eq!(alerts.len(), 2);
+    assert!(alerts.iter().all(|alert| alert.actions[0].label == "Keep…"));
+    assert_eq!(fs::read(kept).unwrap(), b"a later revision");
+    assert_eq!(fs::read(path).unwrap(), b"a later revision");
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    assert!(!workspace.has_staged_edits());
+}
+
 #[test]
 fn a_new_editor_save_during_confirmation_gets_its_own_update_offer() {
     let fixture = Fixture::new(b"notes.txt");
@@ -769,6 +899,110 @@ fn a_new_editor_save_during_confirmation_gets_its_own_update_offer() {
         fs::read(&files.replaced[&0].source).unwrap(),
         b"newer version"
     );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_mac_asks_before_an_external_app_receives_a_decrypted_copy() {
+    for answer in [
+        NativeAlertAnswer::Cancel,
+        NativeAlertAnswer::Unavailable("No window".into()),
+        NativeAlertAnswer::Action(0),
+    ] {
+        let fixture = encrypted_fixture();
+        const MARK: &str = "0081;00000000;ArcForge test;";
+        assert!(download_mark::set(&fixture.path, MARK));
+        let original = fs::read(&fixture.path).unwrap();
+        let context = egui::Context::default();
+        let mut workspace = workspace_for(&fixture, &context);
+        let name = first_name(&workspace);
+        let opener = Arc::new(Opener::default());
+        workspace.set_applications(opener.clone());
+        let approved = matches!(answer, NativeAlertAnswer::Action(0));
+        let asked = script_alerts(&mut workspace, &[answer]);
+        workspace.open_file_in(0, open_file::OpenTarget::Application(editor()), &context);
+        assert!(workspace.native_alert_pending());
+        assert!(workspace.current.is_none());
+        assert!(workspace.temporary.copies().is_empty());
+        assert!(opener.0.lock().unwrap().is_empty());
+        settle(&mut workspace, &context);
+        let alerts = asked.lock().unwrap();
+        assert_eq!(alerts.len(), 1);
+        let prompt = &alerts[0];
+        assert!(prompt.question.contains("Decrypted Copy") && prompt.question.contains("Zed"));
+        assert!(prompt.detail.contains("unencrypted") && prompt.detail.contains("recent"));
+        assert!(!prompt.question.contains(&name) && !prompt.detail.contains(&name));
+        assert!(prompt.loses_data);
+        assert_eq!(action_labels(prompt), ["Open Copy"]);
+        assert_eq!(opener.0.lock().unwrap().len(), usize::from(approved));
+        assert_eq!(workspace.temporary.copies().len(), usize::from(approved));
+        assert!(!workspace.status.contains(&name), "{}", workspace.status);
+        if approved {
+            let copy = &workspace.temporary.copies()[0];
+            assert_eq!(copy.sensitivity(), Sensitivity::Sensitive);
+            assert_eq!(download_mark::get(copy.path()).as_deref(), Some(MARK));
+            assert_eq!(opener.0.lock().unwrap()[0], copy.path());
+            assert!(copy.path().starts_with(fixture.directory.join("sessions")));
+        } else {
+            assert!(workspace.password_prompt.is_none());
+            assert!(!fixture.directory.join("sessions").exists());
+        }
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_mac_editor_error_does_not_disclose_a_protected_copy_path() {
+    let fixture = encrypted_fixture();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let name = first_name(&workspace);
+    workspace.set_applications(Arc::new(Opener::default()));
+    let _asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(0)]);
+    let app = Application {
+        id: "reject-test-copy".into(),
+        ..editor()
+    };
+    workspace.open_file_in(0, open_file::OpenTarget::Application(app), &context);
+    settle(&mut workspace, &context);
+    let error = workspace
+        .error
+        .as_deref()
+        .expect("the editor refused the copy");
+    assert!(!error.contains(&name) && !error.contains("sessions"));
+    assert!(!workspace.status.contains(&name));
+    assert!(workspace.temporary.copies().is_empty());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_mac_copy_confirmation_cannot_follow_the_same_entry_id_into_a_new_generation() {
+    let fixture = encrypted_fixture();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let opener = Arc::new(Opener::default());
+    workspace.set_applications(opener.clone());
+    workspace.set_native_alerts(Box::new(|_, _| {
+        let mut shown = false;
+        Box::pin(std::future::poll_fn(move |cx| {
+            if shown {
+                return std::task::Poll::Ready(NativeAlertAnswer::Action(0));
+            }
+            shown = true;
+            cx.waker().wake_by_ref();
+            std::task::Poll::Pending
+        }))
+    }));
+    workspace.open_file_in(0, open_file::OpenTarget::Application(editor()), &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(workspace.native_alert_pending());
+    workspace.generation += 1;
+    settle(&mut workspace, &context);
+    assert!(!workspace.native_alert_pending());
+    assert!(workspace.password_prompt.is_none());
+    assert!(workspace.temporary.copies().is_empty());
+    assert!(opener.0.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -829,6 +1063,33 @@ fn a_decrypted_copy_from_an_archive_that_cannot_be_rewritten_offers_keep() {
     assert!(!alert.question.contains(&name) && !alert.detail.contains(&name));
     let labels: Vec<_> = alert.actions.iter().map(|action| &action.label).collect();
     assert_eq!(labels, ["Keep…", "Stop Watching", "Not Now"]);
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn macos_replacement_keeps_the_open_archives_decrypted_copy_until_success() {
+    let fixture = encrypted_fixture();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    script_alerts(&mut workspace, &[]);
+    let path = open_first_file(&mut workspace, &context);
+    let expected = fs::read(&path).unwrap();
+    let locked = super::passwords::rar_copy("rar50/header_encrypted.rar", "locked.rar");
+    let asked = super::passwords::prompt_answers(&mut workspace, &[None, Some("password")]);
+    workspace.open(locked.path.clone(), &context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(fs::read(&path).unwrap(), expected);
+    assert_eq!(workspace.temporary.copies().len(), 1);
+    workspace.open(locked.path.clone(), &context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 2);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        locked.path
+    );
+    assert!(!path.exists());
+    assert!(workspace.temporary.copies().is_empty());
 }
 
 #[test]
@@ -1307,6 +1568,217 @@ fn hand_off_dragged_file(workspace: &mut ArchiveWorkspace, entry: EntryId) -> Pa
     copy.mark_dragged_out(&document.snapshot).unwrap();
     workspace.temporary.adopt(copy, true);
     path
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn canceling_keep_for_a_decrypted_copy_returns_to_the_private_quit_question() {
+    let fixture = encrypted_fixture();
+    let original = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let name = first_name(&workspace);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(0), NativeAlertAnswer::Cancel],
+    );
+    let path = open_first_file(&mut workspace, &context);
+    fs::write(&path, b"private changes").unwrap();
+    PANEL_ANSWER.with(|answer| *answer.borrow_mut() = None);
+    PANEL_REQUESTS.with(|requests| requests.borrow_mut().clear());
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    let alerts = asked.lock().unwrap();
+    assert_eq!(alerts.len(), 2);
+    for alert in alerts.iter() {
+        assert!(alert.question.contains("a decrypted file from “files.rar”"));
+        assert!(!alert.question.contains(&name) && !alert.detail.contains(&name));
+        assert_eq!(action_labels(alert), ["Keep…", "Delete"]);
+        assert_eq!(alert.destructive, Some(1));
+        assert_eq!(alert.dismiss, Dismiss::Cancel);
+    }
+    PANEL_REQUESTS.with(|requests| {
+        let requests = requests.borrow();
+        assert_eq!(requests.len(), 1);
+        assert!(matches!(requests[0].mode, FilePickerMode::Save { .. }));
+    });
+    assert!(workspace.window_close_canceled);
+    assert_eq!(workspace.temporary.copies().len(), 1);
+    assert_eq!(fs::read(path).unwrap(), b"private changes");
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn canceling_an_earlier_quit_question_also_resumes_the_busy_drag_edit() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Cancel]);
+    let ordinary = open_first_file(&mut workspace, &context);
+    let busy = hand_off_dragged_file(&mut workspace, 0);
+    fs::write(&ordinary, b"first").unwrap();
+    fs::write(&busy, b"second").unwrap();
+    let editor = fs::File::open(&busy).unwrap();
+    editor.try_lock().unwrap();
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    let alerts = asked.lock().unwrap();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(
+        alerts[0].question,
+        "Do you want to keep the changes made to “notes.txt”?"
+    );
+    assert!(workspace.window_close_canceled);
+    assert!(!workspace.temporary.asks());
+    assert_eq!(workspace.temporary.copies().len(), 2);
+    assert_eq!(fs::read(ordinary).unwrap(), b"first");
+    assert_eq!(fs::read(busy).unwrap(), b"second");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn quitting_rechecks_a_busy_drag_edit_and_cancel_resumes_tracking_it() {
+    let fixture = Fixture::new(b"notes.txt");
+    let original = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(
+        &mut workspace,
+        &[NativeAlertAnswer::Action(0), NativeAlertAnswer::Cancel],
+    );
+    let path = hand_off_dragged_file(&mut workspace, 0);
+    fs::write(&path, b"being edited").unwrap();
+    let editor = fs::File::open(&path).unwrap();
+    editor.try_lock().unwrap();
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    {
+        let alerts = asked.lock().unwrap();
+        assert_eq!(alerts.len(), 2);
+        for alert in alerts.iter() {
+            assert_eq!(alert.question, "“notes.txt” is still open in another app.");
+            assert_eq!(action_labels(alert), ["Try Again", "Quit Anyway"]);
+            assert!(alert.detail.contains("restart"));
+        }
+    }
+    assert!(workspace.window_close_canceled);
+    assert!(!workspace.temporary.exit_done());
+    assert!(!workspace.temporary.asks());
+    assert_eq!(workspace.temporary.copies().len(), 1);
+    assert_eq!(workspace.temporary.copies()[0].path(), path);
+    drop(editor);
+    fs::write(&path, b"final edit").unwrap();
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    let alerts = asked.lock().unwrap();
+    assert_eq!(alerts.len(), 3);
+    assert!(alerts[2].question.contains("keep the changes"));
+    assert!(!workspace.temporary.exit_done());
+    assert_eq!(fs::read(path).unwrap(), b"final edit");
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+// A transiently busy file can produce Try Again before the delete
+// question. Action 1 on that alert would mean Quit Anyway, not Delete.
+#[cfg(target_os = "macos")]
+fn change_during_delete_question(
+    workspace: &mut ArchiveWorkspace,
+    context: &egui::Context,
+    mut initial_editor: Option<fs::File>,
+    change: impl Fn() + 'static,
+) -> NativeAlert {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let recorded = asked.clone();
+    let mut retries = 0;
+    workspace.set_native_alerts(Box::new(move |alert, _| {
+        let mut questions = recorded.lock().unwrap();
+        let labels = action_labels(&alert);
+        if questions.is_empty() && labels == ["Try Again", "Quit Anyway"] {
+            assert!(retries < 3, "Still blocked before Delete: {}", alert.detail);
+            retries += 1;
+            drop(initial_editor.take());
+            return Box::pin(std::future::ready(NativeAlertAnswer::Action(0)));
+        }
+        let answer = if questions.is_empty() {
+            assert!(initial_editor.is_none(), "Delete offered while locked");
+            assert!(labels.starts_with(&["Keep…", "Delete"]), "{labels:?}");
+            assert_eq!(alert.destructive, Some(1));
+            change();
+            NativeAlertAnswer::Action(1)
+        } else {
+            assert_eq!(labels, ["Try Again", "Quit Anyway"]);
+            NativeAlertAnswer::Cancel
+        };
+        questions.push(alert);
+        Box::pin(std::future::ready(answer))
+    }));
+    assert!(workspace.hold_window_close());
+    settle(workspace, context);
+    let mut alerts = asked.lock().unwrap();
+    assert_eq!(alerts.len(), 2, "{alerts:?}");
+    assert!(workspace.window_close_canceled);
+    assert!(!workspace.temporary.exit_done());
+    alerts.pop().unwrap()
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn an_editor_can_reopen_a_busy_drag_edit_while_the_delete_question_is_visible() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let path = hand_off_dragged_file(&mut workspace, 0);
+    fs::write(&path, b"still being edited").unwrap();
+    let editor = fs::File::open(&path).unwrap();
+    change_during_delete_question(&mut workspace, &context, None, move || {
+        editor.try_lock().unwrap();
+    });
+    assert_eq!(fs::read(path).unwrap(), b"still being edited");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_replacement_during_the_quit_question_needs_a_new_decision() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let path = hand_off_dragged_file(&mut workspace, 0);
+    fs::write(&path, b"first").unwrap();
+    let edit = path.clone();
+    // Require a real Try Again before racing the later Delete.
+    let initial_editor = fs::File::open(&path).unwrap();
+    initial_editor.try_lock().unwrap();
+    let blocked =
+        change_during_delete_question(&mut workspace, &context, Some(initial_editor), move || {
+            let temp = edit.with_extension("tmp");
+            fs::write(&temp, b"newer").unwrap();
+            fs::rename(&temp, &edit).unwrap();
+        });
+    assert!(blocked.detail.contains("file changed"));
+    assert_eq!(fs::read(path).unwrap(), b"newer");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn quitting_anyway_leaves_the_busy_drag_edit_for_recovery() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Action(1)]);
+    let path = hand_off_dragged_file(&mut workspace, 0);
+    fs::write(&path, b"unsaved").unwrap();
+    let editor = fs::File::open(&path).unwrap();
+    editor.try_lock().unwrap();
+    assert!(workspace.hold_window_close());
+    settle(&mut workspace, &context);
+    let alerts = asked.lock().unwrap();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(action_labels(&alerts[0]), ["Try Again", "Quit Anyway"]);
+    assert!(workspace.temporary.exit_done());
+    assert!(!workspace.temporary.asks());
+    drop(editor);
+    assert_eq!(fs::read(path).unwrap(), b"unsaved");
 }
 
 #[test]
@@ -1970,6 +2442,105 @@ fn unfinished_save(root: &Path, fixture: &Fixture, bytes: &[u8]) -> PathBuf {
     stage
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn an_unfinished_save_offer_never_discards_a_replacement_or_an_extra_file() {
+    for replace in [true, false] {
+        let fixture = Fixture::new(b"notes.txt");
+        let root = fixture.directory.join("sessions");
+        let stage = unfinished_save(&root, &fixture, b"checked new archive");
+        let next = Session::start(&root).unwrap();
+        let mut scan = next.scan(&Default::default(), &CancellationToken::new());
+        let offer = scan.sessions.pop().unwrap();
+        let checked = stage.join("archive.zip");
+        let extra = if replace {
+            fs::rename(&checked, fixture.directory.join("checked.zip")).unwrap();
+            checked.clone()
+        } else {
+            stage.join("new.txt")
+        };
+        fs::write(&extra, b"unrelated").unwrap();
+        assert!(offer.discard().is_err());
+        assert_eq!(fs::read(extra).unwrap(), b"unrelated");
+        if !replace {
+            assert_eq!(fs::read(checked).unwrap(), b"checked new archive");
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn an_unfinished_save_offer_rejects_an_in_place_edit_even_with_the_same_length_and_date() {
+    for recover in [true, false] {
+        let fixture = Fixture::new(b"notes.txt");
+        let original = fs::read(&fixture.path).unwrap();
+        let root = fixture.directory.join("sessions");
+        let stage = unfinished_save(&root, &fixture, b"first");
+        let next = Session::start(&root).unwrap();
+        let mut scan = next.scan(&Default::default(), &CancellationToken::new());
+        let offer = scan.sessions.pop().unwrap();
+        let file = stage.join("archive.zip");
+        let modified = fs::metadata(&file).unwrap().modified().unwrap();
+        fs::write(&file, b"other").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        if recover {
+            let result = offer.recover_into(&fixture.directory);
+            assert!(result.moved.is_empty());
+            assert_eq!(result.failed.len(), 1);
+            assert!(!fixture.directory.join("fixture (recovered).zip").exists());
+        } else {
+            assert!(offer.discard().is_err());
+        }
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+        assert_eq!(fs::read(&file).unwrap(), b"other");
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn startup_recovery_cannot_take_the_blank_window_from_a_finder_open() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let root = fixture.directory.join("sessions");
+    let stage = unfinished_save(&root, &fixture, b"verified");
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.temporary.set_root(root);
+    workspace.set_managed_windows();
+    let asked = script_alerts(&mut workspace, &[NativeAlertAnswer::Cancel]);
+    workspace.begin_independent_temporary_session(&context, true);
+    // Let the scan beat the desktop's background file identity lookup.
+    workspace.set_open_routing_pending(true);
+    workspace.finish_temporary_work();
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(
+        workspace.toolbar_state().can_open,
+        "Finder would open a second window over the recovery sheet"
+    );
+    assert!(asked.lock().unwrap().is_empty());
+
+    workspace.open_files_from_system(vec![fixture.path.clone()], 0, &context);
+    workspace.set_open_routing_pending(false);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(
+        asked.lock().unwrap().is_empty(),
+        "Still reading the document"
+    );
+    settle(&mut workspace, &context);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().source.path(),
+        fixture.path
+    );
+    let shown = asked.lock().unwrap();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].actions[0].label, "Recover…");
+    assert_eq!(fs::read(stage.join("archive.zip")).unwrap(), b"verified");
+}
+
 #[test]
 fn a_save_that_did_not_finish_is_offered_and_recovered_beside_the_original() {
     let fixture = Fixture::new(b"notes.txt");
@@ -1998,6 +2569,14 @@ fn a_save_that_did_not_finish_is_offered_and_recovered_beside_the_original() {
             "Do you want to recover an archive that ArcForge did not finish saving?"
         );
         let folder = archive_label(&fixture.directory);
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            alert.detail,
+            format!(
+                "ArcForge did not finish saving this archive:\n\n“fixture.zip” in “{folder}”. The existing file stays in place.\n\nRecover saves the archive under a free name in a folder you choose. Discard deletes only the offered copy. Cancel asks again the next time ArcForge starts."
+            )
+        );
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(
             alert.detail,
             format!(

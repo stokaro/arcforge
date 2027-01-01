@@ -119,11 +119,17 @@ pub mod rar;
 mod recovery;
 mod registry;
 mod relocation;
+#[cfg(target_os = "macos")]
+mod retained;
+#[cfg(target_os = "macos")]
+pub use retained::RetainedOutputs;
 mod rewrite_metadata;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "self_extracting/absent.rs")]
 mod self_extracting;
 #[cfg_attr(arcforge_variant = "unpacker-free", path = "sevenz/absent.rs")]
 pub mod sevenz;
+#[cfg(target_os = "macos")]
+mod sharing;
 pub mod source;
 mod source_files;
 mod split_join;
@@ -188,6 +194,8 @@ pub use filename_profiles::*;
 pub use filter::*;
 #[cfg(target_os = "macos")]
 pub(crate) use folder::may_save;
+#[cfg(target_os = "macos")]
+pub use free_space::{ExtractionSpace, extraction_space};
 pub use free_space::{FREE_SPACE_RESERVE, check_room_in};
 pub use input_extras::InputExtras;
 pub use inputs::{
@@ -233,6 +241,8 @@ pub use registry::{
 };
 pub use relocation::{MovedFile, move_file};
 pub use rewrite_metadata::*;
+#[cfg(target_os = "macos")]
+pub use sharing::SavedArchiveFile;
 pub use source::{
     Detection, FileState, HostReader, HostStamp, HostStream, Interpretation, OpenRequest,
     SidecarPolicy, SidecarReference, SourceLocation, TraversalBudget, TraversalLimits,

@@ -9,7 +9,7 @@ use objc2_app_kit::{
     NSTableColumn, NSTableView, NSTableViewStyle, NSTextField, NSTextView, NSView, NSWindow,
     NSWindowStyleMask,
 };
-use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{MainThreadMarker, NSIndexSet, NSPoint, NSRange, NSRect, NSSize, NSString};
 
 use super::ShellTarget;
 use super::extraction_form::accessibility_label;
@@ -126,12 +126,11 @@ impl FilenameReviewSheet {
         panel.setInitialFirstResponder(Some(&encoding));
 
         let scroll =
-            NSScrollView::initWithFrame(NSScrollView::alloc(mtm), rect(INSET, 136.0, BODY, 150.0));
+            NSScrollView::initWithFrame(NSScrollView::alloc(mtm), rect(INSET, 196.0, BODY, 90.0));
         scroll.setBorderType(NSBorderType::BezelBorder);
         scroll.setHasVerticalScroller(true);
         scroll.setAutohidesScrollers(true);
-        let table =
-            NSTableView::initWithFrame(NSTableView::alloc(mtm), rect(0.0, 0.0, BODY, 150.0));
+        let table = NSTableView::initWithFrame(NSTableView::alloc(mtm), rect(0.0, 0.0, BODY, 90.0));
         table.setStyle(NSTableViewStyle::Plain);
         table.setUsesAlternatingRowBackgroundColors(true);
         accessibility_label(&table, "Paths");
@@ -153,14 +152,14 @@ impl FilenameReviewSheet {
         scroll.setDocumentView(Some(&table));
         content.addSubview(&scroll);
 
-        let status = label(&content, mtm, "", rect(INSET, 111.0, BODY, 19.0));
+        let status = label(&content, mtm, "", rect(INSET, 171.0, BODY, 19.0));
         status.setTextColor(Some(&NSColor::secondaryLabelColor()));
         let details =
-            NSScrollView::initWithFrame(NSScrollView::alloc(mtm), rect(INSET, 71.0, BODY, 40.0));
+            NSScrollView::initWithFrame(NSScrollView::alloc(mtm), rect(INSET, 71.0, BODY, 100.0));
         details.setDrawsBackground(false);
         details.setHasVerticalScroller(true);
         details.setAutohidesScrollers(true);
-        let detail = NSTextView::initWithFrame(NSTextView::alloc(mtm), rect(0.0, 0.0, BODY, 40.0));
+        let detail = NSTextView::initWithFrame(NSTextView::alloc(mtm), rect(0.0, 0.0, BODY, 100.0));
         accessibility_label(&detail, "Selected path");
         detail.setEditable(false);
         detail.setSelectable(true);
@@ -249,6 +248,11 @@ impl FilenameReviewSheet {
         }
         self.rows.replace(rows);
         self.table.reloadData();
+        if self.row_count() > 0 && self.table.selectedRow() < 0 {
+            self.table
+                .selectRowIndexes_byExtendingSelection(&NSIndexSet::indexSetWithIndex(0), false);
+            self.table.scrollRowToVisible(0);
+        }
         self.update_details();
     }
 
@@ -275,6 +279,7 @@ impl FilenameReviewSheet {
             .and_then(|index| (self.rows.borrow().as_ref()?.detail)(index));
         self.detail
             .setString(&NSString::from_str(detail.as_deref().unwrap_or("")));
+        self.detail.scrollRangeToVisible(NSRange::new(0, 0));
     }
 
     pub(super) fn close_if_key(&self) -> bool {

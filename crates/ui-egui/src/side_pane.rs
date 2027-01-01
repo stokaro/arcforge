@@ -335,6 +335,11 @@ pub(super) struct PaneLimits {
 }
 
 impl PaneLimits {
+    #[cfg(target_os = "macos")]
+    pub(super) fn is_default(self, width: f32, ui: &Ui) -> bool {
+        width == 0.0 || (width - self.width(0.0)).abs() <= 0.5 / ui.ctx().pixels_per_point()
+    }
+
     pub(super) fn width(self, remembered: f32) -> f32 {
         let width = if remembered > 0.0 {
             remembered
@@ -551,6 +556,27 @@ impl SidePane {
         } else {
             (remembered, fraction)
         };
+        // AppKit can restore or resize the window after the first frame.
+        // Keep the cached panel in step even when hidden, since resizing
+        // the other divider stores both widths. Reset Settings also puts
+        // us back in automatic mode without changing the window frame.
+        #[cfg(target_os = "macos")]
+        {
+            let id = panel_id.with("preferred width");
+            let width = limits.width(remembered);
+            let changed = ui.data_mut(|data| {
+                let previous = data.get_temp::<f32>(id);
+                data.insert_temp(id, width);
+                previous.is_some_and(|old| old != width)
+            });
+            if remembered == 0.0
+                && changed
+                && !ui.ctx().is_being_dragged(resize_handle)
+                && !self.holds_collapsed_drag(ui)
+            {
+                Self::remember_width(ui, panel_id, ui.available_rect_before_wrap(), width);
+            }
+        }
         if fraction == 0.0 {
             ui.skip_ahead_auto_ids(1);
             // Settings persist both sizes together, even if a pane has

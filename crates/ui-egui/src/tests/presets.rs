@@ -8,7 +8,7 @@ use arcforge_core::archive::credentials::{
     CredentialId, CredentialKey, MemoryStore, RememberedPasswords, StoreKind,
 };
 use arcforge_core::archive::post_action::{Placeholder, ProgramArgument, SourceAction};
-#[cfg(arcforge_variant = "app-store")]
+#[cfg(any(target_os = "macos", arcforge_variant = "app-store"))]
 use arcforge_core::archive::post_action::{PostActionPlan, ProgramAction};
 use arcforge_core::archive::preset::{
     CreateOutputs, CreatePreset, DestinationPolicy, PasswordPolicy, Preset, PresetFile,
@@ -162,23 +162,38 @@ impl Desk {
 
     /// Wait until every change is in the file, and read it.
     fn written(&mut self) -> Settings {
+        #[cfg(target_os = "macos")]
+        if self.workspace.appkit_forms() {
+            self.workspace.await_preset_write();
+        }
         // Dropping the saver waits for what it has not written.
         self.workspace.settings_saver = None;
         Settings::load(&self.file()).unwrap()
     }
 }
 
+#[track_caller]
 fn table(row: &Row) -> &Table {
     match &row.control {
         Control::Table(table) => table,
-        other => panic!("not a table: {other:?}"),
+        _ => panic!("expected a table in the preset form"),
     }
 }
 
+#[track_caller]
 fn selected(row: &Row) -> &str {
     match &row.control {
         Control::Choice { options, selected } => &options[*selected],
-        other => panic!("not a choice: {other:?}"),
+        _ => panic!("expected a choice in the preset form"),
+    }
+}
+
+// The non-AppKit editor commits individual actions immediately.
+fn immediate_host() -> FormHost {
+    if cfg!(target_os = "macos") {
+        FormHost::Drawn
+    } else {
+        FormHost::Modeless
     }
 }
 
@@ -188,7 +203,7 @@ fn full(name: &str) -> PathBuf {
 
 #[test]
 fn a_new_preset_is_edited_in_its_window_and_saved_as_it_is_changed() {
-    let mut desk = Desk::new(FormHost::Modeless);
+    let mut desk = Desk::new(immediate_host());
     desk.press(SETTINGS, "Presets", "New…");
     assert_eq!(desk.form(PRESET).title, "Preset “New archive”");
     let listed = desk.row(SETTINGS, "Presets");
@@ -256,7 +271,7 @@ fn a_new_preset_is_edited_in_its_window_and_saved_as_it_is_changed() {
 #[test]
 fn every_choice_shows_what_was_chosen() {
     for kind in PresetKind::ALL {
-        let mut desk = Desk::new(FormHost::Modeless);
+        let mut desk = Desk::new(immediate_host());
         let list = desk.row(SETTINGS, "Presets");
         let filter = PresetKind::ALL.iter().position(|other| *other == kind);
         desk.send(
@@ -319,7 +334,7 @@ fn every_choice_shows_what_was_chosen() {
 
 #[test]
 fn another_format_takes_the_options_it_cannot_use_with_it() {
-    let mut desk = Desk::new(FormHost::Modeless);
+    let mut desk = Desk::new(immediate_host());
     desk.press(SETTINGS, "Presets", "New…");
     desk.choose("Format", "RAR 5");
     desk.choose("Volume size", "100 MB");
@@ -371,7 +386,7 @@ fn another_format_takes_the_options_it_cannot_use_with_it() {
 #[cfg_attr(arcforge_variant = "app-store", ignore = "it runs no programs")]
 #[test]
 fn programs_are_chosen_ordered_and_given_arguments() {
-    let mut desk = Desk::new(FormHost::Modeless);
+    let mut desk = Desk::new(immediate_host());
     desk.press(SETTINGS, "Presets", "New…");
     for name in ["scan", "upload"] {
         desk.press(PRESET, "Programs to run", "Add…");
@@ -428,7 +443,7 @@ fn programs_are_chosen_ordered_and_given_arguments() {
 
 #[test]
 fn the_sources_go_to_a_chosen_folder() {
-    let mut desk = Desk::new(FormHost::Modeless);
+    let mut desk = Desk::new(immediate_host());
     desk.press(SETTINGS, "Presets", "New…");
     desk.choose("Source files", "Move to a Folder…");
     // Cancel changes nothing.
@@ -451,7 +466,7 @@ fn the_sources_go_to_a_chosen_folder() {
 #[test]
 fn an_imported_preset_runs_no_program_before_the_user_allows_it() {
     let source = {
-        let mut desk = Desk::new(FormHost::Modeless);
+        let mut desk = Desk::new(immediate_host());
         desk.press(SETTINGS, "Presets", "New…");
         desk.type_in("Name", "Release");
         desk.press(PRESET, "Programs to run", "Add…");
@@ -467,7 +482,7 @@ fn an_imported_preset_runs_no_program_before_the_user_allows_it() {
     };
     assert_eq!(PresetFile::from_json(&source).unwrap().presets.len(), 1);
 
-    let mut desk = Desk::new(FormHost::Modeless);
+    let mut desk = Desk::new(immediate_host());
     let file = desk.folder.path().join("from a friend.json");
     fs::write(&file, &source).unwrap();
     let import = desk.row(SETTINGS, "Presets from a file");
@@ -522,7 +537,7 @@ fn an_imported_preset_runs_no_program_before_the_user_allows_it() {
 
 #[test]
 fn a_remembered_password_is_only_in_the_store_and_goes_with_its_preset() {
-    let mut desk = Desk::new(FormHost::Modeless);
+    let mut desk = Desk::new(immediate_host());
     let store = RememberedPasswords::new(Arc::new(MemoryStore::new(StoreKind::Keychain)));
     desk.workspace.set_credential_store(store.clone());
     let typed = Arc::new(Mutex::new(VecDeque::from([
@@ -560,7 +575,10 @@ fn a_remembered_password_is_only_in_the_store_and_goes_with_its_preset() {
     desk.press(SETTINGS, "Presets", "New…");
     desk.choose("Format", "RAR 5");
     desk.choose("Password", "Remember a Password…");
-    assert_eq!(desk.workspace.question_window(), Some(PRESET));
+    assert_eq!(
+        desk.workspace.question_window(),
+        (immediate_host() == FormHost::Modeless).then_some(PRESET)
+    );
     // The two fields differ, so it is asked again.
     answer(&mut desk);
     assert!(desk.preset("New archive").password().is_none());
@@ -604,7 +622,7 @@ fn a_remembered_password_is_only_in_the_store_and_goes_with_its_preset() {
 #[test]
 fn a_password_no_preset_uses_any_more_leaves_the_store() {
     let start = || {
-        let mut desk = Desk::new(FormHost::Modeless);
+        let mut desk = Desk::new(immediate_host());
         let memory = Arc::new(MemoryStore::new(StoreKind::Keychain));
         desk.workspace
             .set_credential_store(RememberedPasswords::new(memory.clone()));
@@ -623,7 +641,7 @@ fn a_password_no_preset_uses_any_more_leaves_the_store() {
         (desk, memory)
     };
     type Change = fn(&mut Desk);
-    let changes: [(&str, Change); 5] = [
+    let changes: [(&str, Change); 4] = [
         ("No password", |desk| desk.choose("Password", "No password")),
         ("Ask", |desk| {
             let row = desk.row(PRESET, "Password");
@@ -641,15 +659,6 @@ fn a_password_no_preset_uses_any_more_leaves_the_store() {
         ("a format without passwords", |desk| {
             desk.choose("Format", "CAB");
         }),
-        ("a reset", |desk| {
-            desk.workspace.set_native_alerts(Box::new(|_, _| {
-                Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
-            }));
-            desk.workspace.reset_settings_dialog =
-                Some(preferences::ResetSettingsDialog::default());
-            desk.workspace
-                .service_reset_settings(&NoNativeParent, &desk.context);
-        }),
     ];
     for (what, change) in changes {
         let (mut desk, store) = start();
@@ -660,6 +669,44 @@ fn a_password_no_preset_uses_any_more_leaves_the_store() {
         assert!(!store.holds(b"secret"), "{what}");
         assert!(desk.workspace.error.is_none(), "{what}");
     }
+
+    let (mut desk, store) = start();
+    desk.workspace.finish_preset_jobs(&desk.context);
+    assert!(store.holds(b"secret"));
+    #[cfg(target_os = "macos")]
+    let before = desk.preset("New archive");
+    desk.workspace.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    desk.workspace.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
+    desk.workspace
+        .service_reset_settings(&NoNativeParent, &desk.context);
+    #[cfg(target_os = "macos")]
+    {
+        settle_settings_reset(&mut desk.workspace, &desk.context);
+        let saved = desk.written();
+        assert!(matches!(before.password(), Some(PasswordPolicy::Stored(_))));
+        assert_eq!(
+            saved
+                .presets()
+                .named("New archive")
+                .unwrap()
+                .value
+                .as_ref()
+                .unwrap(),
+            &before
+        );
+        assert!(
+            store.holds(b"secret"),
+            "reset must keep the preset's credential"
+        );
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        desk.written();
+        assert!(!store.holds(b"secret"), "a reset");
+    }
+    assert!(desk.workspace.error.is_none());
 
     // An unrelated setting or another format that supports passwords keeps it.
     let (mut desk, store) = start();
@@ -712,7 +759,7 @@ fn a_newer_settings_file_replacing_this_windows_copy_keeps_its_preset_password()
         )
         .unwrap();
     settings.set_presets(&presets);
-    let mut desk = Desk::with(FormHost::Modeless, &settings);
+    let mut desk = Desk::with(immediate_host(), &settings);
     desk.workspace.set_credential_store(store.clone());
 
     let mut future: serde_json::Value =
@@ -739,7 +786,7 @@ fn a_newer_settings_file_replacing_this_windows_copy_keeps_its_preset_password()
 
 #[test]
 fn a_newer_file_rejecting_a_preset_save_does_not_leave_its_new_password() {
-    let mut desk = Desk::new(FormHost::Modeless);
+    let mut desk = Desk::new(immediate_host());
     let memory = Arc::new(MemoryStore::new(StoreKind::Keychain));
     desk.workspace
         .set_credential_store(RememberedPasswords::new(memory.clone()));
@@ -767,6 +814,38 @@ fn a_newer_file_rejecting_a_preset_save_does_not_leave_its_new_password() {
 
     assert_eq!(fs::read(desk.file()).unwrap(), bytes);
     assert!(!memory.holds(b"secret"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_unreadable_settings_cannot_orphan_a_new_preset_password() {
+    let mut desk = Desk::new(FormHost::Modeless);
+    let memory = Arc::new(MemoryStore::new(StoreKind::Keychain));
+    desk.workspace
+        .set_credential_store(RememberedPasswords::new(memory.clone()));
+    desk.workspace.set_native_password_prompt(Box::new(|_, _| {
+        Box::pin(std::future::ready(PasswordAnswer::Typed {
+            password: Zeroizing::new("temporary".into()),
+            confirmation: Some(Zeroizing::new("temporary".into())),
+            remember: false,
+        }))
+    }));
+    desk.press(SETTINGS, "Presets", "New…");
+    desk.choose("Format", "ZIP");
+    desk.written();
+    desk.choose("Password", "Remember a Password…");
+    desk.workspace
+        .service_native_picker(&NoNativeParent, &desk.context);
+    // The response can arrive after this window has lost write access.
+    desk.workspace.settings_recovery = Some(crate::preferences::SettingsRecovery::Unreadable);
+    desk.workspace.finish_preset_jobs(&desk.context);
+    desk.workspace.finish_preset_jobs(&desk.context);
+    assert!(!memory.holds(b"temporary"));
+    let Control::Choice { options, .. } = desk.row(PRESET, "Password").control else {
+        panic!("no password choice")
+    };
+    assert!(!options.iter().any(|label| label.starts_with("Remember")));
+    assert!(options.iter().any(|label| label.starts_with("Ask")));
 }
 
 #[test]
@@ -808,7 +887,7 @@ fn where_settings_is_a_dialog_the_preset_takes_its_place_and_gives_it_back() {
 
 #[test]
 fn a_name_in_use_is_refused_and_stays_in_the_field() {
-    let mut desk = Desk::new(FormHost::Modeless);
+    let mut desk = Desk::new(immediate_host());
     desk.press(SETTINGS, "Presets", "New…");
     desk.type_in("Name", "Release");
     desk.press(SETTINGS, "Presets", "New…");
@@ -823,7 +902,7 @@ fn a_name_in_use_is_refused_and_stays_in_the_field() {
 
 #[test]
 fn what_the_command_line_changes_meanwhile_is_kept_and_shown() {
-    let mut desk = Desk::new(FormHost::Modeless);
+    let mut desk = Desk::new(immediate_host());
     let file = desk.file();
     settings::update(&file, |settings| {
         let mut presets = settings.presets();
@@ -879,7 +958,7 @@ fn a_preset_of_a_newer_version_is_listed_with_the_reason_and_kept() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("settings.json");
     fs::write(&file, values.to_string()).unwrap();
-    let mut desk = Desk::with(FormHost::Modeless, &Settings::load(&file).unwrap());
+    let mut desk = Desk::with(immediate_host(), &Settings::load(&file).unwrap());
     let row = desk.row(SETTINGS, "Presets");
     let list = table(&row);
     assert_eq!(list.rows[0].cells[0], "Later");
@@ -914,7 +993,7 @@ fn a_preset_of_a_newer_version_is_listed_with_the_reason_and_kept() {
 #[cfg(arcforge_variant = "app-store")]
 #[test]
 fn a_sandboxed_edition_offers_no_programs() {
-    let mut desk = Desk::new(FormHost::Modeless);
+    let mut desk = Desk::new(immediate_host());
     desk.press(SETTINGS, "Presets", "New…");
     let labels = |desk: &mut Desk| -> Vec<String> {
         let rows = desk.rows(PRESET).into_iter();
@@ -963,7 +1042,7 @@ fn a_sandboxed_edition_offers_no_programs() {
 /// A profile stays valid when the user changes method, grouping or writer.
 #[test]
 fn compression_controls_follow_the_writer_and_survive_reopening_the_settings() {
-    let mut desk = Desk::new(FormHost::Modeless);
+    let mut desk = Desk::new(immediate_host());
     desk.press(SETTINGS, "Presets", "New…");
     desk.choose("Format", "7z");
     assert!(!desk.row(PRESET, "Solid block size").enabled);
@@ -973,7 +1052,7 @@ fn compression_controls_follow_the_writer_and_survive_reopening_the_settings() {
     desk.choose("Dictionary limit", "64 KiB");
     desk.choose("Compression threads", "2");
     let written = desk.written();
-    let mut desk = Desk::with(FormHost::Modeless, &written);
+    let mut desk = Desk::with(immediate_host(), &written);
     let Preset::Create(values) = desk.preset("New archive") else {
         panic!("creation preset")
     };
@@ -1018,7 +1097,7 @@ fn compression_controls_follow_the_writer_and_survive_reopening_the_settings() {
 
 #[test]
 fn name_pattern_edits_keep_only_the_last_valid_rule_on_disk() {
-    let mut desk = Desk::new(FormHost::Modeless);
+    let mut desk = Desk::new(immediate_host());
     desk.press(SETTINGS, "Presets", "New…");
     desk.type_in("Name pattern", "Weekly-{name}-final");
     let good = desk.preset("New archive");
@@ -1179,4 +1258,542 @@ fn windows_creation_preset_examples_follow_the_resolved_name_and_format() {
         unreachable!()
     };
     assert_eq!(options.name_pattern.unwrap().as_str(), "Release-{name}");
+}
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_extraction_presets_keep_their_own_default_and_reject_a_stale_edit() {
+    let mut settings = Settings::default();
+    let mut list = settings.presets();
+    let create = list
+        .add("Release", Preset::Create(CreatePreset::default()))
+        .unwrap();
+    settings.set_presets(&list);
+    settings.set_default_preset(&create).unwrap();
+    let mut desk = Desk::with(FormHost::Modeless, &settings);
+    let filter = PresetKind::ALL
+        .iter()
+        .position(|kind| *kind == PresetKind::Extract)
+        .unwrap();
+    let row = desk.row(SETTINGS, "Presets").key;
+    desk.send(SETTINGS, FormEvent::Filter { row, filter });
+    desk.press(SETTINGS, "Presets", "New…");
+    desk.type_in("Name", "Review copies");
+    let row = desk.row(PRESET, "Start extractions with this preset").key;
+    desk.send(PRESET, FormEvent::Toggle { row, on: true });
+    desk.choose("Destination", "Choose Folder…");
+    desk.pick(Some(full("review")));
+    desk.send(PRESET, FormEvent::Finish);
+    let mut saved = desk.written();
+    assert_eq!(
+        saved.default_preset_id(PresetKind::Create),
+        Some(create.as_str())
+    );
+    let extract = saved.default_preset(PresetKind::Extract).unwrap();
+    let Preset::Extract(options) = extract.value.unwrap() else {
+        unreachable!()
+    };
+    assert_eq!(
+        options.destination,
+        Some(DestinationPolicy::Folder(full("review")))
+    );
+    for finish in [false, true] {
+        desk.press(SETTINGS, "Presets", "Edit…");
+        desk.type_in("Name", "Revised");
+        desk.send(PRESET, FormEvent::Toggle { row, on: false });
+        if finish {
+            let mut list = saved.presets();
+            list.rename(&extract.id, "From another window").unwrap();
+            saved.set_presets(&list);
+            saved.save(&desk.file()).unwrap();
+            desk.send(PRESET, FormEvent::Finish);
+        } else {
+            desk.send(PRESET, FormEvent::Closed);
+        }
+        let current = desk.written();
+        assert_eq!(current.presets(), saved.presets());
+        assert_eq!(
+            current.default_preset_id(PresetKind::Extract),
+            Some(extract.id.as_str())
+        );
+        assert_eq!(
+            current.default_preset_id(PresetKind::Create),
+            Some(create.as_str())
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_preset_password_reaches_the_store_only_when_saved() {
+    use arcforge_core::archive::credentials::MemoryState;
+    let mut desk = Desk::new(FormHost::Modeless);
+    let memory = Arc::new(MemoryStore::new(StoreKind::Keychain));
+    desk.workspace
+        .set_credential_store(RememberedPasswords::new(memory.clone()));
+    desk.workspace.set_native_password_prompt(Box::new(|_, _| {
+        Box::pin(std::future::ready(PasswordAnswer::Typed {
+            password: Zeroizing::new("temporary".into()),
+            confirmation: Some(Zeroizing::new("temporary".into())),
+            remember: false,
+        }))
+    }));
+    for (save, state) in [
+        (false, MemoryState::Unlocked),
+        (true, MemoryState::Locked),
+        (true, MemoryState::Unlocked),
+    ] {
+        memory.set_state(state);
+        desk.press(SETTINGS, "Presets", "New…");
+        desk.choose("Format", "ZIP");
+        desk.choose("Password", "Remember a Password…");
+        assert_eq!(desk.workspace.question_window(), Some(PRESET));
+        desk.workspace
+            .service_native_picker(&NoNativeParent, &desk.context);
+        desk.workspace.finish_preset_jobs(&desk.context);
+        assert!(!memory.holds(b"temporary"));
+        if save {
+            let path = desk.workspace.settings_path.take();
+            desk.send(PRESET, FormEvent::Finish);
+            assert!(desk.workspace.form_window_open(PRESET));
+            assert!(!memory.holds(b"temporary"));
+            desk.workspace.settings_path = path;
+        }
+        desk.send(
+            PRESET,
+            if save {
+                FormEvent::Finish
+            } else {
+                FormEvent::Closed
+            },
+        );
+        desk.workspace.finish_preset_jobs(&desk.context);
+        let saved = desk.written();
+        let kept = save && state == MemoryState::Unlocked;
+        assert_eq!(saved.presets().items().len(), usize::from(kept));
+        assert_eq!(memory.holds(b"temporary"), kept);
+        assert!(
+            !fs::read_to_string(desk.file())
+                .unwrap()
+                .contains("temporary")
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_edit_a_preset_as_one_change_and_cancel_without_touching_defaults() {
+    let mut desk = Desk::new(FormHost::Modeless);
+    desk.press(SETTINGS, "Presets", "New…");
+    desk.type_in("Name", "Release");
+    desk.type_in("Name pattern", "Release-{name}");
+    desk.choose("Format", "7z");
+    assert!(
+        desk.row(PRESET, "Name pattern")
+            .detail
+            .contains("Release-Photos.7z")
+    );
+    desk.send(PRESET, FormEvent::Closed);
+    assert!(desk.written().presets().items().is_empty());
+    assert!(desk.workspace.presets.items().is_empty());
+
+    desk.press(SETTINGS, "Presets", "New…");
+    desk.type_in("Name", "Release");
+    desk.type_in("Name pattern", "Release-{name}");
+    desk.send(PRESET, FormEvent::Finish);
+    let initial = desk.written();
+    let saved = initial.presets().named("Release").unwrap().clone();
+    assert!(initial.default_preset(PresetKind::Create).is_none());
+    for save in [false, true] {
+        desk.press(SETTINGS, "Presets", "Edit…");
+        let toggle = desk.row(PRESET, "Start new archives with this preset");
+        desk.send(
+            PRESET,
+            FormEvent::Toggle {
+                row: toggle.key,
+                on: true,
+            },
+        );
+        desk.choose("Destination", "Choose Folder…");
+        desk.pick(Some(full("releases")));
+        desk.type_in("Name", "Delivery");
+        desk.type_in("Name pattern", "invalid");
+        desk.type_in("Name", "");
+        assert!(!desk.form(PRESET).editor.unwrap().can_save);
+        desk.type_in("Name", "Delivery");
+        assert!(!desk.form(PRESET).editor.unwrap().can_save);
+        desk.send(PRESET, FormEvent::Finish);
+        assert!(desk.workspace.form_window_open(PRESET));
+        assert_eq!(desk.written().presets().get(&saved.id), Some(&saved));
+        desk.type_in("Name pattern", "Delivery-{name}");
+        assert_eq!(desk.written().presets().get(&saved.id), Some(&saved));
+        desk.send(
+            PRESET,
+            if save {
+                FormEvent::Finish
+            } else {
+                FormEvent::Closed
+            },
+        );
+        assert!(!desk.workspace.form_window_open(PRESET));
+        let on_disk = desk.written();
+        assert!(on_disk.default_preset(PresetKind::Extract).is_none());
+        if !save {
+            assert_eq!(on_disk.presets().get(&saved.id), Some(&saved));
+            assert!(on_disk.default_preset(PresetKind::Create).is_none());
+        } else {
+            let item = on_disk.default_preset(PresetKind::Create).unwrap();
+            assert_eq!(item.name, "Delivery");
+            let Preset::Create(options) = item.value.unwrap() else {
+                unreachable!()
+            };
+            assert_eq!(
+                options.destination,
+                Some(DestinationPolicy::Folder(full("releases")))
+            );
+            assert_eq!(options.name_pattern.unwrap().as_str(), "Delivery-{name}");
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn imported_program_on_mac() -> Desk {
+    let mut desk = Desk::new(FormHost::Modeless);
+    let mut list = Settings::default().presets();
+    let id = list
+        .add(
+            "Print handoff",
+            Preset::Create(CreatePreset {
+                after: Some(PostActionPlan {
+                    programs: vec![ProgramAction::new(full("print"))],
+                    notify: true,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+    let file = desk.folder.path().join("Studio presets.json");
+    fs::write(
+        &file,
+        PresetFile::export(&[list.get(&id).unwrap()]).unwrap(),
+    )
+    .unwrap();
+    let import = desk.row(SETTINGS, "Presets from a file");
+    desk.send(SETTINGS, FormEvent::Press { row: import.key });
+    desk.pick(Some(file));
+    desk.workspace.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    desk.workspace
+        .service_preset_import(&NoNativeParent, &desk.context);
+    assert!(
+        !desk
+            .written()
+            .preset_programs_approved(&desk.saved("Print handoff"))
+    );
+    desk
+}
+
+#[cfg(all(target_os = "macos", arcforge_variant = "app-store"))]
+#[test]
+fn mac_sandbox_removes_imported_programs_only_after_save() {
+    let mut desk = imported_program_on_mac();
+    for save in [false, true] {
+        desk.press(SETTINGS, "Presets", "Edit…");
+        assert!(
+            desk.rows(PRESET)
+                .iter()
+                .all(|row| row.label != "Programs from another computer")
+        );
+        let row = desk.row(PRESET, "Programs to run").key;
+        desk.send(PRESET, FormEvent::Press { row });
+        assert_eq!(
+            desk.preset("Print handoff").after().unwrap().programs.len(),
+            1
+        );
+        desk.send(
+            PRESET,
+            if save {
+                FormEvent::Finish
+            } else {
+                FormEvent::Closed
+            },
+        );
+        let saved = desk.written().presets();
+        let after = saved
+            .named("Print handoff")
+            .unwrap()
+            .value
+            .as_ref()
+            .unwrap()
+            .after()
+            .unwrap();
+        assert_eq!(after.programs.is_empty(), save);
+        assert!(after.notify);
+    }
+}
+
+#[cfg(all(target_os = "macos", not(arcforge_variant = "app-store")))]
+#[test]
+fn mac_program_arguments_follow_their_row_until_removed() {
+    let mut desk = imported_program_on_mac();
+    desk.press(SETTINGS, "Presets", "Edit…");
+    let programs = desk.row(PRESET, "Programs to run").key;
+    let select = |desk: &mut Desk, index| {
+        desk.send(
+            PRESET,
+            FormEvent::Select {
+                row: programs,
+                item: Some(index),
+            },
+        );
+    };
+    select(&mut desk, 0);
+    for (field, input) in [
+        ("Name", "Print handoff"),
+        ("Arguments", "--first \"two words"),
+    ] {
+        for end in 1..=input.len() {
+            desk.type_in(field, &input[..end]);
+            let Control::Text { value, .. } = desk.row(PRESET, field).control else {
+                unreachable!()
+            };
+            assert_eq!(value, input[..end]);
+        }
+    }
+    desk.press(PRESET, "Programs to run", "Add…");
+    desk.pick(Some(full("other")));
+    select(&mut desk, 1);
+    let allow = desk.row(PRESET, "Programs from another computer");
+    assert!(!allow.enabled);
+    desk.send(PRESET, FormEvent::Press { row: allow.key });
+    assert!(!desk.form(PRESET).editor.unwrap().can_save);
+    select(&mut desk, 0);
+    desk.press(PRESET, "Programs to run", "Move Down");
+    let Control::Text { value, .. } = desk.row(PRESET, "Arguments").control else {
+        unreachable!()
+    };
+    assert_eq!(value, "--first \"two words");
+    desk.press(PRESET, "Programs to run", "Remove");
+    assert!(desk.form(PRESET).editor.unwrap().can_save);
+    assert!(desk.row(PRESET, "Programs from another computer").enabled);
+    desk.type_in("Arguments", "\"");
+    assert!(!desk.form(PRESET).editor.unwrap().can_save);
+    desk.press(PRESET, "Programs to run", "Remove");
+    assert!(desk.form(PRESET).editor.unwrap().can_save);
+}
+
+#[cfg(all(target_os = "macos", not(arcforge_variant = "app-store")))]
+#[test]
+fn mac_failed_preset_write_cannot_enable_an_imported_program_or_default() {
+    let mut desk = imported_program_on_mac();
+    let before = fs::read(desk.file()).unwrap();
+    desk.press(SETTINGS, "Presets", "Edit…");
+    let allow = desk.row(PRESET, "Programs from another computer");
+    desk.send(PRESET, FormEvent::Press { row: allow.key });
+    let toggle = desk.row(PRESET, "Start new archives with this preset");
+    desk.send(
+        PRESET,
+        FormEvent::Toggle {
+            row: toggle.key,
+            on: true,
+        },
+    );
+    // A regular file in place of a directory also fails for a privileged test process.
+    desk.workspace.settings_path = Some(desk.file().join("unwritable"));
+    desk.send(PRESET, FormEvent::Finish);
+    desk.workspace.await_preset_write();
+    assert!(
+        desk.workspace.status.contains("could not be saved"),
+        "{}",
+        desk.workspace.status
+    );
+    assert!(
+        !desk
+            .workspace
+            .stored
+            .preset_programs_approved(&desk.saved("Print handoff"))
+    );
+    assert!(
+        desk.workspace
+            .stored
+            .default_preset_id(PresetKind::Create)
+            .is_none()
+    );
+    assert_eq!(fs::read(desk.file()).unwrap(), before);
+}
+
+#[cfg(all(target_os = "macos", not(arcforge_variant = "app-store")))]
+#[test]
+fn mac_allow_only_the_reviewed_program_and_revoke_after_an_edit() {
+    let mut desk = imported_program_on_mac();
+    for change in ["arguments", "time limit", "program"] {
+        desk.press(SETTINGS, "Presets", "Edit…");
+        let allow = desk.row(PRESET, "Programs from another computer");
+        desk.send(PRESET, FormEvent::Press { row: allow.key });
+        assert!(
+            !desk
+                .written()
+                .preset_programs_approved(&desk.saved("Print handoff"))
+        );
+        desk.send(PRESET, FormEvent::Finish);
+        assert!(
+            desk.written()
+                .preset_programs_approved(&desk.saved("Print handoff"))
+        );
+        desk.press(SETTINGS, "Presets", "Edit…");
+        let programs = desk.row(PRESET, "Programs to run");
+        desk.send(
+            PRESET,
+            FormEvent::Select {
+                row: programs.key,
+                item: Some(0),
+            },
+        );
+        match change {
+            "arguments" => desk.type_in("Arguments", "--review"),
+            "time limit" => desk.choose("Time limit", "1 hour"),
+            _ => {
+                desk.press(PRESET, "Programs to run", "Add…");
+                desk.pick(Some(full("show")));
+            }
+        }
+        desk.send(PRESET, FormEvent::Finish);
+        assert!(
+            !desk
+                .written()
+                .preset_programs_approved(&desk.saved("Print handoff")),
+            "{change}"
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_reviews_names_and_imports_the_confirmed_batch_or_nothing() {
+    let mut existing = Settings::default();
+    let mut list = existing.presets();
+    let create = || Preset::Create(CreatePreset::default());
+    let original = list.add("Weekly", create()).unwrap();
+    existing.set_presets(&list);
+    existing.set_default_preset(&original).unwrap();
+    let mut desk = Desk::with(FormHost::Modeless, &existing);
+    let transfer = desk.folder.path().join("Studio presets.json");
+    let file = br#"{"version":1,"presets":[{"name":"Weekly","preset":{"version":1,"kind":"create","format":"zip"}},{"name":"Print handoff","preset":{"version":1,"kind":"extract"}}]}"#;
+    let review = |desk: &mut Desk| {
+        fs::write(&transfer, file).unwrap();
+        let import = desk.row(SETTINGS, "Presets from a file");
+        desk.send(SETTINGS, FormEvent::Press { row: import.key });
+        desk.pick(Some(transfer.clone()));
+        assert_eq!(desk.workspace.question_window(), Some(SETTINGS));
+        assert_eq!(desk.workspace.presets.items().len(), 1);
+        assert_eq!(desk.written().presets().items().len(), 1);
+    };
+    let answer = |desk: &mut Desk, response: NativeAlertAnswer| {
+        desk.workspace.set_native_alerts(Box::new(move |alert, _| {
+            assert!(alert.question.contains("Studio presets.json"));
+            assert!(alert.detail.contains("“Weekly” → “Weekly 2”"));
+            assert!(alert.detail.contains("Print handoff"));
+            assert_eq!(alert.actions[0].label, "Import");
+            Box::pin(std::future::ready(response.clone()))
+        }));
+        desk.workspace
+            .service_native_picker(&NoNativeParent, &desk.context);
+        assert_eq!(desk.workspace.question_window(), None);
+    };
+    review(&mut desk);
+    answer(&mut desk, NativeAlertAnswer::Cancel);
+    assert_eq!(desk.written().presets().items().len(), 1);
+    review(&mut desk);
+    // Another writer leaves space for only the first item after review.
+    let mut changed = existing.clone();
+    for index in 1..settings::saved::MAX_SAVED_ITEMS - 1 {
+        list.add(&format!("Other {index}"), create()).unwrap();
+    }
+    changed.set_presets(&list);
+    changed.save(&desk.file()).unwrap();
+    use std::os::unix::fs::MetadataExt as _;
+    let before = fs::metadata(desk.file()).unwrap().ino();
+    answer(&mut desk, NativeAlertAnswer::Action(0));
+    let after = desk.written();
+    assert_eq!(fs::metadata(desk.file()).unwrap().ino(), before);
+    assert_eq!(after.presets().items(), changed.presets().items());
+    assert_eq!(
+        after.default_preset_id(PresetKind::Create),
+        Some(original.as_str())
+    );
+    assert!(
+        desk.row(SETTINGS, "Presets")
+            .detail
+            .contains("Nothing was imported")
+    );
+
+    let mut desk = Desk::with(FormHost::Modeless, &existing);
+    review(&mut desk);
+    // Confirm only what was validated, even if the transfer file is replaced.
+    fs::write(&transfer, b"changed").unwrap();
+    answer(&mut desk, NativeAlertAnswer::Action(0));
+    desk.workspace.poll_before_preset_refresh(&desk.context);
+    let after = desk.written();
+    assert_eq!(after.presets().items().len(), 3);
+    assert_eq!(
+        after.default_preset_id(PresetKind::Create),
+        Some(original.as_str())
+    );
+    assert_eq!(
+        after.presets().named("Weekly"),
+        existing.presets().named("Weekly")
+    );
+    assert!(after.presets().named("Weekly 2").is_some());
+    assert!(after.presets().named("Print handoff").is_some());
+    let row = desk.row(SETTINGS, "Presets");
+    assert_eq!(table(&row).selection().unwrap().cells[0], "Weekly 2");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_import_waits_for_the_read_and_releases_the_picker_on_failure() {
+    let mut desk = Desk::new(FormHost::Modeless);
+    let import = desk.row(SETTINGS, "Presets from a file").key;
+    desk.send(SETTINGS, FormEvent::Press { row: import });
+    desk.workspace.native_picker_request.take().unwrap();
+    desk.workspace.preset_path_picked(
+        PresetPath::Import,
+        "",
+        desk.folder.path().join("Missing.json"),
+        &desk.context,
+    );
+    assert!(!desk.row(SETTINGS, "Presets from a file").enabled);
+    desk.send(SETTINGS, FormEvent::Press { row: import });
+    assert!(desk.workspace.native_picker_request.is_none());
+    desk.workspace.finish_preset_jobs(&desk.context);
+    assert!(desk.row(SETTINGS, "Presets from a file").enabled);
+    assert!(
+        desk.row(SETTINGS, "Presets")
+            .detail
+            .contains("Missing.json")
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_import_numbers_collisions_even_when_the_suffix_needs_space() {
+    let mut settings = Settings::default();
+    for name in ["x".repeat(193), "é".repeat(100)] {
+        let mut list = settings.presets();
+        let id = list
+            .add(&name, Preset::Create(CreatePreset::default()))
+            .unwrap();
+        settings.set_presets(&list);
+        let file = PresetFile::export(&[list.get(&id).unwrap()]).unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Transfer.json");
+        PresetFile::write(&path, &file).unwrap();
+        let file = PresetFile::read(&path).unwrap();
+        for n in 2..=3 {
+            let imported = settings.import_presets(&file, Default::default()).unwrap();
+            assert!(imported[0].name.ends_with(&format!(" {n}")), "{imported:?}");
+            assert!(imported[0].name.len() <= settings::saved::MAX_SAVED_NAME_BYTES);
+        }
+    }
 }

@@ -358,6 +358,28 @@ fn progress_gives_a_time_left_only_when_it_is_measured_and_steady() {
     assert_eq!(steady.elapsed, Duration::from_secs(6));
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn fast_mac_progress_keeps_the_measured_second_and_the_latest_count() {
+    let start = Instant::now();
+    let mut meter = ProgressMeter::new(start);
+    for ms in 0..=6_015 {
+        let now = start + Duration::from_millis(ms);
+        meter.record(now, sample("Extracting", ms, Some(10_000), false));
+        if [999, 1000, 1001, 4999, 5000, 6015].contains(&ms) {
+            let view = meter.view(now);
+            assert_eq!(view.done, ms);
+            assert_eq!(view.throughput, (ms >= 1000).then_some(1000), "{ms}");
+            assert_eq!(view.remaining.is_some(), ms >= 5000, "{ms}");
+        }
+    }
+    let now = start + Duration::from_millis(6_016);
+    meter.record(now, sample("Extracting", 1, Some(100), false));
+    let view = meter.view(now);
+    assert_eq!(view.done, 1);
+    assert!(view.throughput.is_none() && view.remaining.is_none());
+}
+
 #[test]
 fn an_unknown_total_a_solid_stream_or_an_uneven_speed_gives_no_time_left() {
     let start = Instant::now();

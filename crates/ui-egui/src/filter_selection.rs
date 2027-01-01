@@ -30,6 +30,13 @@ pub(super) struct Selecting {
 }
 
 impl ArchiveWorkspace {
+    /// Applying Select or Extract replaces the toolbar query even if
+    /// AppKit still has a field editor for it in the document window.
+    #[cfg(target_os = "macos")]
+    pub fn take_filter_search_reset(&mut self) -> bool {
+        std::mem::take(&mut self.clear_filter_search) && self.query.is_empty()
+    }
+
     /// Whether the open document can take an operation from the window now.
     pub(super) fn can_use_filter(&self) -> bool {
         self.document.is_some()
@@ -72,8 +79,20 @@ impl ArchiveWorkspace {
         // The search and the open folder would hide some of what the filter
         // takes, and a selection must be in sight. Columns and Icons show one
         // folder at a time; the view the user prefers stays saved.
+        #[cfg(target_os = "macos")]
+        if preview.includes_hidden {
+            self.reveal_hidden_rows();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            self.clear_filter_search = true;
+        }
         self.query.clear();
         if self.folder.take().is_some() {
+            #[cfg(target_os = "macos")]
+            {
+                self.positions = super::folder_positions::Positions::default();
+            }
             self.history.visit(None);
             self.levels.visited();
         }
@@ -84,7 +103,12 @@ impl ArchiveWorkspace {
         self.expanded_folders.extend(preview.open().iter().cloned());
         self.clear_selection();
         let preview: Arc<Preview> = preview.into();
-        self.filter_and_select(Some(preview.clone()), context);
+        self.filter_and_select(
+            Some(preview.clone()),
+            context,
+            #[cfg(target_os = "macos")]
+            None,
+        );
         self.selecting = Some(Selecting {
             preview,
             request: self.request,
@@ -138,6 +162,10 @@ impl ArchiveWorkspace {
                 self.selection_anchor = Some(key);
             }
             self.reveal_keyboard_row = Some(index);
+            // Return the keyboard to the result. Otherwise AppKit resumes
+            // editing the old query even though the archive is unfiltered.
+            #[cfg(target_os = "macos")]
+            self.focus_pane_from_row(super::pane_focus::Pane::Archive, context);
         }
         self.status = format!(
             "The filter selected {}.",

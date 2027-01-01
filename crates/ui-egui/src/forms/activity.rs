@@ -176,6 +176,9 @@ fn entry_text(entry: &ActivityEntry) -> String {
 pub(crate) fn clear_alert(appearance: Appearance) -> NativeAlert {
     NativeAlert {
         question: "Clear the activity log?".into(),
+        #[cfg(target_os = "macos")]
+        detail: "This removes past reports and saved copies of damaged logs. Running jobs continue. Archives and extracted files stay as they are.".into(),
+        #[cfg(not(target_os = "macos"))]
         detail: "This removes the list of past operations and their reports. Archives and extracted files stay as they are.".into(),
         details: None,
         actions: vec![AlertAction {
@@ -196,10 +199,16 @@ pub(crate) fn clear_alert(appearance: Appearance) -> NativeAlert {
 #[derive(Default)]
 pub(crate) struct ClearLog {
     alert: Option<(NativeAlertFuture, Waker)>,
+    #[cfg(target_os = "macos")]
+    revision: u64,
 }
 
 impl ArchiveWorkspace {
     pub(super) fn activity_form(&mut self) -> Option<Form> {
+        #[cfg(target_os = "macos")]
+        if self.forms.activity.is_some() {
+            self.activity.refresh_rows();
+        }
         let relative_dates = self.relative_dates;
         let revision = self.activity.revision();
         let can_review = self.can_present_background_extraction_review();
@@ -278,13 +287,21 @@ impl ArchiveWorkspace {
         }
         // Only what is there now can be shown: a failed or stopped
         // operation may have produced nothing.
+        #[cfg(not(target_os = "macos"))]
         let reveals = self.help.desktop.is_some()
             && entry
                 .and_then(|entry| revealed(entry))
                 .is_some_and(|path| path.symlink_metadata().is_ok());
+        #[cfg(target_os = "macos")]
+        let reveals = self.help.desktop.is_some()
+            && entry.is_some_and(|entry| entry.destination.is_some() || entry.source.is_some());
         let stops = selected_job
             .is_some_and(|job| !matches!(job.state, JobState::Cancelling | JobState::Finished(_)));
         let any = !self.activity.entries().is_empty();
+        #[cfg(target_os = "macos")]
+        let can_clear = self.activity.can_clear();
+        #[cfg(not(target_os = "macos"))]
+        let can_clear = any;
         let mut buttons = vec![table_button(button::STOP, "Stop", stops)];
         if self.operations.has_extraction_questions() {
             let reviews = can_review
@@ -295,7 +312,7 @@ impl ArchiveWorkspace {
             table_button(button::COPY, "Copy", selected.is_some()),
             table_button(button::COPY_ALL, "Copy All", any),
             table_button(button::REVEAL, open_failure::reveal_label(), reveals),
-            table_button(button::CLEAR, "Clear Log…", any),
+            table_button(button::CLEAR, "Clear Log…", can_clear),
         ]);
         Some(Form {
             title: "Activity".into(),
@@ -305,6 +322,9 @@ impl ArchiveWorkspace {
                 rows: vec![Row {
                     key: 1,
                     label: "Activity".into(),
+                    #[cfg(target_os = "macos")]
+                    detail: self.activity.history_notice(),
+                    #[cfg(not(target_os = "macos"))]
                     detail: String::new(),
                     keywords: &[],
                     icon_choices: None,
@@ -340,6 +360,8 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn apply_activity_event(&mut self, event: FormEvent, context: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        self.activity.refresh_rows();
         let Some(state) = &mut self.forms.activity else {
             return;
         };
@@ -382,6 +404,10 @@ impl ArchiveWorkspace {
                         }
                     }
                     button::COPY_ALL => {
+                        #[cfg(target_os = "macos")]
+                        if self.activity.entries().is_empty() {
+                            return;
+                        }
                         let log: Vec<String> = self
                             .activity
                             .entries()
@@ -391,18 +417,97 @@ impl ArchiveWorkspace {
                         context.copy_text(log.join("\n"));
                     }
                     button::REVEAL => {
-                        let path = entry.as_deref().and_then(revealed).map(Path::to_owned);
-                        if let Some(path) = path {
-                            self.reveal_path(path, "The output", context);
+                        #[cfg(target_os = "macos")]
+                        if let Some(entry) = entry {
+                            self.show_activity_output(entry, context);
+                        }
+                        #[cfg(not(target_os = "macos"))]
+                        {
+                            let path = entry.as_deref().and_then(revealed).map(Path::to_owned);
+                            if let Some(path) = path {
+                                self.reveal_path(path, "The output", context);
+                            }
                         }
                     }
                     button::CLEAR if self.clear_log.is_none() => {
-                        self.clear_log = Some(ClearLog::default());
+                        #[cfg(target_os = "macos")]
+                        if !self.activity.can_clear() {
+                            return;
+                        }
+                        self.clear_log = Some(ClearLog {
+                            alert: None,
+                            #[cfg(target_os = "macos")]
+                            revision: self.activity.revision(),
+                        });
                     }
                     _ => {}
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Resolve the selected report on the worker, including on slow or
+    /// disconnected volumes. Never switch to the archive for a stale selection.
+    #[cfg(target_os = "macos")]
+    fn show_activity_output(
+        &mut self,
+        entry: std::sync::Arc<ActivityEntry>,
+        context: &egui::Context,
+    ) {
+        if entry.kind == ActivityKind::Extract
+            && let Some(outputs) = &entry.retained
+        {
+            self.show_retained_output(entry.destination.clone(), outputs.clone(), context);
+        } else {
+            self.show_output(context, move |desktop| {
+                revealed(&entry)
+                    .ok_or_else(|| "The file is unavailable.".to_owned())
+                    .and_then(|path| desktop.reveal(path))
+            });
+        }
+    }
+
+    /// The report and its Activity entry must reveal the same files,
+    /// even if the user opens a different archive before Finder responds.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn show_retained_output(
+        &mut self,
+        folder: Option<std::path::PathBuf>,
+        outputs: arcforge_core::archive::RetainedOutputs,
+        context: &egui::Context,
+    ) {
+        self.show_output(context, move |desktop| {
+            let files = folder
+                .as_deref()
+                .and_then(|folder| outputs.files(folder))
+                .ok_or_else(|| "The extracted files have changed or are unavailable.".to_owned())?;
+            desktop.reveal_files(&files)
+        });
+    }
+
+    #[cfg(target_os = "macos")]
+    fn show_output(
+        &mut self,
+        context: &egui::Context,
+        reveal: impl FnOnce(&dyn crate::Desktop) -> Result<(), String> + Send + 'static,
+    ) {
+        let Some(desktop) = self.help.desktop.clone() else {
+            return;
+        };
+        let sender = self.help.sender.clone();
+        let context = context.clone();
+        let spawned = std::thread::Builder::new()
+            .name("arcforge-show-activity".into())
+            .spawn(move || {
+                let result = reveal(desktop.as_ref());
+                if let Err(error) = result {
+                    let _ = sender.send(format!("The output could not be shown: {error}"));
+                    context.request_repaint();
+                }
+            });
+        if let Err(error) = spawned {
+            self.status = format!("The output could not be shown: {error}");
         }
     }
 
@@ -416,12 +521,18 @@ impl ArchiveWorkspace {
             return;
         };
         if dialog.alert.is_none() {
-            dialog.alert = present_alert(
-                &mut self.native_alerts,
-                clear_alert(self.appearance),
-                parent,
-            )
-            .map(|future| {
+            let alert = clear_alert(self.appearance);
+            #[cfg(target_os = "macos")]
+            let alert = if self.activity.session_only() {
+                NativeAlert {
+                    question: "Clear reports from this session?".into(),
+                    detail: "Only reports from this session will be removed. Saved history is unchanged. Running jobs continue.".into(),
+                    ..alert
+                }
+            } else {
+                alert
+            };
+            dialog.alert = present_alert(&mut self.native_alerts, alert, parent).map(|future| {
                 (
                     future,
                     Waker::from(Arc::new(PickerRepaint(context.clone()))),
@@ -435,11 +546,25 @@ impl ArchiveWorkspace {
         }
         let (future, waker) = dialog.alert.as_mut().expect("alert was presented");
         if let Poll::Ready(answer) = future.as_mut().poll(&mut TaskContext::from_waker(waker)) {
+            #[cfg(target_os = "macos")]
+            let revision = dialog.revision;
             self.clear_log = None;
             match answer {
                 NativeAlertAnswer::Action(0) => {
-                    self.activity.clear();
-                    self.status = "The activity log was cleared.".into();
+                    #[cfg(target_os = "macos")]
+                    {
+                        self.status = if self.activity.clear_reviewed(revision) {
+                            self.activity.clear_status()
+                        } else {
+                            "Activity changed. Review the current reports before clearing the log."
+                        }
+                        .into();
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        self.activity.clear();
+                        self.status = "The activity log was cleared.".into();
+                    }
                 }
                 NativeAlertAnswer::Unavailable(reason) => {
                     self.error = Some(escape_display(&format!(

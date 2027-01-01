@@ -5,6 +5,8 @@
 //   use_macos_app PID available File "Archive Folders" Photos.zip Eject
 //   use_macos_app PID press "Try Again"
 //   use_macos_app PID find "is still in use"     (prints the whole text)
+//   use_macos_app PID main-row "Field notes.zip" "Coast.txt"
+//   use_macos_app PID save-sheet "One.zip – Edited" One.zip Cancel
 //   use_macos_app PID texts
 //   use_macos_app PID move 40 60                 (the first window)
 
@@ -51,6 +53,37 @@ func windows() -> [AXUIElement] {
 }
 
 switch arguments[1] {
+case "save-sheet":
+    guard arguments.count == 5, ["Cancel", "Don’t Save"].contains(arguments[4]) else {
+        fail("Pass a document title, archive name and save sheet response")
+    }
+    let owners = (attribute(app, "AXWindows") as? [AXUIElement] ?? []).filter {
+        attribute($0, "AXTitle") as? String == arguments[2]
+    }
+    guard owners.count == 1, attribute(owners[0], "AXMinimized") as? Bool == false else {
+        fail("Expected one visible document named \(arguments[2])")
+    }
+    let sheets = children(owners[0]).filter { attribute($0, "AXRole") as? String == "AXSheet" }
+    guard sheets.count == 1 else { fail("Expected one sheet on \(arguments[2])") }
+    let controls = tree(sheets)
+    let question = "Do you want to save the changes you made to “\(arguments[3])”?"
+    guard controls.flatMap(texts).contains(question) else { fail("No matching save question") }
+    let buttons = controls.filter { node in
+        attribute(node, "AXRole") as? String == "AXButton"
+            && attribute(node, "AXEnabled") as? Bool == true
+            && texts(node).contains { $0.replacingOccurrences(of: "'", with: "’") == arguments[4] }
+    }
+    guard buttons.count == 1 else { fail("Expected one enabled \(arguments[4]) button") }
+    let result = AXUIElementPerformAction(buttons[0], "AXPress" as CFString)
+    guard result == .success || result == .cannotComplete else { fail("Not pressed: \(result.rawValue)") }
+case "main-row":
+    guard arguments.count == 4,
+          let window = attribute(app, "AXMainWindow") as! AXUIElement?,
+          attribute(window, "AXTitle") as? String == arguments[2],
+          tree([window]).contains(where: { node in
+              attribute(node, "AXRole") as? String == "AXRow"
+                  && texts(node).contains { $0.hasPrefix(arguments[3]) }
+          }) else { fail("The main window or its archive row did not match") }
 case "menu", "available":
     guard var here = attribute(app, "AXMenuBar") as! AXUIElement? else { fail("No menu bar") }
     for name in arguments.dropFirst(2) {

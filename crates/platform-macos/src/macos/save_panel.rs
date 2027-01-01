@@ -12,11 +12,12 @@ use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSMenuItem, NSModalResponse, NSModalResponseOK, NSPopUpButton, NSSavePanel,
-    NSTextField, NSView,
+    NSTextField, NSView, NSWindow,
 };
 use objc2_foundation::{
-    MainThreadMarker, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL,
+    MainThreadMarker, NSArray, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL,
 };
+use objc2_uniform_type_identifiers::UTType;
 use raw_window_handle::RawWindowHandle;
 
 use super::extraction_form::accessibility_label;
@@ -79,6 +80,55 @@ define_class!(
     }
 );
 
+fn owner(parent: RawWindowHandle, mtm: MainThreadMarker) -> Result<Retained<NSWindow>, String> {
+    let RawWindowHandle::AppKit(handle) = parent else {
+        return Err("the save panel requires an AppKit window".into());
+    };
+    NSApplication::sharedApplication(mtm)
+        .windows()
+        .into_iter()
+        .find(|window| super::window_owns_view(window, handle.ns_view.as_ptr().cast_const()))
+        .ok_or_else(|| "could not find the archive window".into())
+}
+
+/// Ask where to put a verified copy. The writer still has to publish
+/// without replacing a file, even if AppKit confirmed a replacement.
+pub fn copy_panel(
+    parent: RawWindowHandle,
+    request: crate::CopyPanel<'_>,
+    answer: impl FnOnce(Option<PathBuf>) + 'static,
+) -> Result<(), String> {
+    let mtm = MainThreadMarker::new().ok_or("the save panel requires the main thread")?;
+    let window = owner(parent, mtm)?;
+    let kind = UTType::typeWithFilenameExtension(&NSString::from_str(request.extension))
+        .ok_or("could not identify the type of the new file")?;
+    let panel = NSSavePanel::savePanel(mtm);
+    panel.setTitle(Some(&NSString::from_str(request.title)));
+    panel.setMessage(Some(&NSString::from_str(request.message)));
+    panel.setPrompt(Some(&NSString::from_str(request.prompt)));
+    panel.setAllowedContentTypes(&NSArray::from_retained_slice(&[kind]));
+    panel.setAllowsOtherFileTypes(false);
+    panel.setCanCreateDirectories(true);
+    panel.setExtensionHidden(false);
+    panel.setNameFieldStringValue(&NSString::from_str(request.name));
+    if let Some(url) = request.directory.and_then(NSURL::from_directory_path) {
+        panel.setDirectoryURL(Some(&url));
+    }
+
+    let answer = RefCell::new(Some(answer));
+    let held = panel.clone();
+    let handler = RcBlock::new(move |response: NSModalResponse| {
+        if let Some(answer) = answer.borrow_mut().take() {
+            let path = (response == NSModalResponseOK)
+                .then(|| held.URL().and_then(|url| url.to_file_path()))
+                .flatten();
+            answer(path);
+        }
+    });
+    panel.beginSheetModalForWindow_completionHandler(&window, &handler);
+    Ok(())
+}
+
 /// Show `panel` as a sheet on the window that holds the `parent` view and
 /// call `answer` once it ends: with the chosen path and the index of the
 /// type in the Format pop-up, or None when canceled.
@@ -88,17 +138,10 @@ pub fn save_panel(
     answer: impl FnOnce(Option<(PathBuf, usize)>) + 'static,
 ) -> Result<(), String> {
     let mtm = MainThreadMarker::new().ok_or("the save panel requires the main thread")?;
-    let RawWindowHandle::AppKit(handle) = parent else {
-        return Err("the save panel requires an AppKit window".into());
-    };
     if request.formats.is_empty() || request.selected >= request.formats.len() {
         return Err("the save panel has no type to select".into());
     }
-    let window = NSApplication::sharedApplication(mtm)
-        .windows()
-        .into_iter()
-        .find(|window| super::window_owns_view(window, handle.ns_view.as_ptr().cast_const()))
-        .ok_or("could not find the archive window")?;
+    let window = owner(parent, mtm)?;
 
     let panel = NSSavePanel::savePanel(mtm);
     panel.setTitle(Some(&NSString::from_str(request.title)));

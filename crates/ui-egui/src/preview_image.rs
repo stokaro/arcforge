@@ -116,6 +116,21 @@ fn small_picture(bytes: &[u8], format: Format, side: u32, stop: &Stop) -> Option
     Some(color_image(&picture))
 }
 
+/// Read the first frame's original dimensions on the worker. The preview
+/// raster may have been reduced or rotated by the system decoder.
+#[cfg(target_os = "macos")]
+pub(super) fn recorded_dimensions(
+    bytes: &[u8],
+    name: Option<&str>,
+    cancel: &CancellationToken,
+) -> Option<[u32; 2]> {
+    let format = Format::detect(bytes, name.and_then(format_of_name))?;
+    let stop = Stop::from_flag(cancel.shared_flag());
+    let mut file = PictureFile::from_bytes(bytes, Some(format), &limits(format), &stop).ok()?;
+    let info = file.info(0, &stop).ok()?;
+    Some([info.width, info.height])
+}
+
 /// Whether the name is that of an image this build decodes.
 pub(super) fn has_image_name(name: &str) -> bool {
     format_of_name(name).is_some_and(Format::is_supported)

@@ -86,6 +86,147 @@ fn a_move_to_another_folder_reopens_the_archive_there_and_keeps_it_recent() {
     assert_eq!(workspace.status, "Moved fixture.zip to Archive Folder.");
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_a_verified_copy_opens_and_reports_both_locations_if_removal_fails() {
+    for reveal in [false, true] {
+        let fixture = Fixture::new(b"entry.txt");
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        let original = fs::read(&fixture.path).unwrap();
+        let folder = fixture.directory.join("Projects");
+        fs::create_dir(&folder).unwrap();
+        let copy = folder.join("Field notes.zip");
+        fs::copy(&fixture.path, &copy).unwrap();
+        let desktop = Arc::new(super::open_failure::Shown::default());
+        workspace.set_desktop(desktop.clone());
+        let answer = if reveal {
+            NativeAlertAnswer::Action(0)
+        } else {
+            NativeAlertAnswer::Cancel
+        };
+        let alerts = super::temporary_copies::script_alerts(&mut workspace, &[answer]);
+        workspace.relocating = Some(crate::relocation::Relocating::verified_copy(
+            fixture.path.clone(),
+            copy.clone(),
+            "Permission denied",
+        ));
+        finish_relocation(&mut workspace, &context);
+        assert_eq!(document_path(&workspace).as_ref(), Some(&copy));
+        assert_eq!(workspace.recent_archives.first(), Some(&copy));
+        assert!(!workspace.recent_archives.contains(&fixture.path));
+        assert!(
+            workspace.status.contains("original"),
+            "{}",
+            workspace.status
+        );
+        assert!(workspace.native_alert_pending());
+        workspace.service_native_picker(&NoNativeParent, &context);
+        workspace.service_native_picker(&NoNativeParent, &context);
+        assert!(!workspace.native_alert_pending());
+        let alerts = alerts.lock().unwrap();
+        assert_eq!(alerts.len(), 1);
+        let notice = &alerts[0];
+        assert_eq!(notice.kind, AlertKind::Warning);
+        assert_eq!(notice.dismiss, Dismiss::Ok);
+        assert_eq!(notice.default_action(), None);
+        assert_eq!(notice.actions.len(), 1);
+        assert_eq!(notice.actions[0].label, "Show in Finder");
+        assert!(notice.detail.contains(&native_path::display(&fixture.path)));
+        assert!(notice.detail.contains(&native_path::display(&copy)));
+        assert!(notice.detail.contains("Permission denied"));
+        assert!(notice.detail.contains("verified"));
+        if reveal {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while desktop.0.lock().unwrap().is_empty() {
+                assert!(
+                    Instant::now() < deadline,
+                    "Finder never received the original"
+                );
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            assert_eq!(
+                desktop.0.lock().unwrap().as_slice(),
+                std::slice::from_ref(&fixture.path)
+            );
+        } else {
+            assert!(desktop.0.lock().unwrap().is_empty());
+        }
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+        assert_eq!(fs::read(&copy).unwrap(), original);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_a_move_cannot_claim_the_original_still_exists_after_an_external_rename() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let copy = fixture.directory.join("copy.zip");
+    fs::copy(&fixture.path, &copy).unwrap();
+    let elsewhere = fixture.directory.join("elsewhere.zip");
+    fs::rename(&fixture.path, &elsewhere).unwrap();
+    let alerts =
+        super::temporary_copies::script_alerts(&mut workspace, &[NativeAlertAnswer::Cancel]);
+    workspace.relocating = Some(crate::relocation::Relocating::verified_copy(
+        fixture.path.clone(),
+        copy.clone(),
+        "No such file or directory",
+    ));
+    finish_relocation(&mut workspace, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert_eq!(document_path(&workspace).as_ref(), Some(&copy));
+    let alerts = alerts.lock().unwrap();
+    assert_eq!(alerts.len(), 1);
+    let notice = &alerts[0];
+    assert!(!notice.question.contains("still in place"));
+    assert!(!notice.detail.contains("was kept"));
+    assert!(!workspace.status.contains("was kept"));
+    assert!(notice.detail.contains("No such file or directory"));
+    assert!(notice.detail.contains(&native_path::display(&fixture.path)));
+    assert!(notice.detail.contains(&native_path::display(&copy)));
+    assert!(!fixture.path.exists());
+    assert_eq!(fs::read(&elsewhere).unwrap(), fs::read(&copy).unwrap());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_a_move_status_cannot_follow_a_failed_or_canceled_reopen_to_another_document() {
+    for stop in [false, true] {
+        let fixture = Fixture::new(b"entry.txt");
+        let other = Fixture::new(b"other.txt");
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        let copy = fixture.directory.join("disconnected.zip");
+        if stop {
+            fs::copy(&fixture.path, &copy).unwrap();
+        }
+        let _alerts =
+            super::temporary_copies::script_alerts(&mut workspace, &[NativeAlertAnswer::Cancel]);
+        workspace.relocating = Some(crate::relocation::Relocating::verified_copy(
+            fixture.path.clone(),
+            copy,
+            "Permission denied",
+        ));
+        workspace.poll_relocation(&context);
+        assert!(workspace.current.is_some());
+        if stop {
+            workspace.cancel_worker();
+        } else {
+            finish_job(&mut workspace);
+        }
+        workspace.service_native_picker(&NoNativeParent, &context);
+        workspace.service_native_picker(&NoNativeParent, &context);
+        assert!(workspace.relocated_status.is_none(), "stop = {stop}");
+        workspace.open(other.path.clone(), &context);
+        finish_job(&mut workspace);
+        assert_eq!(document_path(&workspace).as_ref(), Some(&other.path));
+        assert!(!workspace.status.contains("disconnected.zip"));
+        assert_eq!(entry_name(&workspace, 0), "other.txt");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn moving_to_an_alias_of_a_recovery_folder_forgets_the_recent_archive() {

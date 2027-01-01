@@ -111,6 +111,7 @@ class PreviewStallTests(unittest.TestCase):
     def setUp(self):
         # Only the decision and the observations, without touching the desktop.
         self.probe = object.__new__(check.Lifecycle)
+        self.probe.preview_version = "1 (123)"
         self.probe.fixtures = Path("fixtures")
         self.quiet = {
             "host": "qlmanage", "served_by": "none", "launched": [check.EXTENSION_ID],
@@ -143,6 +144,30 @@ class PreviewStallTests(unittest.TestCase):
                 self.probe.extension_lines("today")
             with self.assertRaises(check.Failure):
                 self.probe.host_lines("today", ("qlmanage",))
+
+    def test_a_free_7z_decline_requires_the_installed_version_and_no_competitor(self):
+        prefix = "2026-12-10 11:47:50.940 Df arcforge-quicklook[900:2241] ArcForge Quick Look: "
+        log = [prefix + "preparing request 1, version 1 (123)", prefix + "declining request 1: above the level"]
+        self.assertTrue(check.free_decline(log, [], "1 (123)"))
+        self.assertFalse(check.free_decline(log, ["served"], "1 (123)"))
+        self.assertFalse(check.free_decline(log, [], "older (122)"))
+        self.assertFalse(check.free_decline(log[:1], [], "1 (123)"))
+        self.assertFalse(check.free_decline(log + [prefix + "showing request 1: state Complete"], [], "1 (123)"))
+
+    def test_only_the_installed_provider_may_answer_after_the_competitor_is_off(self):
+        prefix = "2026-12-10 11:47:50.940 Df arcforge-quicklook[900:2241] ArcForge Quick Look: "
+        log = [prefix + "preparing request 1, version 1 (123)",
+               prefix + "showing request 1: state Complete, 1 rows, 0 ms, focus outline"]
+        self.assertTrue(check.installed_outline(log, [], "1 (123)"))
+        self.assertFalse(check.installed_outline(log, ["other"], "1 (123)"))
+        self.assertFalse(check.installed_outline(log, [], "1 (122)"))
+        self.assertFalse(check.installed_outline([log[0], log[1].replace("Complete", "Empty")], [], "1 (123)"))
+        self.assertFalse(check.installed_outline(log + [prefix + "declining request 1: above the level"], [], "1 (123)"))
+        for expected in ["arcforge", "declined-by-level"]:
+            wrong_file = {"matches_expected": True, "installed_inode": 3,
+                          "arcforge_executables": [{"status": "observed", "inode": 7}],
+                          "installed_outline": True, "declined_by_level": True}
+            self.assertFalse(check.matches_installation(wrong_file, expected))
 
     def test_runningboard_can_launch_a_service_without_a_preview_request(self):
         served = {"host": "qlmanage", "served_by": "arcforge", "launched": [check.EXTENSION_ID],

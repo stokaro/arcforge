@@ -157,9 +157,8 @@ fn calculate(
     let doc = &scope.document;
     let selection = scope.selection(cancel)?;
     let (preset, mut undecided) =
-        jobs::filtered_selection(doc, selection, scope.filter.as_ref(), cancel)?;
-    let (filtered, omitted) =
-        jobs::filtered_selection(doc, preset, target.filter.as_ref(), cancel)?;
+        jobs::filtered_by_rules(doc, selection, scope.filter.as_ref(), cancel)?;
+    let (filtered, omitted) = jobs::filtered_by_rules(doc, preset, target.filter.as_ref(), cancel)?;
     undecided += omitted;
     // Search hits, not the selection or the ancestors displayed in Outline,
     // decide where the outputs belong. The same names also determine which
@@ -807,6 +806,9 @@ impl ArchiveWorkspace {
             .as_ref()
             .map(|preset| &preset.used.values);
         ExtractionOptions {
+            #[cfg(target_os = "macos")]
+            leave_out_download_mark: !self.keep_extraction_download_mark(),
+            #[cfg(not(target_os = "macos"))]
             leave_out_download_mark: choices
                 .and_then(|v| v.leave_out_download_mark)
                 .unwrap_or(self.leave_out_download_mark),

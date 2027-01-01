@@ -35,11 +35,19 @@ const FORMATS: [(ConversionFormat, &str, &str); 3] = [
     (ConversionFormat::Tar, "TAR Archive (PAX)", "tar"),
 ];
 const ENTRIES_PER_PAGE: usize = 6;
+#[cfg(target_os = "macos")]
+const OMISSIONS_PER_PAGE: usize = 64;
+
+#[cfg(target_os = "macos")]
+type ApprovalPresenter =
+    Box<dyn FnMut(NativeAlert, super::AlertParent, &[&str]) -> NativeAlertFuture>;
 
 #[derive(Default)]
 pub(super) struct Conversion {
     pub running: Option<Running>,
     review: Option<Review>,
+    #[cfg(target_os = "macos")]
+    approvals: Option<ApprovalPresenter>,
 }
 
 impl Conversion {
@@ -76,12 +84,16 @@ pub(super) struct Request {
     pub destination: PathBuf,
     pub options: ConversionOptions,
     target: Option<Arc<ReviewedConversionTarget>>,
+    #[cfg(target_os = "macos")]
+    omissions: Arc<Vec<LeftOut>>,
 }
 
 pub(super) enum Completed {
     Reviewed {
         request: Box<Request>,
         review: Box<ConversionReview>,
+        #[cfg(target_os = "macos")]
+        approvals: Vec<&'static str>,
     },
     Written(Box<ConversionReport>),
 }
@@ -89,13 +101,29 @@ pub(super) enum Completed {
 struct Review {
     request: Request,
     review: ConversionReview,
+    #[cfg(target_os = "macos")]
+    approvals: Vec<&'static str>,
     /// None shows the effects and the confirmation. An entry page has no
     /// action that starts writing.
-    page: Option<usize>,
+    page: Option<ReviewPage>,
     alert: Option<(NativeAlertFuture, Waker)>,
 }
 
+#[derive(Clone, Copy)]
+enum ReviewPage {
+    Entries(usize),
+    #[cfg(target_os = "macos")]
+    Omissions(usize),
+}
+
 impl ArchiveWorkspace {
+    /// The Mac sheet can confirm action zero only after each listed loss
+    /// has been checked. An ordinary confirmation cannot stand in for it.
+    #[cfg(target_os = "macos")]
+    pub fn set_native_conversion_review(&mut self, presenter: ApprovalPresenter) {
+        self.conversion.approvals = Some(presenter);
+    }
+
     pub(super) fn can_convert_archive(&self) -> bool {
         self.has(arcforge_core::EditionFeature::Conversion)
             && self.workspace_idle()
@@ -217,6 +245,8 @@ impl ArchiveWorkspace {
                 consent: ConversionConsent::default(),
             },
             target: None,
+            #[cfg(target_os = "macos")]
+            omissions: Arc::default(),
         };
         let previous = self.current;
         self.submit(
@@ -249,7 +279,30 @@ impl ArchiveWorkspace {
             } else {
                 &mut self.native_alerts
             };
-            let Some(future) = present_alert(presenter, alert, parent) else {
+            #[cfg(target_os = "macos")]
+            let future = if review.page.is_none() && !review.approvals.is_empty() {
+                #[cfg(test)]
+                super::alert_inventory::record(&alert);
+                let Some(approve) = &mut self.conversion.approvals else {
+                    self.answer_conversion_review(
+                        NativeAlertAnswer::Unavailable(
+                            "The conversion approval sheet is unavailable.".into(),
+                        ),
+                        context,
+                    );
+                    return;
+                };
+                Some(approve(
+                    alert,
+                    super::AlertParent::of(parent),
+                    &review.approvals,
+                ))
+            } else {
+                present_alert(presenter, alert, parent)
+            };
+            #[cfg(not(target_os = "macos"))]
+            let future = present_alert(presenter, alert, parent);
+            let Some(future) = future else {
                 self.answer_conversion_review(
                     NativeAlertAnswer::Unavailable(
                         "The native conversion review is unavailable.".into(),
@@ -292,6 +345,10 @@ impl ArchiveWorkspace {
         };
         match answer {
             NativeAlertAnswer::Action(0) if review.page.is_none() => {
+                #[cfg(target_os = "macos")]
+                {
+                    review.request.omissions = Arc::new(review.review.left_out);
+                }
                 let losses = &review.review.blocked_by;
                 review.request.options.consent = ConversionConsent {
                     allow_comment_loss: losses.contains(&ConversionFeature::Comments),
@@ -305,9 +362,7 @@ impl ArchiveWorkspace {
                 review.alert = None;
                 self.conversion.review = Some(review);
             }
-            NativeAlertAnswer::Action(1) if !review.review.entries.is_empty() => {
-                let page = review.page.map_or(0, |page| (page + 1) % review.pages());
-                review.page = Some(page);
+            NativeAlertAnswer::Action(action) if review.advance(action) => {
                 review.alert = None;
                 self.conversion.review = Some(review);
             }
@@ -375,6 +430,24 @@ impl ArchiveWorkspace {
             .is_some_and(|document| Arc::ptr_eq(document, &request.document));
         match result {
             Ok(super::jobs::Completed::Conversion(completed)) => {
+                #[cfg(target_os = "macos")]
+                if matches!(&*completed, Completed::Reviewed { .. }) {
+                    if canceled || !open || !self.can_convert_archive() {
+                        self.status =
+                            "Conversion stopped before writing. Review the archive again.".into();
+                        return (JobOutcome::Canceled, true);
+                    }
+                    self.finish_conversion(
+                        *completed,
+                        Some(Running {
+                            writing: None,
+                            cancel_requested: false,
+                        }),
+                    );
+                    self.status =
+                        "The list of omitted items changed. Review it before converting.".into();
+                    return (JobOutcome::Canceled, true);
+                }
                 self.finish_conversion(
                     *completed,
                     Some(Running {
@@ -437,7 +510,12 @@ impl ArchiveWorkspace {
 
     pub(super) fn finish_conversion(&mut self, result: Completed, running: Option<Running>) {
         match result {
-            Completed::Reviewed { request, review } => {
+            Completed::Reviewed {
+                request,
+                review,
+                #[cfg(target_os = "macos")]
+                approvals,
+            } => {
                 if running.is_none_or(|running| running.cancel_requested) {
                     self.status = "Conversion canceled.".into();
                     return;
@@ -446,6 +524,8 @@ impl ArchiveWorkspace {
                 self.conversion.review = Some(Review {
                     request: *request,
                     review: *review,
+                    #[cfg(target_os = "macos")]
+                    approvals,
                     page: None,
                     alert: None,
                 });
@@ -605,15 +685,51 @@ fn details(target: Option<String>, left_out: &[LeftOut]) -> Option<String> {
 }
 
 impl Review {
+    fn advance(&mut self, action: usize) -> bool {
+        let included = !self.review.entries.is_empty();
+        self.page = Some(match self.page {
+            None if action == 1 && included => ReviewPage::Entries(0),
+            Some(ReviewPage::Entries(page)) if action == 1 && self.pages() > 1 => {
+                ReviewPage::Entries((page + 1) % self.pages())
+            }
+            #[cfg(target_os = "macos")]
+            None if action == 1 + usize::from(included) && self.has_omission_pages() => {
+                ReviewPage::Omissions(0)
+            }
+            #[cfg(target_os = "macos")]
+            Some(ReviewPage::Omissions(page))
+                if action == 1 && page + 1 < self.omission_pages() =>
+            {
+                ReviewPage::Omissions(page + 1)
+            }
+            _ => return false,
+        });
+        true
+    }
+
+    #[cfg(target_os = "macos")]
+    fn has_omission_pages(&self) -> bool {
+        self.review.left_out.len() > ENTRIES_PER_PAGE
+    }
+
+    #[cfg(target_os = "macos")]
+    fn omission_pages(&self) -> usize {
+        self.review.left_out.len().div_ceil(OMISSIONS_PER_PAGE)
+    }
+
     fn pages(&self) -> usize {
         self.review.entries.len().div_ceil(ENTRIES_PER_PAGE)
     }
 
     fn native_alert(&self, appearance: Appearance, scroll: bool) -> NativeAlert {
         let (question, detail, details, actions, loses_data) = match self.page {
-            Some(page) => self.entry_page(page, scroll),
+            Some(ReviewPage::Entries(page)) => self.entry_page(page, scroll),
+            #[cfg(target_os = "macos")]
+            Some(ReviewPage::Omissions(page)) => self.omissions(page),
             None => self.summary(),
         };
+        #[cfg(target_os = "macos")]
+        let loses_data = loses_data || (self.page.is_none() && !self.approvals.is_empty());
         NativeAlert {
             question,
             detail,
@@ -707,7 +823,20 @@ impl Review {
                 let _ = writeln!(detail, "{count} paths are made relative.");
             }
         }
-        if let Some(line) = left_out_line(&review.left_out, "is left out") {
+        #[cfg(target_os = "macos")]
+        let left_out = if self.has_omission_pages() {
+            let _ = writeln!(
+                detail,
+                "{} items are left out. Review Omissions lists each item and its reason.",
+                review.left_out.len()
+            );
+            &[][..]
+        } else {
+            review.left_out.as_slice()
+        };
+        #[cfg(not(target_os = "macos"))]
+        let left_out = review.left_out.as_slice();
+        if let Some(line) = left_out_line(left_out, "is left out") {
             let _ = writeln!(detail, "{line} Details has every such item.");
         }
         let mut actions = vec![AlertAction {
@@ -720,12 +849,43 @@ impl Review {
                 access_key: 'R',
             });
         }
+        #[cfg(target_os = "macos")]
+        if self.has_omission_pages() {
+            actions.push(AlertAction {
+                label: "Review Omissions…".into(),
+                access_key: 'O',
+            });
+        }
         (
             "Convert this archive?".into(),
             detail.trim_end().to_owned(),
-            details(long_path.then_some(target), &review.left_out),
+            details(long_path.then_some(target), left_out),
             actions,
             !review.blocked_by.is_empty(),
+        )
+    }
+
+    #[cfg(target_os = "macos")]
+    fn omissions(&self, page: usize) -> (String, String, Option<String>, Vec<AlertAction>, bool) {
+        let items = &self.review.left_out;
+        let start = page * OMISSIONS_PER_PAGE;
+        let end = (start + OMISSIONS_PER_PAGE).min(items.len());
+        let mut actions = vec![AlertAction {
+            label: "Back to Review".into(),
+            access_key: 'B',
+        }];
+        if end < items.len() {
+            actions.push(AlertAction {
+                label: "Next Omissions".into(),
+                access_key: 'N',
+            });
+        }
+        (
+            "Items omitted from the new archive".into(),
+            format!("Items {}–{} of {}", start + 1, end, items.len()),
+            details(None, &items[start..end]),
+            actions,
+            false,
         )
     }
 
@@ -790,6 +950,82 @@ fn limits(request: &Request, zip_limits: &StreamLimits) -> ExtractionLimits {
     limits
 }
 
+// The generic effects also describe format limits when nothing in this
+// document has the affected metadata. Ask about actual losses, once per
+// kind. Inspect the listing here on the worker, never in the AppKit loop.
+#[cfg(target_os = "macos")]
+fn approvals(
+    plan: &ConversionReview,
+    source: &arcforge_core::archive::ArchiveSnapshot,
+    cancel: &arcforge_core::archive::CancellationToken,
+) -> Result<Vec<&'static str>, ArchiveError> {
+    use arcforge_core::archive::InputSkip;
+    let mut labels = Vec::new();
+    if plan.blocked_by.contains(&ConversionFeature::Comments) {
+        labels.push("Omit archive and file comments");
+    }
+    if plan.blocked_by.contains(&ConversionFeature::Encryption) {
+        labels.push("Write readable names and unencrypted files");
+    }
+    let mut links = false;
+    let mut special = false;
+    let mut other = false;
+    for item in &plan.left_out {
+        if cancel.is_cancelled() {
+            return Err(ArchiveError::Cancelled);
+        }
+        match item.reason {
+            InputSkip::Link | InputSkip::LinkTarget { .. } => links = true,
+            InputSkip::Special => special = true,
+            _ => other = true,
+        }
+    }
+    if links {
+        labels.push("Leave out the listed links");
+    }
+    if special {
+        labels.push("Leave out the listed special files");
+    }
+    if other {
+        labels.push("Leave out the other listed entries");
+    }
+    let drops_modes = plan.effects.iter().any(|effect| {
+        effect.feature == ConversionFeature::Permissions && effect.action == MetadataAction::Drop
+    });
+    let mut modes = false;
+    let mut privileged = false;
+    let mut local_times = false;
+    let mut extras = false;
+    for item in &plan.entries {
+        if cancel.is_cancelled() {
+            return Err(ArchiveError::Cancelled);
+        }
+        if let Some(entry) = source.entry(item.entry_id) {
+            modes |= drops_modes && entry.posix_permissions.is_some();
+            privileged |= !drops_modes
+                && entry
+                    .posix_permissions
+                    .is_some_and(|mode| mode & 0o7000 != 0);
+            local_times |= entry.modified_time.dos_seconds.is_some()
+                && entry.modified_time.utc_seconds.is_none();
+            extras |= !entry.raw_extra_hex.is_empty() || !entry.raw_local_extra_hex.is_empty();
+        }
+    }
+    if modes {
+        labels.push("Omit stored file permissions");
+    }
+    if privileged {
+        labels.push("Remove special permission bits");
+    }
+    if local_times {
+        labels.push("Discard local modification times without a time zone");
+    }
+    if extras {
+        labels.push("Rebuild entries without the original ZIP extra fields");
+    }
+    Ok(labels)
+}
+
 pub(super) fn review(
     request: &Request,
     zip_limits: &StreamLimits,
@@ -806,6 +1042,8 @@ pub(super) fn review(
     let mut request = request.clone();
     request.target = Some(Arc::new(target));
     Ok(Completed::Reviewed {
+        #[cfg(target_os = "macos")]
+        approvals: approvals(&review, &request.document.snapshot, cancel)?,
         request: Box::new(request),
         review: Box::new(review),
     })
@@ -823,28 +1061,54 @@ pub(super) fn write(
         .target
         .as_deref()
         .expect("conversion destination reviewed");
-    target
-        .convert(
-            &request.document.snapshot,
-            request.options,
-            &limits(request, zip_limits),
-            cancel,
-            &mut |sample| {
-                let phase = match sample {
-                    ConversionProgress::Decoding { .. } => ConversionPhase::Decoding,
-                    ConversionProgress::Creating(sample) => ConversionPhase::Creating(sample.phase),
-                    ConversionProgress::Publishing => ConversionPhase::Publishing,
-                };
-                if previous_phase != Some(phase)
-                    || last.elapsed() >= std::time::Duration::from_millis(100)
-                {
-                    progress(super::jobs::JobProgress::Conversion(sample));
-                    previous_phase = Some(phase);
-                    last = std::time::Instant::now();
-                }
-            },
-        )
-        .map(|report| Completed::Written(Box::new(report)))
+    let mut report_progress = |sample| {
+        let phase = match sample {
+            ConversionProgress::Decoding { .. } => ConversionPhase::Decoding,
+            ConversionProgress::Creating(sample) => ConversionPhase::Creating(sample.phase),
+            ConversionProgress::Publishing => ConversionPhase::Publishing,
+        };
+        if previous_phase != Some(phase) || last.elapsed() >= std::time::Duration::from_millis(100)
+        {
+            progress(super::jobs::JobProgress::Conversion(sample));
+            previous_phase = Some(phase);
+            last = std::time::Instant::now();
+        }
+    };
+    #[cfg(not(target_os = "macos"))]
+    {
+        target
+            .convert(
+                &request.document.snapshot,
+                request.options,
+                &limits(request, zip_limits),
+                cancel,
+                &mut report_progress,
+            )
+            .map(|report| Completed::Written(Box::new(report)))
+    }
+    #[cfg(target_os = "macos")]
+    match target.convert_reviewed(
+        &request.document.snapshot,
+        request.options,
+        &limits(request, zip_limits),
+        cancel,
+        &mut report_progress,
+        &request.omissions,
+    )? {
+        arcforge_core::archive::ConversionOutcome::Written(report) => {
+            Ok(Completed::Written(report))
+        }
+        arcforge_core::archive::ConversionOutcome::Revised(review) => {
+            let mut request = request.clone();
+            request.options.consent = ConversionConsent::default();
+            request.omissions = Arc::default();
+            Ok(Completed::Reviewed {
+                approvals: approvals(&review, &request.document.snapshot, cancel)?,
+                request: Box::new(request),
+                review,
+            })
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

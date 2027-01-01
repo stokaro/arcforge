@@ -44,7 +44,7 @@ cannot be packed, the button is **Create Anyway**.
 | Key | Does |
 | --- | --- |
 | Return | Continue, on the last page Create |
-| Command-Return, Ctrl+Enter | Create, on every page |
+| Command-Return, Ctrl+Enter | Create on every archive page. On Mac, Command-Return in Save as Preset saves the preset. |
 | Escape | Cancel |
 | Tab | Every control |
 | Arrow keys, in the list of steps | Another page |
@@ -156,6 +156,10 @@ and an own size. The line under it says how many parts there will be at most,
 and their names. A ZIP has **Kind of parts** too: the parts of the format
 (`.z01`), or one file cut into numbered pieces (`.zip.001`). With one archive
 for each item, every archive that is larger than the size is in parts.
+For a single ZIP on Mac, Parts and Save name the file to open. Use the
+last file of a native set and the first of a numbered set, even when
+there is only one piece. A custom size that cannot be parsed removes
+the previous estimate from Save.
 **If the Archive Gets Damaged** has the recovery data and the spare parts of a
 RAR.
 
@@ -171,8 +175,15 @@ with **Use Free Names** or Cancel. Nothing is replaced. The preset can have a
 pattern for names. When that gives no name that a file can have, or the same
 name twice, the page says why and proposes the usual names. **Summary** says all
 of it in sentences, also what happens to the packed files afterward, and that a
-password is still missing. **Save as
-Preset…** keeps the choices.
+password is still missing. **Save as Preset…** keeps the choices.
+
+On Mac, Save as Preset asks for a name in the same sheet. Return and
+Command-Return save the preset and return to Save. Cancel, Escape and
+Command-W return to the same draft without saving. The sheet declines
+Finder drops while it asks for the name. A preset omits the input list,
+asks again for any required password, and includes the destination only
+when the user selects it. Read-only settings leave the question open
+with an explanation. None of these actions creates an archive.
 
 A WIM in parts is one file before it is cut. Its disk needs room for that
 file and one part, and FAT32 takes no file over 4 GiB. When the place cannot

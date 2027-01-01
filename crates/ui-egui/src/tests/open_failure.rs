@@ -753,6 +753,234 @@ fn scan_for_entries_keeps_the_early_stop_reason_and_unrelated_errors() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn macos_replacement_keeps_the_first_archive_until_the_recovered_listing_arrives() {
+    let previous = Fixture::new(b"notes.txt");
+    let broken = Fixture::new(b"other.txt");
+    fs::write(&broken.path, incomplete()).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&previous, &context);
+    let owner = workspace.document.clone().unwrap();
+    let original = fs::read(&broken.path).unwrap();
+    for action in [None, Some(FailureAction::ScanEntries)] {
+        workspace.open(broken.path.clone(), &context);
+        finish_job(&mut workspace);
+        let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+            panic!("no recovery choice")
+        };
+        workspace.answer_open_failure(&failed, action, &context);
+        assert!(Arc::ptr_eq(workspace.document.as_ref().unwrap(), &owner));
+        finish_job(&mut workspace);
+    }
+    let recovered = workspace.document.as_ref().unwrap();
+    assert_eq!(recovered.snapshot.path(), broken.path);
+    assert_eq!(recovered.snapshot.capabilities().format.id, "zip-recovered");
+    assert_eq!(recovered.snapshot.entries.len(), 2);
+    assert_eq!(fs::read(&broken.path).unwrap(), original);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_replacement_can_retry_after_the_open_file_limit() {
+    // Exhaust only a disposable process. The application and other tests
+    // retain their own limits and can continue opening archives.
+    const CHILD: &str = "ARCFORGE_TEST_LIMITED_OPEN";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new("/bin/sh")
+            .args(["-c", r#"ulimit -n 96 && exec "$@""#, "limited-open"])
+            .arg(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::open_failure::macos_replacement_can_retry_after_the_open_file_limit",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("reopened after file limit"),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    let previous = Fixture::new(b"guide.txt");
+    let incoming = Fixture::new(b"other.txt");
+    let context = egui::Context::default();
+    let (mut workspace, _) =
+        workspace_with_native_alerts(&previous, &context, NativeAlertAnswer::Cancel);
+    workspace.set_desktop(Arc::new(Shown::default()));
+    let owner = workspace.document.clone().unwrap();
+    let files: Vec<_> = (0..96)
+        .map_while(|_| fs::File::open("/dev/null").ok())
+        .collect();
+    assert!(fs::File::open(&incoming.path).is_err());
+    workspace.open(incoming.path.clone(), &context);
+    workspace.answer_transition(Decision::Proceed, &context);
+    finish_job(&mut workspace);
+    drop(files);
+    let failed = take_offer(&mut workspace);
+    let explanation = failed.diagnosis.failure.explanation();
+    assert!(explanation.contains("Close some windows"), "{explanation}");
+    workspace.answer_open_failure(&failed, None, &context);
+    assert!(Arc::ptr_eq(&owner, workspace.document.as_ref().unwrap()));
+    assert!(workspace.has_unsaved_changes() && workspace.toolbar_state().can_save);
+    assert!(!workspace.source_changed);
+    workspace.open(incoming.path.clone(), &context);
+    workspace.answer_transition(Decision::Proceed, &context);
+    finish_job(&mut workspace);
+    assert_eq!(entry_name(&workspace, 0), "other.txt");
+    println!("reopened after file limit");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_replacement_validates_a_missing_volume_before_installing_the_set() {
+    let previous = Fixture::new(b"guide.txt");
+    let folder = tempfile::tempdir().unwrap();
+    let parts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/rars/rar50");
+    let first = folder.path().join("multivol.part1.rar");
+    let other = folder.path().join("multivol.part3.rar");
+    for path in [&first, &other] {
+        fs::copy(parts.join(path.file_name().unwrap()), path).unwrap();
+    }
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&previous, &context);
+    workspace.set_desktop(Arc::new(Shown::default()));
+    let original = workspace.document.clone().unwrap();
+    workspace.open(first.clone(), &context);
+    finish_job(&mut workspace);
+    let second = parts.join("multivol.part2.rar");
+    for file in [Some(other), None, Some(second.clone())] {
+        let failed = take_offer(&mut workspace);
+        workspace.answer_open_failure(&failed, Some(FailureAction::ChooseFile), &context);
+        assert_eq!(
+            workspace.native_picker_request.take(),
+            Some(crate::NativePickerPurpose::Sidecar)
+        );
+        assert!(Arc::ptr_eq(&original, workspace.document.as_ref().unwrap()));
+        workspace.sidecar_chosen(file.clone(), &context);
+        finish_job(&mut workspace);
+        if file.is_none() {
+            assert!(Arc::ptr_eq(&original, workspace.document.as_ref().unwrap()));
+            assert!(!workspace.archive_window_paths().any(|path| path == first));
+            workspace.open(first.clone(), &context);
+            finish_job(&mut workspace);
+        }
+    }
+    assert_eq!(workspace.document.as_ref().unwrap().snapshot.path(), first);
+    assert_eq!(workspace.sidecar_files.unwrap().1[0].1, second);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_replacement_installs_only_the_confirmed_interpretation() {
+    let previous = Fixture::new(b"guide.txt");
+    let alternate = Fixture::new(b"photo");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&previous, &context);
+    workspace.set_desktop(Arc::new(Shown::default()));
+    let mut image = b"\x89PNG\r\n\x1a\n".to_vec();
+    image.resize(700, 1);
+    image.extend_from_slice(&stored_zip_entries(&[(b"a.txt", b"first")]));
+    fs::write(&alternate.path, &image).unwrap();
+    for confirm in [false, true] {
+        workspace.open(alternate.path.clone(), &context);
+        finish_job(&mut workspace);
+        let failed = take_offer(&mut workspace);
+        assert_eq!(entry_name(&workspace, 0), "guide.txt");
+        let action = confirm.then(|| failed.actions(true, true).remove(0));
+        workspace.answer_open_failure(&failed, action, &context);
+        finish_job(&mut workspace);
+        assert_eq!(
+            entry_name(&workspace, 0),
+            if confirm { "a.txt" } else { "guide.txt" }
+        );
+        assert_eq!(fs::read(&alternate.path).unwrap(), image);
+    }
+    assert!(
+        workspace
+            .document
+            .unwrap()
+            .snapshot
+            .capabilities()
+            .read_only
+            .is_some()
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_replacement_can_resolve_a_delta_wim_after_deferring_its_base() {
+    let previous = Fixture::new(b"guide.txt");
+    let (archive, base) = delta_wim(&previous, "Delta.wim");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&previous, &context);
+    workspace.open(archive.clone(), &context);
+    finish_job(&mut workspace);
+    let failed = take_offer(&mut workspace);
+    workspace.answer_open_failure(&failed, None, &context);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        archive
+    );
+    assert!(workspace.can_choose_missing_source());
+    workspace.choose_missing_source();
+    assert_eq!(
+        workspace.native_picker_request.take(),
+        Some(crate::NativePickerPurpose::Sidecar)
+    );
+    workspace.sidecar_chosen(Some(base), &context);
+    finish_job(&mut workspace);
+    assert!(
+        workspace
+            .document
+            .unwrap()
+            .snapshot
+            .missing_source()
+            .is_none()
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_replacement_keeps_the_current_dictionary_until_a_second_one_opens() {
+    let folder = tempfile::tempdir().unwrap();
+    let dictionary = folder.path().join("dictionary.dict");
+    fs::write(&dictionary, zstd_fixture("zstd/dictionary.dict")).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let first = folder.path().join("First.txt.zst");
+    let other = folder.path().join("Other.txt.zst");
+    for (archive, accept) in [(&first, true), (&other, false), (&other, true)] {
+        fs::write(archive, zstd_fixture("zstd/with-dictionary.zst")).unwrap();
+        workspace.open(archive.clone(), &context);
+        finish_job(&mut workspace);
+        let Some(Pending::Ask(failed)) = workspace.open_failure.take() else {
+            panic!("no dictionary question")
+        };
+        workspace.answer_open_failure(&failed, Some(FailureAction::ChooseFile), &context);
+        assert!(matches!(
+            workspace.native_picker_request.take(),
+            Some(NativePickerPurpose::Sidecar)
+        ));
+        workspace.sidecar_chosen(accept.then(|| dictionary.clone()), &context);
+        finish_job(&mut workspace);
+        let expected = if accept { archive } else { &first };
+        assert_eq!(
+            workspace.document.as_ref().unwrap().snapshot.path(),
+            expected
+        );
+        let (source, files) = workspace.sidecar_files.as_ref().unwrap();
+        assert_eq!(source, expected);
+        assert_eq!(files[0].1, dictionary);
+    }
+}
+
+#[test]
 fn scan_for_entries_opens_a_read_only_recovered_listing() {
     let context = egui::Context::default();
     let (fixture, mut workspace, _) = failed_open(&incomplete(), None, &context);
@@ -766,6 +994,8 @@ fn scan_for_entries_opens_a_read_only_recovered_listing() {
     let document = workspace.document.as_ref().expect("recovered entries");
     assert_eq!(document.snapshot.entries.len(), 2);
     assert_eq!(document.snapshot.capabilities().format.id, "zip-recovered");
+    #[cfg(target_os = "macos")]
+    assert!(!workspace.can_share_archive());
     assert_eq!(document.snapshot.warnings.len(), 1);
     assert!(document.snapshot.warnings[0].contains("recovered from local headers"));
     assert_eq!(workspace.error, None);

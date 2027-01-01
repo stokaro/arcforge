@@ -130,6 +130,25 @@ impl FolderHistory {
         self.index = self.index.min(self.steps.len() - 1);
     }
 
+    /// Hiding a branch returns to its visible parent. Coalesce adjacent
+    /// visits to that parent on both sides of the current step.
+    #[cfg(target_os = "macos")]
+    pub fn hide_private_folders(&mut self) {
+        for step in &mut self.steps {
+            if let Some(folder) = step {
+                folder.truncate(super::visible_archive_prefix(folder).len());
+                if folder.is_empty() {
+                    *step = None;
+                }
+            }
+        }
+        self.index = self.steps[..=self.index]
+            .windows(2)
+            .filter(|pair| pair[0] != pair[1])
+            .count();
+        self.steps.dedup();
+    }
+
     /// Give every folder step its new path, as after a folder rename.
     pub fn rename(&mut self, mut rename: impl FnMut(&mut String)) {
         for path in self.steps.iter_mut().flatten() {

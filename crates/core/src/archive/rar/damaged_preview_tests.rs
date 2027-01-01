@@ -289,6 +289,21 @@ fn a_file_without_a_checksum_after_a_damaged_one_is_damaged() {
         assert_eq!(read(&snapshot, id).unwrap(), files()[id as usize].1);
         assert!(!copy(&snapshot, id).unwrap().crc32_verified);
     }
+    #[cfg(target_os = "macos")]
+    for id in [first, 1, 3, last] {
+        let payload = super::super::preview_entry_payload(
+            &snapshot,
+            id,
+            &ArchiveLimits::default(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert_eq!(*payload.bytes, files()[id as usize].1);
+        assert_eq!(
+            payload.crc32_verified,
+            copy(&snapshot, id).unwrap().crc32_verified
+        );
+    }
     assert_eq!(test(&snapshot).damaged, 0);
 
     solid.damage("other.txt");

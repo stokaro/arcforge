@@ -56,8 +56,31 @@ pub(super) enum OpenedIn {
 }
 
 impl Handoff {
+    /// Application errors can quote the entire temporary path, including
+    /// a protected filename. Never forward that text to the Mac workspace.
+    pub fn open_copy(
+        &self,
+        copy: &TemporaryCopy,
+        cancel: &CancellationToken,
+    ) -> Result<OpenedIn, ArchiveError> {
+        let result = self.run(copy.path(), cancel);
+        #[cfg(target_os = "macos")]
+        if copy.sensitivity() == arcforge_core::archive::temporary::Sensitivity::Sensitive {
+            return match result {
+                Err(ArchiveError::Io(_)) => Err(ArchiveError::Io(
+                    "The app could not open the decrypted working copy.".into(),
+                )),
+                Ok(OpenedIn::Unconfirmed(_)) => Ok(OpenedIn::Unconfirmed(
+                    "The app did not confirm opening the decrypted working copy.".into(),
+                )),
+                other => other,
+            };
+        }
+        result
+    }
+
     /// Give the copy at `path` to its application.
-    pub fn run(&self, path: &Path, cancel: &CancellationToken) -> Result<OpenedIn, ArchiveError> {
+    fn run(&self, path: &Path, cancel: &CancellationToken) -> Result<OpenedIn, ArchiveError> {
         match self {
             Self::DefaultApp | Self::Look(_) => handoff(path).map(|()| OpenedIn::Default),
             Self::PreferredEditor(applications, id) => {
@@ -164,6 +187,15 @@ impl FileOpen<'_> {
             }
             check_cancel(cancel)?;
         }
+        #[cfg(target_os = "macos")]
+        if !self.confirm_decrypted
+            && matches!(self.handoff.as_ref(), Handoff::Look(_))
+            && super::macos_external_copy::protected(self.document, self.entry)
+        {
+            // Only a private probe has been made. On approval, recheck the
+            // source and prepare the copy for the default app from scratch.
+            return Ok(looked_at(None, Found::Program));
+        }
         let mut copy = prepared.for_another_app()?;
         // Classification, verification and the download mark must all
         // succeed before asking. An internal archive open never gets here.
@@ -172,7 +204,7 @@ impl FileOpen<'_> {
         {
             return Ok(looked_at(Some(copy), Found::Confirm(self.handoff.clone())));
         }
-        let application = self.handoff.run(copy.path(), cancel)?;
+        let application = self.handoff.open_copy(&copy, cancel)?;
         copy.mark_handed_off();
         Ok(Completed::OpenedFile(copy, application))
     }

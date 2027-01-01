@@ -2,8 +2,9 @@
 // toolbar, in the packaged macOS application (#777), and follow the Tab key
 // between the search field, the overflow button and the archive list (#781).
 //
-// The toolbar shows icons and text here, so one group of buttons leaves it at
-// 1050 points and two at 900. At each width the check opens the menu with a
+// Full keeps Archive, Files and Modes in that order. At 1050 points
+// trailing groups move into More, and at 900 all three must fit in More.
+// Free has fewer buttons. When a group leaves, open the menu with a
 // click. The menu must have each hidden button and no other, and an item is
 // enabled when its button is. The state of the buttons comes from the window
 // at a width where the toolbar has all of them.
@@ -12,7 +13,7 @@
 // it when it starts, so ArcForge starts again for the Tab key with it off.
 //
 // Usage: check_macos_toolbar_overflow ARCFORGE_APP NEW_DIRECTORY
-// Run it only on a disposable hosted runner: it clicks on the real desktop
+// Use a disposable hosted runner or a dedicated VirtualMac guest. It clicks
 // and changes ArcForge's saved toolbar and a setting of the keyboard.
 
 import AppKit
@@ -80,14 +81,60 @@ func bounds(_ node: AXUIElement) -> CGRect? {
 }
 
 let environment = ProcessInfo.processInfo.environment
-try require(environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIRONMENT"] == "github-hosted",
-            "Run this only on a disposable hosted runner")
+let hosted = environment["GITHUB_ACTIONS"] == "true" && environment["RUNNER_ENVIRONMENT"] == "github-hosted"
+
+func disposableGuest() -> Bool {
+    guard environment["ARCFORGE_DISPOSABLE_MAC"] == "1" else { return false }
+    var virtual: Int32 = 0
+    var size = MemoryLayout<Int32>.size
+    guard sysctlbyname("kern.hv_vmm_present", &virtual, &size, nil, 0) == 0, virtual == 1 else { return false }
+    var model = [CChar](repeating: 0, count: 128)
+    size = model.count
+    return sysctlbyname("hw.model", &model, &size, nil, 0) == 0 && model.starts(with: "VirtualMac".utf8CString.dropLast())
+}
+
+try require(hosted || disposableGuest(), "Use a hosted runner or a dedicated disposable workspace guest")
 try require(AXIsProcessTrusted() && CGPreflightPostEventAccess(), "Accessibility or input permission is unavailable")
 try require(CommandLine.arguments.count == 3, "Pass ArcForge.app and a new directory")
 
-/// The two groups that leave the toolbar, as their items are named.
-let groups = [("Archive", ["Extract", "Save", "Test", "Move"]), ("Files", ["Add", "View", "Delete", "New Folder"])]
+struct ToolbarLayout {
+    let free: Bool
+    static let full = [
+        ("Archive", ["Extract", "Save", "Test", "Move"]),
+        ("Files", ["Add", "View", "Delete", "New Folder"]),
+        ("Modes", ["Collect", "Direct Mode"]),
+    ]
+    var wide: CGFloat { free ? 1180 : 1260 }
+    var groups: [(String, [String])] {
+        free ? [("Archive", ["Extract", "Test", "Move"]), ("View", ["View"])] : Self.full
+    }
+
+    func hidden(at width: CGFloat, visible: Set<String>) throws -> [(String, [String])] {
+        let absent = groups.filter { visible.isDisjoint(with: $0.1) }
+        let expected = Set(groups.flatMap(\.1)).subtracting(absent.flatMap(\.1))
+        try require(visible == expected, "Partial group or unexpected buttons at \(width) points: \(visible.sorted())")
+        let names = absent.map(\.0)
+        if width == wide {
+            try require(names.isEmpty, "Missing groups in the wide toolbar: \(names)")
+        } else if !free {
+            let suffix = groups.suffix(absent.count).map(\.0)
+            try require(!names.isEmpty && names == suffix, "Wrong group order at \(width) points: \(names)")
+            if width == 900 {
+                try require(absent.count == groups.count, "Missing groups in More at \(width) points: \(names)")
+            }
+        }
+        return absent
+    }
+}
+
 let app = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+let info = try Data(contentsOf: app.appendingPathComponent("Contents/Resources/BUILD-INFO.json"))
+let metadata = try JSONSerialization.jsonObject(with: info) as? [String: Any]
+guard let variant = metadata?["variant"] as? String, ["full", "free"].contains(variant),
+      let revision = metadata?["source_commit"] as? String, revision == environment[hosted ? "GITHUB_SHA" : "REPLAY_SOURCE"] else {
+    throw Failure("Expected a direct package from the checked revision")
+}
+let layout = ToolbarLayout(free: variant == "free")
 let output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
 let home = output.appendingPathComponent("home", isDirectory: true)
 let archive = output.appendingPathComponent("Overflow.zip")
@@ -97,7 +144,9 @@ var steps: [[String: Any]] = []
 var failures: [String] = []
 
 try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-let settings = #"{"appearance":"light","window":{"width":1180,"height":700}}"#
+// Reserve the same space as the two panes on a 1280-point display at
+// every width. With automatic panes the search field shrinks too.
+let settings = #"{"appearance":"light","window":{"width":1180,"height":700},"pane_sizes":{"favorites":230,"inspector":422}}"#
 try Data(settings.utf8).write(to: home.appendingPathComponent("settings.json"))
 let source = output.appendingPathComponent("Report.txt")
 try Data("overflow\n".utf8).write(to: source)
@@ -120,7 +169,8 @@ func toolbar() -> [AXUIElement] {
 
 /// The buttons in the toolbar: their names, and whether each is enabled.
 func buttons() -> [String: Bool] {
-    let names = Set(groups.flatMap(\.1))
+    // Include every command here so the Free check catches a paid command.
+    let names = Set(ToolbarLayout.full.flatMap(\.1))
     return Dictionary(toolbar().map { (name($0), enabled($0)) }.filter { names.contains($0.0) }, uniquingKeysWith: { $0 || $1 })
 }
 
@@ -203,11 +253,14 @@ func focusPlace() -> String {
 
 /// Press the keys one after the other. Each must bring the keyboard to its
 /// place, or to a stop of the workspace other than the list where it has none.
-func follow(_ width: CGFloat, navigation: Bool, _ moves: [(String, CGKeyCode, CGEventFlags, String?)]) throws {
+func follow(_ width: CGFloat, navigation: Bool,
+            _ moves: [(String, CGKeyCode, CGEventFlags, String?)],
+            withOverflow: [(String, CGKeyCode, CGEventFlags, String?)]? = nil) throws {
     try resize(width)
-    try require((overflowButton() != nil) == (width < 1180), "the overflow button at \(width) points: \(overflowButton() != nil)")
+    let hidden = try layout.hidden(at: width, visible: Set(buttons().keys))
+    try require((overflowButton() != nil) == !hidden.isEmpty, "Wrong overflow button at \(width) points")
     var places: [[String: String]] = []
-    for (title, code, flags, wanted) in moves {
+    for (title, code, flags, wanted) in (hidden.isEmpty ? moves : withOverflow ?? moves) {
         key(code, flags)
         let reached = try? awaitState(title, timeout: 4) { () -> String? in
             let place = focusPlace()
@@ -233,15 +286,15 @@ func checkTab(navigation: Bool) throws {
     let past = [find, tab("archive list"), back(nil), find, back("archive list"), back(nil)]
     if navigation {
         for width in [1050.0, 900.0] {
-            try follow(width, navigation: true, [
+            try follow(width, navigation: true, past, withOverflow: [
                 find, tab("overflow button"), tab("archive list"), down, back("overflow button"), back("toolbar search"),
                 // The keyboard leaves the list, so the way back is not the toolbar.
                 tab("overflow button"), tab("archive list"), tab(nil), back("archive list"), back(nil),
             ])
         }
-        try follow(1180, navigation: true, past)
+        try follow(layout.wide, navigation: true, past)
     } else {
-        for width in [1180.0, 1050.0] { try follow(width, navigation: false, past) }
+        for width in [layout.wide, 1050.0] { try follow(width, navigation: false, past) }
     }
 }
 
@@ -260,7 +313,13 @@ func start() throws {
     process = Process()
     process.executableURL = app.appendingPathComponent("Contents/MacOS/arcforge")
     process.arguments = [archive.path]
-    process.environment = environment.merging(["ARCFORGE_PORTABLE_HOME": home.path]) { $1 }
+    // Recovery belongs to the system temporary directory, independent
+    // of preferences. Do not inherit a session from the editor replay.
+    let temporary = output.appendingPathComponent("temporary-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: false)
+    process.environment = environment.merging([
+        "ARCFORGE_PORTABLE_HOME": home.path, "TMPDIR": temporary.path + "/",
+    ]) { $1 }
     process.standardOutput = FileHandle.nullDevice
     process.standardError = FileHandle.nullDevice
     try process.run()
@@ -276,7 +335,7 @@ func start() throws {
         return descendants(bar as! AXUIElement).first { role($0) == "AXMenuItem" && name($0) == "Toolbar Icons and Text" }
     }
     AXUIElementPerformAction(item, "AXPress" as CFString)
-    var corner = CGPoint(x: 40, y: 60)
+    var corner = CGPoint(x: 10, y: 60)
     if let current = window(), let value = AXValueCreate(.cgPoint, &corner) {
         AXUIElementSetAttributeValue(current, "AXPosition" as CFString, value)
     }
@@ -284,34 +343,66 @@ func start() throws {
 
 func quit() {
     guard process.isRunning else { return }
-    NSRunningApplication(processIdentifier: process.processIdentifier)?.terminate()
-    _ = try? awaitState("ArcForge does not quit", timeout: 8) { process.isRunning ? nil : true }
+    if NSWorkspace.shared.frontmostApplication?.processIdentifier == process.processIdentifier {
+        key(12, .maskCommand)
+    } else {
+        NSRunningApplication(processIdentifier: process.processIdentifier)?.terminate()
+    }
+    // Let Foundation deliver Process termination on this run loop.
+    let deadline = Date().addingTimeInterval(12)
+    while process.isRunning && Date() < deadline {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    }
     if process.isRunning {
+        let windows = (attribute(arcforge, "AXWindows") as? [AXUIElement] ?? []).map { root in
+            let sheets = attribute(root, "AXSheets") as? [AXUIElement] ?? []
+            let buttons = sheets.flatMap(descendants).filter { role($0) == "AXButton" }.map(name)
+            return "\(name(root)) (\(sheets.count) sheets, \(buttons))"
+        }
         process.terminate()
-        failures.append("ArcForge did not quit")
+        process.waitUntilExit()
+        failures.append("ArcForge did not quit. Open windows: \(windows)")
     }
 }
 
 func checkMenu() throws {
-    try resize(1180)
-    let all = try awaitState("the toolbar does not have every button at 1180 points") { () -> [String: Bool]? in
-        let now = buttons()
-        return now.count == 8 && now["Extract"] == true ? now : nil
+    try resize(layout.wide)
+    if let current = window(), let frame = bounds(current) {
+        let shot = Process()
+        shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        let area = [frame.minX, frame.minY, frame.width, 90].map { String(Int($0)) }.joined(separator: ",")
+        shot.arguments = ["-x", "-R" + area, output.appendingPathComponent("wide-toolbar.png").path]
+        try shot.run()
+        shot.waitUntilExit()
+        try require(shot.terminationStatus == 0, "Could not capture the toolbar")
     }
-    try require(all["Save"] == false, "Save is enabled, with nothing to save")
-    steps.append(["width": 1180, "buttons": all])
+    steps.append(["wide_controls": toolbar().map { "\(role($0)) \(name($0))" }])
+    let all = try awaitState("the toolbar does not have every button at \(layout.wide) points") { () -> [String: Bool]? in
+        let now = buttons()
+        return Set(now.keys) == Set(layout.groups.flatMap(\.1)) && now["Extract"] == true ? now : nil
+    }
+    if !layout.free { try require(all["Save"] == false, "Save is enabled, with nothing to save") }
+    steps.append(["width": layout.wide, "buttons": all])
 
-    for (width, wanted) in [(1050.0, ["Files"]), (900.0, ["Archive", "Files"]), (1050.0, ["Files"])] {
+    for width in [1050.0, 900.0, 1050.0] {
         try resize(width)
         let visible = buttons()
-        let hidden = groups.filter { $0.1.allSatisfy { visible[$0] == nil } }
-        try require(hidden.map(\.0) == wanted, "at \(width) points \(hidden.map(\.0)) left the toolbar, not \(wanted)")
+        steps.append(["measured_width": width, "visible_buttons": visible, "overflow": overflowButton() != nil])
+        let hidden = try layout.hidden(at: width, visible: Set(visible.keys))
+        if hidden.isEmpty {
+            try require(overflowButton() == nil && visible == all, "Unexpected overflow or button state at \(width)")
+            continue
+        }
         try click(awaitState("the toolbar has no overflow button") { overflowButton() })
         let menu = try awaitState("the overflow menu did not open", timeout: 5) { overflowMenu() }
         var found: [String: [String: Bool]] = [:]
         for item in elements(menu) {
             let parts = elements(item).first.map(elements) ?? []
-            found[name(item)] = Dictionary(parts.map { (name($0), enabled($0)) }, uniquingKeysWith: { $0 && $1 })
+            if layout.free && name(item) == "View" && parts.isEmpty {
+                found["View"] = ["View": enabled(item)]
+            } else {
+                found[name(item)] = Dictionary(parts.map { (name($0), enabled($0)) }, uniquingKeysWith: { $0 && $1 })
+            }
         }
         try closeMenu()
         let expected = Dictionary(uniqueKeysWithValues: hidden.map { group in
@@ -322,16 +413,80 @@ func checkMenu() throws {
     }
 }
 
+/// M06. Navigate the real AppKit menu from Search. Never send Return
+/// until AX confirms the exact enabled command and its parent group.
+func checkKeyboardMenu() throws {
+    let original = try Data(contentsOf: archive)
+    func press(_ code: CGKeyCode, _ flags: CGEventFlags = []) throws {
+        try require(process.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == process.processIdentifier,
+                    "ArcForge lost focus in the overflow menu")
+        key(code, flags)
+    }
+    func expect(_ place: String) throws {
+        _ = try awaitState("Keyboard focus did not reach \(place)", timeout: 4) {
+            focusPlace() == place ? true : nil
+        }
+    }
+    func highlight(_ title: String, in menu: AXUIElement) throws -> AXUIElement {
+        for attempt in 0...8 {
+            let selected = elements(menu).first { (attribute($0, "AXSelected") as? NSNumber)?.boolValue == true }
+            if let selected, name(selected) == title && enabled(selected) { return selected }
+            if attempt < 8 { try press(125) }
+        }
+        throw Failure("Down did not highlight \(title)")
+    }
+    try resize(900)
+    try press(3, .maskCommand)
+    try expect("toolbar search")
+    try press(48)
+    try expect("overflow button")
+    try press(49)
+    _ = try awaitState("Space did not open More") { overflowMenu() }
+    try press(53)
+    _ = try awaitState("Escape did not dismiss More") { overflowMenu() == nil ? true : nil }
+    try expect("overflow button")
+    try press(48)
+    try expect("archive list")
+    try press(125)
+    try expect("archive list")
+    try press(48, .maskShift)
+    try expect("overflow button")
+    try press(49)
+    let root = try awaitState("Space did not reopen More") { overflowMenu() }
+    let group = try highlight("Archive", in: root)
+    try press(124)
+    let submenu = try awaitState("Right did not expose the archive commands") {
+        elements(group).first { role($0) == "AXMenu" && bounds($0) != nil }
+    }
+    _ = try highlight("Test", in: submenu)
+    try press(36)
+    _ = try awaitState("The overflow command did not verify Overflow.zip") { () -> Bool? in
+        guard let document = window(), overflowMenu() == nil else { return nil }
+        let sheets = attribute(document, "AXSheets") as? [AXUIElement] ?? elements(document).filter { role($0) == "AXSheet" }
+        return sheets.flatMap(descendants).contains { node in
+            [name(node), attribute(node, "AXValue") as? String ?? ""].contains("The entry in “Overflow.zip” is intact.")
+        } ? true : nil
+    }
+    try press(36)
+    let after = try Data(contentsOf: archive)
+    try require(after == original, "Test modified Overflow.zip")
+    steps.append(["width": 900, "keyboard_command": "Archive > Test", "verified": true,
+                  "escape_focus": "overflow button", "source_unchanged": true])
+}
+
 for navigation in [true, false] {
     do {
         try setKeyboardNavigation(navigation)
         try start()
         if navigation { try checkMenu() }
         try checkTab(navigation: navigation)
+        if navigation && environment["ARCFORGE_WORKSPACE_MENU"] == "1" { try checkKeyboardMenu() }
     } catch { failures.append("\(error)") }
     quit()
 }
 let report: [String: Any] = [
+    "source_commit": revision, "variant": variant,
+    "preferred_pane_widths": [230, 422],
     "check": "The toolbar's overflow menu, the buttons that are not in the toolbar, and Tab through the toolbar's end",
     "macos": ProcessInfo.processInfo.operatingSystemVersionString,
     "steps": steps,
