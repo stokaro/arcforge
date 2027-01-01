@@ -549,6 +549,9 @@ struct Tool {
 }
 
 impl Tool {
+    const ICON: f32 = if cfg!(windows) { 16. } else { 17. };
+    const GAP: f32 = if cfg!(windows) { 8. } else { 6. };
+
     fn new(icon: LineIcon, label: &'static str, enabled: bool) -> Self {
         Self {
             icon,
@@ -598,10 +601,10 @@ impl Tool {
         let icon = if mode == ToolbarLabels::Text {
             0.0
         } else {
-            17.0
+            Self::ICON
         };
         let text = label.map_or(0.0, |label| {
-            label.size().x + if icon > 0.0 { 6.0 } else { 0.0 }
+            label.size().x + if icon > 0.0 { Self::GAP } else { 0.0 }
         });
         let menu = match (self.dropdown, cfg!(windows)) {
             (false, _) => 0.,
@@ -615,7 +618,7 @@ impl Tool {
         let dark = ui.visuals().dark_mode;
         let contrast = appearance::system_contrast(ui.ctx());
         let label = self.label(ui, mode != ToolbarLabels::Icons);
-        let icon_size = if cfg!(windows) { 16. } else { 17. };
+        let icon_size = Self::ICON;
         let content_width = self.content_width(mode, label.as_deref());
         let selected = self.selected == Some(true);
         let response = ui
@@ -709,7 +712,7 @@ impl Tool {
                     color
                 },
             );
-            left + icon_size + if cfg!(windows) { 8. } else { 6. }
+            left + icon_size + Self::GAP
         };
         if let Some(label) = label {
             ui.painter().galley(
@@ -984,7 +987,8 @@ fn split_extract(
                 .layout_no_wrap(name.into(), font.clone(), fg)
                 .size()
                 .x;
-            let x = rect.left() + ((rect.width() - label_width - 23.) * 0.5).max(7.);
+            let label_start = Tool::ICON + Tool::GAP;
+            let x = rect.left() + ((rect.width() - label_width - label_start) * 0.5).max(7.);
             command_icon(
                 ui.painter(),
                 Rect::from_center_size(pos2(x + 8., center.y), vec2(16.0, 16.0)),
@@ -992,7 +996,7 @@ fn split_extract(
                 fg,
             );
             ui.painter().text(
-                pos2(x + 24.0, label_center(ui, center.y)),
+                pos2(x + label_start, label_center(ui, center.y)),
                 egui::Align2::LEFT_CENTER,
                 name,
                 font,

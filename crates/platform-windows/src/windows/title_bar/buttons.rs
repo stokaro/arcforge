@@ -6,11 +6,13 @@ use std::cell::Cell;
 use std::mem::size_of;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, ScreenToClient};
+use windows_sys::Win32::UI::Controls::STATE_SYSTEM_PRESSED;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, IsWindowEnabled, ReleaseCapture, SetCapture, TME_LEAVE, TME_NONCLIENT,
     TRACKMOUSEEVENT, TrackMouseEvent,
 };
 use windows_sys::Win32::UI::Shell::DefSubclassProc;
+use windows_sys::Win32::UI::WindowsAndMessaging::STATE_SYSTEM_HOTTRACKED;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetClientRect, GetSystemMetrics, GetWindowLongW, HTCLOSE, HTMAXBUTTON, HTMINBUTTON,
     HTTOP, IsZoomed, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_RESTORE,
@@ -119,6 +121,34 @@ impl Layout {
         }
     }
 
+    fn describe(&self, bar: &mut TITLEBARINFOEX, origin: POINT, controls: &Buttons) {
+        bar.rcTitleBar = RECT {
+            left: origin.x,
+            top: origin.y,
+            right: origin.x + self.right,
+            bottom: origin.y + self.height,
+        };
+        // Keep the system's availability and visibility flags and leave
+        // the reserved slot (1) and Help (4) alone.
+        for (i, slot) in [2, 3, 5].into_iter().enumerate() {
+            let r = self.rect(i);
+            bar.rgrect[slot] = RECT {
+                left: r.left + origin.x,
+                right: r.right + origin.x,
+                top: r.top + origin.y,
+                bottom: r.bottom + origin.y,
+            };
+            bar.rgstate[slot] &= !(STATE_SYSTEM_HOTTRACKED | STATE_SYSTEM_PRESSED);
+            if controls.hover.get() == Some(i) {
+                match controls.down.get() {
+                    Some(down) if down == i => bar.rgstate[slot] |= STATE_SYSTEM_PRESSED,
+                    None => bar.rgstate[slot] |= STATE_SYSTEM_HOTTRACKED,
+                    _ => {}
+                }
+            }
+        }
+    }
+
     fn hit(&self, point: POINT) -> Option<u32> {
         if !(self.right - self.width..self.right).contains(&point.x)
             || !(0..self.height).contains(&point.y)
@@ -188,18 +218,9 @@ pub(super) unsafe fn handle(
             let bar = lp as *mut TITLEBARINFOEX;
             // SAFETY: Check the size tag before writing the three button rectangles.
             if unsafe { (*bar).cbSize } as usize == size_of::<TITLEBARINFOEX>() {
-                for (i, slot) in [2, 3, 5].into_iter().enumerate() {
-                    let r = layout.rect(i);
-                    // SAFETY: Each slot is within the six-element array.
-                    unsafe {
-                        (*bar).rgrect[slot] = RECT {
-                            left: r.left + p.x,
-                            right: r.right + p.x,
-                            top: r.top + p.y,
-                            bottom: r.bottom + p.y,
-                        }
-                    };
-                }
+                // SAFETY: The original message's size-tagged structure remains
+                // writable for the duration of this synchronous call.
+                layout.describe(unsafe { &mut *bar }, p, controls);
             }
             return Some(result);
         }
@@ -309,6 +330,37 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn accessible_buttons_follow_the_captured_press_and_keep_native_flags() {
+        let l = Layout {
+            right: 1534,
+            width: 220,
+            height: 72,
+            grip: 4,
+        };
+        let origin = POINT { x: -1710, y: -63 };
+        let controls = Buttons::default();
+        let mut info = TITLEBARINFOEX::default();
+        info.rgstate[2] = super::super::STATE_SYSTEM_UNAVAILABLE;
+        info.rgstate[4] = super::super::STATE_SYSTEM_INVISIBLE;
+        controls.down.set(Some(1));
+        controls.hover.set(Some(1));
+        l.describe(&mut info, origin, &controls);
+        assert_eq!(info.rcTitleBar.bottom, 9);
+        assert_eq!(info.rgrect[3].bottom, info.rcTitleBar.bottom);
+        assert_eq!(info.rgrect[3].top, -59);
+        assert_eq!(info.rgstate[3], STATE_SYSTEM_PRESSED);
+        assert_eq!(info.rgstate[2], super::super::STATE_SYSTEM_UNAVAILABLE);
+        assert_eq!(info.rgstate[4], super::super::STATE_SYSTEM_INVISIBLE);
+        controls.hover.set(Some(2));
+        l.describe(&mut info, origin, &controls);
+        assert_eq!(info.rgstate[3], 0);
+        assert_eq!(info.rgstate[5], 0);
+        controls.down.set(None);
+        l.describe(&mut info, origin, &controls);
+        assert_eq!(info.rgstate[5], STATE_SYSTEM_HOTTRACKED);
+    }
+
     #[test]
     fn release_must_match_the_original_button() {
         for i in 0..3 {

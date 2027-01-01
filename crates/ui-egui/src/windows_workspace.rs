@@ -38,8 +38,8 @@ pub(super) fn caption_surface(ui: &Ui, band: Rect, controls: egui::Vec2) {
     if ui.visuals().dark_mode || appearance::system_contrast(ui.ctx()).is_some() {
         return;
     }
-    // The title material spans the whole window. Clip the paint, not the
-    // gradient, when DWM changes its button bounds on a DPI or frame change.
+    // Keep the main stops relative to the window. Only the final transition
+    // shortens when the reserved group reaches further into a narrow band.
     let mut visible = band;
     visible.max.x = (band.right() - controls.x.max(0.)).max(band.left());
     let tint = Color32::from_rgb(239, 237, 247);
@@ -60,7 +60,7 @@ pub(super) fn caption_surface(ui: &Ui, band: Rect, controls: egui::Vec2) {
     let center = Color32::from_rgb(232, 235, 246);
     let lilac = Color32::from_rgb(235, 237, 247);
     let mut mesh = egui::epaint::Mesh::default();
-    for (fraction, color) in [
+    let stops = [
         (0., blue),
         (0.08, blue),
         (0.125, cool),
@@ -72,10 +72,15 @@ pub(super) fn caption_surface(ui: &Ui, band: Rect, controls: egui::Vec2) {
         (0.66, neutral),
         (0.70, lilac),
         (0.78, lilac),
-        (0.87, tint),
-        (1., tint),
-    ] {
-        let x = band.left() + band.width() * fraction;
+    ];
+    let end = (band.left() + 0.87 * band.width()).min(visible.right());
+    let fade = (band.width() * 0.05).min(visible.width() * 0.5);
+    let stops = stops
+        .into_iter()
+        .map(|(fraction, color)| (band.left() + band.width() * fraction, color))
+        .take_while(|(x, _)| *x <= end - fade)
+        .chain([(end, tint), (band.right(), tint)]);
+    for (x, color) in stops {
         let i = mesh.vertices.len() as u32;
         mesh.colored_vertex(pos2(x, band.top()), color);
         mesh.colored_vertex(pos2(x, band.bottom()), color);

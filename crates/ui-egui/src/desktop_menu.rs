@@ -855,7 +855,7 @@ impl ArchiveWorkspace {
                             );
                             if !clear {
                                 let icon = egui::Rect::from_center_size(
-                                    pos2(bounds.right() - 18.0 * scale, bounds.center().y),
+                                    pos2(bounds.right() - 18.75 * scale, bounds.center().y),
                                     vec2(13.0, 13.0) * scale,
                                 );
                                 super::paint_icon(
