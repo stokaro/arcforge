@@ -1,0 +1,2339 @@
+{
+  "source_commit": "b088c769eb2a1af976d30df479fc434d0d3dccea",
+  "capture_run_sha256": "c6e0f29d8d1a0eac95609f9fa82a2d34e7f684e5eec2a9458ed214e20262a436",
+  "binary_sha256": "7449be9b205cffe9eb54fe6190775809ef17e4470a4bb23be983d3fdec119482",
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "625dca706222803ad3ad8040ce096d3f8ddb13858dfd0309a7eec5ff51e1ef57",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "windows": "Microsoft Windows [Version 10.0.26200.10251]",
+  "scenes": [
+    {
+      "scene": "00-fresh-start",
+      "png": "00-fresh-start-native-window.png",
+      "sha256": "f5e2f381b850305b48411cd3c372bd94120c19d44bfff89e0446160633da24d5",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "01-text-preview",
+      "png": "01-text-preview-native-window.png",
+      "sha256": "12e505923ccce9e7063c14b79fc0a35e9d3ba3d5fe1c7af4e14df5a7733a4840",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "159-filtered-workspace",
+      "png": "159-filtered-workspace-native-window.png",
+      "sha256": "1eb9af090559f59d3ce19d205f2a271bc9114bdeaf9da943d8e44e9246aaa9c8",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "61-compact-toolbar",
+      "png": "61-compact-toolbar-native-window.png",
+      "sha256": "35636aad657ffa5e07ba2888182aac2fc821c7b7ddd872101a7e20c149b06819",
+      "pixel_dimensions": [
+        902,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "62-zoomed-workspace",
+      "png": "62-zoomed-workspace-native-window.png",
+      "sha256": "e3ca37c2d510f17f272dff741a8f54a1b50371bd414afbc832e242984f1a1a36",
+      "pixel_dimensions": [
+        902,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "63-restored-workspace",
+      "png": "63-restored-workspace-native-window.png",
+      "sha256": "12e505923ccce9e7063c14b79fc0a35e9d3ba3d5fe1c7af4e14df5a7733a4840",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "11-entry-context-menu",
+      "png": "11-entry-context-menu-native-window.png",
+      "sha256": "b11c97a6f6cb282be7d4d6b1aeb4e81e2886ad4b0897b24b412fb64cf673bd6c",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        1,
+        1,
+        1
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "12-rename-editor",
+      "png": "12-rename-editor-native-window.png",
+      "sha256": "d78c225669862bd2a286eb0174690ca6ae90a9d721a231f8481217c88bf8c41d",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "13-staged-rename",
+      "png": "13-staged-rename-native-window.png",
+      "sha256": "b5718a24b7736fadd530aed3f81fa9b1dd4672198e1e53562b361958bdf0775c",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "10-open-in-default-app",
+      "png": "10-open-in-default-app-native-window.png",
+      "sha256": "5f52fd4954f7ea613cbd137267beb137c81dd9150ac8c5d28691c0362c8b2ec5",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "02-image-preview",
+      "png": "02-image-preview-native-window.png",
+      "sha256": "fed775cf23b63b15b85d7ca37c03a7d1e4bc618ab93d70182f17e643e07f9f4c",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "05-staged-delete",
+      "status": "client-only",
+      "client_png": "client/05-staged-delete.png",
+      "client_sha256": "8ceafe6da383b6a21217664cff701f153525224b483481e81764877ea787d408",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "06-discard-prompt",
+      "png": "06-discard-prompt-native-window.png",
+      "sha256": "e42857ca69bfdec6110b30063b5bccc3f6111e95f865e5a77ad459ec4b4b9f60",
+      "pixel_dimensions": [
+        366,
+        177
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "08-save-collision",
+      "status": "client-only",
+      "client_png": "client/08-save-collision.png",
+      "client_sha256": "0df1984ffe9afced7a508af079984b2eb3a3aac98dd51933276833711359cb7b",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "09-saved-copy",
+      "status": "client-only",
+      "client_png": "client/09-saved-copy.png",
+      "client_sha256": "0cabfe9bac048eb834707c834c94d1ed9f7bcde03d4425ae6b98c82247763c61",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "14-listing-save-panel",
+      "png": "14-listing-save-panel-native-window.png",
+      "sha256": "c31f576b64754c1a1eef5e17602c33d64fc23f21a1b334e5de5e46c283e21c94",
+      "pixel_dimensions": [
+        960,
+        540
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "15-listing-exported",
+      "status": "client-only",
+      "client_png": "client/15-listing-exported.png",
+      "client_sha256": "43acf8a74deab9695e1fe80874e5b65f7d425baabc325aa5b876f455725f3978",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "16-cp850-fallback",
+      "status": "client-only",
+      "client_png": "client/16-cp850-fallback.png",
+      "client_sha256": "ed2c3f657bd1c2da38f2a5402d0dc9f0a87b028a4caaf3a1b18691bbe7b50f1c",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "17-filename-conflict",
+      "status": "client-only",
+      "client_png": "client/17-filename-conflict.png",
+      "client_sha256": "7229eb8760fe75d4337e68d55129f2479caf834e04b8696842b18f65e5b534e6",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "18-filename-selected",
+      "status": "client-only",
+      "client_png": "client/18-filename-selected.png",
+      "client_sha256": "ee8968dd32d76a5c91a400f825f357f6218220681688176918e3c7ac5f86b1e8",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "19-filename-group-preview",
+      "status": "client-only",
+      "client_png": "client/19-filename-group-preview.png",
+      "client_sha256": "d071ae88f9d8cbf0bb87ca5fbd99a06e7c7ac7f7e7a3b75cee6cb59736920eca",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "20-filename-cancelled",
+      "status": "client-only",
+      "client_png": "client/20-filename-cancelled.png",
+      "client_sha256": "dda4ec4f2296d31157a42ea9d8b4469730f6389a79c0ec750ec98e84847a9df0",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "21-filename-remembered",
+      "status": "client-only",
+      "client_png": "client/21-filename-remembered.png",
+      "client_sha256": "caa32d967b19c3e7c425b280120c8143c96c29a12c962191bc03b56163b59d61",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "22-filename-reset",
+      "status": "client-only",
+      "client_png": "client/22-filename-reset.png",
+      "client_sha256": "a1d35becc308bdbbf8e9c91e25461266f8b55600544a5229c1f4ca27ea30e051",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "23-filename-restored",
+      "status": "client-only",
+      "client_png": "client/23-filename-restored.png",
+      "client_sha256": "b1b57800501b2e0522e8f34f2a4a2214497eef5d96848a6bd05ffe2e7d430914",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "24-filename-conversion-preview",
+      "status": "client-only",
+      "client_png": "client/24-filename-conversion-preview.png",
+      "client_sha256": "dd377f2359ed0ae566ceb15ae7a79f3612d929f6290536d731c1f96444fc7415",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "25-filename-conversion-staged",
+      "status": "client-only",
+      "client_png": "client/25-filename-conversion-staged.png",
+      "client_sha256": "51e12cb86980c14762e9caaaa08c207ee6af7996954b79b186b9da49563dbb0b",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "26-filename-conversion-save-panel",
+      "png": "26-filename-conversion-save-panel-native-window.png",
+      "sha256": "efb157671d9af05abdb0bcb8bd7702d3f929d0573bf0e0c83bbc94641dfddfe6",
+      "pixel_dimensions": [
+        960,
+        540
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "27-filename-conversion-saved",
+      "status": "client-only",
+      "client_png": "client/27-filename-conversion-saved.png",
+      "client_sha256": "52a53e6a23c1c882ad8468c6ac9d4c4c4c46085aebdf8a572090cd428414856c",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "28-filename-collision",
+      "status": "client-only",
+      "client_png": "client/28-filename-collision.png",
+      "client_sha256": "94c8f7e92f30098f620e1826a0bfcfc69e0be8055cf320a6cccc3e9a25b9155d",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "29-saved-in-place",
+      "status": "client-only",
+      "client_png": "client/29-saved-in-place.png",
+      "client_sha256": "75e563505ef8abeec93c6b31240cba6628c46585ff0de337c30c5800a0337f4b",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "30-source-changed",
+      "status": "client-only",
+      "client_png": "client/30-source-changed.png",
+      "client_sha256": "ead3b120cb3ef6d4c16ebae948d60ea64b10e4314166b233d50c36f82622870b",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "31-archive-comment",
+      "status": "client-only",
+      "client_png": "client/31-archive-comment.png",
+      "client_sha256": "21903f72e208febb9298b6927e2dbdebfbb18e5920d11e5abc2ebbb81d7d8c69",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "32-move-drag",
+      "status": "client-only",
+      "client_png": "client/32-move-drag.png",
+      "client_sha256": "dfef6da7310db19a4f87b0740945d2f59e72019c3b4ae857200e17844436e983",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "33-moved-entries",
+      "status": "client-only",
+      "client_png": "client/33-moved-entries.png",
+      "client_sha256": "95c628d1b890bf3867fab5c50a45d961ba77229d616a38c6c8487f3f7d034d78",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "34-new-folder",
+      "status": "client-only",
+      "client_png": "client/34-new-folder.png",
+      "client_sha256": "6fe4eaefbf2ef38310dafc68a2a8178aac0982ee4800d05682df28c99a402a5f",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "35-extract-options",
+      "png": "35-extract-options-native-window.png",
+      "sha256": "4eebdd8434bf982b015df4df246a18cd23f235ab15b46c4f6849afabe4a7f9c1",
+      "pixel_dimensions": [
+        615,
+        495
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "36-extract-conflicts",
+      "png": "36-extract-conflicts-native-window.png",
+      "sha256": "083f35fdefe4d1dc5845e544f167f5f7dcf5f397429a767a4c269d2f1d75bb7a",
+      "pixel_dimensions": [
+        692,
+        519
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "112-extract-progress",
+      "png": "112-extract-progress-native-window.png",
+      "sha256": "7f23b09ad7442ce0532a401287b39576ec2ef01a10f26e41be0ebea67445390b",
+      "pixel_dimensions": [
+        559,
+        328
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "113-extract-progress-canceled",
+      "status": "client-only",
+      "client_png": "client/113-extract-progress-canceled.png",
+      "client_sha256": "4f6e427c185314f29a074a4a36177ff1df75cd505a79fc77a18394aba06de6f5",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "127-extract-writing-progress",
+      "png": "127-extract-writing-progress-native-window.png",
+      "sha256": "f6e4ccd3084f57975679a7a00c87850469ed10a19b537490d90033c98027f323",
+      "pixel_dimensions": [
+        559,
+        328
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "120-two-operations",
+      "status": "client-only",
+      "client_png": "client/120-two-operations.png",
+      "client_sha256": "7e5f595ad718257934a4aef9465b1d19e33c3963f95138098cb1f9cd2761a677",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "37-staged-copies",
+      "status": "client-only",
+      "client_png": "client/37-staged-copies.png",
+      "client_sha256": "49c933cdd79d5f54cce058197da24e393dc1ee8a4adad58e77095b7f59820e72",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "38-staged-changes",
+      "status": "client-only",
+      "client_png": "client/38-staged-changes.png",
+      "client_sha256": "4a62ee0a7735761e456d9801f95d6f60ca32fa300c20e188983263c3e0a0c9d0",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "39-background-context-menu",
+      "status": "client-only",
+      "client_png": "client/39-background-context-menu.png",
+      "client_sha256": "a8e7818e8b86383a9de283e174ea27e4e69c8a11659868b592066cede138d45a",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "40-unselected-row-menu",
+      "status": "client-only",
+      "client_png": "client/40-unselected-row-menu.png",
+      "client_sha256": "cbc4416c03f8cc96bdf097133c00493abf130a858806870f7a709c7cd55a5cac",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "41-dark-staged-changes",
+      "status": "client-only",
+      "client_png": "client/41-dark-staged-changes.png",
+      "client_sha256": "de2ebc20fdb353441756e5c1716ea511b7e500057e717d067da0a51ca49728c9",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "42-dark-discard-prompt",
+      "png": "42-dark-discard-prompt-native-window.png",
+      "sha256": "e42857ca69bfdec6110b30063b5bccc3f6111e95f865e5a77ad459ec4b4b9f60",
+      "pixel_dimensions": [
+        366,
+        177
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "43-dark-row-menu",
+      "status": "client-only",
+      "client_png": "client/43-dark-row-menu.png",
+      "client_sha256": "de2ebc20fdb353441756e5c1716ea511b7e500057e717d067da0a51ca49728c9",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "03-empty-window",
+      "status": "client-only",
+      "client_png": "client/03-empty-window.png",
+      "client_sha256": "95a3535015a544d9fae51919fc772ed1e6e8f34bd743ba355e122522ddedf54b",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "82-open-as-alert",
+      "png": "82-open-as-alert-native-window.png",
+      "sha256": "f54c63fc52cd9d472490c44d617ca91e8a4b4ac9fe5f0f9e3acb844f34b172ff",
+      "pixel_dimensions": [
+        473,
+        196
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "169-pdf-alert",
+      "png": "169-pdf-alert-native-window.png",
+      "sha256": "0c924df5c92c21669cc2889245fa656c5b003356635427bbef2aabce1c03e37c",
+      "pixel_dimensions": [
+        470,
+        196
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "86-missing-volume-alert",
+      "png": "86-missing-volume-alert-native-window.png",
+      "sha256": "7efc7696cc5947f81dbb5d9123c173d3b2215c1013e63590e5912167bdf6bebe",
+      "pixel_dimensions": [
+        467,
+        181
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "190-missing-base-wim",
+      "png": "190-missing-base-wim-native-window.png",
+      "sha256": "da0c09ac78b8376dd640e55c8aaba26b9caacf2913a47561f148330e92fced67",
+      "pixel_dimensions": [
+        366,
+        201
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "96-split-zip-missing",
+      "png": "96-split-zip-missing-native-window.png",
+      "sha256": "bba14d55018e705d6c1cdb80ca7d1cdbe20b73d5891b3ff357fd5c0df8192589",
+      "pixel_dimensions": [
+        467,
+        196
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "97-split-zip-damaged",
+      "png": "97-split-zip-damaged-native-window.png",
+      "sha256": "ffd2af6c937a5b9c5fbb4b7d1f3c95639c6446dbea0b4d9eff71c00227de2dd1",
+      "pixel_dimensions": [
+        366,
+        211
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "107-memory-open-alert",
+      "png": "107-memory-open-alert-native-window.png",
+      "sha256": "f3cf704fe50502f3e5e636eb623bb925ad158dbca73cd9bb38092f2ab14b3148",
+      "pixel_dimensions": [
+        471,
+        196
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "128-memory-opened",
+      "status": "client-only",
+      "client_png": "client/128-memory-opened.png",
+      "client_sha256": "25b210f833a7897131341b7a5cc3ed725143c2145645d10da7e827de14857e16",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "45-open-failure-alert",
+      "png": "45-open-failure-alert-native-window.png",
+      "sha256": "28eb7051529eaae7b2952c9c69090ea5facb50b2aa945d46ffbefc53bdac8d37",
+      "pixel_dimensions": [
+        493,
+        196
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "65-scanned-archive-info",
+      "status": "client-only",
+      "client_png": "client/65-scanned-archive-info.png",
+      "client_sha256": "f7a24b314980ca00dab2e7c6363d449360bcbf664cc662e9a2590ae6a8da852d",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "108-memory-alert",
+      "png": "108-memory-alert-native-window.png",
+      "sha256": "a8472dffc3f4b6bea4f67c659344f6cce7c7789d135cc35b820012b0763113df",
+      "pixel_dimensions": [
+        366,
+        237
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "129-memory-test-completed",
+      "status": "client-only",
+      "client_png": "client/129-memory-test-completed.png",
+      "client_sha256": "29bd6733b1d3bea14d7a6ff60abeeb9c0ea7262c38f85c016eba9d03d590fb6c",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "156-memory-extract-cancel",
+      "png": "156-memory-extract-cancel-native-window.png",
+      "sha256": "a8472dffc3f4b6bea4f67c659344f6cce7c7789d135cc35b820012b0763113df",
+      "pixel_dimensions": [
+        366,
+        237
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "157-memory-extract-alert",
+      "png": "157-memory-extract-alert-native-window.png",
+      "sha256": "a8472dffc3f4b6bea4f67c659344f6cce7c7789d135cc35b820012b0763113df",
+      "pixel_dimensions": [
+        366,
+        237
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "158-memory-extracted",
+      "png": "158-memory-extracted-native-window.png",
+      "sha256": "07c1f78c128d6cb0e75815d58392a24b508c2794896cd49498aa42da1ccb042e",
+      "pixel_dimensions": [
+        366,
+        216
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "46-test-damaged-alert",
+      "png": "46-test-damaged-alert-native-window.png",
+      "sha256": "fc4cea1726c617e79fa6e181cbd97604a0de84ca298675f7bcfe2a86e01b1e4c",
+      "pixel_dimensions": [
+        381,
+        181
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "47-before-add",
+      "status": "client-only",
+      "client_png": "client/47-before-add.png",
+      "client_sha256": "e6fca1ee5b9ba0f42f7df12fe37d895c793ff544c2e850a11571706536fbfc65",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "64-write-limits",
+      "png": "64-write-limits-native-window.png",
+      "sha256": "4dc91f2007b5c34c7c292e69c96576f5165908d7b8e10ffa94762530da6b19a9",
+      "pixel_dimensions": [
+        379,
+        291
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "48-add-review",
+      "png": "48-add-review-native-window.png",
+      "sha256": "42266c3e7517c73a6ce4bc919b27e533fcf4c3680a9c9c2f6203be07a303153f",
+      "pixel_dimensions": [
+        399,
+        291
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "49-add-cancelled",
+      "status": "client-only",
+      "client_png": "client/49-add-cancelled.png",
+      "client_sha256": "aa7db004ad55d5eeeb51ee16e202fabc1cf0cec2022e310e6ea7382e715be1c0",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "50-save-review",
+      "png": "50-save-review-native-window.png",
+      "sha256": "dd06c0994090f8625369d4cff50b6e0e239d61d81fd12a95dca9d0ad26121a69",
+      "pixel_dimensions": [
+        399,
+        291
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "51-save-review-expired",
+      "status": "client-only",
+      "client_png": "client/51-save-review-expired.png",
+      "client_sha256": "46655a5feddcfd3e5b32d125734ba4cdee01fead2a820bb2cab41f70ee369c2b",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "52-add-picker",
+      "png": "52-add-picker-native-window.png",
+      "sha256": "93e2d49705664eccd9beec2dc7d78e429b6f27c677e4bb6d13119a3f929a4022",
+      "pixel_dimensions": [
+        960,
+        540
+      ],
+      "dpi": 96,
+      "capture_api": "PrintWindow (flags=0; full native HWND via WM_PRINT)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "53-add-picked-review",
+      "png": "53-add-picked-review-native-window.png",
+      "sha256": "5acde3d8f0fa0534060d9192f3e8bfa78b23c527d40769ecaf6b2760194f251e",
+      "pixel_dimensions": [
+        385,
+        284
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "54-add-staged",
+      "png": "54-add-staged-native-window.png",
+      "sha256": "6542ca61c64939de94f43a459867212fc37165a87bc7f8f6c74d87942c3abdab",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "192-new-archive-simple",
+      "png": "192-new-archive-simple-native-window.png",
+      "sha256": "b248f75daffdae793a58fb9426e20e22f706420b206ed1a5215e9b450d8609cf",
+      "pixel_dimensions": [
+        632,
+        366
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "172-new-archive-files",
+      "png": "172-new-archive-files-native-window.png",
+      "sha256": "19174ca9153781eb7e85db1db0ac568d9262df23d0041ab38608b7fa1e6822b4",
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "173-new-archive-purpose",
+      "png": "173-new-archive-purpose-native-window.png",
+      "sha256": "849ece92fa744bc93bde1c88f3a90c9257342619cf057b0334c3601eac5429b7",
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "174-new-archive-compression",
+      "png": "174-new-archive-compression-native-window.png",
+      "sha256": "4e50c740a640af50567899b4671f40dd33581cc5ccbb86134362a3bab5eacc83",
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "175-new-archive-protection",
+      "png": "175-new-archive-protection-native-window.png",
+      "sha256": "5fb57a9303ccca3b3aa799e2f815c40c064ba5a23815bda921ecd9815cdbb489",
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "176-new-archive-parts",
+      "png": "176-new-archive-parts-native-window.png",
+      "sha256": "adb5e32511c761385f7d3ea6c8c78ef63eb2f804fc51836c35d2c8636331504e",
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "177-new-archive-save",
+      "png": "177-new-archive-save-native-window.png",
+      "sha256": "a9e6689197cd95bea388eef100590b8743ed74b8c3e7b19beceae4c40a8b7b22",
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "178-new-archive-name-taken",
+      "png": "178-new-archive-name-taken-native-window.png",
+      "sha256": "99150e4030e958702dbf2499666eb62df1e4e5b661797d85caf478d5f07660d0",
+      "pixel_dimensions": [
+        420,
+        164
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "60-new-archive-created",
+      "png": "60-new-archive-created-native-window.png",
+      "sha256": "fbd0d18c4a3fb19c419940fb4462497c6f0864b89c610a8707bf4a09f1df129c",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "69-new-stream-created",
+      "png": "69-new-stream-created-native-window.png",
+      "sha256": "a6446ddc16999c2d96e2418214cad61b937af0d8fdd88d099582455dcaac8f95",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "179-new-archive-each",
+      "png": "179-new-archive-each-native-window.png",
+      "sha256": "cd01585f0415832f7dff76034c43a6fdbeba0d9f021ba1c741585245cbd74cf4",
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "70-rar-entry-details",
+      "png": "70-rar-entry-details-native-window.png",
+      "sha256": "ff0d85a5cceb2a8950a768022dd12cfb786d5fdc3d15569f6db65319b240f0b3",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "71-rar-archive-info",
+      "png": "71-rar-archive-info-native-window.png",
+      "sha256": "e2ff49442213903e88d312aa7eb5e6760dba4e816b6b0a6de234ea423ce27f29",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "180-new-archive-recovery",
+      "png": "180-new-archive-recovery-native-window.png",
+      "sha256": "a64355869f9a858ff9ed874e419acd1bfd529f7dd33f8d454b5430d997c1cc11",
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "181-new-archive-advanced",
+      "png": "181-new-archive-advanced-native-window.png",
+      "sha256": "162e148bcb8ed4e6cbd056a6dd58bb0be8c55c9418f60f644fc0834e0702835e",
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "74-encrypted-open-alert",
+      "png": "74-encrypted-open-alert-native-window.png",
+      "sha256": "94e4b37111522499e0237a90034e6bb5420df56817a1b8ea7e7021b33ccec44f",
+      "pixel_dimensions": [
+        408,
+        256
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "81-wrong-password-retry",
+      "png": "81-wrong-password-retry-native-window.png",
+      "sha256": "937dafe59103489d1ae0bd74fd68dc46b79b4535589507f8bb1f1874cd348f34",
+      "pixel_dimensions": [
+        408,
+        241
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "75-rar-staged-edit",
+      "png": "75-rar-staged-edit-native-window.png",
+      "sha256": "65bf5c40c20ae3b356aa5559e1bd5ae4399125eaa56de844da3f621371788ad3",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "76-rar-save-review",
+      "png": "76-rar-save-review-native-window.png",
+      "sha256": "aed42f04f3d50690dfcc681edb737a02555cf7e932a2087cdebe9d93d1263c4b",
+      "pixel_dimensions": [
+        352,
+        224
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "77-rar-save-canceled",
+      "png": "77-rar-save-canceled-native-window.png",
+      "sha256": "8420a63cd078218e3d9d24233fa7025c51a71663733b67cbc601fc99889f5c04",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "78-rar-saved-copy",
+      "png": "78-rar-saved-copy-native-window.png",
+      "sha256": "37d170d249d3ef600e4b6256d99f3ce644e9a3a717753563eac497b6e8d6961d",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "79-files-sidebar-archives",
+      "png": "79-files-sidebar-archives-native-window.png",
+      "sha256": "140988f800a94943f2827c508ab03e4c7285ef60025976a45382b1dbfd0800cf",
+      "pixel_dimensions": [
+        962,
+        681
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "105-archive-search-status",
+      "png": "105-archive-search-status-native-window.png",
+      "sha256": "9d5ff89b9b2b5b730045c30f2ad4a02caee4fb5355c87bc3c14e41f240509558",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "80-sfx-archive-info",
+      "png": "80-sfx-archive-info-native-window.png",
+      "sha256": "0feb1f1a8d70e9168bf3de0c16bb05c33b652b70d0db3591dd86abad1bf1e765",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "83-changed-copy-question",
+      "png": "83-changed-copy-question-native-window.png",
+      "sha256": "990f9eff54d3a39e1c8452cb305b4d130a61243331a83913310cf5ca44e63d94",
+      "pixel_dimensions": [
+        352,
+        215
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "84-recovery-alert",
+      "png": "84-recovery-alert-native-window.png",
+      "sha256": "c904e395cea54a8371ce80c21888612cd708835e7717e649b5c2652a78fe5eee",
+      "pixel_dimensions": [
+        352,
+        275
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "85-volume-set-info",
+      "png": "85-volume-set-info-native-window.png",
+      "sha256": "d6f1c2df269b79c7bb5d2ff98d4195a7bf037200ddb6de6e3a569579834d5659",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "87-compressed-tar-entry",
+      "png": "87-compressed-tar-entry-native-window.png",
+      "sha256": "4dce876b56959ceb61b8902981237ae4fc67c471e3545e9b2e6768c82611c8b3",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "88-compressed-tar-info",
+      "png": "88-compressed-tar-info-native-window.png",
+      "sha256": "78cf98459ddf3a4b192a790ab32202e2cef77ba55b4eae451260e859aa3d5726",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "100-macos-metadata-choice",
+      "png": "100-macos-metadata-choice-native-window.png",
+      "sha256": "0d8258de77cc98c831d5697bc629336ba5d24905d26648cc8bed9da4cb14b324",
+      "pixel_dimensions": [
+        412,
+        329
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "182-dark-new-archive-files",
+      "png": "182-dark-new-archive-files-native-window.png",
+      "sha256": "bbd41976e73f6e34022d98d0398f75264c40e971d2ad1f1dadfea7f2af93237b",
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "183-dark-new-archive-purpose",
+      "png": "183-dark-new-archive-purpose-native-window.png",
+      "sha256": "93d4028d86ea67884343cbd8016194b1facad22b1d0b07075c1ecd1608916a38",
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "184-dark-new-archive-compression",
+      "png": "184-dark-new-archive-compression-native-window.png",
+      "sha256": "a86ef75a2067e7c16429646f6a7f341d11c8d15d86eea8c7e2f3f35b1e56f86f",
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "185-dark-new-archive-protection",
+      "png": "185-dark-new-archive-protection-native-window.png",
+      "sha256": "c5addc4b962b8f0281b26cf2227f151dfa7e454ffb144fc2459ae425ed07b7ac",
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "186-dark-new-archive-parts",
+      "png": "186-dark-new-archive-parts-native-window.png",
+      "sha256": "bdeda7e67acec0de91816369fa4c3ddbd50f4e2be18b3879e88a57c4ce34a731",
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "187-dark-new-archive-save",
+      "png": "187-dark-new-archive-save-native-window.png",
+      "sha256": "fda452d03e55654ddf980e58c6711a2bbcc345f366cedc4eb467504fd405ad1c",
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "91-rebuild-volumes-check",
+      "png": "91-rebuild-volumes-check-native-window.png",
+      "sha256": "0d42528776e3a26cc5a4050602504751bae94ad19fb44a8eebabd80f4e6a56b1",
+      "pixel_dimensions": [
+        442,
+        189
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "92-repair-result",
+      "png": "92-repair-result-native-window.png",
+      "sha256": "84d5a3da0c016953f49c76c94fb48c91813e88064239483bbf379f8b7f9b4ac2",
+      "pixel_dimensions": [
+        519,
+        174
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "132-compound-stream",
+      "png": "132-compound-stream-native-window.png",
+      "sha256": "de2f085632427fa9d9f0b50d708ffe14eea7c8627dea12443783e3aeb8a4a4d8",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "133-installer-file",
+      "png": "133-installer-file-native-window.png",
+      "sha256": "6f9dd9aab1dc5af81ea557f4cb161d4b9c858f37fc712cc4520f7d0be13814a8",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "134-installer-media",
+      "png": "134-installer-media-native-window.png",
+      "sha256": "5322405c49223dc86af3b8409b845e31a324f2e9f6459de39f0e77c331d7785f",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "135-resource-bitmap",
+      "png": "135-resource-bitmap-native-window.png",
+      "sha256": "8132a164aee5845a2864adf87055fe6caad49509eb83b20b1fd8eae2efa48b71",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "136-nsis-file",
+      "png": "136-nsis-file-native-window.png",
+      "sha256": "9fdca6ec0606c3d5b265e19ed37802d4c7d906f9551eab68fd0785aaff2cc0d8",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "137-inno-file",
+      "png": "137-inno-file-native-window.png",
+      "sha256": "69536e060e16654864d4a5e2d74702744828a785b20cf729d9429923fc8ed881",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "138-apple-archive-file",
+      "png": "138-apple-archive-file-native-window.png",
+      "sha256": "e73e6014b2f25c4ee89ce2334662c5febf381e567902c24a41f84f243538ef79",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "139-apple-package-file",
+      "png": "139-apple-package-file-native-window.png",
+      "sha256": "1c65f48bce50aa9bed6211ec8079198a6762cadaefc40b02a25618b9a4d3b282",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "140-uefi-section",
+      "png": "140-uefi-section-native-window.png",
+      "sha256": "253101d897a92470db19e4e9523ccf868b9b550f46d6dae1c8d4cd5ff1df4d14",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "141-hex-address-range",
+      "png": "141-hex-address-range-native-window.png",
+      "sha256": "995acbdec8547c95821049360046f21a1f011d16c842d2b74cb7f2cd435beae5",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "142-gpt-partition",
+      "png": "142-gpt-partition-native-window.png",
+      "sha256": "e1c22822ed532e607bce09d23a66f57fd0897103e9cc6ebab8b6c204ebab1e42",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "143-qcow-inside",
+      "png": "143-qcow-inside-native-window.png",
+      "sha256": "e3e0fd46dbef0f5be591177aa3d12659833f43955ded067373c89908c2bc2d8c",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "144-dmg-inside",
+      "png": "144-dmg-inside-native-window.png",
+      "sha256": "82c6ad7575cd7f065f06f49c3a480d12018f4732a5079715c06497ba1a190d93",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "145-exfat-file",
+      "png": "145-exfat-file-native-window.png",
+      "sha256": "a062cf4696b2551cc78e3d0ac580a63c53e4e4a6f700129c0f8fd243769c552c",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "146-ntfs-file",
+      "png": "146-ntfs-file-native-window.png",
+      "sha256": "fe4db32ab8e19bfd7b3517595f0a969dc5983c730aa7b60bd3efa3634d6d6818",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "147-ext4-file",
+      "png": "147-ext4-file-native-window.png",
+      "sha256": "b8178747d3e199008284bef819dd5d76a8400c7c9c1e08e0f84c196f4b2c0f98",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "148-squash-file",
+      "png": "148-squash-file-native-window.png",
+      "sha256": "72d5c2e4283b0228a2475587156711869084e08f03b10880706680e9402a740e",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "149-cram-file",
+      "png": "149-cram-file-native-window.png",
+      "sha256": "cf359f2e0e4cf544c18f3ca3d4da46e3ac2d6f3346092cc9ab3feb734b10355a",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "150-wim-image",
+      "png": "150-wim-image-native-window.png",
+      "sha256": "066606e5e041cd623b516e846c26d7569b51f162a76f2702573038a5a063c65c",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "160-apfs-snapshots",
+      "png": "160-apfs-snapshots-native-window.png",
+      "sha256": "3fd31370cc0e8ff263e8eaa16fa8ec1c40f12f11d4766ef262e92d01ef100436",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "162-extract-new-names",
+      "png": "162-extract-new-names-native-window.png",
+      "sha256": "046e4797f300358eee86327286d0f92e73a64917dd5fb55666b6099f0f867af5",
+      "pixel_dimensions": [
+        825,
+        557
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "161-mac-binhex",
+      "png": "161-mac-binhex-native-window.png",
+      "sha256": "3d123a59acbb36885e55f37c54b11162f3eaeab652c956102d4f530f563d6845",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "163-extract-unread-report",
+      "png": "163-extract-unread-report-native-window.png",
+      "sha256": "e40cbd00f4e6bddfc15432af1324bb2610be39791ab4553c6550931c1c3f2fb9",
+      "pixel_dimensions": [
+        352,
+        269
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "168-extract-damaged-report",
+      "png": "168-extract-damaged-report-native-window.png",
+      "sha256": "b255c090a9b01d321e148240358f33e9f1f74c08335dc92b512e25f4ecc1b65d",
+      "pixel_dimensions": [
+        352,
+        284
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "191-extract-guessed-name",
+      "png": "191-extract-guessed-name-native-window.png",
+      "sha256": "906b449e7abae61f5bf353d544896f97dd892cbde9d70e06e7c36f1d14f0f6f1",
+      "pixel_dimensions": [
+        400,
+        239
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "164-app-archive-change",
+      "png": "164-app-archive-change-native-window.png",
+      "sha256": "18c872eb8473fedd22561fa5c7edc37ed865a4ecca4ea820dd889a26555bd3c1",
+      "pixel_dimensions": [
+        352,
+        194
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "165-message-export-report",
+      "png": "165-message-export-report-native-window.png",
+      "sha256": "d793fe2de839be9e91922c6c46d8f21022693492805673486591a600d9694348",
+      "pixel_dimensions": [
+        352,
+        200
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "95-split-zip-info",
+      "png": "95-split-zip-info-native-window.png",
+      "sha256": "d8a6eb5de60a1a1eb655d2a7141c4fa55fbad4fdac1e75d7794131906eeaa0eb",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "98-appledouble-review",
+      "png": "98-appledouble-review-native-window.png",
+      "sha256": "820befc62513c18d7c42ea8476cab8bedf9b7601a38f069d06f7bee55187a6e2",
+      "pixel_dimensions": [
+        520,
+        554
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "99-appledouble-report",
+      "png": "99-appledouble-report-native-window.png",
+      "sha256": "cd2f2b657f9b501217fe1f9f2a4ca2f3296aa8143c2ee9e03d50b0f23b83d178",
+      "pixel_dimensions": [
+        352,
+        254
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "101-macos-metadata-item",
+      "png": "101-macos-metadata-item-native-window.png",
+      "sha256": "f1d5ca12bdaab83ec4ed8b6d36d84219bcee11b77200599f875734d65793c52d",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "102-macos-metadata-narrow-dark",
+      "png": "102-macos-metadata-narrow-dark-native-window.png",
+      "sha256": "1695afc1e55bbecceb84cd7f1bf92a5debe0d8f10791de4d279ea2049b97b35b",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "103-appledouble-file",
+      "png": "103-appledouble-file-native-window.png",
+      "sha256": "0d093381e2ab60d1a40abde13995773843dbd8bfb3e883b41b74f21b76847498",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "104-appledouble-orphan",
+      "png": "104-appledouble-orphan-native-window.png",
+      "sha256": "c78ceffa05ae1f65c40c747425bb1d8a9024e707f9829dde24299c9ebe2f980e",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "106-list-preparation",
+      "png": "106-list-preparation-native-window.png",
+      "sha256": "ed16407c2f0b123dfe72e622a2e4b1418970b5cce34954f9adc6c23a57528847",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "118-decoded-open-status",
+      "png": "118-decoded-open-status-native-window.png",
+      "sha256": "aa56fd6560d38b4a2f5e59523b27ca169e188d4413e25e408db2ca6160936fa7",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "121-editor-created",
+      "png": "121-editor-created-native-window.png",
+      "sha256": "33e394d600c5f3916825f98c7dfa8c91efa44573ec7bfc0601798e5a03d47f25",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "109-editor-handoff",
+      "status": "client-only",
+      "client_png": "client/109-editor-handoff.png",
+      "client_sha256": "d1eadf11175ed3a3f4516186eb0c6b6bc586b9ec8036d664ac0b52123a982b18",
+      "reason": "The foreground window did not belong to ArcForge."
+    },
+    {
+      "scene": "110-editor-update",
+      "png": "110-editor-update-native-window.png",
+      "sha256": "628a6913f735f464ddc34d060aa1f57c88ea553e625b32b92fc688d3e13aab37",
+      "pixel_dimensions": [
+        428,
+        200
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "122-editor-add-review",
+      "png": "122-editor-add-review-native-window.png",
+      "sha256": "0e16e4f4160184767e7f6e78948166af5e254969ac29f7ab53f1fbf07f114f98",
+      "pixel_dimensions": [
+        385,
+        284
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "123-editor-edits",
+      "png": "123-editor-edits-native-window.png",
+      "sha256": "6b64ce97a56468405368279f2f94d64101067af22ddd4f6ed91929aa5fb9afd3",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "124-editor-undo",
+      "png": "124-editor-undo-native-window.png",
+      "sha256": "c28a65796e68d6550ede7a55bdbe50f79312790645398a505c18ae83df327f9a",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "111-editor-saved-copy",
+      "png": "111-editor-saved-copy-native-window.png",
+      "sha256": "1bdd325f7574b5c3a71529c8d89547426e3176ce71ff05fc5efccfe0c6fed76f",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "125-editor-extract-review",
+      "png": "125-editor-extract-review-native-window.png",
+      "sha256": "bda15b42bafad620c6c91f79a21883d9d85a9cda44f2b75ee1366055058b0b7f",
+      "pixel_dimensions": [
+        513,
+        524
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "126-editor-extract-report",
+      "png": "126-editor-extract-report-native-window.png",
+      "sha256": "9b817044138682d8f073e9437ba51095d20be6bc4b5b3c4e7ce8629c8c75f801",
+      "pixel_dimensions": [
+        352,
+        209
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "115-nested-open-progress",
+      "png": "115-nested-open-progress-native-window.png",
+      "sha256": "9812de6b66044ec5ff2ba8f201e71b5dc7a3dd095b991e72006d1af6fcab562c",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "116-nested-archive",
+      "png": "116-nested-archive-native-window.png",
+      "sha256": "b8a6ceea6335e78b345ff196cbdb4858b0b57c6611c6e8e3f49ceb914bf1320a",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "117-nested-archive-return",
+      "png": "117-nested-archive-return-native-window.png",
+      "sha256": "b0f36a623591560630f199f83fd986a7a338b4216544d9db671d42c4cb4297ee",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "130-nested-child-staged",
+      "png": "130-nested-child-staged-native-window.png",
+      "sha256": "a7bea4a907925324712859d61592bc04b11f35f7ecaa467e695c1bc2993beb87",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "131-nested-parent-saved",
+      "png": "131-nested-parent-saved-native-window.png",
+      "sha256": "2972a050a1d81b428e948f1ba374c6dcf722b27b59e716e287169540ab837b35",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "166-sorted-formats",
+      "png": "166-sorted-formats-native-window.png",
+      "sha256": "59f627d64251a10b60fd0c1f690cdaf3864b4904a352602e47e5ce5b28c9e323",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "167-open-choice",
+      "png": "167-open-choice-native-window.png",
+      "sha256": "ca3996350a312238feba3be33c26f1390c9c2f75f7731bb87d17f2c75f06b580",
+      "pixel_dimensions": [
+        404,
+        179
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "170-macos-metadata-setting",
+      "png": "170-macos-metadata-setting-native-window.png",
+      "sha256": "1dfc78b04d5ab95f3ca7a7d5a06dc68de41f1e6d354a4fb896094c38fbf3f2a1",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "171-macos-metadata-question",
+      "png": "171-macos-metadata-question-native-window.png",
+      "sha256": "0e8a6077292697de2b1d5e270c95b3aea6544c6357f4eab6d5100698bbb37ae3",
+      "pixel_dimensions": [
+        352,
+        164
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "188-damaged-picture",
+      "png": "188-damaged-picture-native-window.png",
+      "sha256": "6d183398dfb54a1d30b282787184dc42b0decdd5bace3e4f01494381607f9944",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "189-damaged-pdf",
+      "png": "189-damaged-pdf-native-window.png",
+      "sha256": "0111f88a373a8ca217b00cb3e3e3021bcaf4b94004251fd3ea9a2e6bdc781b8b",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "119-archive-conversion-review",
+      "png": "119-archive-conversion-review-native-window.png",
+      "sha256": "4a96a965ca7a1c8d4a49462dcd9da95191b9fee9617ed3fb464ee4f1cbfa2110",
+      "pixel_dimensions": [
+        467,
+        419
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "150-rendered-markdown",
+      "png": "150-rendered-markdown-native-window.png",
+      "sha256": "91dc7154c444c3caff082dd8345354d88ba475f1f68125acf0cec8665fa072ef",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "151-direct-mode-alert",
+      "png": "151-direct-mode-alert-native-window.png",
+      "sha256": "7dbc5e838dae7f626476155101afe6f6f9801a973a7ab3dfa0112e3f47b6403c",
+      "pixel_dimensions": [
+        352,
+        200
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    },
+    {
+      "scene": "152-direct-mode-rename",
+      "png": "152-direct-mode-rename-native-window.png",
+      "sha256": "52288908f0ffb00f0d47d16541a9a672c5a1c73fb57123cc7f5098ee77e98543",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "153-collect-mode",
+      "png": "153-collect-mode-native-window.png",
+      "sha256": "eddf7a3f1babecd6bbf72b9c9af55c3555f89f7a228b555b1f94e5625c763042",
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "ownership_verified": true
+    },
+    {
+      "scene": "154-archive-from-collection",
+      "png": "154-archive-from-collection-native-window.png",
+      "sha256": "1be5fc33e4bf1f99c2a2712bbc7531c2249e48962abe6952be13d1a773fc1d36",
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "dpi": 96,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "native_caption_hit_tests": null,
+      "ownership_verified": true
+    }
+  ]
+}
