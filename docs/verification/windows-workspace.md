@@ -28,7 +28,7 @@ The comparison uses the same standard desktop source for AppKit and Windows (25b
 
 The CSV has one row per static menu route on either desktop, including repeated labels with different scopes. Operation names with a suffix identify parameters or platform services. They are review keys, not a second dispatch table. The contract column joins each row to the precondition and outcome below. Both platforms use the named result unless an OS disposition says otherwise. Cancellation and focus are expected outcomes that still require replay on the named desktop. **I** is source coverage, **V** a cited live observation, **G** a gap and **U** an unverified session. OS rows record platform-specific commands. The historic desktop matrix retains its earlier revision and environment.
 
-Run `python3 scripts/check_windows_workspace_inventory.py` after regenerating the [menu tables](../commands.md). It checks each platform including menu nesting, shortcuts and multiplicity. There are 149 Mac and 132 Windows rows at this revision. The [command tests](../../crates/ui-egui/src/tests/commands.rs) also check the command model and edition availability independently of the CSV.
+Run `python3 scripts/check_windows_workspace_inventory.py` after regenerating the [menu tables](../commands.md). It checks each platform including menu nesting, shortcuts and multiplicity. There are 149 Mac and 134 Windows rows at this revision. The [command tests](../../crates/ui-egui/src/tests/commands.rs) also check the command model and edition availability independently of the CSV.
 
 ## Shared command contracts
 
@@ -183,6 +183,12 @@ The [merged workspace](https://github.com/stokaro/arcforge/commit/804a8bbb032043
 
 Use the [original measurements](https://github.com/stokaro/arcforge/blob/93d1de57521bd8994a8db25c40037b1d7ea24fdb/screenshots/windows-workspace/final-apps/geometry.md) to reproduce the color samples. Only mark an interaction verified for the desktop and input route actually observed.
 
+### Document window commands
+
+In an idle Windows document press F11 or use View › Enter full screen. The same document fills its monitor. F11 and View › Exit full screen restore the ordinary frame. The image viewer has its own full-screen state. Verify the archive selection, typed search, frame bounds and caption hit tests on return. Repeat from a maximized window. The transient size must stay out of the saved window placement.
+
+Help › About ArcForge opens an owned system dialog with the edition, application version and architecture. Dismiss it with OK or Escape. Check focus returns to the owner without changing the open archive, clipboard or status. Desktop setup retains its separate installation report and Copy Report action.
+
 ### Rechecking the focused row and Speech recap
 
 For B02 at 1536 × 921 and 144 DPI, compare the light focused row at (600, 324) and the command strip rule at (848, 143). The toolbar and footer have separate rules. Also sample the footer at (709, 872). Keep the active window, archive selection and native frame in the comparison. The Windows UI test opens an archive, selects its first entry and checks the actual row above the breadcrumb in both light and dark themes.
@@ -206,7 +212,7 @@ The [PR merge run at e0bcbcf](https://github.com/stokaro/arcforge/actions/runs/5
 
 ## Full suite after both visibility fixes
 
-With the application and test sources at 4c007bc6c4f8675325210ca77ea83603a61d05eb, the complete `cargo xtask check` passed again on Debian 13.7 x64, Rust 1.100.1, with a private temporary directory on the ACL-capable filesystem and umask 022. The result was 6,920 passed, zero failed and 38 ignored, including 1,530 passed and four ignored in the all-feature UI library run. After the build the CLI comparison matched [the recorded output](../../screenshots/windows-workspace/linux/outputs.json) byte for byte. The static inventory check found all 149 Mac and 132 Windows rows. [Both full release ZIPs and the packaged Activity check](../../screenshots/windows-workspace/README.md#repeat-on-the-release-executables) used those same Rust sources.
+With the application and test sources at 4c007bc6c4f8675325210ca77ea83603a61d05eb, the complete `cargo xtask check` passed again on Debian 13.7 x64, Rust 1.100.1, with a private temporary directory on the ACL-capable filesystem and umask 022. The result was 6,920 passed, zero failed and 38 ignored, including 1,530 passed and four ignored in the all-feature UI library run. After the build the CLI comparison matched [the recorded output](../../screenshots/windows-workspace/linux/outputs.json) byte for byte. The static inventory check found all 149 Mac and 134 Windows rows. [Both full release ZIPs and the packaged Activity check](../../screenshots/windows-workspace/README.md#repeat-on-the-release-executables) used those same Rust sources.
 
 ## Settings repair and file manager extraction
 

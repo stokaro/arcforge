@@ -131,7 +131,7 @@ Help.Diagnostics,Help › Copy Diagnostics,Help › Copy diagnostics,F10 › Hel
 Help.Setup,Help › Desktop Setup…,Help › Desktop setup…,F10 › Help › Desktop setup…,System,I · shared task
 Help.SettingsFile,Help › Show Settings File in Finder,Help › Open settings file location,F10 › Help › Open settings file location,System,I · OS equivalent
 FindCommand,—,Help › Find a command… (Ctrl+Shift+P),More › Find a command,Search,I · Windows route
-About,ArcForge › About ArcForge,—,"Help › License and notices, Copy diagnostics",System,G · no matching About panel
+About,ArcForge › About ArcForge,Help › About ArcForge,F10 › Help › About ArcForge,System,I · shared task
 Store,ArcForge › ArcForge Pro and Ultimate…,—,Distribution-specific licensing,System,OS · Mac App Store
 InstallCLI,ArcForge › Install Command-Line Tool…,—,Desktop setup and afc distribution,System,OS · no Mac installer
 RemoveCLI,ArcForge › Remove Command-Line Tool…,—,Uninstall the corresponding package,System,OS · no Mac installer
@@ -145,7 +145,7 @@ OpenMountedFolder,File › Archive Folders › No Open Folders,—,File › Arch
 ToolbarLabels.Icons,View › Toolbar Icons Only,—,Settings › Toolbar › Icons,Settings,I · preference
 ToolbarLabels.IconsAndText,View › Toolbar Icons and Text,—,Settings › Toolbar › Icons and text,Settings,I · preference
 ToolbarLabels.Text,View › Toolbar Text Only,—,Settings › Toolbar › Text,Settings,I · preference
-FullScreen,View › Enter Full Screen (Control-Command-F),—,"Caption maximize, full-screen image browsing",System,G · no workspace full screen
+FullScreen,View › Enter Full Screen (Control-Command-F),View › Enter full screen (F11),F10 › View › Enter full screen (F11),System,I · shared task
 ForgetRememberedPassword,Archive › Forget Remembered Password,—,Archive › Forget remembered password with credentials,Protection,I · dynamic
 ForgetAllRememberedPasswords,Archive › Forget All Remembered Passwords…,—,Archive › Forget all remembered passwords with credentials,Protection,I · dynamic
 Minimize,Window › Minimize (Command-M),—,Caption minimize,System,OS · native caption

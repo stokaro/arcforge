@@ -1681,6 +1681,12 @@ impl NativeShell {
             session.set_unsaved_changes(workspace.has_unsaved_changes());
         }
         if let Some(band) = &self.title_bar {
+            if context.input(|input| input.viewport().fullscreen == Some(true)) {
+                // In borderless mode there is no native caption to extend.
+                // Keep the search and menu routes in the client instead.
+                workspace.set_windows_title_bar(None);
+                return;
+            }
             if band.finish_startup_geometry(|| context.request_repaint()) {
                 let size = band.metrics();
                 let scale = context.pixels_per_point();

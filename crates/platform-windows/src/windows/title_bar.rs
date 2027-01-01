@@ -36,7 +36,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_MENUSELECT, WM_NCCALCSIZE, WM_NCDESTROY,
     WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_PAINT,
     WM_RBUTTONDOWN, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_SYSKEYDOWN, WM_SYSKEYUP,
-    WM_THEMECHANGED, WM_UNINITMENUPOPUP, WS_MAXIMIZE,
+    WM_THEMECHANGED, WM_UNINITMENUPOPUP, WS_CAPTION, WS_MAXIMIZE,
 };
 
 use crate::OwnerWindow;
@@ -515,6 +515,15 @@ unsafe extern "system" fn window_message(
     // SAFETY: The owner retains the box throughout subclass registration,
     // including synchronous non-client messages from SetWindowPos.
     let state = unsafe { &*(reference as *const State) };
+    // winit removes WS_CAPTION for a borderless full-screen window.
+    // No resize grip or draggable band may cover the first row of controls.
+    if matches!(message, WM_NCHITTEST | WM_NCCALCSIZE | WM_NCMOUSELEAVE | WM_NCMOUSEMOVE | WM_NCLBUTTONDOWN | WM_NCLBUTTONUP)
+        // SAFETY: Read the current style of the subclassed window.
+        && unsafe { GetWindowLongW(window, GWL_STYLE) } as u32 & WS_CAPTION == 0
+    {
+        // SAFETY: Pass the unmodified message to the owning window.
+        return unsafe { DefSubclassProc(window, message, wparam, lparam) };
+    }
     if matches!(
         message,
         WM_NCHITTEST | WM_NCMOUSELEAVE | WM_NCMOUSEMOVE | WM_NCLBUTTONDOWN | WM_NCLBUTTONUP

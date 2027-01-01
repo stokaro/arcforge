@@ -180,6 +180,8 @@ fn shortcut(command: &Command) -> Option<KeyboardShortcut> {
         Command::OpenPreviewWindow => (Modifiers::NONE, Key::Space),
         Command::ToggleFavorites => (ctrl, Key::B),
         Command::ToggleHiddenFiles if !cfg!(any(windows, target_os = "macos")) => (ctrl, Key::H),
+        #[cfg(windows)]
+        Command::ToggleDocumentFullScreen => (Modifiers::NONE, Key::F11),
         Command::Help(HelpItem::Documentation) => (Modifiers::NONE, Key::F1),
         _ => {
             let (_, _, key, _) = entry_views::VIEWS.iter().find(|view| &view.3 == command)?;
@@ -532,7 +534,15 @@ fn menu_item_content(
 }
 
 impl ArchiveWorkspace {
-    pub(super) fn desktop_close_shortcut(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn desktop_window_shortcuts(&mut self, ui: &mut egui::Ui) {
+        #[cfg(windows)]
+        if !self.forms_block_workspace(ui.ctx())
+            && !self.preview_window_focused(ui.ctx())
+            && !egui::Popup::is_any_open(ui.ctx())
+            && consume_single_press(ui, KeyboardShortcut::new(Modifiers::NONE, Key::F11))
+        {
+            self.dispatch_command(Command::ToggleDocumentFullScreen, ui.ctx());
+        }
         if !ui.ctx().os().is_mac()
             && self.document.is_some()
             && !self.show_open_path
@@ -942,6 +952,16 @@ impl ArchiveWorkspace {
             MenuEntry::Separator,
             action("Activity", true, Command::ShowActivity),
         ]);
+        #[cfg(windows)]
+        view.push(action(
+            if self.windows_full_screen {
+                "Exit Full Screen"
+            } else {
+                "Enter Full Screen"
+            },
+            self.workspace_idle(),
+            Command::ToggleDocumentFullScreen,
+        ));
         let mut edit = self.desktop_edit_menu(&state, edits_text);
         if settings == SettingsMenu::Edit {
             edit.extend([MenuEntry::Separator, settings.item(&state)]);
@@ -1817,6 +1837,14 @@ impl ArchiveWorkspace {
                     "Find a Command…",
                     self.can_open_settings(),
                     Command::FindCommand,
+                ),
+                #[cfg(windows)]
+                MenuEntry::Separator,
+                #[cfg(windows)]
+                action(
+                    HelpItem::About.title(),
+                    self.help_item_enabled(HelpItem::About),
+                    Command::Help(HelpItem::About),
                 ),
             ])
             .collect()

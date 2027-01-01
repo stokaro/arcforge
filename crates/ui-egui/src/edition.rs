@@ -56,6 +56,8 @@ impl WorkspaceCommand {
             Self::ForgetRememberedPassword | Self::ForgetAllRememberedPasswords => {
                 EditionFeature::Passwords
             }
+            #[cfg(windows)]
+            Self::ToggleDocumentFullScreen => return None,
             // Cut, Copy, Paste, Undo and Redo also edit text.
             Self::Cut
             | Self::MoveArchive(_)

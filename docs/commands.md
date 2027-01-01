@@ -299,6 +299,7 @@ folders](automation.md#read-an-archive-as-a-folder-on-windows).
 | View | Focus next pane | F6 |
 | View | Hide toolbar |  |
 | View | Activity | Ctrl+J |
+| View | Enter full screen | F11 |
 | Go | Back | Alt+Left |
 | Go | Forward | Alt+Right |
 | Go | Open | Enter |
@@ -339,6 +340,7 @@ folders](automation.md#read-an-archive-as-a-folder-on-windows).
 | Help | Desktop setup… |  |
 | Help | Open settings file location |  |
 | Help | Find a command… | Ctrl+Shift+P |
+| Help | About ArcForge |  |
 
 <!-- end -->
 
