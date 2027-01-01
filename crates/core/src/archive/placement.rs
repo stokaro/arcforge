@@ -82,10 +82,38 @@ pub enum ExistingKind {
     Other,
 }
 
+/// The object shown in a Mac conflict review. A pathname and a timestamp
+/// alone cannot identify the file the user approved.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ObservedTarget {
+    device: u64,
+    inode: u64,
+    changed: (i64, i64),
+    pub size: u64,
+    pub modified: Option<SystemTime>,
+    pub kind: ExistingKind,
+}
+
+#[cfg(target_os = "macos")]
+impl ObservedTarget {
+    pub(super) fn matches(self, other: Self) -> bool {
+        // Merging a folder can change its own times and length as children
+        // arrive. Those children have independent decisions.
+        self == other
+            || (self.kind == ExistingKind::Directory
+                && self.kind == other.kind
+                && self.device == other.device
+                && self.inode == other.inode)
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Existing {
     pub kind: ExistingKind,
     pub modified: Option<SystemTime>,
+    #[cfg(target_os = "macos")]
+    pub observed: ObservedTarget,
 }
 
 /// The item named `name` in `directory`, without following a link.
@@ -102,9 +130,22 @@ pub(super) fn probe(directory: &Dir, name: &str) -> io::Result<Option<Existing>>
             } else {
                 ExistingKind::Other
             };
+            let modified = metadata.modified().ok().map(|time| time.into_std());
             Ok(Some(Existing {
                 kind,
-                modified: metadata.modified().ok().map(|time| time.into_std()),
+                modified,
+                #[cfg(target_os = "macos")]
+                observed: {
+                    use cap_std::fs::MetadataExt;
+                    ObservedTarget {
+                        device: metadata.dev(),
+                        inode: metadata.ino(),
+                        changed: (metadata.ctime(), metadata.ctime_nsec()),
+                        size: metadata.len(),
+                        modified,
+                        kind,
+                    }
+                },
             }))
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -434,6 +475,15 @@ mod tests {
         let item = |kind| Existing {
             kind,
             modified: Some(at(0)),
+            #[cfg(target_os = "macos")]
+            observed: ObservedTarget {
+                device: 1,
+                inode: 1,
+                changed: (0, 0),
+                size: 0,
+                modified: Some(at(0)),
+                kind,
+            },
         };
         let newer = ModifiedTime {
             utc_seconds: Some(1_000_000),

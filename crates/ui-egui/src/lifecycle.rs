@@ -619,6 +619,8 @@ impl ArchiveWorkspace {
     /// transition waits for its decision or save, further requests (repeated
     /// close events, a second Open) are ignored.
     pub(super) fn request_transition(&mut self, transition: Transition, context: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        self.stop_replacement();
         if self.transition.is_some() || self.ask_before_closing(&transition) {
             return;
         }
@@ -631,6 +633,8 @@ impl ArchiveWorkspace {
 
     /// Ask the user about a transition away from staged edits.
     pub(super) fn ask_transition(&mut self, transition: Transition) {
+        #[cfg(target_os = "macos")]
+        self.stop_replacement();
         if self.transition.is_some() {
             return;
         }

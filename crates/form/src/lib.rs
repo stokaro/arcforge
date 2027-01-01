@@ -52,6 +52,10 @@ pub struct Form {
     /// The command of the button that Return presses, for a window that
     /// exists to choose something. Otherwise the default button closes it.
     pub accept: Option<Accept>,
+    /// A modeless Mac editor keeps search and its list of pages while
+    /// offering Save and Cancel below every page.
+    #[cfg(target_os = "macos")]
+    pub editor: Option<Editor>,
     /// The pages are the steps of an assistant.
     pub assistant: Option<Assistant>,
     /// How many events with a typed text ([`FormEvent::is_text`]) the
@@ -59,6 +63,13 @@ pub struct Form {
     /// more since then shows texts that this form does not know, and keeps
     /// them.
     pub edits: u64,
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Editor {
+    pub status: String,
+    pub can_save: bool,
 }
 
 /// The default button of a window that chooses a row of its table.
@@ -90,6 +101,11 @@ pub struct Assistant {
     /// Return in the text field of the first row presses the button of the
     /// second one. It neither goes on nor starts the work.
     pub enter: Option<(u16, u16)>,
+    /// A question inside an AppKit assistant. The primary button and
+    /// Cancel send these two row actions without finishing or closing
+    /// the enclosing assistant.
+    #[cfg(target_os = "macos")]
+    pub question: Option<(u16, u16)>,
     /// One page for people who do not want to go through the steps.
     pub brief: Option<Brief>,
 }
@@ -569,6 +585,14 @@ impl Form {
             rows,
             ..Page::default()
         }
+    }
+
+    /// Only the archive draft itself can accept files from Finder.
+    #[cfg(target_os = "macos")]
+    pub fn accepts_files(&self) -> bool {
+        self.assistant
+            .as_ref()
+            .is_some_and(|it| it.question.is_none())
     }
 
     /// The short form, while the window shows it.

@@ -15,6 +15,8 @@ use super::lifecycle::{
 };
 use super::{ArchiveWorkspace, PickerRepaint, archive_label};
 
+const DROP_INSTRUCTION: &str = "Choose how to handle the dropped archive.";
+
 pub(super) struct DropChoice {
     path: PathBuf,
     generation: u64,
@@ -97,12 +99,23 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn ask_disk_drop(&mut self, path: PathBuf) {
-        self.status = "Choose how to handle the dropped archive.".into();
+        self.status = DROP_INSTRUCTION.into();
         self.drop_choice = Some(DropChoice {
             path,
             generation: self.generation,
             alert: None,
         });
+    }
+
+    fn take_drop_choice(&mut self) -> Option<DropChoice> {
+        // On Mac, opening the file can first prompt to save the current
+        // document. Canceling that second sheet must not leave the first
+        // question in the status bar or erase a newer message.
+        #[cfg(target_os = "macos")]
+        if self.status == DROP_INSTRUCTION {
+            self.status.clear();
+        }
+        self.drop_choice.take()
     }
 
     pub(super) fn service_drop_choice<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
@@ -114,7 +127,7 @@ impl ArchiveWorkspace {
             return;
         };
         let Some(document) = &self.document else {
-            self.drop_choice = None;
+            let _ = self.take_drop_choice();
             return;
         };
         if choice.alert.is_none() {
@@ -147,7 +160,7 @@ impl ArchiveWorkspace {
                 close_requested: None,
             };
             let Some(future) = present_alert(&mut self.native_alerts, alert, parent) else {
-                self.drop_choice = None;
+                let _ = self.take_drop_choice();
                 self.error = Some("Could not ask how to handle the dropped archive.".into());
                 return;
             };
@@ -163,8 +176,7 @@ impl ArchiveWorkspace {
             return;
         };
         let Some(choice) = self
-            .drop_choice
-            .take()
+            .take_drop_choice()
             .filter(|choice| choice.generation == self.generation)
         else {
             return;

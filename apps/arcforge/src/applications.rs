@@ -360,6 +360,34 @@ pub(crate) fn bind_desktop_window(
     target_os = "freebsd"
 ))]
 impl arcforge_ui_egui::Desktop for Desktop {
+    #[cfg(target_os = "macos")]
+    fn copy_support_report(&self, text: &str) -> bool {
+        arcforge_platform_macos::copy_support_report(text)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn pasteboard_revision(&self) -> Option<isize> {
+        arcforge_platform_macos::pasteboard_revision()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn copy_hex_if_current(&self, text: &str, revision: isize) -> Option<bool> {
+        arcforge_platform_macos::copy_hex_if_current(text, revision)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn renderer_name(&self) -> &'static str {
+        match crate::platform::macos_renderer() {
+            eframe::Renderer::Wgpu => "eframe wgpu (Metal)",
+            eframe::Renderer::Glow => "eframe glow (OpenGL)",
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn reveal_files(&self, files: &[std::path::PathBuf]) -> Result<(), String> {
+        arcforge_platform_macos::reveal_files(files)
+    }
+
     fn reveal(&self, path: &std::path::Path) -> Result<(), String> {
         #[cfg(target_os = "macos")]
         return arcforge_platform_macos::reveal(path);

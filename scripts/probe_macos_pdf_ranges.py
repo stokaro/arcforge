@@ -21,12 +21,12 @@ HEIGHT = 4096
 MIB = 1024 * 1024
 
 
-def write_pdf(path, *, tiled_scan=False):
+def write_pdf(path, *, tiled_scan=False, scan_height=HEIGHT):
     page_side = 512
     half = page_side // 2
     scans = (
         (("Scan", 4096, 4096, 0), ("Scan2", 4096, 4096, half))
-        if tiled_scan else (("Scan", WIDTH, HEIGHT, 0),)
+        if tiled_scan else (("Scan", WIDTH, scan_height, 0),)
     )
     last_page = 7 + len(scans)
     last_content = last_page + 1

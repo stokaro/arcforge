@@ -25,8 +25,9 @@ matches a plain search against that text.
   and never reads a saved one.
 - A damaged, unsupported or empty archive gives no names. Spotlight still
   indexes it by its own name and attributes.
-- Files in the system's temporary folders, where ArcForge keeps its temporary
-  and recovery copies, give no names.
+- Files in the system's temporary folders give no names, including when
+  Spotlight prefixes the path with `/.resolve/<number>/`. The same applies
+  to ArcForge session copies under a custom temporary folder.
 
 It claims every archive type ArcForge opens except ZIP, TAR, TAR in gzip and
 CPIO: macOS's own importer, `/System/Library/Spotlight/Archives.mdimporter`,
@@ -62,7 +63,9 @@ mdfind invoice.pdf                            # a real search
 
 `scripts/macos_spotlight_check.py` runs the whole cycle against a packaged app:
 install, search, change, delete and removal, with encrypted, damaged and large
-archives.
+archives. The Free package needs a Full `afc` for fixture creation only.
+See [I19](../../docs/verification/macos-workspace.md#regression-cases)
+for the optional desktop check that opens a matching archive.
 
 ## License
 

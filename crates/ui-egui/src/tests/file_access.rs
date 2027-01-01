@@ -450,6 +450,66 @@ fn reopen_through_recent_archive(
     (reopened, state, access)
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_replacement_refusal_keeps_the_original_source_and_selection() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let context = egui::Context::default();
+    let previous = Fixture::new(b"notes.txt");
+    let incoming = Fixture::new(b"report.txt");
+    let (mut workspace, state) = sandboxed(&context);
+    state.name(&previous.path);
+    workspace.open(previous.path.clone(), &context);
+    settle(&mut workspace, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let owner = workspace.document.clone().unwrap();
+    let original = fs::metadata(&incoming.path).unwrap().permissions();
+    fs::set_permissions(&incoming.path, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::File::open(&incoming.path).is_ok() {
+        fs::set_permissions(&incoming.path, original).unwrap();
+        return;
+    }
+    answer(Answer::Cancel);
+    workspace.open(incoming.path.clone(), &context);
+    finish_job(&mut workspace);
+    fs::set_permissions(&incoming.path, original).unwrap();
+    assert!(
+        workspace
+            .archive_window_paths()
+            .any(|path| path == incoming.path)
+    );
+    settle(&mut workspace, &context);
+    let requests = asked();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        requests[0].0.canonicalize().unwrap(),
+        incoming.path.canonicalize().unwrap()
+    );
+    assert!(Arc::ptr_eq(workspace.document.as_ref().unwrap(), &owner));
+    assert!(workspace.preview.is_some());
+    assert_eq!(workspace.selected, Some(0));
+    assert!(
+        !workspace
+            .archive_window_paths()
+            .any(|path| path == incoming.path)
+    );
+    workspace.ask_access(
+        [crate::file_access::Need::read_folder(
+            &previous.directory,
+            "browse files",
+        )],
+        None,
+        |_, _, _| {},
+    );
+    assert!(workspace.file_access_pending());
+    assert!(
+        !workspace
+            .archive_window_paths()
+            .any(|path| path == incoming.path)
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_revoked_recent_file_needs_fresh_consent_for_that_file_only() {
@@ -474,6 +534,9 @@ fn a_revoked_recent_file_needs_fresh_consent_for_that_file_only() {
             return; // Root can read the fixture regardless of its mode.
         }
         answer(consent);
+        #[cfg(target_os = "macos")]
+        workspace.open_recent_archive(file.clone(), &context);
+        #[cfg(not(target_os = "macos"))]
         workspace.open(file.clone(), &context);
         finish_job(&mut workspace);
         fs::set_permissions(file, permissions.clone()).unwrap();

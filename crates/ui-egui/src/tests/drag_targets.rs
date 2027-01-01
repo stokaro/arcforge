@@ -398,6 +398,157 @@ fn a_drop_while_the_list_updates_is_applied_when_it_is_ready() {
     assert!(workspace.toolbar_state().can_undo);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_escape_cancels_the_drag_and_a_drop_waiting_for_folder_rows() {
+    for (released, copy) in [(false, false), (true, false), (true, true), (false, true)] {
+        let fixture = Fixture::new(b"unused.txt");
+        let context = egui::Context::default();
+        let mut workspace = moving_workspace(&fixture, &context);
+        let original = fs::read(&fixture.path).unwrap();
+        let mut frames = Frames::new(&context, egui::vec2(1092.0, 666.0));
+        let source = frames.row(&mut workspace, "notes.txt");
+        let target = frames.row(&mut workspace, "Docs");
+        frames.drag(&mut workspace, source, target);
+        while !workspace.expanded_folders.contains("Docs/") {
+            assert!(frames.index < 25, "Docs did not spring open");
+            frames.send(&mut workspace, vec![egui::Event::PointerMoved(target)]);
+        }
+        // Hold the real listing reply. Keep the queue available so we can
+        // also detect an edit submitted in the same frame as Escape.
+        let (held, requests, _replies) = Worker::test_channels();
+        let worker = workspace.worker.replace(held);
+        if copy {
+            frames.modifiers = egui::Modifiers::ALT;
+        }
+        if released {
+            frames.release_only(&mut workspace, target);
+            assert_eq!(
+                workspace.pending_drop.as_ref().map(|drop| drop.2),
+                Some(copy)
+            );
+        }
+        frames.send(
+            &mut workspace,
+            archive_key(egui::Key::Escape, frames.modifiers),
+        );
+        if !released {
+            frames.release_only(&mut workspace, target);
+        }
+        assert!(
+            workspace.pending_drop.is_none(),
+            "Escape after release = {released}, copy = {copy}"
+        );
+        assert!(!workspace.edit_pending, "Escape after release = {released}");
+        assert!(
+            requests.try_recv().is_err(),
+            "unexpected request, released = {released}"
+        );
+        workspace.worker = worker;
+        finish_job(&mut workspace);
+        frames.send(&mut workspace, vec![]);
+        finish_job(&mut workspace);
+        assert_eq!(entry_name(&workspace, 0), "notes.txt");
+        assert!(!workspace.has_staged_edits() && !workspace.toolbar_state().can_undo);
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_a_conflicting_drag_preserves_both_source_rows_and_the_existing_undo_step() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let original = stored_zip_entries(&[
+        (b"Alpine lake.png", b"alpine"),
+        (b"Blue hour.png", b"blue"),
+        (b"Photos/Blue hour.png", b"existing"),
+        (b"Notes.txt", b"notes"),
+        (b"Docs/guide.txt", b"guide"),
+    ]);
+    fs::write(&fixture.path, &original).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.move_items(vec![RowKey::Entry(3)], "Docs".into(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(entry_name(&workspace, 3), "Docs/Notes.txt");
+    let alerts = temporary_copies::script_alerts(&mut workspace, &[NativeAlertAnswer::Cancel]);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::COMMAND, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.selected_entries, BTreeSet::from([0, 1]));
+    let mut frames = Frames::new(&context, egui::vec2(1092.0, 666.0));
+    let source = frames.row(&mut workspace, "Alpine lake.png");
+    let target = frames.row(&mut workspace, "Photos");
+    frames.drag(&mut workspace, source, target);
+    frames.release(&mut workspace, target);
+    assert!(workspace.native_alert_pending(), "{:?}", workspace.error);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(!workspace.native_alert_pending());
+    {
+        let alerts = alerts.lock().unwrap();
+        assert_eq!(alerts.len(), 1);
+        assert_eq!(alerts[0].dismiss, Dismiss::Ok);
+        assert!(alerts[0].actions.is_empty());
+        assert!(alerts[0].question.contains("Photos"));
+        assert!(alerts[0].detail.contains("Photos/Blue hour.png"));
+        assert!(alerts[0].detail.contains("Nothing was moved"));
+    }
+    assert_eq!(workspace.selected_entries, BTreeSet::from([0, 1]));
+    assert_eq!(entry_name(&workspace, 0), "Alpine lake.png");
+    assert_eq!(entry_name(&workspace, 1), "Blue hour.png");
+    assert_eq!(entry_name(&workspace, 2), "Photos/Blue hour.png");
+    assert!(workspace.toolbar_state().can_undo);
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert_eq!(entry_name(&workspace, 3), "Notes.txt");
+    assert!(!workspace.has_staged_edits());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn dismissing_a_move_conflict_keeps_a_newer_background_extraction_failure() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"Notes.txt", b"mine"), (b"Docs/Notes.txt", b"other")]),
+    )
+    .unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let reply = answer.clone();
+    workspace.set_native_alerts(Box::new(move |_, _| {
+        crate::answer_from_callback(|callback| {
+            *reply.borrow_mut() = Some(callback);
+            Ok(())
+        })
+    }));
+    workspace.move_items(vec![RowKey::Entry(0)], "Docs".into(), &context);
+    finish_job(&mut workspace);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(workspace.native_alert_pending());
+    workspace.finish_background_extraction(
+        None,
+        false,
+        &Err(ArchiveError::Unsupported("test failure".into())),
+    );
+    assert!(
+        workspace
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("test failure"))
+    );
+    let error = workspace.error.clone();
+    let status = workspace.status.clone();
+    answer.borrow_mut().take().unwrap()(NativeAlertAnswer::Cancel);
+    workspace.service_native_picker(&NoNativeParent, &context);
+    assert!(!workspace.native_alert_pending());
+    assert_eq!(workspace.error, error);
+    assert_eq!(workspace.status, status);
+}
+
 #[test]
 fn the_first_visible_row_takes_a_drop_while_the_list_can_scroll_up() {
     let fixture = Fixture::new(b"unused.txt");

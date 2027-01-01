@@ -35,9 +35,9 @@ use super::super::stamp::Facts;
 use super::{
     ArchiveEntry, ArchiveError, ArchiveSnapshot, EntryId, EntryKind, EntryLink, EntryStream,
     ExtractionPlan, FileData, ModifiedTime, NameRules, Output, PendingDirectory,
-    PlannedExtractionEntry, Quoted, SkipReason, SkippedOutput, conflict_error, decide,
-    guard_source, join, open_output_directory, open_path, portable_collision_key, probe,
-    publish_progress, reserved_device_name, split_path,
+    PlannedExtractionEntry, Quoted, SkipReason, SkippedOutput, conflict_error, guard_source, join,
+    open_output_directory, open_path, portable_collision_key, probe, publish_progress,
+    reserved_device_name, split_path,
 };
 use super::{ConflictChoice, Decision, ExtractionPhase, ReplacedOutput};
 
@@ -1321,13 +1321,16 @@ impl<'p> Output<'_, 'p> {
         &self,
         choice: ConflictChoice,
         directory: &Dir,
-        name: &str,
+        (name, planned): (&str, &str),
         time: ModifiedTime,
     ) -> Result<Option<Decision>, ArchiveError> {
         let Some(existing) = probe(directory, name)? else {
             return Ok(None);
         };
-        let decision = decide(choice, false, &existing, time);
+        let decision = self
+            .placer
+            .options
+            .decide_at(planned, choice, false, &existing, time);
         match &self.placer.source {
             Some(source) => guard_source(decision, directory, name, source).map(Some),
             None => Ok(Some(decision)),
@@ -1362,7 +1365,7 @@ impl<'p> Output<'_, 'p> {
     ) -> Result<Placed, ArchiveError> {
         let mut choice = self.placer.choice(planned, false);
         for _ in 0..4 {
-            let Some(decision) = self.decide_link(choice, directory, name, time)? else {
+            let Some(decision) = self.decide_link(choice, directory, (name, planned), time)? else {
                 match create(directory, name) {
                     Ok(()) => {
                         return Ok(Placed::Created {
@@ -1508,7 +1511,7 @@ impl<'p> Output<'_, 'p> {
         (name, planned): (&str, &str),
         time: ModifiedTime,
     ) -> Result<Result<LinkHow, SkipReason>, ArchiveError> {
-        match self.decide_link(choice, directory, name, time)? {
+        match self.decide_link(choice, directory, (name, planned), time)? {
             None => Ok(Ok(LinkHow::New)),
             Some(Decision::Replace) => Ok(Ok(LinkHow::Replace)),
             Some(Decision::Skip(reason)) => Ok(Err(reason)),

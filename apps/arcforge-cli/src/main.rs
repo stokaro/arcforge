@@ -1257,6 +1257,7 @@ fn archive_operation(
         ),
         ArchiveOperation::Extract => {
             options.extraction.selected_by_rule = affected.is_some();
+            options.extraction.check_password = true;
             let selection = selection(&mut options, affected.is_some());
             let destination = options
                 .output
@@ -3676,6 +3677,8 @@ mod tests {
                 relative_paths: 0,
                 relative_links: 0,
                 outputs: Vec::new(),
+                #[cfg(target_os = "macos")]
+                retained: None,
                 skipped: Vec::new(),
                 damage: None,
                 archive_damage: None,
@@ -3734,6 +3737,8 @@ mod tests {
             relative_paths: 0,
             relative_links: 0,
             outputs: Vec::new(),
+            #[cfg(target_os = "macos")]
+            retained: None,
             skipped: Vec::new(),
             damage: None,
             archive_damage: None,
@@ -3786,6 +3791,8 @@ mod tests {
             relative_paths: 0,
             relative_links: 0,
             outputs: Vec::new(),
+            #[cfg(target_os = "macos")]
+            retained: None,
             skipped: Vec::new(),
             damage: None,
             archive_damage: None,

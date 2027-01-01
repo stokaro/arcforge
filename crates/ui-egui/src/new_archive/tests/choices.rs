@@ -195,7 +195,16 @@ fn after_a_failure_the_fields_have_the_password_again() {
     assert_eq!(entered(&mut window), None);
     window.password(PasswordEntry::Differs);
     assert_eq!(entered(&mut window), None);
-    window.password(same("tree frog"));
+    // Use this test's unique temporary directory name as the text to restore.
+    let password = window
+        .folder
+        .path()
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    window.password(same(&password));
     // Without one of the two, the archive has the other. Without both there is
     // nothing to pack.
     for name in ["notes.txt", "data.csv"] {
@@ -204,7 +213,7 @@ fn after_a_failure_the_fields_have_the_password_again() {
     window.create();
     assert!(window.workspace.new_archive.is_some(), "it failed");
     assert_eq!(window.state(Step::Protection), "Password");
-    assert_eq!(entered(&mut window).as_deref(), Some("tree frog"));
+    assert_eq!(entered(&mut window), Some(password));
     window.password(PasswordEntry::Empty);
     assert_eq!(entered(&mut window), None);
 }
@@ -274,6 +283,9 @@ fn a_size_that_is_refused_says_why_beside_it() {
         assert_eq!(window.state(Step::Parts), "Size not possible", "{text}");
     }
     let (size, own, status) = details(&mut window, "250 MB");
+    #[cfg(target_os = "macos")]
+    assert_eq!(size, "All files fit into one part. Open “notes.txt.zip”.");
+    #[cfg(not(target_os = "macos"))]
     assert_eq!(size, "All files fit into one part.");
     assert_eq!(
         (own.as_str(), status.as_str()),

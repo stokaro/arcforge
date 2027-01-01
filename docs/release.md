@@ -315,8 +315,23 @@ targets, and package the free one, so the `arcforge-*-apple-darwin` artifacts ar
 the free edition. The job **Full edition macOS ARM64** (`macos-full`) packages the
 full variant with its ad hoc signature and disk image and runs `verify-package`
 and `verify-dmg` on them. It also runs Clippy and the tests of the code that asks
-for the variant with the cfg of the free one. It compiles all dependencies again,
-so it runs on main only, and it uploads the evidence but not the packages.
+for the variant with the cfg of the free one. The job runs on main and on
+pull requests labeled `ci-screenshots`. Only the evidence is uploaded.
+
+The direct desktop checks read the variant from the bundle. Free has four
+archive and file buttons. Its single file action must be named View in
+the toolbar and customization palette. Full keeps the Files group.
+Check each whole group that leaves the toolbar
+against the More menu, including its enabled states. Check that Free can
+copy to Finder but cannot cut or paste into an open ZIP. It must omit New
+Folder and quit from the Dock with the archive unchanged. The separate
+`macos-full-controls` reports require the eight Full buttons, overflow at
+1,050 and 900 points, the unsaved changes prompt, and a move between two
+archives with independently verified bytes after saving. Each direct check
+has its own temporary directory so that recovery from an earlier editor
+session cannot interrupt the next check. Both processes in the transfer
+check share one directory. All three editions must still list `kept.txt`
+after a refused paste into a TAR, with the original TAR bytes unchanged.
 
 In a run with `sign_macos`, as for a version tag, the native legs package the
 full variant and sign it. The free edition is not part of that run.
@@ -446,6 +461,14 @@ Finder's Open With menu and never displaces another app's default
 ([decision](decisions/macos-dmg.md#file-types-and-default-apps)). The [extension README](../crates/quicklook-macos/README.md)
 records the extension's contract.
 
+The native Quick Look check reads the verified bundle's `BUILD-INFO.json`.
+The Free edition shows ten of the 30 sample archives. For each of the
+other twenty, the extension must log that the format exceeds its level.
+The full edition runs all 30 previews and the shared corpus in the direct
+package job. Only the report and synthetic captures from that check are
+uploaded. A missing Finder result fails either job when automation is
+requested.
+
 An app extension must run in App Sandbox, and the entitlement is part of
 the code signature, so the development bundle is signed ad hoc without
 credentials by `scripts/macos_sign.py ad-hoc`, the path Developer ID
@@ -542,7 +565,19 @@ contract and checks the library's architectures, deployment target and the
 factory it exports; the deep signature check of the application covers it. The App Store variants
 have no importer, and signing them refuses a bundle that has one.
 `scripts/macos_spotlight_check.py` checks a packaged app against real
-Spotlight searches.
+Spotlight searches. Read the variant from the bundle. Free uses TAR.XZ
+as the positive control and requires `--creator` with a Full CLI to
+prepare and check the additional formats. Only Full should return entry names
+from the 7z and RAR fixtures. Both skip protected and temporary copies.
+The Full check looks up the last member of a 20,001-file 7z. A second
+archive contains the same files under a longer folder name. Reading
+its header exceeds the 2 MiB background budget, so neither edition
+should return names for that archive.
+Before indexing, the fixture check compares both complete member sets
+using `afc list --csv` with 16 MiB and requires a structured
+`memory_needed` refusal for the longer paths at 2 MiB. The foreground
+reader counts memory differently. Use the actual Spotlight lookup for
+the short paths.
 
 ### Share extension
 
@@ -561,7 +596,9 @@ with the contract and checks the executable's architectures and deployment
 target; the signature check compares its entitlements with the committed
 file. The App Store variants have no Share extension, and signing them
 refuses a bundle that has one
-([decision](decisions/share-extension.md)).
+([decision](decisions/share-extension.md)). For a direct package run
+the [I17 replay](verification/macos-workspace.md#regression-cases)
+with an open document and with the app closed.
 
 ### Shortcuts actions
 
@@ -1552,11 +1589,16 @@ The Windows x64 job has 165 minutes. It took nearly 134 minutes on
 [main](https://github.com/stokaro/arcforge/actions/runs/52215947880/job/161470917745)
 and reached the previous 135-minute limit during the
 [MSI checks](https://github.com/stokaro/arcforge/actions/runs/52224435983/job/161498363286).
-Windows ARM64 and Intel macOS have 135 minutes. Unsigned Apple silicon
-packaging has 75 minutes. The Rosetta job reached
+Windows ARM64 and unsigned Apple silicon packaging have 135 minutes.
+The [Apple silicon Quick Look run](https://github.com/stokaro/arcforge/actions/runs/52437021000/job/162211072385)
+reached the former 75-minute limit after 21 Finder previews, before the GUI
+scenes could start. The Rosetta job reached
 90 minutes during the [toolbar check](https://github.com/stokaro/arcforge/actions/runs/49880640649/job/153716621464)
 and again during [Quick Look](https://github.com/stokaro/arcforge/actions/runs/49890144777/job/153749587192)
-on December 16. The job limit includes the build and every desktop check.
+on December 16. It later [ran out of time after 135 minutes](https://github.com/stokaro/arcforge/actions/runs/52454221695/job/162268238508)
+with 48 Quick Look images and the GUI scenes still ahead. The Intel macOS
+job now allows 180 minutes for the build and every desktop check, about
+half again as long as a [successful 122-minute run](https://github.com/stokaro/arcforge/actions/runs/52187934231/job/161432778388).
 Individual steps still enforce their own deadlines.
 
 ## macOS Developer ID signing

@@ -418,6 +418,16 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
 
     // Scene 74: the failed open asks for the password instead of
     // reporting a failure.
+    let assert_prior_document = |workspace: &ArchiveWorkspace, expected: &str| {
+        assert_eq!(
+            workspace
+                .document
+                .as_ref()
+                .map(|doc| doc.snapshot.id.as_str()),
+            cfg!(target_os = "macos").then_some(expected),
+        );
+        assert!(workspace.open_failure.is_none());
+    };
     let ReadyScene::UnlockPrompt(prompt) = ready(&mut workspace, Scene::EncryptedOpenPassword)
     else {
         panic!("scene 74 must report the password prompt");
@@ -435,13 +445,13 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert_eq!(prompt.buttons, ["OK", "Cancel"]);
     assert_eq!(prompt.status, heading);
     assert!(prompt.error.is_none());
-    assert!(workspace.document.is_none() && workspace.open_failure.is_none());
+    assert_prior_document(&workspace, &entry.snapshot_id);
     assert!(!directory.join("Station Log.rar").exists());
     assert!(workspace.new_archive.is_none() && asked.lock().unwrap().is_empty());
     cancel_password.store(true, Ordering::Release);
     workspace.service_native_picker(&NoNativeParent, &context);
     assert!(workspace.password_prompt.is_none());
-    assert!(workspace.document.is_none());
+    assert_prior_document(&workspace, &entry.snapshot_id);
     assert_eq!(
         workspace.status,
         "“locked.rar” was not opened without its password."
@@ -461,7 +471,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
     assert_eq!(retry.buttons, ["OK", "Cancel"]);
     assert_eq!(retry.status, heading);
     assert!(retry.error.is_none());
-    assert!(workspace.document.is_none() && workspace.open_failure.is_none());
+    assert_prior_document(&workspace, &entry.snapshot_id);
     assert_eq!(prompted.lock().unwrap().len(), 2);
     assert!(!format!("{retry:?} {:?}", prompted.lock().unwrap()).contains(WRONG_PASSWORD));
     cancel_password.store(true, Ordering::Release);
@@ -675,7 +685,7 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
             search.read * 100 / total
         )
     );
-    assert!(workspace.document.is_none());
+    assert_prior_document(&workspace, &copy.snapshot_id);
     assert_eq!(fs::read(&setup).unwrap(), setup_bytes);
 
     // Scene 118: the open of a long `.tar.gz`, held after a report with
@@ -700,6 +710,9 @@ fn rar_capture_scenes_reach_their_ready_state_with_the_real_fixtures() {
             crate::bytes_progress(reading.decoded, 0)
         )
     );
+    #[cfg(target_os = "macos")]
+    assert_eq!(workspace.document.as_ref().unwrap().snapshot.path(), setup);
+    #[cfg(not(target_os = "macos"))]
     assert!(workspace.document.is_none());
     assert_eq!(fs::read(&long_tar).unwrap(), long_tar_bytes);
 

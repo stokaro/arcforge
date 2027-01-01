@@ -30,9 +30,19 @@ const READERS: &[(&str, usize, &str)] = &[
     ("archive/network_flush.rs", 1, "the root folder of a volume"),
     ("archive/network_times.rs", 3, "right after it was opened"),
     (
+        "archive/placement.rs",
+        1,
+        "macOS only, a changed number invalidates consent to replace",
+    ),
+    (
         "archive/provider/rewrite/metadata/binding.rs",
         1,
         "left out where it does not last",
+    ),
+    (
+        "archive/retained.rs",
+        2,
+        "macOS only, a new file number prevents selection",
     ),
     ("archive/source/named.rs", 1, "a name and the open file"),
     ("archive/source/sidecar.rs", 2, "stamp::FileKey"),
@@ -46,6 +56,11 @@ const READERS: &[(&str, usize, &str)] = &[
         "archive/temporary/copy.rs",
         1,
         "left out where it does not last",
+    ),
+    (
+        "archive/temporary/copy/macos.rs",
+        1,
+        "macOS looks up owners through /.vol while the file remains open",
     ),
     (
         "archive/temporary/private.rs",

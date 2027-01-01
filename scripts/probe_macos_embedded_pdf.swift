@@ -64,12 +64,12 @@ func wait<T>(_ label: String, seconds: TimeInterval = 30, _ probe: () -> T?) thr
     throw ReplayFailure("timed out waiting for \(label)")
 }
 
-func click(_ point: CGPoint) {
+func click(_ point: CGPoint, interval: TimeInterval = 0.04) {
     for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
         let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
         if type != .mouseMoved { event?.setIntegerValueField(.mouseEventClickState, value: 1) }
         event?.post(tap: .cghidEventTap)
-        Thread.sleep(forTimeInterval: 0.04)
+        Thread.sleep(forTimeInterval: interval)
     }
 }
 
@@ -153,6 +153,18 @@ func files(in root: URL, named filename: String) -> [URL] {
 }
 
 
+func quickLookServices() throws -> Set<Int32> {
+    let command = Process()
+    let output = Pipe()
+    command.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+    command.arguments = ["-x", "QuickLookUIService"]
+    command.standardOutput = output
+    try command.run()
+    command.waitUntilExit()
+    let list = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+    return Set(list.split(separator: "\n").compactMap { Int32($0) })
+}
+
 func replay() throws {
     guard ProcessInfo.processInfo.environment["ARCFORGE_VM_REPLAY"] == "1",
           AXIsProcessTrusted(), CGPreflightPostEventAccess(), CGPreflightScreenCaptureAccess()
@@ -167,12 +179,16 @@ func replay() throws {
     guard let mode = CGDisplayCopyDisplayMode(display) else { throw ReplayFailure("no display mode") }
     print("Display: \(mode.width) × \(mode.height) pt, \(mode.pixelWidth) × \(mode.pixelHeight) px")
     let arguments = CommandLine.arguments.dropFirst()
-    let large = arguments.contains("--large")
+    let large = arguments.contains("--large-change") || arguments.contains("--large") || arguments.contains("--large-stop")
+        || arguments.contains("--large-stall")
     let richText = arguments.contains("--rtf")
     let changeViewerSetting = arguments.contains("--viewer-setting")
     let expectBuiltIn = arguments.contains("--built-in")
     guard arguments.count <= 1 else { throw ReplayFailure("choose one replay mode") }
-    let archive = root.appendingPathComponent(richText ? "Note.zip" : "Pages.zip")
+    let replaceSource = arguments.contains("--large-change")
+    let fixture = root.appendingPathComponent(richText ? "Note.zip" : "Pages.zip")
+    let archive = replaceSource ? output.appendingPathComponent("Pages.zip") : fixture
+    if replaceSource { try FileManager.default.copyItem(at: fixture, to: archive) }
     let member = richText ? "Note.rtf" : "Pages.pdf"
     let scratchName = richText ? "Preview.rtf" : "Preview.pdf"
     let representation = richText ? "Formatted" : "PDF"
@@ -189,8 +205,10 @@ func replay() throws {
     app.executableURL = application.map { URL(fileURLWithPath: $0) } ?? root.appendingPathComponent("arcforge")
     app.arguments = [archive.path]
     app.environment = ProcessInfo.processInfo.environment.merging(["TMPDIR": scratch.path + "/"]) { _, new in new }
+    app.environment?["ARCFORGE_TRACE_PREVIEW_FRAMES"] = "1"
     app.standardOutput = stream
     app.standardError = stream
+    let otherServices = try quickLookServices()
     try app.run()
     defer {
         if app.isRunning { app.terminate(); app.waitUntilExit() }
@@ -266,14 +284,141 @@ func replay() throws {
         print("The next launch used the saved built-in viewer setting.")
         return
     }
+    func allViewerEvents() -> [String] {
+        let trace = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+        return trace.components(separatedBy: .newlines).compactMap { line in
+            let prefix = "ArcForge embedded Quick Look "
+            return line.hasPrefix(prefix) ? String(line.dropFirst(prefix.count)) : nil
+        }
+    }
+    // ArcForge replaces a view that never loads. That pair of events is not
+    // one of the steps of this replay. Count it, report it and limit it below.
+    func viewerEvents() -> [String] {
+        var events = allViewerEvents()
+        while let index = events.firstIndex(of: "replaced") {
+            events.remove(at: index)
+            for expected in ["detached", "attached"] where index < events.count && events[index] == expected {
+                events.remove(at: index)
+            }
+        }
+        return events
+    }
+    func replacements() -> Int { allViewerEvents().filter { $0 == "replaced" }.count }
+    defer {
+        if replacements() > 0 { print("ArcForge replaced a stalled Quick Look view \(replacements()) times.") }
+    }
+    func checkSecondPage(advance: Bool) throws {
+        guard original.count >= 8192 else { throw ReplayFailure("missing the second 4 KiB page") }
+        func button(_ name: String) throws -> CGPoint {
+            try wait(name) {
+                focused(desktop).flatMap { elements($0, named: name).compactMap(center).first }
+            }
+        }
+        if advance {
+            click(try button("Next"))
+            let _: Bool = try wait("the second byte page") {
+                guard let owner = focused(desktop),
+                      elements(owner, named: "Previous").contains(where: {
+                          (attr($0, kAXEnabledAttribute) as? NSNumber)?.boolValue == true
+                      }) else { return nil }
+                return true
+            }
+        }
+        let board = NSPasteboard.general
+        let initial = board.changeCount
+        click(try button("Copy Page"))
+        let copied = try wait("copied byte page") { board.changeCount != initial ? board.string(forType: .string) : nil }
+        let rows = copied.split(separator: "\n")
+        guard rows.count == 256 else { throw ReplayFailure("expected a full 4 KiB page") }
+        for (index, row) in rows.enumerated() {
+            let offset = 4096 + index * 16
+            let bytes = original[offset..<(offset + 16)].map { String(format: "%02x", $0) }.joined(separator: " ")
+            guard row.hasPrefix(String(format: "%08x  ", offset) + bytes + "  ") else {
+                throw ReplayFailure("the byte page did not preserve the offset or original contents")
+            }
+        }
+    }
+    var byteWindowID: Int?
     if large {
-        let open = try wait("Open in Quick Look in the paged preview") {
-            focused(desktop).flatMap {
-                elements($0, named: "Open in Quick Look", role: kAXButtonRole)
+        let (pagedID, hex) = try wait("paged preview with Hex") { () -> (Int, CGPoint)? in
+            guard let window = focused(desktop), let name = title(window), name.contains(member),
+                  let id = windowID(pid: pid, title: name), id != archiveWindowID,
+                  let point = elements(window, named: "Hex").compactMap(center).first,
+                  !elements(window, named: "Open in Quick Look", role: kAXButtonRole).isEmpty else { return nil }
+            return (id, point)
+        }
+        byteWindowID = pagedID
+        click(hex)
+        try checkSecondPage(advance: true)
+        func onBytePage() throws -> CGPoint {
+            try wait("enabled Open in Quick Look in the same paged preview") { () -> CGPoint? in
+                guard let window = focused(desktop), let name = title(window),
+                      windowID(pid: pid, title: name) == pagedID,
+                      elements(window, named: "Stop").isEmpty,
+                      files(in: scratch, named: scratchName).isEmpty, viewerEvents().isEmpty else { return nil }
+                return elements(window, named: "Open in Quick Look", role: kAXButtonRole)
+                    .filter { (attr($0, kAXEnabledAttribute) as? NSNumber)?.boolValue == true }
                     .compactMap(center).first
             }
         }
-        click(open)
+        _ = try onBytePage()
+        guard let bytes = capture(pagedID, to: output.appendingPathComponent("00-before-load.png")),
+              !showsDocument(bytes) else { throw ReplayFailure("expected the second Hex page before preparation") }
+        print("C24 copied page two before any preview item or private PDF")
+        // A fast release build can finish before the first AX read. Keep
+        // this timing-sensitive check explicit and fail if either click
+        // misses the preparation state. Never delay the application's I/O.
+        if arguments.contains("--large-stop") {
+            for target in ["Stop", "Hex"] {
+                var stop: CGPoint?
+                var hexTab: CGPoint?
+                func findControls(_ item: AXUIElement, depth: Int = 0) {
+                    guard depth < 30, stop == nil || (target == "Hex" && hexTab == nil) else { return }
+                    for key in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute] {
+                        switch attr(item, key) as? String {
+                        case "Stop": stop = center(item)
+                        case "Hex": hexTab = center(item)
+                        default: continue
+                        }
+                        return
+                    }
+                    for child in attr(item, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+                        findControls(child, depth: depth + 1)
+                    }
+                }
+                let load = try onBytePage()
+                click(load, interval: 0.01)
+                let started = Date()
+                var observed: CGPoint?
+                while Date().timeIntervalSince(started) < 5 && viewerEvents().isEmpty {
+                    if let window = focused(desktop), let name = title(window),
+                       windowID(pid: pid, title: name) == pagedID {
+                        stop = nil
+                        hexTab = nil
+                        findControls(window)
+                        if let stop, let point = (target == "Stop" ? stop : hexTab) {
+                            observed = point
+                            break
+                        }
+                    }
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+                }
+                guard let control = observed else {
+                    _ = capture(pagedID, to: output.appendingPathComponent("failed-\(target).png"))
+                    throw ReplayFailure("Could not observe \(target) during preparation")
+                }
+                click(control, interval: 0.01)
+                guard viewerEvents().isEmpty else {
+                    throw ReplayFailure("Quick Look attached before the \(target) cancellation completed")
+                }
+                _ = try onBytePage()
+                try checkSecondPage(advance: false)
+                guard let page = capture(pagedID, to: output.appendingPathComponent("00-after-\(target).png")),
+                      !showsDocument(page) else { throw ReplayFailure("missing Hex after \(target)") }
+                print("C25 \(target) kept every byte and offset without attaching Quick Look")
+            }
+        }
+        click(try onBytePage())
     }
     let id = try wait("detached preview with the system control") { () -> Int? in
         let control = large || richText ? representation : "Use Built-In Viewer"
@@ -282,29 +427,199 @@ func replay() throws {
         else { return nil }
         return windowID(pid: pid, title: name)
     }
-    let path = try wait("private copy of the complete verified document") { () -> URL? in
-        files(in: scratch, named: scratchName).first { (try? Data(contentsOf: $0)) == original }
+    if let byteWindowID, id != byteWindowID { throw ReplayFailure("preparation replaced the preview window") }
+    let path: URL
+    do {
+        // Avoid rereading a growing 120 MiB spool on each poll. The system
+        // viewer must receive a complete read-only file matching every byte.
+        path = try wait("private copy of the complete verified document") {
+            files(in: scratch, named: scratchName).first { candidate in
+                guard let attributes = try? FileManager.default.attributesOfItem(atPath: candidate.path),
+                      (attributes[.size] as? NSNumber)?.intValue == original.count,
+                      (attributes[.posixPermissions] as? NSNumber)?.intValue == 0o400
+                else { return false }
+                return (try? Data(contentsOf: candidate)) == original
+            }
+        }
+    } catch {
+        _ = capture(id, to: output.appendingPathComponent("failed-private-document.png"))
+        let candidates = files(in: scratch, named: scratchName)
+        print("Expected \(original.count) document bytes. Found \(candidates.count) private copies.")
+        for candidate in candidates {
+            let attributes = try? FileManager.default.attributesOfItem(atPath: candidate.path)
+            print("Bytes \((attributes?[.size] as? NSNumber)?.intValue ?? -1), mode \((attributes?[.posixPermissions] as? NSNumber)?.intValue ?? -1)")
+        }
+        throw error
     }
     let permissions = try FileManager.default.attributesOfItem(atPath: path.path)[.posixPermissions] as? NSNumber
     guard permissions?.intValue == 0o400 else { throw ReplayFailure("document copy is writable") }
-    let _: Bool = try wait("document rendered inside the ArcForge preview") {
-        guard let bitmap = capture(id, to: output.appendingPathComponent(renderedFrame)),
-              showsDocument(bitmap) else { return nil }
-        return true
+    // A cold paged preview can still show the system spinner after the
+    // private copy is verified. Measure through the first painted page.
+    let startRendering = Date()
+    func checkPage(_ frame: String) throws {
+        let _: Bool = try wait("document rendered inside the ArcForge preview", seconds: richText ? 30 : 60) {
+            guard let bitmap = capture(id, to: output.appendingPathComponent(frame)),
+                  showsDocument(bitmap) else { return nil }
+            return true
+        }
+    }
+    var stalled = false
+    var reloadFailure: Error?
+    do {
+        try checkPage(renderedFrame)
+        print("First rendered page after verifying the copy in \(Date().timeIntervalSince(startRendering)) s")
+    } catch {
+        // Report only the view lifetime. Keep the application log private.
+        print("Quick Look events before the first page timed out: \(viewerEvents())")
+        guard large else { throw error }
+        stalled = true
+        print("The initial page did not render in time. Checking manual recovery separately.")
+    }
+    if large {
+        let attributes = try FileManager.default.attributesOfItem(atPath: path.path)
+        guard let number = attributes[.systemFileNumber] as? NSNumber else { throw ReplayFailure("no PDF identity") }
+        let reload = try wait("enabled Reload Quick Look in the PDF tab") { () -> AXUIElement? in
+            guard let window = focused(desktop), let name = title(window), windowID(pid: pid, title: name) == id
+            else { return nil }
+            return elements(window, named: "Reload Quick Look", role: kAXButtonRole)
+                .first { (attr($0, kAXEnabledAttribute) as? NSNumber)?.boolValue == true }
+        }
+        guard viewerEvents() == ["attached"] else { throw ReplayFailure("unexpected initial viewer lifetime") }
+        // Suspend the system service, so that the new view keeps its spinner
+        // as it does when the service loses the request to open the file.
+        var service: Int32?
+        if arguments.contains("--large-stall") {
+            // macOS runs one service for each application with a preview.
+            let started = try quickLookServices().subtracting(otherServices)
+            guard started.count == 1 else { throw ReplayFailure("expected one Quick Look service, found \(started.count)") }
+            service = started.first
+        }
+        if let service { guard kill(service, SIGSTOP) == 0 else { throw ReplayFailure("could not suspend Quick Look") } }
+        defer { if let service { kill(service, SIGCONT) } }
+        guard AXUIElementPerformAction(reload, kAXPressAction as CFString) == .success
+        else { throw ReplayFailure("could not reload the embedded preview") }
+        let _: Bool = try wait("replacement Quick Look view") {
+            viewerEvents() == ["attached", "detached", "attached"] ? true : nil
+        }
+        if let service {
+            // The first view gets 5 seconds and the second 15. The third
+            // stays, so that a slow document is not started over forever.
+            var waits: [TimeInterval] = []
+            for (count, limit) in [(1, 15.0), (2, 35.0)] {
+                let stalledAt = Date()
+                let _: Bool = try wait("ArcForge to replace the stalled view on its own (\(count))", seconds: limit) {
+                    replacements() == count && allViewerEvents().suffix(3) == ["replaced", "detached", "attached"]
+                        ? true : nil
+                }
+                waits.append(Date().timeIntervalSince(stalledAt))
+            }
+            print("ArcForge replaced the stalled view after \(waits[0]) s and again after \(waits[1]) s")
+            guard waits[1] >= 12 else { throw ReplayFailure("the second view did not get more time than the first") }
+            RunLoop.current.run(until: Date().addingTimeInterval(20))
+            guard replacements() == 2 else { throw ReplayFailure("ArcForge kept replacing the stalled view") }
+            guard kill(service, SIGCONT) == 0 else { throw ReplayFailure("could not resume Quick Look") }
+        }
+        let reloadStart = Date()
+        do {
+            try checkPage("05-reloaded-pdf.png")
+            print("Reloaded page rendered in \(Date().timeIntervalSince(reloadStart)) s")
+        } catch {
+            print("Quick Look events before the reloaded page timed out: \(viewerEvents())")
+            // Still exercise the user's way back to verified bytes. A
+            // working Hex tab cannot turn a renderer timeout into a pass.
+            reloadFailure = error
+        }
+        let current = try FileManager.default.attributesOfItem(atPath: path.path)
+        guard files(in: scratch, named: scratchName) == [path],
+              (current[.systemFileNumber] as? NSNumber) == number,
+              (current[.posixPermissions] as? NSNumber)?.intValue == 0o400,
+              try Data(contentsOf: path) == original else { throw ReplayFailure("reload replaced the PDF") }
+        print("Reload Quick Look kept the same verified file.")
     }
     for pass in 1...3 {
         let hex = try wait("Hex representation") {
             focused(desktop).flatMap { elements($0, named: "Hex").compactMap(center).first }
         }
         click(hex)
+        // Wait for the outgoing native document to finish fading out.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.45))
+        if large { try checkSecondPage(advance: false) }
         let _: Bool = try wait("Hex in the same window on pass \(pass)") {
             guard let owner = focused(desktop), let name = title(owner), windowID(pid: pid, title: name) == id,
                   elements(owner, named: "Use Built-In Viewer").isEmpty,
+                  !large || !elements(owner, named: "Open in Quick Look", role: kAXButtonRole).isEmpty,
                   let bitmap = capture(id, to: output.appendingPathComponent("02-hex.png")),
                   !showsDocument(bitmap) else { return nil }
             return true
         }
         guard try Data(contentsOf: path) == original else { throw ReplayFailure("the verified copy changed") }
+        if let reloadFailure {
+            try closePreview(id, archiveWindowID: archiveWindowID)
+            guard viewerEvents() == ["attached", "detached", "attached", "detached"],
+                  try Data(contentsOf: archive) == sourceArchive else {
+                throw ReplayFailure("closing after a stalled reload left a viewer or changed the source")
+            }
+            print("After failed reload, verified Hex page two, the original ZIP, cleanup and archive focus.")
+            throw reloadFailure
+        }
+        if replaceSource && pass == 3 {
+            guard !stalled, viewerEvents() == ["attached", "detached", "attached"],
+                  try Data(contentsOf: archive) == sourceArchive else {
+                throw ReplayFailure("expected the original ZIP and a live, prepared PDF")
+            }
+            let alternate = root.deletingLastPathComponent().appendingPathComponent("rtf/Note.zip")
+            let replacement = try Data(contentsOf: alternate)
+            guard replacement != sourceArchive else { throw ReplayFailure("missing the RTF archive") }
+            let next = try wait("Next in the byte viewer") {
+                focused(desktop).flatMap { elements($0, named: "Next", role: kAXButtonRole)
+                    .first { (attr($0, kAXEnabledAttribute) as? NSNumber)?.boolValue == true }.flatMap(center) }
+            }
+            try replacement.write(to: archive, options: .atomic)
+            click(next)
+            do {
+                let _: Bool = try wait("source change to dismiss the preview and remove its copy", seconds: 15) {
+                    guard !visible(id), visible(archiveWindowID), files(in: scratch, named: scratchName).isEmpty,
+                          viewerEvents() == ["attached", "detached", "attached", "detached"] else { return nil }
+                    return true
+                }
+            } catch {
+                print("After change, preview visible \(visible(id)), original window visible \(visible(archiveWindowID)), private copies \(files(in: scratch, named: scratchName).count), viewer events \(viewerEvents())")
+                _ = capture(id, to: output.appendingPathComponent("changed-preview.png"))
+                _ = capture(archiveWindowID, to: output.appendingPathComponent("changed-archive.png"))
+                throw error
+            }
+            let prompt = "Reopen the archive to preview this file."
+            let reopen = try wait("Reopen in the original document") { () -> CGPoint? in
+                guard let owner = focused(desktop), let name = title(owner),
+                      windowID(pid: pid, title: name) == archiveWindowID,
+                      !elements(owner, named: prompt).isEmpty,
+                      !elements(owner, named: member, role: kAXRowRole).isEmpty,
+                      elements(owner, named: "Note.rtf", role: kAXRowRole).isEmpty
+                else { return nil }
+                return elements(owner, named: "Reopen", role: kAXButtonRole)
+                    .first { (attr($0, kAXEnabledAttribute) as? NSNumber)?.boolValue == true }.flatMap(center)
+            }
+            guard capture(archiveWindowID, to: output.appendingPathComponent("08-changed-archive.png")) != nil
+            else { throw ReplayFailure("could not capture the changed source") }
+            click(reopen)
+            let _: Bool = try wait("the replacement entry in the same archive window") {
+                guard let owner = focused(desktop), let name = title(owner),
+                      windowID(pid: pid, title: name) == archiveWindowID,
+                      elements(owner, named: prompt).isEmpty, elements(owner, named: "Reopen").isEmpty,
+                      elements(owner, named: member, role: kAXRowRole).isEmpty,
+                      elements(owner, named: "Note.rtf", role: kAXRowRole).count == 1
+                else { return nil }
+                return true
+            }
+            guard !visible(id), files(in: scratch, named: scratchName).isEmpty,
+                  viewerEvents() == ["attached", "detached", "attached", "detached"],
+                  try Data(contentsOf: archive) == replacement, try Data(contentsOf: alternate) == replacement,
+                  try Data(contentsOf: fixture) == sourceArchive,
+                  capture(archiveWindowID, to: output.appendingPathComponent("09-reopened-archive.png")) != nil
+            else { throw ReplayFailure("reopening changed a ZIP or retained the old PDF") }
+            print("C26 retired the prepared PDF on the next read. Reopen showed Note.rtf in the original window.")
+            return
+        }
         let documentControl = try wait("\(representation) representation") {
             focused(desktop).flatMap { elements($0, named: representation).compactMap(center).first }
         }
@@ -335,9 +650,35 @@ func replay() throws {
         return actualSize
     }
     print("Resized the same preview from \(normalSize) to \(resized) points.")
+    if changeViewerSetting {
+        let fallback = try wait("Use Built-In Viewer in the active preview") {
+            focused(desktop).flatMap { elements($0, named: "Use Built-In Viewer").compactMap(center).first }
+        }
+        click(fallback)
+        let _: Bool = try wait("built-in PDF in the same window and release of the private copy") {
+            guard let window = focused(desktop), let name = title(window), windowID(pid: pid, title: name) == id,
+                  elements(window, named: "Use Built-In Viewer").isEmpty,
+                  !elements(window, named: "PDF").isEmpty, !elements(window, named: "Hex").isEmpty,
+                  files(in: scratch, named: scratchName).isEmpty,
+                  let bitmap = capture(id, to: output.appendingPathComponent("07-manual-built-in.png")),
+                  showsRedPage(bitmap) else { return nil }
+            return true
+        }
+        print("Use Built-In Viewer kept the preview window and released the system copy.")
+    }
     try closePreview(id, archiveWindowID: archiveWindowID)
+    if large && viewerEvents() != ["attached", "detached", "attached", "detached"] {
+        throw ReplayFailure("Hex replaced the viewer or closing left it attached")
+    }
+    // Quick Look loses a document now and then. More than two in one run
+    // means that ArcForge also replaces views that work.
+    let forced = arguments.contains("--large-stall") ? 2 : 0
+    guard replacements() - forced <= 2 else {
+        throw ReplayFailure("ArcForge replaced \(replacements()) views in one run")
+    }
     guard try Data(contentsOf: archive) == sourceArchive else { throw ReplayFailure("the source archive changed") }
     print("Verified read-only original \(member) bytes, embedded rendering, Hex round trip, resize, cleanup, and restored archive focus.")
+    if stalled { throw ReplayFailure("manual reload succeeded but the initial PDF timed out") }
 
     if changeViewerSetting {
         let viewerLabel = "Use system viewer for previews"

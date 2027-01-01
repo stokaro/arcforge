@@ -640,6 +640,76 @@ fn save_records(place: &Place) -> Vec<PathBuf> {
         .collect()
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn an_incomplete_offer_does_not_add_a_volume_that_returned_after_review() {
+    // Without hard links the first volume is published by rename, so it
+    // leaves the stage; the user then moves it before the next start.
+    let place = Place::new();
+    assert!(volume_set(&place, Lacks::HardLinks, Step::Placed));
+    let published: Vec<String> = listed(&place.archives())
+        .into_iter()
+        .filter(|name| !name.starts_with(STAGE_PREFIX))
+        .collect();
+    let [first] = published.as_slice() else {
+        panic!("{published:?}");
+    };
+    let moved = place.0.join("moved.rar");
+    fs::rename(place.archives().join(first), &moved).unwrap();
+    let [stage] = stages(&place.archives()).try_into().unwrap();
+    let staged = listed(&stage);
+
+    let (_session, mut scan) = next_start(&place.root());
+    let session = scan.sessions.pop().expect("the other volumes are offered");
+    let [found] = session.saves.as_slice() else {
+        panic!("{session:?}");
+    };
+    assert!(found.incomplete, "{found:?}");
+    assert_eq!(found.files, staged.len(), "{found:?}");
+    fs::write(&moved, b"edited outside the stage").unwrap();
+    fs::rename(moved, place.archives().join(first)).unwrap();
+    let recovered = session.recover_into(&place.rescued());
+    assert_eq!(recovered.failed.len(), 1);
+    assert!(recovered.moved.is_empty());
+    assert!(listed(&place.rescued()).is_empty());
+    assert_eq!(listed(&stage), staged);
+    assert_eq!(
+        fs::read(place.archives().join(first)).unwrap(),
+        b"edited outside the stage"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn discard_of_an_offer_on_a_disconnected_drive_keeps_the_record() {
+    let place = Place::new();
+    let target = place.archives().join("report.zip");
+    create(&place.inputs(), &target, zip()).unwrap();
+    let original = fs::read(&target).unwrap();
+    let snapshot = open_path(&target);
+    let (removed, _) = without_noise(&snapshot);
+    assert!(interrupted(&place.root(), Step::Verified, || {
+        save(&snapshot, &removed, SaveTarget::ReplaceSource)
+    }));
+    drop(snapshot);
+
+    // The drive goes away only after startup presented the offer.
+    let (_session, mut scan) = next_start(&place.root());
+    let session = scan.sessions.pop().unwrap();
+    let unplugged = place.0.join("unplugged");
+    fs::rename(place.archives(), &unplugged).unwrap();
+    assert!(session.discard().is_err());
+    fs::rename(&unplugged, place.archives()).unwrap();
+    let (_another, mut scan) = next_start(&place.root());
+    let reoffered = scan
+        .sessions
+        .pop()
+        .expect("retain the decision after a failed discard");
+    assert_eq!(reoffered.saves.len(), 1);
+    assert_eq!(fs::read(target).unwrap(), original);
+    reoffered.discard().unwrap();
+}
+
 #[test]
 fn volumes_left_after_a_published_one_was_moved_are_offered_not_deleted() {
     // Without hard links the first volume is published by rename, so it

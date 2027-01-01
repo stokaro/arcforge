@@ -9,16 +9,17 @@ use objc2::rc::Retained;
 use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{
     NSAccessibility, NSApplication, NSControl, NSControlStateValueOff, NSControlStateValueOn,
-    NSPopUpButton, NSScrollView, NSScroller, NSSearchField, NSSwitch, NSTableView, NSTextField,
-    NSView,
+    NSImageView, NSPopUpButton, NSScrollView, NSScroller, NSSearchField, NSSwitch, NSTableView,
+    NSTextField, NSView,
 };
-use objc2_foundation::{NSPoint, NSRange, NSRect, NSSize};
+use objc2_foundation::{NSPoint, NSRange, NSRect, NSSize, NSString};
 
 use super::Test;
 use super::drive::{Driven, address, labels, send, wait, window};
 use super::forms::{self, AFFECTED, FOLDER, HIDDEN, RESET, SAVE_AS, SUFFIX, THEME, VALUE};
 
 pub(crate) const TESTS: &[Test] = &[
+    ("save_and_cancel_edit_a_draft", edit_draft),
     (
         "every_control_sends_its_event_once",
         every_control_sends_its_event_once,
@@ -37,6 +38,17 @@ pub(crate) const TESTS: &[Test] = &[
         the_subtitle_stays_on_every_page,
     ),
     ("results_are_live_settings", results_are_live_settings),
+    (
+        "return_reveals_a_setting_without_changing_it",
+        reveal_setting,
+    ),
+    ("arrow_keys_follow_available_settings", available_settings),
+    ("page_symbols_are_not_spoken", page_symbols_are_not_spoken),
+    (
+        "a_pop_up_says_when_nothing_is_chosen",
+        a_pop_up_says_when_nothing_is_chosen,
+    ),
+    ("same_page_matches_have_distinct_cues", setting_cues),
     ("a_page_in_the_list_opens_it", a_page_in_the_list_opens_it),
     (
         "an_update_keeps_an_unfinished_edit",
@@ -283,6 +295,99 @@ fn a_search_shows_results(_: MainThreadMarker) {
     assert_eq!(driven.value("search"), "", "Escape clears the search");
     assert_eq!(driven.window.title().to_string(), "General");
     assert_eq!(driven.events(), [], "the workspace does not hear of it");
+}
+
+fn reveal_setting(_: MainThreadMarker) {
+    let mut form = forms::settings();
+    change(&mut form, forms::MARKS, |row| {
+        row.keywords = &["quarantine"]
+    });
+    let driven = Driven::new(form.clone());
+    driven.focus("search");
+    driven.search("quarantine");
+    driven.command(sel!(moveDown:));
+    assert_eq!(driven.window.title().to_string(), "Extracting");
+    assert_eq!(driven.value("search"), "quarantine");
+    assert_eq!(driven.view::<NSTableView>("pages").selectedRow(), 1);
+    assert!(
+        driven
+            .view::<NSSearchField>("search")
+            .currentEditor()
+            .is_some()
+    );
+    assert_eq!(driven.events(), []);
+    driven.command(sel!(cancelOperation:));
+    assert_eq!(driven.window.title().to_string(), "General");
+    assert_eq!(driven.view::<NSTableView>("pages").selectedRow(), 0);
+    assert_eq!(driven.events(), []);
+    driven.focus("search");
+    driven.search("quarantine");
+    driven.command(sel!(insertNewline:));
+    assert_eq!(driven.window.title().to_string(), "Extracting");
+    assert_eq!(driven.value("search"), "");
+    assert_eq!(driven.events(), [FormEvent::Page(1)]);
+    form.page = 1;
+    driven.update(form);
+    let mark = driven.view::<NSSwitch>(&name(forms::MARKS));
+    assert_eq!(
+        address(&driven.window.firstResponder().unwrap()),
+        address(&mark)
+    );
+    assert_eq!(mark.state(), NSControlStateValueOn);
+    assert_eq!(driven.events(), []);
+    assert!(driven.shortcut("f"));
+    driven.search("no such setting");
+    driven.command(sel!(insertNewline:));
+    assert_eq!(driven.value("search"), "no such setting");
+    assert_eq!(driven.events(), []);
+}
+
+fn setting_cues(_: MainThreadMarker) {
+    let mut form = forms::settings();
+    form.subtitle = "Your preferences".into();
+    for key in [HIDDEN, FOLDER] {
+        change(&mut form, key, |row| row.keywords = &["related"]);
+    }
+    let driven = Driven::new(form);
+    driven.focus("search");
+    driven.search("related");
+    driven.command(sel!(moveDown:));
+    assert_eq!(driven.window.subtitle().to_string(), "Show hidden files");
+    driven.command(sel!(moveDown:));
+    assert_eq!(driven.window.subtitle().to_string(), "Save in");
+    driven.command(sel!(cancelOperation:));
+    assert_eq!(driven.window.subtitle().to_string(), "Your preferences");
+    assert_eq!(driven.events(), []);
+}
+
+fn available_settings(_: MainThreadMarker) {
+    let mut form = forms::settings();
+    for key in [HIDDEN, forms::MARKS, 11] {
+        change(&mut form, key, |row| row.keywords = &["related"]);
+    }
+    let driven = Driven::new(form.clone());
+    driven.focus("search");
+    driven.search("related");
+    driven.command(sel!(moveUp:));
+    assert_eq!(driven.window.title().to_string(), "Extracting");
+    driven.command(sel!(moveDown:));
+    assert_eq!(driven.window.title().to_string(), "General");
+    driven.command(sel!(moveDown:));
+    assert_eq!(driven.window.title().to_string(), "Extracting");
+    driven.update(form.clone());
+    assert_eq!(driven.window.title().to_string(), "Extracting");
+    change(&mut form, forms::MARKS, |row| row.enabled = false);
+    driven.update(form);
+    assert_eq!(driven.window.title().to_string(), "Search results");
+    driven.command(sel!(moveUp:));
+    driven.command(sel!(insertNewline:));
+    assert_eq!(driven.window.title().to_string(), "General");
+    assert_eq!(driven.value("search"), "");
+    assert_eq!(
+        address(&driven.window.firstResponder().unwrap()),
+        address(&driven.view::<NSSwitch>(&name(HIDDEN)))
+    );
+    assert_eq!(driven.events(), [], "same page, no toggles");
 }
 
 fn results_are_live_settings(_: MainThreadMarker) {
@@ -535,6 +640,37 @@ fn an_input_method_is_not_interrupted(_: MainThreadMarker) {
     assert_eq!(driven.events(), [edit(VALUE, "貝!")]);
 }
 
+fn edit_draft(_: MainThreadMarker) {
+    let mut form = forms::settings();
+    form.editor = Some(arcforge_form::Editor {
+        can_save: true,
+        status: "Changes apply when you save this preset.".into(),
+    });
+    let driven = Driven::new(form.clone());
+    assert!(driven.find("search").is_some());
+    let save = driven.view::<objc2_app_kit::NSButton>("finish");
+    assert_eq!(save.title().to_string(), "Save");
+    driven.focus(&name(FOLDER));
+    driven.type_text("New");
+    driven.click("finish");
+    assert_eq!(
+        driven.events(),
+        [
+            FormEvent::Edit {
+                row: FOLDER,
+                text: "New".into()
+            },
+            FormEvent::Finish,
+        ]
+    );
+    form.editor.as_mut().unwrap().can_save = false;
+    driven.update(form.clone());
+    assert!(!save.isEnabled());
+    driven.click("cancel");
+    assert_eq!(driven.events(), [FormEvent::Closed]);
+    nothing_overlaps_in(form);
+}
+
 fn an_edit_is_reported_first(_: MainThreadMarker) {
     let driven = Driven::new(forms::settings());
     driven.focus(&name(FOLDER));
@@ -713,7 +849,11 @@ fn controls_have_names_for_voiceover(_: MainThreadMarker) {
             let role = view.accessibilityRole().map(|role| role.to_string());
             if role.as_deref() == Some("AXHeading") {
                 let label = view.downcast_ref::<NSTextField>().unwrap();
-                into.push(label.stringValue().to_string());
+                let shown = label.stringValue().to_string();
+                // VoiceOver reads the name of a heading, not its text.
+                let spoken = view.accessibilityLabel().map(|label| label.to_string());
+                assert_eq!(spoken.as_ref(), Some(&shown));
+                into.push(shown);
             }
             headings(&view, into);
         }
@@ -721,6 +861,89 @@ fn controls_have_names_for_voiceover(_: MainThreadMarker) {
     let mut found = Vec::new();
     headings(&driven.window.contentView().unwrap(), &mut found);
     assert_eq!(found, ["Window", "New archives", "This Mac"]);
+
+    let mut form = forms::settings();
+    form.pages[0].rows[0].label = "Windows".into();
+    driven.update(form);
+    let mut found = Vec::new();
+    headings(&driven.window.contentView().unwrap(), &mut found);
+    assert_eq!(found, ["Windows", "New archives", "This Mac"]);
+}
+
+fn page_symbols_are_not_spoken(_: MainThreadMarker) {
+    fn images(view: &NSView, into: &mut Vec<Retained<NSImageView>>) {
+        for view in view.subviews() {
+            match view.downcast::<NSImageView>() {
+                Ok(image) => into.push(image),
+                Err(view) => images(&view, into),
+            }
+        }
+    }
+    for form in [forms::settings(), forms::assistant()] {
+        let driven = Driven::new(form);
+        let mut found = Vec::new();
+        images(&driven.find("pages").unwrap(), &mut found);
+        assert!(!found.is_empty(), "the pages have symbols");
+        // The cell of an image view is its accessibility element.
+        for image in found {
+            assert!(!image.cell().unwrap().isAccessibilityElement());
+        }
+    }
+}
+
+/// As the folder of a new archive before it has files.
+fn a_pop_up_says_when_nothing_is_chosen(_: MainThreadMarker) {
+    let choose = |selected| {
+        let mut form = forms::settings();
+        change(&mut form, THEME, |row| {
+            row.control = Control::Choice {
+                options: vec!["Light".into(), "Dark".into()],
+                selected,
+            };
+        });
+        form
+    };
+    let driven = Driven::new(choose(usize::MAX));
+    let menu = driven.view::<NSPopUpButton>(&name(THEME));
+    // What VoiceOver reads, and what is on the button.
+    let shown = || {
+        let value = menu.cell().unwrap().accessibilityValue();
+        let spoken = value
+            .and_then(|value| value.downcast::<NSString>().ok())
+            .map(|value| value.to_string());
+        let title = menu.title().to_string();
+        assert_eq!(spoken.as_ref(), Some(&title));
+        title
+    };
+    assert_eq!(menu.indexOfSelectedItem(), -1);
+    assert_eq!(shown(), "Not Chosen");
+    let titles = || {
+        menu.itemArray()
+            .iter()
+            .map(|item| item.title().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(titles(), ["Light", "Dark"], "it is not in the menu");
+
+    // Either item can be chosen, and a refused choice goes back.
+    menu.selectItemAtIndex(0);
+    send(&menu);
+    assert_eq!(
+        driven.events(),
+        [FormEvent::Choose {
+            row: THEME,
+            option: 0
+        }]
+    );
+    driven.update(choose(usize::MAX));
+    assert_eq!(menu.indexOfSelectedItem(), -1);
+    assert_eq!(shown(), "Not Chosen");
+
+    driven.update(choose(1));
+    assert_eq!(shown(), "Dark");
+    assert_eq!(titles(), ["Light", "Dark"]);
+    driven.update(choose(usize::MAX));
+    assert_eq!(shown(), "Not Chosen");
 }
 
 /// The place of every text and control on the page, in the page's

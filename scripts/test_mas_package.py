@@ -269,7 +269,14 @@ class SigningTests(unittest.TestCase):
                 with self.subTest(command=command, signals=signals), tempfile.TemporaryDirectory() as name:
                     self.cancel(Path(name), script, signals)
 
-    def cancel(self, folder, script, signals):
+    def test_second_signal_while_entering_cleanup_still_restores_the_search_list(self):
+        # A busy runner can deliver SIGTERM between the first interrupt
+        # and the very first instruction of the keychain cleanup.
+        with tempfile.TemporaryDirectory() as name:
+            self.cancel(Path(name), 'exec python3 -B scripts/mas_package.py upload "$RUNNER_TEMP/store-package"',
+                        (signal.SIGINT,), interrupt_exit=True)
+
+    def cancel(self, folder, script, signals, *, interrupt_exit=False):
         tools, private = folder / "tools", folder / "runner"
         tools.mkdir()
         private.mkdir()
@@ -285,13 +292,17 @@ case "$*" in
 esac
 """)
         (tools / "python3").write_text(f"""#!{sys.executable}
-import sys, time
+import signal, sys, time
 sys.dont_write_bytecode = True
 sys.path.insert(0, {str(ROOT / "scripts")!r})
 import mas_package
 class Keychain(mas_package.SigningKeychain):
     def add(self, *_):
         return b""
+    def __exit__(self, *exc):
+        if {interrupt_exit!r}:
+            signal.raise_signal(signal.SIGTERM)
+        super().__exit__(*exc)
 mas_package.common_name = lambda _: "Mock identity"
 mas_package.output = lambda *arguments, show=mas_package.output: (
     '  1) 0123456789ABCDEF0123456789ABCDEF01234567 "Mock identity"' if arguments[1] == "find-identity" else show(*arguments))
@@ -318,6 +329,7 @@ sys.exit(mas_package.main(sys.argv[sys.argv.index("scripts/mas_package.py") + 1:
                 step.send_signal(name)
                 time.sleep(0.2)
             step.wait(10)
+            self.assertNotEqual(step.returncode, 0, "a canceled step must not report success")
             calls = log.read_text().splitlines()
             self.assertEqual(calls[-2], "list-keychains -d user -s /Users/test/login.keychain-db")
             self.assertTrue(calls[-1].startswith("delete-keychain "), calls[-1])

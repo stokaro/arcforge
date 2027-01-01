@@ -319,7 +319,7 @@ pub(super) fn apply(context: &egui::Context, appearance: Appearance) {
 }
 
 impl ArchiveWorkspace {
-    /// Increase contrast in the Unpacker link while retaining the chosen theme.
+    /// Honor Increase Contrast for list focus and the Unpacker link without changing the theme.
     pub fn set_increased_contrast(&mut self, increased: bool) {
         self.increased_contrast = increased;
     }

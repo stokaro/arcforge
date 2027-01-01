@@ -13,17 +13,21 @@ not final App Store assets and must not be relabeled as store-build evidence.
 | --- | --- | --- | --- |
 | 1 | Browse archives like folders / Архивы как папки | [Desktop workspace](../screenshots/desktop-workspace/README.md) | One ZIP open, folders expanded, readable filenames, selected sample image or text and the inspector |
 | 2 | Extract only what you need / Распакуйте нужные файлы | [Native archive workflow](../screenshots/native-archive-workflow/README.md) | A small selection and the actual native destination/operation UI, without a permission error |
-| 3 | Create an archive in one window / Новый архив в одном окне | [New Archive](../screenshots/new-archive-assistant/README.md) | New Archive with the pages at the left and the chosen files; every button fits in the frame |
+| 3 | Create an archive in one window / Новый архив в одном окне | [Short form](../screenshots/p1-desktop/README.md#short-and-full-forms-on-macos-26) | New Archive with the selected file count, name, folder, format and Create visible together |
 | 4 | Inspect files before extracting / Просмотр перед распаковкой | [Archive views](../screenshots/archive-views/README.md) | A supported preview of synthetic content, with the selected file visible in the archive |
 | 5 | Rename, undo and save a copy / Переименуйте и сохраните копию | [ZIP editing](../screenshots/zip-editing/README.md), [ZIP rename](../screenshots/zip-rename/README.md) | A staged rename with a clear edited state; verified Save As behavior in the submitted edition |
 | 6 | Open password-protected archives / Архивы с паролем | [RAR password scenes](../screenshots/rar-support/README.md) | Native password sheet of an encrypted ZIP, 7z or RAR with the password hidden |
 
-The workspace scenes of the rehearsal show a test file with the name
-`Unknown.arcforge-unknown-type-test`. Use a fixture without it for the store.
-The product page of ArcForge should also have a scene of Pro or Ultimate, such as
-a disk image that is open, once the levels are built (#1161). Apple wants the
-picture to say when something in it needs a purchase
-([guideline 2.3.2](https://developer.apple.com/app-store/review/guidelines/#2.3.2)).
+Use the image fixture for both apps. Expand Photos and select Color-study.png
+to show the inspector. The icon comparison fixture includes an unknown file
+type reserved for tests. In New Archive, check the selected inputs and
+collapse the list to its one-line summary before capturing the short form.
+
+Identify any feature that requires a purchase in the screenshot that shows
+it ([guideline 2.3.2](https://developer.apple.com/app-store/review/guidelines/#2.3.2)).
+For example, the staged rename requires Pro or Ultimate. Opening an encrypted
+ZIP is available without a purchase. Check each caption against the
+[levels](../docs/levels.md) of the signed candidate.
 
 The automated rehearsal uses **Check the saved copy** / **Проверьте
 сохранённую копию** as an alternative sixth scene. It shows the native
@@ -38,7 +42,9 @@ not authorize a translated mockup of an English interface.
 
 Use the scenes from [the free listing](free-listing.json) with the
 [Unpacker development gallery](../screenshots/unpacker-free/README.md) as
-the reference. Capture the free candidate browsing `Trip Photos.zip`, previewing
+the reference. Start with the [empty window](../screenshots/p1-desktop/README.md#unpacker-listing-at-2)
+and verify that the single ArcForge link and its icon are visible.
+Capture the free candidate browsing `Trip Photos.zip`, previewing
 `Captions.txt`, and extracting only `Route.txt` from `Field Notes.tar.gz`. The
 native replay draws both test archives from synthetic fixtures. On the final
 candidate, reproduce the selected scope, destination choice, and completion,

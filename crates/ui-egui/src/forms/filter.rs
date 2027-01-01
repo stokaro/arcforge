@@ -101,8 +101,12 @@ pub(super) struct State {
     finding: Option<Finding>,
     /// Whether `finding` is for these rules and this state.
     current: bool,
-    /// When the next run may start, on egui's clock, after a typed letter.
+    /// When the next run may start, on egui's clock.
     due: Option<f64>,
+    /// An edit can arrive outside a frame. Arm its delay at the next
+    /// update without postponing the scan on subsequent repaints.
+    #[cfg(target_os = "macos")]
+    pause_pending: bool,
     part: usize,
     /// The selected line of the list.
     line: Option<u32>,
@@ -120,6 +124,8 @@ impl State {
             finding: None,
             current: false,
             due: None,
+            #[cfg(target_os = "macos")]
+            pause_pending: false,
             part: 0,
             line: None,
         }
@@ -132,6 +138,10 @@ impl State {
     fn rules_changed(&mut self) {
         self.current = false;
         self.due = None;
+        #[cfg(target_os = "macos")]
+        {
+            self.pause_pending = true;
+        }
         self.job = None;
         self.refused = None;
     }
@@ -145,6 +155,11 @@ impl State {
             _ => false,
         };
         if !same {
+            #[cfg(target_os = "macos")]
+            if self.document.is_some() {
+                self.pause_pending = document.is_some();
+                self.due = None;
+            }
             self.document = document.cloned();
             self.generation += 1;
             self.current = false;
@@ -162,6 +177,10 @@ impl State {
         }
         if !self.current && self.job.is_none() {
             let now = context.input(|input| input.time);
+            #[cfg(target_os = "macos")]
+            if std::mem::take(&mut self.pause_pending) {
+                self.due.get_or_insert(now + PAUSE);
+            }
             let left = self.due.map_or(0.0, |due| due - now);
             if left > 0.0 {
                 context.request_repaint_after_secs(left as f32);

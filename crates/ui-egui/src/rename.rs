@@ -16,6 +16,8 @@ pub(super) struct InlineRename {
     pub reveal: Option<usize>,
     original: String,
     select: Option<usize>,
+    #[cfg(target_os = "macos")]
+    pub collision: Option<String>,
     preedit_backup: Option<RenameDraft>,
 }
 
@@ -37,6 +39,15 @@ enum Composition {
 pub(super) const CLICK_AWAY_COMMITS: bool = cfg!(any(target_os = "macos", windows));
 
 impl InlineRename {
+    #[cfg(target_os = "macos")]
+    fn clear_collision(&mut self, error: &mut Option<String>) {
+        if let Some(message) = self.collision.take()
+            && error.as_ref() == Some(&message)
+        {
+            *error = None;
+        }
+    }
+
     fn remember_draft(&mut self, context: &egui::Context, id: egui::Id) {
         self.preedit_backup.get_or_insert_with(|| {
             let current = egui::TextEdit::load_state(context, id).unwrap_or_default();
@@ -169,6 +180,8 @@ impl ArchiveWorkspace {
             reveal: Some(index),
             original: basename.to_owned(),
             select: Some(stem.chars().count()),
+            #[cfg(target_os = "macos")]
+            collision: None,
             preedit_backup: None,
         });
         context.request_repaint();
@@ -316,6 +329,24 @@ impl ArchiveWorkspace {
         if !ui.input(|input| input.focused) {
             rename.restore_draft(ui.ctx(), id);
         }
+        #[cfg(target_os = "macos")]
+        {
+            // A marked IME candidate can still be canceled. Keep the
+            // explanation until the user actually changes the name.
+            if response.changed() && (composition == Composition::Inactive || confirmed) {
+                rename.clear_collision(&mut self.error);
+            }
+            if let Some(message) = &rename.collision {
+                ui.ctx()
+                    .accesskit_node_builder(id, |node| node.set_description(message.as_str()));
+                ui.painter().rect_stroke(
+                    response.rect,
+                    ui.visuals().widgets.active.corner_radius,
+                    egui::Stroke::new(1.5, ui.visuals().error_fg_color),
+                    egui::StrokeKind::Inside,
+                );
+            }
+        }
         if submit {
             self.finish_inline_rename(ui.ctx(), true);
         } else if response.lost_focus()
@@ -341,6 +372,10 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn take_inline_rename(&mut self) -> Option<InlineRename> {
+        #[cfg(target_os = "macos")]
+        if let Some(rename) = self.inline_rename.as_mut() {
+            rename.clear_collision(&mut self.error);
+        }
         let rename = self.inline_rename.take();
         self.inline_rename_ime_discard |= rename
             .as_ref()

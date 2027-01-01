@@ -55,6 +55,8 @@ use cap_std::fs::{Dir, OpenOptions};
 use serde::{Deserialize, Serialize};
 
 use super::super::folder;
+#[cfg(target_os = "macos")]
+use super::super::inputs::InputStamp;
 use super::copy::{Naming, candidate_name};
 use super::scan::{ScanLimits, read_bounded};
 use super::session::Session;
@@ -400,7 +402,16 @@ struct StageRef {
     name: String,
     identity: String,
     files: Vec<StagedFile>,
+    #[cfg(target_os = "macos")]
+    offer: Option<Box<SaveOffer>>,
 }
+
+#[cfg(target_os = "macos")]
+mod offer;
+#[cfg(target_os = "macos")]
+pub(super) use offer::Placed;
+#[cfg(target_os = "macos")]
+use offer::SaveOffer;
 
 /// A stage and the folders around it, open.
 struct OpenStage {
@@ -468,9 +479,17 @@ impl StageRef {
     /// that lost it is the only copy, and the stage is kept.
     fn remove(&self, published: bool, limit: usize) -> io::Result<()> {
         let Some(OpenStage { parent, home, dir }) = self.open()? else {
+            #[cfg(target_os = "macos")]
+            if self.offer.is_some() {
+                return Err(offer::changed());
+            }
             return Ok(());
         };
         let names = Self::files_in(&dir, limit.saturating_add(self.files.len()))?;
+        #[cfg(target_os = "macos")]
+        if let Some(offer) = &self.offer {
+            offer.check(self, &parent, &dir, &names)?;
+        }
         if published {
             for file in &self.files {
                 match open_regular(&dir, &file.staged) {
@@ -487,7 +506,23 @@ impl StageRef {
                 }
             }
         }
+        #[cfg(target_os = "macos")]
+        let recorded: std::collections::BTreeMap<_, _> = self
+            .files
+            .iter()
+            .map(|part| (&part.staged, &part.identity))
+            .collect();
         for name in names {
+            #[cfg(target_os = "macos")]
+            if !recorded.is_empty() {
+                // A set can take time to remove. Check this name again
+                // immediately before unlinking, including on later cleanup.
+                let id = recorded.get(&name).ok_or_else(offer::changed)?;
+                let held = holds(&dir, &name, id).ok_or_else(offer::changed)?;
+                if let Some(offer) = &self.offer {
+                    offer.check_staged(&name, &held)?;
+                }
+            }
             match dir.remove_file_or_symlink(&name) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
                 _ => {}
@@ -627,6 +662,18 @@ impl FoundSave {
             }
         }
         let destination = Dir::open_ambient_dir(folder, ambient_authority())?;
+        #[cfg(target_os = "macos")]
+        let (moved, stage) = self.stage.recover_offer(
+            &parent,
+            &dir,
+            limit,
+            (&destination, folder),
+            self.target.file_stem().unwrap_or(OsStr::new("archive")),
+            &sources,
+        )?;
+        #[cfg(not(target_os = "macos"))]
+        let stage = &self.stage;
+        #[cfg(not(target_os = "macos"))]
         let moved = match sources.as_slice() {
             [] => return Err(gone()),
             [(source, name, owned, published)] => {
@@ -642,7 +689,7 @@ impl FoundSave {
             }
         };
         drop(dir);
-        Ok((moved, self.stage.remove(false, limit).is_ok()))
+        Ok((moved, stage.remove(false, limit).is_ok()))
     }
 
     /// Delete the checked archive and its stage.
@@ -746,6 +793,8 @@ pub(super) fn examine(dir: &Dir, record: &str, limits: &ScanLimits) -> Result<Fi
         name: saved.stage.clone(),
         identity: saved.stage_identity.clone(),
         files,
+        #[cfg(target_os = "macos")]
+        offer: None,
     };
     let Some(OpenStage {
         parent,
@@ -773,6 +822,8 @@ pub(super) fn examine(dir: &Dir, record: &str, limits: &ScanLimits) -> Result<Fi
         return settled(None, false);
     }
     let (mut unpublished, mut lost, mut count, mut size) = (0_usize, false, 0_usize, 0_u64);
+    #[cfg(target_os = "macos")]
+    let mut offer = SaveOffer::default();
     for file in &stage.files {
         let length = |held: &File| held.metadata().map_or(0, |metadata| metadata.len());
         match open_regular(&stage_dir, &file.staged) {
@@ -784,6 +835,10 @@ pub(super) fn examine(dir: &Dir, record: &str, limits: &ScanLimits) -> Result<Fi
                 if published_length(&parent, &file.published, &file.identity).is_none() {
                     unpublished += 1;
                 }
+                #[cfg(target_os = "macos")]
+                offer
+                    .staged
+                    .insert(file.staged.clone(), offer::stamp(&held).map_err(|_| ())?);
                 count += 1;
                 size = size.saturating_add(length(&held));
             }
@@ -791,6 +846,14 @@ pub(super) fn examine(dir: &Dir, record: &str, limits: &ScanLimits) -> Result<Fi
                 match published_length(&parent, &file.published, &file.identity) {
                     // Renamed into place.
                     Some(length) => {
+                        #[cfg(target_os = "macos")]
+                        offer.published.insert(
+                            file.published.clone(),
+                            offer::stamp(
+                                &holds(&parent, &file.published, &file.identity).ok_or(())?,
+                            )
+                            .map_err(|_| ())?,
+                        );
                         count += 1;
                         size = size.saturating_add(length);
                     }
@@ -811,6 +874,11 @@ pub(super) fn examine(dir: &Dir, record: &str, limits: &ScanLimits) -> Result<Fi
     let target_present = file_beside(&parent, leaf).is_some_and(|(identity, length)| {
         length > 0 && !stage.files.iter().any(|staged| staged.identity == identity)
     });
+    #[cfg(target_os = "macos")]
+    let stage = StageRef {
+        offer: Some(Box::new(offer)),
+        ..stage
+    };
     Ok(Finding::Kept(FoundSave {
         target,
         target_present,
@@ -829,6 +897,7 @@ pub(super) fn examine(dir: &Dir, record: &str, limits: &ScanLimits) -> Result<Fi
 /// go into a file created only if its name is free. With `owned`, the
 /// source is the stage's, and its name there is removed once the file is
 /// in place.
+#[cfg(not(target_os = "macos"))]
 fn place(
     source: &Dir,
     name: &OsStr,
@@ -860,6 +929,7 @@ fn place(
     ))
 }
 
+#[cfg(not(target_os = "macos"))]
 fn copy_new(source: &Dir, name: &OsStr, destination: &Dir, candidate: &OsStr) -> io::Result<()> {
     let mut input = open_regular(source, name)?;
     let mut options = OpenOptions::new();

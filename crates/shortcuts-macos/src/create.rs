@@ -242,19 +242,30 @@ pub(crate) fn run(request: &CreateRequest, job: &Job) -> Result<Outcome, Failure
     Ok(Outcome::completed(message, outputs))
 }
 
+/// Shortcuts on macOS 27 can give the extension a /.nofollow URL. Keep
+/// the exact path for access and publication. Only the message names the
+/// folder the user picked.
+pub(crate) fn display_folder(folder: &Path) -> String {
+    let path = folder.to_string_lossy();
+    let displayed = path
+        .strip_prefix("/.nofollow")
+        .filter(|rest| rest.starts_with('/'));
+    escape_display(displayed.unwrap_or(&path))
+}
+
 /// The chosen folder has to exist; the action makes no folders.
 pub(crate) fn folder(folder: &Path) -> Result<(), Failure> {
     match std::fs::metadata(folder) {
         Ok(metadata) if metadata.is_dir() => Ok(()),
         Ok(_) => Err(Failure::invalid(format!(
             "“{}” is not a folder.",
-            escape_display(&folder.to_string_lossy())
+            display_folder(folder)
         ))),
         Err(error) => Err(Failure::new(
             "io",
             format!(
                 "ArcForge cannot reach the folder “{}”: {error}.",
-                escape_display(&folder.to_string_lossy())
+                display_folder(folder)
             ),
         )),
     }
@@ -279,7 +290,7 @@ pub(crate) fn destination(
                 format!(
                     "“{}” already exists in “{}”. Nothing was written. Choose another name, or turn on Keep Both.",
                     escape_display(&name.to_string_lossy()),
-                    escape_display(&folder.to_string_lossy())
+                    display_folder(folder)
                 ),
             ));
         }
@@ -294,7 +305,7 @@ pub(crate) fn destination(
             format!(
                 "Every name up to “{} 1000” is taken in “{}”.",
                 escape_display(&name.to_string_lossy()),
-                escape_display(&folder.to_string_lossy())
+                display_folder(folder)
             ),
         )
     })?;

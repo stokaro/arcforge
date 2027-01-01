@@ -7,7 +7,10 @@ pub struct ExtractionProgressView {
     pub serial: u64,
     pub heading: &'static str,
     pub destination: String,
+    #[cfg(not(target_os = "macos"))]
     pub phase: &'static str,
+    #[cfg(target_os = "macos")]
+    pub phase: String,
     /// Thousandths of the reported total, or None while it is unknown.
     pub fraction: Option<u16>,
     pub counts: Option<String>,
@@ -112,10 +115,43 @@ impl ArchiveWorkspace {
             Some(ExtractionPhase::Extracting) => "Writing and checking files",
             Some(ExtractionPhase::Finalizing) => "Finalizing output",
         };
+        #[cfg(target_os = "macos")]
+        let phase = {
+            let measured = self.extraction.job.and_then(|(id, ticket)| {
+                self.operations.queue.as_ref()?.running_progress(id, ticket)
+            });
+            let writing = !checking
+                && !cancel_requested
+                && progress
+                    .as_ref()
+                    .is_some_and(|sample| sample.phase == ExtractionPhase::Extracting);
+            phase_with_rate(phase, measured.filter(|_| writing))
+        };
+        #[cfg(target_os = "macos")]
+        let owner = match &self.extraction.request {
+            Some(request) => Some(&request.document),
+            None if self.extraction.background_review => None,
+            None => self.document.as_ref(),
+        };
+        #[cfg(not(target_os = "macos"))]
+        let owner = self.document.as_ref();
+        let target = self.extraction.target();
+        #[cfg(target_os = "macos")]
+        let private_folder = owner.is_none_or(|document| document.source.inside_encrypted_layer());
+        #[cfg(target_os = "macos")]
+        let destination = if private_folder {
+            // The suggested subfolder can contain a decrypted archive name.
+            // A background request may have outlived its original dialog.
+            "Private extraction folder".to_owned()
+        } else {
+            native_path::bounded(&target)
+        };
+        #[cfg(not(target_os = "macos"))]
+        let destination = native_path::bounded(&target);
         Some(ExtractionProgressView {
             serial: self.extraction_progress_serial,
             heading,
-            destination: native_path::bounded(&self.extraction.target()),
+            destination,
             phase,
             fraction: progress.as_ref().and_then(|sample| {
                 (sample.total_bytes != 0).then(|| {
@@ -125,6 +161,16 @@ impl ArchiveWorkspace {
                 })
             }),
             counts: progress.as_ref().and_then(|sample| {
+                #[cfg(target_os = "macos")]
+                if sample.phase == ExtractionPhase::Checking && sample.completed_entries > 0 {
+                    let checked = super::open_failure::group_digits(sample.completed_entries);
+                    let noun = if sample.completed_entries == 1 {
+                        "entry"
+                    } else {
+                        "entries"
+                    };
+                    return Some(format!("{checked} {noun} checked"));
+                }
                 if sample.total_entries > 0 {
                     Some(format!(
                         "{} of {} entries · {}",
@@ -144,11 +190,59 @@ impl ArchiveWorkspace {
             item: progress
                 .as_ref()
                 .and_then(|sample| sample.current_entry)
-                .and_then(|id| self.document.as_ref()?.entry(id))
+                .and_then(|id| owner?.progress_entry(id))
                 .map(super::display_name),
             notice,
             can_cancel: !cancel_requested,
             can_background: self.can_detach_extraction(),
         })
+    }
+}
+
+// Activity already measures the operation. Use that same sample in
+// the sheet, including the meter's decision to withhold an estimate.
+#[cfg(target_os = "macos")]
+fn phase_with_rate(phase: &str, measured: Option<&arcforge_core::jobs::ProgressView>) -> String {
+    let Some((view, rate)) = measured.and_then(|view| Some((view, view.throughput?))) else {
+        return phase.to_owned();
+    };
+    let speed = super::format_bytes(rate);
+    match view.remaining {
+        Some(remaining) => format!(
+            "Writing · {speed}/s · {}",
+            super::operations::remaining_text(remaining)
+        ),
+        None => format!("{phase} · {speed}/s"),
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn macos_progress_rates_follow_the_job_meter() {
+    use arcforge_core::jobs::{ProgressMeter, ProgressSample};
+    use std::time::{Duration, Instant};
+    for (total, solid) in [(Some(8_000), false), (Some(8_000), true), (None, false)] {
+        let start = Instant::now();
+        let mut meter = ProgressMeter::new(start);
+        for half in 0..=12 {
+            let now = start + Duration::from_millis(half * 500);
+            meter.record(
+                now,
+                ProgressSample {
+                    phase: "Extracting".into(),
+                    done: half * 50,
+                    total,
+                    entry: None,
+                    solid,
+                },
+            );
+            let shown = phase_with_rate("Writing and checking files", Some(&meter.view(now)));
+            assert_eq!(shown.contains("100 B/s"), half >= 2, "{shown}");
+            assert_eq!(
+                shown.contains("left"),
+                total.is_some() && !solid && half >= 10,
+                "{shown}"
+            );
+        }
     }
 }

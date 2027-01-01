@@ -131,6 +131,10 @@ fn ordinary_zip() -> Vec<u8> {
 
 fn from_hex(path: &Path) -> Vec<u8> {
     let text = fs::read_to_string(path).unwrap();
+    decode_hex(&text)
+}
+
+fn decode_hex(text: &str) -> Vec<u8> {
     let digits: Vec<u8> = text.bytes().filter(u8::is_ascii_hexdigit).collect();
     digits
         .chunks(2)
@@ -314,6 +318,76 @@ fn zip_and_tar_gz_open_list_and_extract_under_any_name() {
     }
 }
 
+fn stream_fixture(name: &str) -> Vec<u8> {
+    let streams =
+        fs::read_to_string(repository().join("tests/fixtures/stream-corpus.txt")).unwrap();
+    let prefix = format!("{name} text ok ");
+    let encoded = streams
+        .lines()
+        .find_map(|line| line.strip_prefix(&prefix))
+        .unwrap();
+    decode_hex(encoded)
+}
+
+#[test]
+fn unpacker_offers_only_a_level_that_can_read_the_recognized_content() {
+    let folder = Folder::new("offers");
+    let pst = fs::read(repository().join("tests/fixtures/outlook/items.pst")).unwrap();
+    let zip =
+        fs::read_to_string(repository().join("tests/fixtures/zip-method-corpus.hex")).unwrap();
+    let protected: String = zip
+        .lines()
+        .skip_while(|line| *line != "7zip-aes256.zip")
+        .skip(1)
+        .take_while(|line| !line.is_empty() && line.bytes().all(|b| b.is_ascii_hexdigit()))
+        .collect();
+    assert!(!protected.is_empty());
+    let mut invalid_rar = rar();
+    invalid_rar[6] = 0xff;
+    let mut address_book = pst.clone();
+    address_book[8..10].copy_from_slice(b"AB");
+    for (name, bytes, expected) in [
+        ("Notes.tar.gz", tar(&[("notes.txt", NOTES)]), Some("Free")),
+        ("Postcards.zip", rar(), Some("ArcForge Pro and Ultimate")),
+        ("other.dat", seven_zip(), Some("ArcForge Pro and Ultimate")),
+        ("Letter.dat", pst, Some("ArcForge Ultimate")),
+        (
+            "Compressed.dat",
+            stream_fixture("xz/crc64.xz"),
+            Some("TAR.XZ"),
+        ),
+        ("Private.zip", decode_hex(&protected), Some("Free")),
+        ("Truncated.pst", b"!BDN1234".to_vec(), None),
+        ("Addresses.pab", address_book, None),
+        ("Truncated.xz", b"\xfd7zXZ\x00".to_vec(), None),
+        ("Truncated.zip", b"Rar!\x1a\x07".to_vec(), None),
+        ("Invalid.rar", invalid_rar, None),
+        ("Truncated.7z", seven_zip()[..31].to_vec(), None),
+        ("Unknown.zip", b"unknown".to_vec(), None),
+        ("Broken.zip", b"PK\x03\x04short".to_vec(), None),
+        ("Manual.kwj", b"KWAJ\x88\xf0\x27\xd1".to_vec(), None),
+        ("Pending.arc", b"ArC\x01".to_vec(), None),
+        ("Unsupported.sitx", b"StuffIt!".to_vec(), None),
+    ] {
+        let path = folder.write(name, &bytes);
+        let Err(error) = open(&path) else {
+            panic!("Unpacker opened {name}");
+        };
+        let failure = diagnose_open(&path, &error).failure;
+        let message = failure.explanation();
+        assert_eq!(
+            failure.opens_in_arcforge(),
+            expected.is_some(),
+            "{name}: {message}"
+        );
+        if let Some(level) = expected {
+            assert!(message.contains(level), "{name}: {message}");
+        }
+        assert!(!message.contains("purchase") && !message.contains('$'));
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
+}
+
 #[test]
 fn other_formats_and_an_encrypted_zip_are_refused_whatever_their_names() {
     let folder = Folder::new("refuse");
@@ -337,14 +411,10 @@ fn other_formats_and_an_encrypted_zip_are_refused_whatever_their_names() {
         ),
         (
             "archive.tar.bz2",
-            b"BZh91AY&SY\x00\x00\x00\x00".to_vec(),
+            stream_fixture("bzip2/text.bz2"),
             "bzip2 format",
         ),
-        (
-            "archive.tar.xz",
-            b"\xfd7zXZ\x00\x00\x04\xe6\xd6\xb4\x46".to_vec(),
-            "xz format",
-        ),
+        ("archive.tar.xz", stream_fixture("xz/crc64.xz"), "xz format"),
         ("encrypted.zip", encrypted_zip(), "is encrypted"),
     ];
     for (name, bytes, expected) in cases {

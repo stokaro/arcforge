@@ -7,6 +7,20 @@ separate edit that is saved through the ordinary validated Save As writer.
 
 ## Review a decision before placement
 
+On macOS, Shift-Command-E opens Filename Encoding. The first path is
+selected so you can compare its central directory and local header bytes
+immediately. When two validated ZIP headers disagree, select the affected
+file and choose **Only** that entry in Scope. Choose the specific header
+in Encoding. Apply stays disabled for the unchanged conflict. Reopening
+the entry scope shows the choice you applied. Switching scopes discards
+the pending reading and restores the active choice for the new scope.
+Reset proposes Automatic and Cancel preserves the previous interpretation.
+
+**Convert Filenames to UTF-8** shows the proposed bytes, the change to
+each UTF-8 flag, and Unicode fields to remove from each header. A legacy
+comment can require its own encoding. Stage Conversion is one edit that
+you can undo before saving.
+
 `names preview` reports every affected complete path, previous and proposed
 interpretations, original validated candidate evidence, overridden declarations,
 decoding failures and portable destination collisions. It is read-only. A

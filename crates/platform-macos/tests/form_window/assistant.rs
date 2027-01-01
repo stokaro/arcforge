@@ -2,15 +2,17 @@
 //! buttons under them.
 
 use arcforge_form::{Control, Form, FormEvent, PasswordEntry, Secret, Suggestion};
+use arcforge_platform_macos::FormWindow;
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{
     NSAccessibility, NSButton, NSControlStateValueOff, NSControlStateValueOn, NSSecureTextField,
     NSSlider, NSTableView, NSTextField,
 };
+use objc2_foundation::{NSObject, NSPoint, NSRange, NSSize, NSString};
 
 use super::Test;
-use super::drive::{Driven, labels, send, wait};
+use super::drive::{Driven, labels, send, wait, window};
 use super::forms::{
     self, ADVANCED, FILES, LEVEL, NAME, NO_NAMES, PASSWORD, PURPOSE, REMOVE, SUGGESTED,
 };
@@ -18,6 +20,15 @@ use super::pages::nothing_overlaps_in;
 
 pub(crate) const TESTS: &[Test] = &[
     ("a_short_form_starts_on_its_name", short_form),
+    (
+        "the_short_form_keeps_the_focused_name_visible_after_adding_files",
+        visible_name,
+    ),
+    (
+        "a_dismissed_name_question_selects_the_whole_draft",
+        name_after_cancel,
+    ),
+    ("the_batch_check_fits_after_more_options", batch_footer),
     ("an_assistant_has_steps", an_assistant_has_steps),
     ("return_goes_on_and_creates_at_the_end", return_goes_on),
     ("the_steps_and_buttons_open_pages", steps_and_buttons),
@@ -35,6 +46,11 @@ pub(crate) const TESTS: &[Test] = &[
     ("nothing_overlaps_in_an_assistant", overlaps),
     ("delete_removes_the_selected_file", delete),
     ("escape_leaves_an_assistant_once", escape),
+    ("a_question_keeps_the_assistant_open", question),
+    (
+        "more_options_leave_the_size_of_the_brief_form",
+        more_options_leave_the_size_of_the_brief_form,
+    ),
 ];
 
 fn on(page: usize) -> Form {
@@ -50,6 +66,56 @@ fn name(key: u16) -> String {
 
 fn button(driven: &Driven, name: &str) -> Retained<NSButton> {
     driven.view(name)
+}
+
+/// The two forms share a window, and their title bars differ in height. With
+/// one saved frame for both, each More Options made the next window smaller.
+fn more_options_leave_the_size_of_the_brief_form(_: MainThreadMarker) {
+    const FRAME: &str = "FormWindowFrameTest";
+    let forget = || {
+        for kind in ["", "Brief", "Steps"] {
+            let key = NSString::from_str(&format!("NSWindow Frame {FRAME}{kind}"));
+            // SAFETY: Both methods have these signatures.
+            unsafe {
+                let defaults: Retained<NSObject> =
+                    objc2::msg_send![objc2::class!(NSUserDefaults), standardUserDefaults];
+                let _: () = objc2::msg_send![&*defaults, removeObjectForKey: &*key];
+            }
+        }
+    };
+    let full = on(0);
+    let mut brief = on(0);
+    brief.pages = vec![brief.pages.remove(4)];
+    brief.assistant.as_mut().unwrap().brief = Some(arcforge_form::Brief {
+        shown: true,
+        focus: NAME,
+        more: "More Options".into(),
+        fewer: "Fewer Options".into(),
+        ..Default::default()
+    });
+    forget();
+    let mut place = 100.0;
+    let sizes = [(); 3].map(|()| {
+        let form = FormWindow::prepare(None, FRAME, brief.clone(), |_| {}).expect("a form window");
+        let window = window(&form);
+        let size = window.contentRectForFrameRect(window.frame()).size;
+        // The saved frame of the steps has the place of the last window.
+        place += 40.0;
+        window.setFrameOrigin(NSPoint::new(place, 200.0));
+        let before = window.frame();
+        form.update(full.clone());
+        let after = window.frame();
+        assert_eq!(
+            (before.mid().x, before.max().y),
+            (after.mid().x, after.max().y),
+            "the window stays where it is"
+        );
+        window.setContentSize(NSSize::new(size.width + 100.0, size.height + 50.0));
+        form.close();
+        (size.width, size.height)
+    });
+    forget();
+    assert_eq!(sizes, [sizes[0]; 3]);
 }
 
 fn an_assistant_has_steps(_: MainThreadMarker) {
@@ -338,6 +404,171 @@ fn escape(_: MainThreadMarker) {
     driven.command(sel!(cancelOperation:));
     wait();
     assert_eq!(driven.events(), [FormEvent::Closed]);
+}
+
+fn question(_: MainThreadMarker) {
+    let mut form = on(0);
+    form.pages = vec![form.pages.remove(4)];
+    let assistant = form.assistant.as_mut().unwrap();
+    assistant.question = Some((81, 82));
+    assistant.brief = Some(arcforge_form::Brief {
+        shown: true,
+        focus: NAME,
+        ..Default::default()
+    });
+    let driven = Driven::new(form);
+    driven.focus(&name(NAME));
+    driven.command(sel!(cancelOperation:));
+    wait();
+    assert_eq!(driven.events(), [FormEvent::Press { row: 82 }]);
+    driven.click("cancel");
+    assert_eq!(driven.events(), [FormEvent::Press { row: 82 }]);
+    driven.click("finish");
+    assert_eq!(driven.events(), [FormEvent::Press { row: 81 }]);
+    assert!(driven.shortcut("\r"));
+    assert_eq!(driven.events(), [FormEvent::Press { row: 81 }]);
+    assert!(driven.shortcut("w"));
+    assert_eq!(driven.events(), [FormEvent::Press { row: 82 }]);
+    assert!(button(&driven, "back").isHidden());
+    assert!(button(&driven, "forward").isHidden());
+    driven.update(on(4));
+    assert!(!button(&driven, "back").isHidden());
+    assert!(!button(&driven, "forward").isHidden());
+}
+
+fn batch_footer(_: MainThreadMarker) {
+    let mut brief = on(0);
+    brief.pages = vec![brief.pages.remove(4)];
+    brief.assistant.as_mut().unwrap().brief = Some(arcforge_form::Brief {
+        shown: true,
+        focus: NAME,
+        more: "More Options".into(),
+        fewer: "Fewer Options".into(),
+        ..Default::default()
+    });
+    for compact in [false, true] {
+        let driven = Driven::new(brief.clone());
+        if compact {
+            driven.window.setContentSize(driven.window.contentMinSize());
+        }
+        let mut full = on(4);
+        let assistant = full.assistant.as_mut().unwrap();
+        assistant.status = "Checking the new archive…".into();
+        assistant.locked = true;
+        assistant.can_finish = false;
+        driven.update(full.clone());
+        driven.window.layoutIfNeeded();
+        let size = driven
+            .window
+            .contentRectForFrameRect(driven.window.frame())
+            .size;
+        let minimum = driven.window.contentMinSize();
+        assert!(
+            size.width >= minimum.width && size.height >= minimum.height,
+            "{size:?} below {minimum:?}"
+        );
+        for width in [size.width, 840.0, 1100.0, minimum.width] {
+            driven
+                .window
+                .setContentSize(NSSize::new(width, size.height));
+            driven.window.layoutIfNeeded();
+            let note = driven.view::<NSTextField>("status");
+            let bounds = note.frame();
+            assert!(!note.isHidden());
+            assert_eq!(note.stringValue().to_string(), "Checking the new archive…");
+            assert!(
+                bounds.size.width >= note.intrinsicContentSize().width,
+                "clipped at {width}: {bounds:?}"
+            );
+            let cancel = button(&driven, "cancel").frame();
+            let back = button(&driven, "back").frame();
+            assert!(cancel.origin.x + cancel.size.width <= back.origin.x);
+            assert!(
+                bounds.origin.y + bounds.size.height <= cancel.origin.y
+                    || (bounds.origin.x >= cancel.origin.x + cancel.size.width
+                        && bounds.origin.x + bounds.size.width <= back.origin.x)
+            );
+        }
+        full.assistant.as_mut().unwrap().status.clear();
+        driven.update(full);
+        driven.window.layoutIfNeeded();
+        assert!(
+            driven
+                .view::<NSTextField>("status")
+                .stringValue()
+                .is_empty()
+        );
+    }
+}
+
+fn name_after_cancel(_: MainThreadMarker) {
+    for short in [false, true] {
+        let mut form = on(if short { 0 } else { 4 });
+        if short {
+            form.pages = vec![form.pages.remove(4)];
+        }
+        form.assistant.as_mut().unwrap().brief = Some(arcforge_form::Brief {
+            shown: short,
+            focus: NAME,
+            more: "More Options".into(),
+            fewer: "Fewer Options".into(),
+            ..Default::default()
+        });
+        let mut waiting = form.clone();
+        let controls = waiting.assistant.as_mut().unwrap();
+        controls.locked = true;
+        controls.status.clear();
+        controls.can_finish = false;
+        if !short {
+            waiting.page = 0;
+        }
+        for row in &mut waiting.pages[waiting.page].rows {
+            row.enabled = false;
+        }
+        let driven = Driven::new(waiting);
+        driven.update(form.clone());
+        assert_eq!(driven.editor().string().to_string(), "Photos.zip");
+        assert_eq!(driven.editor().selectedRange(), NSRange::new(0, 10));
+        driven.editor().setSelectedRange(NSRange::new(2, 0));
+        driven.update(form);
+        assert_eq!(driven.editor().selectedRange(), NSRange::new(2, 0));
+        assert!(driven.events().is_empty());
+    }
+}
+
+fn visible_name(_: MainThreadMarker) {
+    let mut form = on(0);
+    let mut files = form.pages[0].rows.clone();
+    form.pages = vec![form.pages.remove(4)];
+    form.assistant.as_mut().unwrap().brief = Some(arcforge_form::Brief {
+        shown: true,
+        focus: NAME,
+        more: "More Options".into(),
+        fewer: "Fewer Options".into(),
+        ..Default::default()
+    });
+    let driven = Driven::new(form.clone());
+    driven.window.setContentSize(driven.window.contentMinSize());
+    driven.window.layoutIfNeeded();
+    driven.editor().setSelectedRange(NSRange::new(1, 3));
+    // The chosen files appear above the name after the panel returns.
+    files.append(&mut form.pages[0].rows);
+    form.pages[0].rows = files;
+    driven.update(form);
+    driven.window.layoutIfNeeded();
+    let field = driven.view::<NSTextField>(&name(NAME));
+    assert_eq!(driven.editor().selectedRange(), NSRange::new(1, 3));
+    // AppKit can expose the whole clip view in field coordinates.
+    let visible = field.visibleRect();
+    let size = field.bounds().size;
+    assert!(
+        visible.origin.x <= 0.0
+            && visible.origin.y <= 0.0
+            && visible.origin.x + visible.size.width >= size.width
+            && visible.origin.y + visible.size.height >= size.height,
+        "the name is clipped: {visible:?} for {size:?}"
+    );
+    assert!(driven.events().is_empty());
 }
 
 fn short_form(_: MainThreadMarker) {

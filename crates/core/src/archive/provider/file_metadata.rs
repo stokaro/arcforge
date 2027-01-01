@@ -250,6 +250,10 @@ pub(super) struct NotKept {
     pub attributes: Vec<String>,
     /// The destination file system cannot store the download mark.
     pub mark: bool,
+    /// It could, and the volume refused it. A caller that cannot tell the
+    /// user makes this an error.
+    #[cfg(target_os = "macos")]
+    refused: bool,
 }
 
 impl NotKept {
@@ -279,6 +283,8 @@ impl NotKept {
 pub struct DownloadMark {
     #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
     value: Vec<u8>,
+    #[cfg(target_os = "macos")]
+    refusing: RefusingVolume,
 }
 
 impl DownloadMark {
@@ -288,7 +294,10 @@ impl DownloadMark {
         #[cfg(target_os = "macos")]
         {
             let _ = source_path;
-            Ok(read_mark(source)?.map(|value| Self { value }))
+            Ok(read_mark(source)?.map(|value| Self {
+                value,
+                refusing: RefusingVolume::default(),
+            }))
         }
         #[cfg(windows)]
         {
@@ -433,11 +442,19 @@ impl DownloadMark {
 
     #[cfg(target_os = "macos")]
     fn set_attribute(&self, target: impl rustix::fd::AsFd) -> io::Result<bool> {
-        write_mark(target, &self.value).map_err(|error| {
+        let volume = rustix::fs::fstat(&target)
+            .ok()
+            .map(|status| i64::from(status.st_dev));
+        let known = volume.is_some() && *self.refusing.slot() == volume;
+        let marked = write_mark(target, &self.value, known).map_err(|error| {
             io::Error::other(format!(
                 "the download quarantine attribute could not be set: {error}"
             ))
-        })
+        })?;
+        if marked == Marked::Refused {
+            *self.refusing.slot() = volume;
+        }
+        Ok(marked == Marked::Yes)
     }
 }
 
@@ -504,33 +521,140 @@ fn read_mark(file: &File) -> io::Result<Option<Vec<u8>>> {
     }
 }
 
-/// Give `target` the quarantine attribute `value`. The App Sandbox refuses
-/// that, so there macOS writes a mark of its own, which says the same about
-/// the download. Returns `false` when the file system stores no attributes.
+/// What came of writing a download mark.
 #[cfg(target_os = "macos")]
-fn write_mark(target: impl rustix::fd::AsFd, value: &[u8]) -> io::Result<bool> {
-    let written =
-        rustix::fs::fsetxattr(&target, QUARANTINE, value, rustix::fs::XattrFlags::empty());
-    match written {
-        Ok(()) => Ok(true),
-        Err(error) if cannot_store(error) => Ok(false),
-        Err(error) if folder::not_granted(&error.into()) => {
-            use std::os::unix::ffi::OsStrExt as _;
-            let path = rustix::fs::getpath(&target)?;
-            arcforge_platform_fs::mark_downloaded(Path::new(std::ffi::OsStr::from_bytes(
-                path.to_bytes(),
-            )))?;
-            // The mark was set through the path. The handle says whether it
-            // is on this file.
-            let file = File::from(target.as_fd().try_clone_to_owned()?);
-            if says_downloaded(&read_attribute(&file, QUARANTINE)?) {
-                Ok(true)
-            } else {
-                Err(error.into())
-            }
-        }
-        Err(error) => Err(error.into()),
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Marked {
+    Yes,
+    /// The file system says that it stores no attributes.
+    Unsupported,
+    /// The volume keeps attributes in `._` files beside the real ones and
+    /// takes none of those, as a share that vetoes such names.
+    Refused,
+}
+
+/// The volume that was seen to refuse every mark, so that an extraction with
+/// many files finds that out once. It says nothing about the mark itself.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Debug, Default)]
+struct RefusingVolume(std::sync::Arc<std::sync::Mutex<Option<i64>>>);
+
+#[cfg(target_os = "macos")]
+impl RefusingVolume {
+    fn slot(&self) -> std::sync::MutexGuard<'_, Option<i64>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+}
+
+#[cfg(target_os = "macos")]
+impl PartialEq for RefusingVolume {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Eq for RefusingVolume {}
+
+/// Give `target` the quarantine attribute `value`, and say when the volume
+/// is what cannot keep it. `known_to_refuse` is the answer of an earlier file
+/// on the same volume.
+#[cfg(target_os = "macos")]
+fn write_mark(
+    target: impl rustix::fd::AsFd,
+    value: &[u8],
+    known_to_refuse: bool,
+) -> io::Result<Marked> {
+    let (code, error) = match try_mark(&target, value) {
+        Ok(marked) => return Ok(marked),
+        Err(refused) => refused,
+    };
+    let stores = arcforge_platform_fs::stores_extended_attributes(&target)
+        .ok()
+        .flatten();
+    if refuses_companion(code, stores)
+        && (known_to_refuse || refuses_beside(&target, value).unwrap_or(false))
+    {
+        return Ok(Marked::Refused);
+    }
+    Err(error)
+}
+
+/// Write the attribute once. The App Sandbox refuses that, so there macOS
+/// writes a mark of its own, which says the same about the download. An error
+/// comes with the code of the first attempt.
+#[cfg(target_os = "macos")]
+fn try_mark(
+    target: &impl rustix::fd::AsFd,
+    value: &[u8],
+) -> Result<Marked, (rustix::io::Errno, io::Error)> {
+    match rustix::fs::fsetxattr(target, QUARANTINE, value, rustix::fs::XattrFlags::empty()) {
+        Ok(()) => Ok(Marked::Yes),
+        Err(code) if cannot_store(code) => Ok(Marked::Unsupported),
+        Err(code) if folder::not_granted(&code.into()) => match mark_through_system(target) {
+            Ok(true) => Ok(Marked::Yes),
+            Ok(false) => Err((code, code.into())),
+            Err(error) => Err((code, error)),
+        },
+        Err(code) => Err((code, code.into())),
+    }
+}
+
+/// Have macOS mark `target` as downloaded, and say whether it did.
+#[cfg(target_os = "macos")]
+fn mark_through_system(target: &impl rustix::fd::AsFd) -> io::Result<bool> {
+    let path = path_of(target)?;
+    arcforge_platform_fs::mark_downloaded(&path)?;
+    // The mark was set through the path. The handle says whether it is on
+    // this file.
+    let file = File::from(target.as_fd().try_clone_to_owned()?);
+    Ok(says_downloaded(&read_attribute(&file, QUARANTINE)?))
+}
+
+#[cfg(target_os = "macos")]
+fn path_of(target: &impl rustix::fd::AsFd) -> io::Result<std::path::PathBuf> {
+    use std::os::unix::ffi::OsStringExt as _;
+    let path = rustix::fs::getpath(target)?;
+    Ok(std::ffi::OsString::from_vec(path.into_bytes()).into())
+}
+
+/// Whether `error` can come from a volume without attributes of its own, as
+/// `stores_attributes` tells, that refused the `._` file in which macOS keeps
+/// them. On any other volume the same error has another cause.
+#[cfg(target_os = "macos")]
+fn refuses_companion(error: rustix::io::Errno, stores_attributes: Option<bool>) -> bool {
+    use rustix::io::Errno;
+    [Errno::PERM, Errno::ACCESS].contains(&error) && stores_attributes == Some(false)
+}
+
+/// Whether a new file beside `target` is refused the mark too. An archive can
+/// bring a folder with the name of the `._` file, or a name that leaves no
+/// room for the prefix. Then only that one item is refused, and an archive
+/// must not take the mark off its own files in this way. The archive cannot
+/// know the name of the new file, which is short and random.
+#[cfg(target_os = "macos")]
+fn refuses_beside(target: &impl rustix::fd::AsFd, value: &[u8]) -> io::Result<bool> {
+    let path = path_of(target)?;
+    let folder = path
+        .parent()
+        .ok_or_else(|| io::Error::other("the item has no folder"))?;
+    let mut random = [0_u8; 8];
+    getrandom::fill(&mut random).map_err(io::Error::other)?;
+    let probe = folder.join(format!(
+        ".arcforge-mark-{:016x}",
+        u64::from_ne_bytes(random)
+    ));
+    let file = File::create_new(&probe)?;
+    let refused = try_mark(&file, value).is_err_and(|(code, _)| {
+        use rustix::io::Errno;
+        [Errno::PERM, Errno::ACCESS].contains(&code)
+    });
+    drop(file);
+    // Darwin removes the `._` file with it.
+    let _ = std::fs::remove_file(&probe);
+    Ok(refused)
 }
 
 /// The attribute is `flags;time;application;event`, with the flags in hex.
@@ -558,6 +682,9 @@ fn in_own_container(file: &File) -> bool {
 }
 
 /// The extraction report's warning when the destination cannot store the mark.
+#[cfg(target_os = "macos")]
+pub(in crate::archive) const EXTRACTED_MARK_NOT_KEPT: &str = "this volume cannot store the download mark. macOS may skip some checks when opening these files";
+#[cfg(not(target_os = "macos"))]
 pub(in crate::archive) const EXTRACTED_MARK_NOT_KEPT: &str = "the destination cannot store the downloaded-from-the-internet mark, so the extracted files have none; Gatekeeper or SmartScreen will not check them";
 
 pub(super) const MARK_NOT_KEPT: &str = "the destination cannot store the downloaded-from-the-internet mark, so the saved archive has none; files extracted from it will not be checked by Gatekeeper or SmartScreen";
@@ -615,6 +742,28 @@ pub(in crate::archive) fn copy_download_mark(
     }
 }
 
+/// As [`copy_download_mark`], for a copy that is kept without a report. The
+/// mark must not get lost unseen on a volume that refuses it.
+pub(in crate::archive) fn keep_download_mark(
+    source: &File,
+    source_path: &Path,
+    staged: &File,
+    staged_path: &Path,
+) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (source_path, staged_path);
+        if copy_extended_attributes(source, staged, Some(QUARANTINE))?.refused {
+            return Err(io::Error::other(
+                "the download quarantine attribute could not be kept: the volume refuses it",
+            ));
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    copy_download_mark(source, source_path, staged, staged_path).map(drop)
+}
+
 /// True when the error says the file system cannot store extended
 /// attributes at all, rather than that this write failed.
 #[cfg(target_os = "macos")]
@@ -647,11 +796,13 @@ fn copy_extended_attributes(from: &File, to: &File, only: Option<&[u8]>) -> io::
             if !says_downloaded(&value) && in_own_container(from) {
                 continue;
             }
-            not_kept.mark |= !write_mark(to, &value).map_err(|error| {
+            let marked = write_mark(to, &value, false).map_err(|error| {
                 io::Error::other(format!(
                     "the download quarantine attribute could not be kept: {error}"
                 ))
             })?;
+            not_kept.mark |= marked != Marked::Yes;
+            not_kept.refused |= marked == Marked::Refused;
             continue;
         }
         if let Err(error) =
@@ -810,6 +961,43 @@ fn zone_identifier(path: &Path) -> std::path::PathBuf {
 mod tests {
     use super::*;
 
+    /// Only a volume that keeps attributes in `._` files can refuse them for
+    /// its own reasons. Elsewhere the mark must not get lost without an error.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_refused_mark_is_the_volumes_only_without_attributes_of_its_own() {
+        use rustix::io::Errno;
+        for error in [Errno::PERM, Errno::ACCESS] {
+            assert!(refuses_companion(error, Some(false)), "{error}");
+            assert!(!refuses_companion(error, Some(true)), "{error}");
+            assert!(!refuses_companion(error, None), "{error}");
+        }
+        for error in [Errno::IO, Errno::NOSPC, Errno::ROFS] {
+            assert!(!refuses_companion(error, Some(false)), "{error}");
+        }
+        let locked = std::env::temp_dir().join(format!("arcforge-locked-{}", std::process::id()));
+        std::fs::write(&locked, b"locked").unwrap();
+        let file = File::open(&locked).unwrap();
+        let stores = arcforge_platform_fs::stores_extended_attributes(&file).unwrap();
+        let chflags = |flag: &str| {
+            let done = std::process::Command::new("/usr/bin/chflags")
+                .args([flag.as_ref(), locked.as_os_str()])
+                .status()
+                .unwrap();
+            assert!(done.success(), "{flag}");
+        };
+        chflags("uchg");
+        let written = write_mark(&file, b"0081;00000000;ArcForge test;", false);
+        chflags("nouchg");
+        std::fs::remove_file(&locked).unwrap();
+        if stores == Some(true) {
+            assert_eq!(
+                written.unwrap_err().raw_os_error(),
+                Some(Errno::PERM.raw_os_error())
+            );
+        }
+    }
+
     /// The files of `/proc` have no attributes, as those of sshfs and
     /// exfat-fuse have none, and the system calls that unsupported.
     #[cfg(target_os = "linux")]
@@ -880,6 +1068,8 @@ mod tests {
         let not_kept = NotKept {
             attributes: vec!["user.a".into()],
             mark: true,
+            #[cfg(target_os = "macos")]
+            refused: false,
         };
         let warnings = not_kept.warnings("the replaced file");
         assert_eq!(warnings.len(), 2);

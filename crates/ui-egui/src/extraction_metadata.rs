@@ -24,6 +24,9 @@ use super::{
     preferences,
 };
 
+#[cfg(target_os = "macos")]
+mod outputs;
+
 /// Who made the choice for the macOS metadata of an extraction, which is in
 /// its options.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -50,6 +53,8 @@ pub(super) struct Review {
 
 enum Stage {
     Choose,
+    #[cfg(target_os = "macos")]
+    Outputs(Box<outputs::List>),
     Preview(Preview),
     MacMetadata(MacMetadataQuestion),
 }
@@ -125,8 +130,11 @@ impl Review {
         appearance: Appearance,
         scroll: bool,
     ) -> NativeAlert {
-        let target = native_path::bounded(target);
+        let destination = target;
+        let target = native_path::bounded(destination);
         let (question, detail, details, actions) = match &self.stage {
+            #[cfg(target_os = "macos")]
+            Stage::Outputs(list) => list.content(&native_path::display(destination)),
             Stage::Choose => {
                 let mut detail = format!("Destination\n{target}");
                 if let Some(policy) = self.policy {
@@ -364,6 +372,17 @@ fn permissions_description(permissions: ExtractionPermissionsAction) -> String {
     }
 }
 
+#[cfg(target_os = "macos")]
+impl super::ExtractionDialog {
+    // Activity can reopen a sheet over a different document. Use the same
+    // archive chain and protected-name rules as the original job.
+    pub(super) fn background_source_line(&self) -> Option<String> {
+        let request = self.request.as_ref().filter(|_| self.background_review)?;
+        let source = nested::chain_label(&request.document.snapshot);
+        Some(format!("Extract from “{source}”\n"))
+    }
+}
+
 impl ArchiveWorkspace {
     pub(super) fn cancel_extraction_review(&mut self) {
         if self.extraction.background_review {
@@ -385,6 +404,29 @@ impl ArchiveWorkspace {
         self.extraction.checking = false;
         self.extraction.open = true;
         self.error = None;
+        #[cfg(target_os = "macos")]
+        if let Some(request) = &self.extraction.request
+            && request.options.list_outputs
+        {
+            self.extraction.metadata_review = Some(Review {
+                stage: Stage::Outputs(Box::new(outputs::List::new(
+                    preview,
+                    request.choose_metadata,
+                    Arc::clone(&request.document.snapshot),
+                    self.extraction.background_source_line(),
+                ))),
+                policy: None,
+                mac_metadata: None,
+                alert: None,
+            });
+            self.extraction.state = ExtractionState::Editing;
+            self.status = "Review the proposed paths before extracting.".into();
+            return;
+        }
+        self.review_extraction_choices(preview);
+    }
+
+    fn review_extraction_choices(&mut self, preview: ExtractionPreview) {
         if preview.blocked == 0 && preview.metadata.is_some() {
             self.status = "Review the metadata ArcForge will apply.".into();
             self.extraction.state = ExtractionState::Editing;
@@ -521,6 +563,70 @@ impl ArchiveWorkspace {
         let Some(mut review) = self.extraction.metadata_review.take() else {
             return;
         };
+        #[cfg(target_os = "macos")]
+        if let Stage::Outputs(mut list) = review.stage {
+            match answer {
+                NativeAlertAnswer::Action(0) if list.plan.blocked > 0 => {
+                    // Enter the exact conflict list shown. A choice requests
+                    // another full check before the Extract button appears.
+                    self.review_extraction_choices(list.plan);
+                }
+                NativeAlertAnswer::Action(0) => {
+                    let Some(request) = &mut self.extraction.request else {
+                        return;
+                    };
+                    // A blanket replacement policy can resolve a file without
+                    // visiting the conflict sheet. Bind replacements shown in
+                    // the final list to those same files as well. Drop a
+                    // previous decision if this plan now shows Create.
+                    request.options.reviewed_outputs = true;
+                    let targets = Arc::make_mut(&mut request.options.reviewed_targets);
+                    targets.clear();
+                    for item in &list.plan.items {
+                        if let Some(target) = item.observed
+                            && (item.action == OutputAction::Replace
+                                || request.options.choices.contains_key(&item.path))
+                        {
+                            targets.insert(item.path.clone(), (item.entry_id, target));
+                        }
+                    }
+                    if list.plan.metadata.is_some() {
+                        self.review_extraction_choices(list.plan);
+                    } else if list.choose_metadata {
+                        request.choose_metadata = false;
+                        self.extraction.metadata_review = Some(Review::choose(
+                            list.plan.metadata_policy,
+                            super::extract_into::preview_apple_double(&list.plan),
+                        ));
+                    } else {
+                        self.run_extraction(false, context);
+                    }
+                }
+                NativeAlertAnswer::Action(1) if self.extraction.background_review => {
+                    self.return_background_paths_to_activity(list.plan);
+                }
+                NativeAlertAnswer::Action(2) => {
+                    list.advance();
+                    review.alert = None;
+                    review.stage = Stage::Outputs(list);
+                    self.extraction.metadata_review = Some(review);
+                }
+                NativeAlertAnswer::Unavailable(reason) => {
+                    if self.extraction.background_review {
+                        self.return_background_paths_to_activity(list.plan);
+                    } else {
+                        self.cancel_extraction_review();
+                    }
+                    self.error = Some(format!(
+                        "Could not show extraction paths. {}",
+                        escape_display(&reason)
+                    ));
+                }
+                _ => self.cancel_extraction_review(),
+            }
+            context.request_repaint();
+            return;
+        }
         match (&mut review.stage, answer) {
             (Stage::MacMetadata(question), NativeAlertAnswer::Action(index)) => {
                 let checking = question.checking;

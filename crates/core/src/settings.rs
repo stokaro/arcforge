@@ -57,6 +57,8 @@ pub const ARCHIVE_COLUMN_SLOTS: usize = u16::BITS as usize;
 pub const MIN_ARCHIVE_COLUMN_WIDTH: u16 = 40;
 pub const MAX_ARCHIVE_COLUMN_WIDTH: u16 = 16_384;
 const NEW_ARCHIVE_STEPS: &str = "new_archive_steps";
+#[cfg(target_os = "macos")]
+const EXTRACTION_OPTIONS: &str = "extraction_options";
 const ZIP_WRITE_PROFILE: &str = "zip_write_profile";
 const APPLE_DOUBLE: &str = "apple_double";
 const LAST_NEW_ARCHIVE: &str = "last_new_archive";
@@ -506,6 +508,18 @@ impl Settings {
 
     pub fn set_new_archive_steps(&mut self, steps: bool) {
         self.values.insert(NEW_ARCHIVE_STEPS.into(), steps.into());
+    }
+
+    /// The initial disclosure state of the next native Extract sheet.
+    #[cfg(target_os = "macos")]
+    pub fn extraction_options(&self) -> bool {
+        self.flag(EXTRACTION_OPTIONS, false)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn set_extraction_options(&mut self, expanded: bool) {
+        self.values
+            .insert(EXTRACTION_OPTIONS.into(), expanded.into());
     }
 
     /// Schema recorded by the file. An unversioned file reports zero.
@@ -1056,6 +1070,43 @@ impl Settings {
         self.reset_owned_in(BuildVariant::Full.into());
     }
 
+    /// The Mac settings sheet resets preferences and layout. Presets can
+    /// own Keychain references, so keep their original records, including
+    /// ones from a newer release. Defaults and program approvals still go.
+    #[cfg(target_os = "macos")]
+    pub fn reset_preferences_in(&mut self, edition: Edition) {
+        use crate::archive::{FilterRules, preset::Preset};
+        use saved::SavedValue;
+
+        let presets = self.values.remove(Preset::KEY);
+        let mut filters = self.values.remove(FilterRules::KEY);
+        if edition.has(EditionFeature::Automation)
+            && let Some(Value::Array(records)) = &mut filters
+        {
+            // A newer record is not ours to delete. Keep its exact JSON.
+            records.retain(|record| {
+                !record.as_object().is_some_and(|item| {
+                    item.len() == 3
+                        && item.get("name").is_some_and(Value::is_string)
+                        && item.get("id").is_some_and(Value::is_string)
+                        && item
+                            .get("value")
+                            .is_some_and(|v| FilterRules::read(v).is_ok())
+                })
+            });
+            if records.is_empty() {
+                filters = None;
+            }
+        }
+        self.reset_owned_in(edition);
+        if let Some(value) = presets {
+            self.values.insert(Preset::KEY.into(), value);
+        }
+        if let Some(value) = filters {
+            self.values.insert(FilterRules::KEY.into(), value);
+        }
+    }
+
     /// The same in `edition`, which shares the settings with the other
     /// editions: what it does not show stays too.
     pub fn reset_owned_in(&mut self, edition: Edition) {
@@ -1090,6 +1141,8 @@ impl Settings {
             FOLDERS_FIRST,
             ZIP_WRITE_PROFILE,
             NEW_ARCHIVE_STEPS,
+            #[cfg(target_os = "macos")]
+            EXTRACTION_OPTIONS,
             LAST_NEW_ARCHIVE,
             APPLE_DOUBLE,
             LEGACY_TAR_APPLE_DOUBLE,
@@ -1301,11 +1354,41 @@ fn locked_settings_path(path: &Path) -> (PathBuf, Option<Lock>) {
 /// change from another ArcForge window since this one started is kept.
 /// A file that cannot be read or was written by a newer version is left as it is.
 pub fn update(path: &Path, change: impl FnOnce(&mut Settings)) -> Result<Settings, SettingsError> {
+    update_and_notify(path, change, |_| {})
+}
+
+/// Publish a committed preference to other windows before a second writer
+/// takes the file lock. The callback must not perform I/O or reenter settings.
+pub fn update_and_notify(
+    path: &Path,
+    change: impl FnOnce(&mut Settings),
+    committed: impl FnOnce(&Settings),
+) -> Result<Settings, SettingsError> {
+    update_if_and_notify(
+        path,
+        |settings| {
+            change(settings);
+            true
+        },
+        committed,
+    )
+}
+
+/// Check a proposed change under the same lock as its write. A rejected
+/// change must leave the settings untouched and return false. In that case
+/// return the current snapshot without replacing the file or notifying.
+pub fn update_if_and_notify(
+    path: &Path,
+    change: impl FnOnce(&mut Settings) -> bool,
+    committed: impl FnOnce(&Settings),
+) -> Result<Settings, SettingsError> {
     let (path, _lock) = locked_settings_path(path);
     let mut settings = Settings::load(&path)?;
     settings.check_writable()?;
-    change(&mut settings);
-    settings.write(&path)?;
+    if change(&mut settings) {
+        settings.write(&path)?;
+        committed(&settings);
+    }
     Ok(settings)
 }
 

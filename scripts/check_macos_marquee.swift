@@ -29,6 +29,10 @@ func probeDisplayID() -> CGDirectDisplayID {
     ProcessInfo.processInfo.environment["ARCFORGE_PROBE_DISPLAY_ID"].flatMap(UInt32.init) ?? CGMainDisplayID()
 }
 
+// Let NSWorkspace deliver changes to the foreground application during
+// setup and between gestures. Never reactivate an app during a gesture.
+func pause(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+
 let fixtureRows = ProcessInfo.processInfo.environment["ARCFORGE_PROBE_ROWS"].flatMap(Int.init) ?? 100
 
 struct Row {
@@ -56,10 +60,18 @@ final class Scene {
     }
 
     func ownedWindow() -> (CGWindowID, CGRect)? {
+        // The bundled app can own additional layer-zero surfaces. Identify
+        // the one main window through both Accessibility and WindowServer.
+        guard let main = attribute(ax, "AXMainWindow"), CFGetTypeID(main) == AXUIElementGetTypeID(),
+              let expected = bounds(main as! AXUIElement),
+              (attribute(main as! AXUIElement, "AXSheets") as? [AXUIElement] ?? []).isEmpty else { return nil }
         let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]] ?? []
         let only = all.filter {
-            ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == app.processIdentifier
+            guard let geometry = $0[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: geometry) else { return false }
+            return rect.integral == expected.integral
+                && ($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == app.processIdentifier
                 && ($0[kCGWindowLayer as String] as? NSNumber)?.intValue == 0
                 && (($0[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 0) >= 0.99
         }
@@ -73,15 +85,21 @@ final class Scene {
     func prepare() throws {
         let deadline = Date().addingTimeInterval(10)
         while Date() < deadline && app.isRunning {
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier {
+                _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate()
+            }
             if let candidate = attribute(ax, "AXMainWindow"), CFGetTypeID(candidate) == AXUIElementGetTypeID(),
-               let (_, rect) = ownedWindow(), rect.width >= 900, rect.height >= 440 {
+               let (_, rect) = ownedWindow(), rect.width >= 900, rect.height >= 440,
+               NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+               (attribute(candidate as! AXUIElement, "AXTitle") as? String)?.contains("marquee-demo.zip") == true {
                 window = (candidate as! AXUIElement)
                 break
             }
-            Thread.sleep(forTimeInterval: 0.10)
+            pause(0.10)
         }
         guard let window else { throw ProbeError("ArcForge did not expose one visible main window") }
         _ = NSRunningApplication(processIdentifier: app.processIdentifier)?.activate()
+        pause(1)
         var size = CGSize(width: min(1120, display.width - 80), height: min(700, display.height - 140))
         guard size.width >= 900, size.height >= 440 else { throw ProbeError("The desktop is too small") }
         var origin = CGPoint(x: display.midX - size.width / 2, y: display.midY - size.height / 2)
@@ -89,14 +107,22 @@ final class Scene {
               AXUIElementSetAttributeValue(window, "AXPosition" as CFString, position) == .success else {
             throw ProbeError("Accessibility could not move the ArcForge probe window")
         }
-        Thread.sleep(forTimeInterval: 0.5)
+        pause(0.5)
         guard AXUIElementSetAttributeValue(window, "AXSize" as CFString, dimensions) == .success,
               AXUIElementSetAttributeValue(window, "AXPosition" as CFString, position) == .success else {
             throw ProbeError("Accessibility could not center the ArcForge probe window")
         }
-        Thread.sleep(forTimeInterval: 0.55)
-        guard let (id, rect) = ownedWindow(), display.insetBy(dx: 4, dy: 35).contains(rect) else {
-            throw ProbeError("The composed window has no verified vertical pointer travel")
+        for _ in 0..<4 {
+            pause(0.85)
+            if let (_, rect) = ownedWindow(), rect.size == size && display.insetBy(dx: 4, dy: 35).contains(rect) { break }
+            guard AXUIElementSetAttributeValue(window, "AXSize" as CFString, dimensions) == .success,
+                  AXUIElementSetAttributeValue(window, "AXPosition" as CFString, position) == .success else {
+                throw ProbeError("Could not place the loaded document")
+            }
+        }
+        pause(0.4)
+        guard let (id, rect) = ownedWindow(), rect.size == size, display.insetBy(dx: 4, dy: 35).contains(rect) else {
+            throw ProbeError("No verified vertical pointer travel at \(String(describing: ownedWindow()?.1))")
         }
         windowID = id
         frame = rect
@@ -106,7 +132,7 @@ final class Scene {
     func checkWindow() throws {
         guard app.isRunning, NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
               let (id, rect) = ownedWindow(), id == windowID, rect == frame else {
-            throw ProbeError("ArcForge lost the foreground or the native window moved")
+            throw ProbeError("Foreground \(NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier), expected \(frame), saw \(String(describing: ownedWindow()?.1))")
         }
     }
 
@@ -140,7 +166,7 @@ final class Scene {
             try checkWindow()
             last = rows()
             if matching(last) { return last }
-            Thread.sleep(forTimeInterval: 0.08)
+            pause(0.08)
         }
         throw ProbeError("\(reason). Last AX rows: \(last.map(\.index))")
     }
@@ -171,7 +197,7 @@ final class Scene {
         command.arguments = ["-x", "-o", "-l", String(windowID), file.path]
         try command.run()
         let deadline = Date().addingTimeInterval(2.5)
-        while command.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.015) }
+        while command.isRunning && Date() < deadline { pause(0.015) }
         if command.isRunning {
             command.terminate()
             throw ProbeError("The native window capture timed out")
@@ -205,6 +231,22 @@ final class Scene {
         }.map(\.index)
     }
 
+    // The native status line counts the entire selection. The table only
+    // exposes the rows in and immediately around the viewport.
+    func selectionCount() throws -> Int {
+        guard let window else { throw ProbeError("No window for the selection count") }
+        for node in attribute(window, "AXChildren") as? [AXUIElement] ?? []
+            where attribute(node, "AXRole") as? String == "AXStaticText" {
+            for key in ["AXValue", "AXTitle", "AXDescription"] {
+                guard let text = attribute(node, key) as? String,
+                      let count = Int(text.prefix(while: \.isNumber)),
+                      text.hasPrefix("\(count) selected · ") else { continue }
+                return count
+            }
+        }
+        throw ProbeError("Missing the native selection count")
+    }
+
     @discardableResult
     func capture(_ name: String, _ reading: [Row], keep: Bool = true) throws -> [Int] {
         let selected = try selectedRows(in: captureFile(name, keep: keep), geometry: reading)
@@ -218,6 +260,37 @@ final class Scene {
         return selected
     }
 
+    // M11 starts the reverse gesture near the bottom of the archive.
+    // The distance traveled on the way down depends on frame delivery.
+    // Scrolling only after the stability check keeps both tests independent.
+    func scrollToBottom(_ released: [Row]) throws -> [Row] {
+        step = "prepare-up"
+        let row = released[released.count / 2].frame
+        let point = CGPoint(x: row.midX, y: row.midY)
+        try checkWindow()
+        try post(.mouseMoved, point)
+        pause(0.2)
+        let count = try selectionCount()
+        for _ in 0..<20 {
+            try checkWindow()
+            try checkPointer(at: point)
+            guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                      wheel1: -400, wheel2: 0, wheel3: 0) else {
+                throw ProbeError("Could not scroll to the last row")
+            }
+            wheel.location = point
+            wheel.post(tap: .cghidEventTap)
+            pause(0.18)
+            if rows().last?.index == fixtureRows - 1 { break }
+        }
+        pause(0.5)
+        let bottom = try waitRows("Missing the end of the Outline before the upward drag") {
+            $0.count >= 12 && $0.last?.index == fixtureRows - 1
+        }
+        guard try selectionCount() == count else { throw ProbeError("Scrolling changed the selection") }
+        return bottom
+    }
+
     func drag(_ initial: [Row], down: Bool) throws -> [Row] {
         let name = down ? "down" : "up"
         step = name + "-in-list"
@@ -227,7 +300,7 @@ final class Scene {
         let end = initial[down ? initial.count / 2 : initial.count / 2 - 1]
         let press = CGPoint(x: start.frame.midX, y: start.frame.midY)
         try post(.mouseMoved, press)
-        Thread.sleep(forTimeInterval: 0.12)
+        pause(0.12)
         try checkPointer(at: press)
         try checkWindow()
         var hit: AXUIElement?
@@ -238,7 +311,7 @@ final class Scene {
         }
         try post(.leftMouseDown, press)
         defer { if let point = pressedAt { try? post(.leftMouseUp, point) } }
-        Thread.sleep(forTimeInterval: 0.08)
+        pause(0.08)
         let middle = CGPoint(x: press.x + 18, y: end.frame.midY)
         try post(.leftMouseDragged, middle)
         let expected = Array(min(start.index, end.index)...max(start.index, end.index))
@@ -247,11 +320,13 @@ final class Scene {
         while Date() < deadline {
             inside = rows()
             if try capture("sampling", inside, keep: false) == expected { break }
-            Thread.sleep(forTimeInterval: 0.08)
+            pause(0.08)
         }
-        guard try capture(name + "-01-in-list", inside) == expected else {
+        guard try capture(name + "-01-in-list", inside) == expected,
+              try selectionCount() == expected.count else {
             throw ProbeError("The in-list rectangle did not select the rows between the pressed and dragged points")
         }
+        trace[trace.count - 1]["selected_count"] = expected.count
         step = name + "-held-outside"
         let outside = CGPoint(x: middle.x, y: down ? frame.maxY + 18 : frame.minY - 18)
         guard !frame.contains(outside) else { throw ProbeError("The test point is still within the native window") }
@@ -260,7 +335,7 @@ final class Scene {
         // virtual rows is slower than the drag and can reach the end before
         // we release the button, hiding a failure to stop on mouse-up.
         let outsideStart = ProcessInfo.processInfo.systemUptime
-        Thread.sleep(forTimeInterval: down ? 2.22 : 1.66)
+        pause(down ? 2.22 : 1.66)
         let startingRow = inside[0].index
         try checkPointer(at: outside)
         let held = try captureFile(name + "-02-outside-window", keep: true)
@@ -274,7 +349,7 @@ final class Scene {
                       "pointer": [outside.x, outside.y], "button_held_seconds": hold,
                       "window_bounds": [frame.minX, frame.minY, frame.width, frame.height]])
         guard heldSelectedCount >= 3 else { throw ProbeError("The rendered selection was lost while the pointer was outside") }
-        Thread.sleep(forTimeInterval: 0.18)
+        pause(0.18)
         let released = rows()
         let selected = try capture(name + "-03-released", released)
         guard let first = released.first, let last = released.last, selected.count >= 3,
@@ -285,23 +360,49 @@ final class Scene {
         guard scroll >= initial.count else {
             throw ProbeError("The pointer was outside for \(hold) seconds and scrolled \(scroll) rows, fewer than the \(initial.count) in one viewport")
         }
-        for _ in 0..<3 {
-            Thread.sleep(forTimeInterval: 0.22)
+        let count = try selectionCount()
+        // A partly clipped row can still be selected beyond the last
+        // accessible row center. Include the anchor even after it scrolls out.
+        let span = abs((down ? last.index : first.index) - start.index) + 1
+        guard (span...span + 1).contains(count), count > selected.count else {
+            throw ProbeError("The count \(count) does not cover the selection from entry \(start.index) to the edge")
+        }
+        trace[trace.count - 1]["selected_count"] = count
+        let began = ProcessInfo.processInfo.systemUptime
+        var samples = 0
+        repeat {
+            pause(0.22)
             try checkWindow()
+            try checkPointer(at: outside)
             let later = rows()
-            guard later.map(\.index) == released.map(\.index), try capture("sampling", later, keep: false) == selected else {
+            guard later.map(\.index) == released.map(\.index), try selectionCount() == count,
+                  try capture("sampling", later, keep: false) == selected else {
                 throw ProbeError("Selection or scrolling continued after mouse-up outside the window")
             }
-        }
+            samples += 1
+        } while samples < 3 || ProcessInfo.processInfo.systemUptime - began < 2
         try checkPointer(at: outside)
+        trace.append(["stage": name + "-04-stable", "samples": samples, "count": count,
+                      "stable_seconds": ProcessInfo.processInfo.systemUptime - began,
+                      "pointer": [outside.x, outside.y]])
         return released
     }
 }
 
 let env = ProcessInfo.processInfo.environment
 let args = CommandLine.arguments
-guard args.count == 3, env["GITHUB_ACTIONS"] == "true", env["RUNNER_ENVIRONMENT"] == "github-hosted" else {
-    fputs("This probe requires a GitHub-hosted desktop and APPLICATION OUTPUT arguments.\n", stderr)
+func disposableGuest() -> Bool {
+    guard env["ARCFORGE_DISPOSABLE_MAC"] == "1" else { return false }
+    var virtual: Int32 = 0
+    var size = MemoryLayout<Int32>.size
+    guard sysctlbyname("kern.hv_vmm_present", &virtual, &size, nil, 0) == 0, virtual == 1 else { return false }
+    var model = [CChar](repeating: 0, count: 128)
+    size = model.count
+    return sysctlbyname("hw.model", &model, &size, nil, 0) == 0 && model.starts(with: "VirtualMac".utf8CString.dropLast())
+}
+let hosted = env["GITHUB_ACTIONS"] == "true" && env["RUNNER_ENVIRONMENT"] == "github-hosted"
+guard args.count == 3, hosted || disposableGuest() else {
+    fputs("Use a hosted runner or a dedicated disposable Mac with APPLICATION OUTPUT arguments.\n", stderr)
     exit(2)
 }
 let output = URL(fileURLWithPath: args[2], isDirectory: true)
@@ -340,7 +441,8 @@ do {
         throw ProbeError("The initial archive was not unselected")
     }
     let down = try check.drag(initial, down: true)
-    _ = try check.drag(down, down: false)
+    let bottom = try check.scrollToBottom(down)
+    _ = try check.drag(bottom, down: false)
     report["status"] = "captured"
 } catch {
     report["status"] = "failed"

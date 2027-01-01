@@ -168,6 +168,41 @@ fn conversion_names_the_nested_archive_and_reviews_its_own_entries() {
     assert_eq!(names(&workspace), ["child.txt"]);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_back_and_forward_keep_the_child_after_an_ancestor_path_click() {
+    let inner = stored_zip_entries(&[(b"a.txt", b"alpha")]);
+    let fixture = outer_fixture(&[(b"docs/inner.zip", &inner)]);
+    for cancel in [false, true] {
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.navigate(Some("docs/".into()), &context);
+        finish_job(&mut workspace);
+        let id = entry_id(&workspace, "docs/inner.zip");
+        select(&mut workspace, id, &context);
+        workspace.open_file(id, &context);
+        finish_job(&mut workspace);
+        assert_eq!(workspace.levels.depth(), 1);
+        workspace.go_to_path(0, None, &context);
+        assert_eq!(workspace.levels.depth(), 0);
+        assert!(workspace.current.is_some());
+        if cancel {
+            workspace.cancel();
+        } else {
+            finish_job(&mut workspace);
+            assert_eq!(workspace.applied_folder, None);
+            assert_eq!(workspace.selection_count(), 0);
+            workspace.dispatch_command(WorkspaceCommand::GoBack, &context);
+        }
+        finish_job(&mut workspace);
+        assert_eq!(
+            shown(&workspace),
+            (Some("docs/".into()), Some(id), vec![id])
+        );
+        assert_eq!(workspace.keyboard_row_key(), Some(RowKey::Entry(id)));
+    }
+}
+
 #[test]
 fn an_archive_opens_in_the_window_and_back_returns_to_its_folder_with_it_selected() {
     let context = egui::Context::default();
@@ -1626,6 +1661,67 @@ fn a_zip_encrypted_entry_opens_after_the_password() {
         assert!(archive.inside_encrypted_layer());
         assert!(!archive.entry(child).unwrap().encrypted);
         check_private_drag(&mut workspace, child);
+
+        let opened = workspace.document.clone().unwrap();
+        workspace.set_native_toolbar_attached(true);
+        workspace.set_native_inspector_in_titlebar(false);
+        let size = egui::vec2(1092.0, 666.0);
+        workspace.clear_selection();
+        native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+        let overview = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+        assert!(
+            painted_text_rect(&overview, "Read-only archive").is_some(),
+            "{:?}",
+            painted_texts(&overview)
+        );
+        assert!(painted_text_rect(&overview, "Back to fixture.zip").is_some());
+        let state = workspace.toolbar_state();
+        assert!(state.can_go_back && state.can_test && state.can_extract_all);
+        assert!(state.can_export_listing);
+        assert!(!state.can_add && !state.can_new_folder && !state.can_edit_comment);
+        assert!(!state.can_save && !state.can_save_as && !state.can_toggle_direct_mode);
+        select(&mut workspace, child, &context);
+        let state = workspace.toolbar_state();
+        assert!(
+            state.can_extract_selected && state.can_preview && state.can_export_listing_selection
+        );
+        assert!(!state.can_delete && !state.can_move && !state.can_rename);
+        assert_eq!(workspace.hashable_selection(), Some(child));
+        workspace.start_entry_hash(child, &context);
+        finish_job(&mut workspace);
+        assert_eq!(
+            workspace.entry_hash(child).unwrap().sha256.as_deref(),
+            Some("8ed3f6ad685b959ead7022518e1af76cd816f8e8ec7ccdda1ed4018e8f2223f8")
+        );
+        go(&mut workspace, WorkspaceCommand::GoBack, &context);
+        assert_eq!(shown(&workspace), (None, Some(id), vec![id]));
+        assert!(workspace.toolbar_state().can_go_forward);
+        answers.lock().unwrap().push_back(Some("outer-77"));
+        workspace.dispatch_command(WorkspaceCommand::GoForward, &context);
+        settle(&mut workspace);
+        assert_eq!(workspace.levels.depth(), 1);
+        let reopened = workspace.document.as_ref().unwrap();
+        assert!(!Arc::ptr_eq(&opened, reopened));
+        assert!(!Arc::ptr_eq(&opened.source, &reopened.source));
+        assert!(reopened.snapshot.inside_encrypted_layer());
+        assert_eq!(names(&workspace), ["a.txt"]);
+        assert!(!workspace.toolbar_state().can_add);
+
+        workspace.clear_selection();
+        let overview = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+        let (link, clip) = painted_text_rect(&overview, "Back to fixture.zip").unwrap();
+        assert!(clip.contains_rect(link));
+        click_workspace(
+            &context,
+            &mut workspace,
+            size,
+            link.center(),
+            egui::PointerButton::Primary,
+            3,
+        );
+        assert_eq!(workspace.levels.depth(), 0);
+        assert_eq!(shown(&workspace), (None, Some(id), vec![id]));
+        assert!(workspace.toolbar_state().can_go_forward);
     }
 }
 
@@ -1837,6 +1933,46 @@ fn finish_nested_test_save(workspace: &mut ArchiveWorkspace, context: &egui::Con
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_nested_save_applies_the_new_visibility_to_the_parent() {
+    let context = egui::Context::default();
+    let inner = stored_zip_entries(&[(b"README.txt", b"alpha")]);
+    let fixture = outer_fixture(&[(b".inner.zip", &inner), (b"Public.txt", b"beta")]);
+    let original = fs::read(&fixture.path).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.dispatch_command(WorkspaceCommand::ToggleHiddenFiles, &context);
+    finish_job(&mut workspace);
+    let id = entry_id(&workspace, ".inner.zip");
+    workspace.open_file(id, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 1);
+    workspace.dispatch_command(WorkspaceCommand::ToggleHiddenFiles, &context);
+    finish_job(&mut workspace);
+    workspace.edit(EditAction::Comment("Revised".into()), &context);
+    finish_job(&mut workspace);
+    workspace.start_save_as(fixture.directory.join("edited.zip"), &context);
+    finish_nested_test_save(&mut workspace, &context);
+    workspace.poll_background(&context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.levels.depth(), 0, "{:?}", workspace.error);
+    assert!(!workspace.hidden_files_shown());
+    assert_eq!(workspace.rows.len(), 1);
+    assert_eq!(workspace.selection_count(), 0);
+    assert!(workspace.preview.is_none());
+    assert!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .edits
+            .files()
+            .replaced
+            .contains_key(&id)
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
 #[test]
 fn saving_a_child_stages_only_its_parent_entry_until_the_parent_is_saved() {
     let context = egui::Context::default();
@@ -1905,6 +2041,93 @@ fn saving_a_child_stages_only_its_parent_entry_until_the_parent_is_saved() {
         assert_eq!(bytes, expected);
     }
     stream.finish().unwrap();
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_nested_save_restores_the_parent_row_at_its_scrolled_position() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let inner = stored_zip_entries(&[(b"first.txt", b"alpha")]);
+    let names: Vec<_> = (0..96).map(|i| format!("Docs/Survey {i:02}.zip")).collect();
+    let entries: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_bytes(), inner.as_slice()))
+        .collect();
+    let fixture = outer_fixture(&entries);
+    let original = fs::read(&fixture.path).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.toggle_folder("Docs/".into(), &context);
+    finish_job(&mut workspace);
+    let id = entry_id(&workspace, &names[61]);
+    select(&mut workspace, id, &context);
+    let mut tick = 0;
+    let mut draw = |workspace: &mut ArchiveWorkspace| {
+        tick += 1;
+        native_workspace_frame(&context, workspace, egui::vec2(1280.0, 480.0), tick, vec![])
+    };
+    // Reveal a different neighboring row so that simply scrolling the
+    // selection into view would leave it at the wrong vertical position.
+    workspace.reveal_keyboard_row = Some(57);
+    for _ in 0..4 {
+        draw(&mut workspace);
+    }
+    let before = workspace.visible_rows.clone();
+    assert!(before.start > 0 && before.contains(&62), "{before:?}");
+    let y = painted_text_rect(&draw(&mut workspace), "Survey 61.zip")
+        .unwrap()
+        .0
+        .center()
+        .y;
+    workspace.open_file(id, &context);
+    finish_job(&mut workspace);
+    for _ in 0..4 {
+        draw(&mut workspace);
+    }
+    assert_eq!(workspace.visible_rows, 0..1);
+    workspace.edit(
+        EditAction::Rename {
+            key: RowKey::Entry(entry_id(&workspace, "first.txt")),
+            name: "revised.txt".into(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    let copy = fixture.directory.join("Revised.zip");
+    workspace.start_save_as(copy.clone(), &context);
+    finish_nested_test_save(&mut workspace, &context);
+    assert_eq!(workspace.levels.depth(), 0, "{:?}", workspace.error);
+    for _ in 0..4 {
+        draw(&mut workspace);
+    }
+    assert!(workspace.expanded_folders.contains("Docs/"));
+    assert_eq!(workspace.selected, Some(id));
+    // The staged document can show fewer rows at the bottom. The first
+    // visible row and the selected member's offset must stay put.
+    assert_eq!(workspace.visible_rows.start, before.start);
+    assert!(workspace.visible_rows.contains(&62));
+    let restored = painted_text_rect(&draw(&mut workspace), "Survey 61.zip")
+        .unwrap()
+        .0
+        .center()
+        .y;
+    assert_eq!(restored, y);
+    assert!(
+        workspace
+            .document
+            .as_ref()
+            .unwrap()
+            .edits
+            .files()
+            .replaced
+            .contains_key(&id)
+    );
+    let saved = fs::read(&copy).unwrap();
+    go(&mut workspace, WorkspaceCommand::Undo, &context);
+    assert!(!workspace.has_staged_edits());
+    assert_eq!(fs::read(copy).unwrap(), saved);
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
 }
 
 #[test]

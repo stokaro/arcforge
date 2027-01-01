@@ -56,6 +56,11 @@ impl ArchiveWorkspace {
                 ));
             }
             self.capture_password_scene = Some(scene);
+            #[cfg(target_os = "macos")]
+            {
+                self.capture_password_owner =
+                    self.document.as_ref().map(|doc| doc.snapshot.id.clone());
+            }
             self.capture_unlock_prompt_request = None;
             if scene == Scene::WrongPasswordRetry {
                 // The worker refuses the password by the archive's check
@@ -111,10 +116,14 @@ impl ArchiveWorkspace {
             return Ok(false);
         }
         let expected = format!("“{LOCKED_FIXTURE}” was not opened without its password.");
-        if self.document.is_some()
-            || self.open_failure.is_some()
-            || self.error.is_some()
-            || self.status != expected
+        // A canceled replacement keeps the Mac document, including its
+        // snapshot identity. A window that began empty must remain empty.
+        #[cfg(target_os = "macos")]
+        let changed = self.document.as_ref().map(|doc| &doc.snapshot.id)
+            != self.capture_password_owner.as_ref();
+        #[cfg(not(target_os = "macos"))]
+        let changed = self.document.is_some();
+        if changed || self.open_failure.is_some() || self.error.is_some() || self.status != expected
         {
             return Err(format!(
                 "{}: Cancel left the workspace with “{}” and {:?}",
@@ -124,6 +133,10 @@ impl ArchiveWorkspace {
             ));
         }
         self.capture_password_scene = None;
+        #[cfg(target_os = "macos")]
+        {
+            self.capture_password_owner = None;
+        }
         self.capture_unlock_prompt_request = None;
         Ok(true)
     }

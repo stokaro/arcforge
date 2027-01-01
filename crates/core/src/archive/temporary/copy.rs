@@ -16,7 +16,7 @@ use super::{RECORD_FORMAT, hex, now_ms, private};
 use crate::archive::destination::DestinationParent;
 use crate::archive::extraction::plan_with_apple_double;
 use crate::archive::folder::{ReplacementFolder, has_files_only, not_granted};
-use crate::archive::provider::{CarriedMark, copy_download_mark};
+use crate::archive::provider::{CarriedMark, keep_download_mark};
 use crate::archive::source_files::SourceFiles;
 use crate::archive::{
     AppleDoubleChoice, ArchiveCapability, ArchiveError, ArchiveSnapshot, CancellationToken,
@@ -26,6 +26,8 @@ use crate::archive::{
 };
 
 mod editor;
+#[cfg(target_os = "macos")]
+pub(super) mod macos;
 pub use editor::{EditorCopy, EditorVersion, record_editor_save};
 pub(super) use editor::{RecoveredEditorVersion, completion_binding, open_regular_at};
 
@@ -203,7 +205,7 @@ pub(super) struct LiveRecovery {
 /// Why a copy was not removed or moved.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RemoveFailure {
-    /// Another application has the file open, which Windows refuses.
+    /// Another application still holds the file.
     Locked,
     Failed(String),
 }
@@ -264,6 +266,8 @@ pub struct TemporaryCopy {
 }
 
 struct Details {
+    #[cfg(target_os = "macos")]
+    offered: Option<Written>,
     /// The payload's path in the copy folder: `entry/<archive path>`.
     relative: PathBuf,
     path: PathBuf,
@@ -452,6 +456,8 @@ impl Session {
                                     live_recovery: Arc::default(),
                                     session: Arc::clone(self),
                                     details: Box::new(Details {
+                                        #[cfg(target_os = "macos")]
+                                        offered: None,
                                         path: self.path().join(&directory).join(&relative),
                                         relative,
                                         source: snapshot.path().to_path_buf(),
@@ -922,8 +928,20 @@ impl TemporaryCopy {
     /// start time so checking them cannot delay exit for ten seconds each.
     pub fn release(mut self, started: Instant) -> Released {
         match self.state_until(&|| started.elapsed() >= RELEASE_CHECK_TIME) {
-            Ok(CopyState::Modified) => Released::Changed(self),
-            Ok(CopyState::Unmodified) if !self.source_present() => Released::SourceMissing(self),
+            Ok(CopyState::Modified) => {
+                #[cfg(target_os = "macos")]
+                if let Err(reason) = self.offer_drag_edit(started) {
+                    return Released::Unremoved(Unremoved { copy: self, reason });
+                }
+                Released::Changed(self)
+            }
+            Ok(CopyState::Unmodified) if !self.source_present() => {
+                #[cfg(target_os = "macos")]
+                if let Err(reason) = self.offer_drag_edit(started) {
+                    return Released::Unremoved(Unremoved { copy: self, reason });
+                }
+                Released::SourceMissing(self)
+            }
             Ok(CopyState::Unmodified) if self.details.record.dragged_out_at.is_some() => {
                 match self.retain_files() {
                     Ok(()) => Released::Retained,
@@ -1178,7 +1196,7 @@ pub(in crate::archive) fn copy_into_place(source: &Path, destination: &Path) -> 
     }
     let copied = created.and_then(|mut output| {
         let mut input = std::fs::File::open(source)?;
-        copy_download_mark(&input, source, &output, &temporary)?;
+        keep_download_mark(&input, source, &output, &temporary)?;
         io::copy(&mut input, &mut output)?;
         crate::durable::sync_all(&output)?;
         drop(output);
@@ -1266,7 +1284,7 @@ pub(super) fn copy_exclusive(
         )?
         .into_std();
     let mut output = std::fs::File::create_new(target)?;
-    let copied = copy_download_mark(&input, source, &output, target)
+    let copied = keep_download_mark(&input, source, &output, target)
         .and_then(|_| io::copy(&mut input, &mut output))
         .and_then(|_| crate::durable::sync_all(&output));
     if let Err(error) = copied {

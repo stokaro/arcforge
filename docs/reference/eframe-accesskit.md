@@ -132,6 +132,14 @@ The local changes:
   `isAccessibilityFocused` is true only while the view is the first responder.
   ArcForge has AppKit controls beside the view, and they kept the keyboard
   ([#761](https://github.com/stokaro/arcforge/issues/761)).
+  A splitter answers `accessibilityPreviousContents` and
+  `accessibilityNextContents` with the element next to it on each side.
+  VoiceOver called every divider "collapsed on left" without them. A closed
+  pane has no element, so its divider is still called collapsed. A list box
+  option is static text on macOS, and VoiceOver reads neither the selected
+  state nor the role description of one. The option now has both as its title,
+  which VoiceOver reads after the name: "Documents selected, folder". The name
+  stays the value of the element.
 - [`src/outline_column.rs`](../../vendor/accesskit_macos/src/outline_column.rs):
   that column, an `AXColumn` without a name that covers the tree.
   [`src/context.rs`](../../vendor/accesskit_macos/src/context.rs) tells
@@ -152,6 +160,9 @@ The local changes:
 - [`tests/integration/panes.rs`](../../vendor/accesskit_macos/tests/integration/panes.rs):
   tests of both kinds of pane and of their frames. An element without bounds
   has an empty frame, so ArcForge gives its panes bounds.
+- [`tests/integration/splitters.rs`](../../vendor/accesskit_macos/tests/integration/splitters.rs)
+  and [`tests/integration/options.rs`](../../vendor/accesskit_macos/tests/integration/options.rs):
+  tests of what a splitter has beside it and of what an option says.
 - [`tests/integration/focus.rs`](../../vendor/accesskit_macos/tests/integration/focus.rs):
   a test of the keyboard between an AppKit button and the view.
 - [`tests/integration/tooltips.rs`](../../vendor/accesskit_macos/tests/integration/tooltips.rs):

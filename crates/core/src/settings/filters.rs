@@ -118,6 +118,28 @@ mod tests {
         assert_eq!(filters(&settings).items().len(), 3);
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_settings_reset_keeps_unrecognized_filters_and_preset_records() {
+        let mut settings = Settings::default();
+        let mut list = filters(&settings);
+        list.add("My links", links()).unwrap();
+        settings.set_saved(&list);
+        let unknown = serde_json::json!({"id":"next","name":"Next","value":{"version":99}});
+        let extended =
+            serde_json::json!({"id":"extended","name":"Extra","value":links().write(),"future":7});
+        let records = settings.values["filters"].as_array_mut().unwrap();
+        records.extend([unknown.clone(), extended.clone()]);
+        let presets = serde_json::json!([{"id":"mine","name":"Mine","value":{"version":98}}]);
+        settings.values.insert("presets".into(), presets.clone());
+        settings.reset_preferences_in(crate::BuildVariant::Full.into());
+        assert_eq!(
+            settings.values["filters"],
+            serde_json::json!([unknown, extended])
+        );
+        assert_eq!(settings.values["presets"], presets);
+    }
+
     #[test]
     fn a_saved_filter_can_be_renamed_copied_changed_and_removed() {
         let mut settings = Settings::default();

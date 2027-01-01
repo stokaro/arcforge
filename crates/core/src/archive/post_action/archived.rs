@@ -111,6 +111,10 @@ pub struct WrittenArchive {
     /// Every file of it, as its report lists them; empty when only an open
     /// archive can say.
     files: Vec<PathBuf>,
+    /// Published siblings for Reveal. These are not decoder inputs or
+    /// additional arguments to a program in a preset.
+    #[cfg(target_os = "macos")]
+    recovery_volumes: Vec<PathBuf>,
     /// Or why it is not open.
     snapshot: Result<ArchiveSnapshot, NotOpened>,
     /// Whether it was written with a password, and whether that also hides
@@ -128,6 +132,8 @@ impl WrittenArchive {
         Self {
             path: snapshot.path().to_owned(),
             files: Vec::new(),
+            #[cfg(target_os = "macos")]
+            recovery_volumes: Vec::new(),
             snapshot: Ok(snapshot),
             protected: None,
             inputs,
@@ -151,6 +157,8 @@ impl WrittenArchive {
             } else {
                 report.volumes.clone()
             },
+            #[cfg(target_os = "macos")]
+            recovery_volumes: report.recovery_volumes.clone(),
             path,
             snapshot,
             protected: Some(encryption.map_or((false, false), |encryption| {
@@ -167,6 +175,8 @@ impl WrittenArchive {
         Self {
             path: path.to_owned(),
             files: Vec::new(),
+            #[cfg(target_os = "macos")]
+            recovery_volumes: Vec::new(),
             snapshot: open_archive(
                 path,
                 &FilenamePolicy::default(),
@@ -236,6 +246,16 @@ impl WrittenArchive {
 
     pub(super) fn path(&self) -> &Path {
         &self.path
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn published_files(&self) -> impl Iterator<Item = &PathBuf> {
+        let files = if self.files.is_empty() {
+            std::slice::from_ref(&self.path)
+        } else {
+            self.files.as_slice()
+        };
+        files.iter().chain(&self.recovery_volumes)
     }
 
     /// The files of the archive, or none when nothing says which they are.

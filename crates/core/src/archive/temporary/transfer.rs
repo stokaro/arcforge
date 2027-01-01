@@ -110,6 +110,12 @@ struct FailedRecord {
 #[derive(Deserialize, Serialize)]
 struct MovedRecord {
     format: u32,
+    #[cfg(target_os = "macos")]
+    #[serde(default)]
+    transfer: String,
+    #[cfg(target_os = "macos")]
+    #[serde(default)]
+    observed: Option<String>,
     archive: String,
     paths: Vec<String>,
 }
@@ -126,6 +132,98 @@ pub fn clipboard_key(text: &str) -> String {
 pub struct Outgoing {
     folder: PrivateFolder,
     record: TicketRecord,
+    #[cfg(target_os = "macos")]
+    published: std::sync::Mutex<Option<CutItems>>,
+}
+
+/// Keep the identities of clipboard files in the source process. A change
+/// before Paste can otherwise turn the recipient's successful Save into
+/// permission to delete a different set of bytes. Both passes run on workers.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Debug)]
+struct CutItems<T = InputStamp> {
+    stamps: std::collections::BTreeMap<PathBuf, T>,
+    bytes: u64,
+}
+
+#[cfg(target_os = "macos")]
+impl<T> Default for CutItems<T> {
+    fn default() -> Self {
+        Self {
+            stamps: Default::default(),
+            bytes: 0,
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl CutItems {
+    fn capture(folder: &Dir) -> Option<Self> {
+        let items = folder.open_dir_nofollow(ITEMS).ok()?;
+        let mut files = Self::default();
+        let mut pending = vec![PathBuf::new()];
+        // A very large inventory still permits a copy, never a partial move.
+        while let Some(parent) = pending.pop() {
+            let dir = if parent.as_os_str().is_empty() {
+                items.try_clone().ok()?
+            } else {
+                items.open_dir_nofollow(&parent).ok()?
+            };
+            for entry in dir.entries().ok()? {
+                let name = entry.ok()?.file_name();
+                let path = parent.join(&name);
+                let metadata = dir.symlink_metadata(&name).ok()?;
+                if metadata.is_dir() {
+                    pending.push(path.clone());
+                }
+                files.remember(path, InputStamp::from_stat(&metadata))?;
+            }
+        }
+        Some(files)
+    }
+
+    // Hash only the paths Save actually committed. The source observed
+    // these files before publication and the recipient while copying.
+    // Reopening their names at Save could see restored originals instead.
+    fn receipt(&self, saved: &[String]) -> Option<String> {
+        let mut digest = Sha256::new();
+        for item in saved {
+            let stamp = self.stamps.get(&relative_path(item)?)?;
+            let (volume, number) = stamp.review_identity();
+            let (seconds, nanos) = stamp.review_change_time()?;
+            if number == [0; 16] {
+                return None;
+            }
+            digest.update((item.len() as u64).to_le_bytes());
+            digest.update(item.as_bytes());
+            digest.update(volume.to_le_bytes());
+            digest.update(number);
+            digest.update(stamp.size().to_le_bytes());
+            digest.update(seconds.to_le_bytes());
+            digest.update(nanos.to_le_bytes());
+        }
+        Some(hex(&digest.finalize()))
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl<T> CutItems<T> {
+    fn remember(&mut self, path: PathBuf, stamp: T) -> Option<()> {
+        let size = path.as_os_str().len() + std::mem::size_of::<(PathBuf, T)>();
+        self.bytes = self.bytes.checked_add(size as u64)?;
+        if self.bytes > NAMES_LIMIT {
+            return None;
+        }
+        self.stamps.insert(path, stamp);
+        Some(())
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Debug)]
+struct Received {
+    stamp: InputStamp,
+    digest: Option<[u8; 32]>,
 }
 
 /// What the target of a cut saved.
@@ -164,7 +262,12 @@ impl Outgoing {
                 .open_with(LIVE, OpenOptions::new().write(true).create_new(true))?;
         }
         write_record(folder.dir(), TICKET, &record)?;
-        Ok(Self { folder, record })
+        Ok(Self {
+            folder,
+            record,
+            #[cfg(target_os = "macos")]
+            published: std::sync::Mutex::default(),
+        })
     }
 
     /// The folder the items are extracted into. It does not exist until
@@ -221,6 +324,15 @@ impl Outgoing {
                 listed.push(item.clone());
             }
         }
+        #[cfg(target_os = "macos")]
+        if self.cut() {
+            let captured = CutItems::capture(self.folder.dir());
+            if let Ok(mut published) = self.published.lock()
+                && self.folder.dir().symlink_metadata(LIVE).is_ok()
+            {
+                *published = captured;
+            }
+        }
         write_record(
             self.folder.dir(),
             READY,
@@ -260,9 +372,28 @@ impl Outgoing {
         if record.format != RECORD_FORMAT {
             return Ok(None);
         }
+        let paths = record.paths;
+        #[cfg(target_os = "macos")]
+        let paths = {
+            if record.transfer != self.record.id
+                || self.folder.dir().symlink_metadata(LIVE).is_err()
+            {
+                return Ok(None);
+            }
+            let expected = self
+                .published
+                .lock()
+                .ok()
+                .and_then(|items| items.as_ref()?.receipt(&paths));
+            if expected.is_some() && expected == record.observed {
+                paths
+            } else {
+                Vec::new()
+            }
+        };
         Ok(Some(Moved {
             archive: record.archive,
-            paths: record.paths.into_iter().collect(),
+            paths: paths.into_iter().collect(),
         }))
     }
 
@@ -270,6 +401,10 @@ impl Outgoing {
     /// later only copies them.
     pub fn withdraw(&self) {
         let _ = self.folder.dir().remove_file(LIVE);
+        #[cfg(target_os = "macos")]
+        if let Ok(mut published) = self.published.lock() {
+            *published = None;
+        }
     }
 
     /// The items are being extracted again: forget why they could not be
@@ -288,6 +423,8 @@ pub struct Ticket {
     record: TicketRecord,
     /// Its session is this process's.
     own: bool,
+    #[cfg(target_os = "macos")]
+    observed: Option<Arc<CutItems>>,
 }
 
 /// How far the items of a [`Ticket`] are.
@@ -304,6 +441,38 @@ pub enum TicketState {
 }
 
 impl Ticket {
+    /// One Save can commit multiple pastes from a single Cut. Use the
+    /// observations of each paste that contributed files to this Save.
+    #[cfg(target_os = "macos")]
+    pub fn include_paste(&mut self, other: &Self, saved: &BTreeSet<String>) {
+        let Some(mut observed) = self.observed.take() else {
+            return;
+        };
+        let Some(additional) = &other.observed else {
+            return;
+        };
+        if self.record.id != other.record.id {
+            return;
+        }
+        let items = Arc::make_mut(&mut observed);
+        for item in saved {
+            let Some(path) = relative_path(item) else {
+                return;
+            };
+            let Some(stamp) = additional.stamps.get(&path) else {
+                return;
+            };
+            if let Some(previous) = items.stamps.get(&path) {
+                if !stamp.untouched_since(*previous) {
+                    return;
+                }
+            } else if items.remember(path, *stamp).is_none() {
+                return;
+            }
+        }
+        self.observed = Some(observed);
+    }
+
     /// The transfer named on the clipboard by text with this
     /// [`clipboard_key`], in a running session of this user.
     pub fn find_by_key(session: &Arc<Session>, key: &str) -> Option<Self> {
@@ -362,6 +531,8 @@ impl Ticket {
                         origin: session.root().join(name).join(folder_name),
                         record,
                         own,
+                        #[cfg(target_os = "macos")]
+                        observed: None,
                     });
                 }
             }
@@ -406,6 +577,8 @@ impl Ticket {
                 origin: session.root().join(session_name).join(folder_name),
                 record,
                 own: session_name == session.name(),
+                #[cfg(target_os = "macos")]
+                observed: None,
             },
             item,
         ))
@@ -544,13 +717,21 @@ impl Ticket {
         let dir = self
             .open()
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        let paths: Vec<_> = paths.iter().cloned().collect();
         write_record(
             &dir,
             MOVED,
             &MovedRecord {
                 format: RECORD_FORMAT,
+                #[cfg(target_os = "macos")]
+                transfer: self.record.id.clone(),
+                #[cfg(target_os = "macos")]
+                observed: self
+                    .observed
+                    .as_ref()
+                    .and_then(|items| items.receipt(&paths)),
                 archive: archive.to_owned(),
-                paths: paths.iter().cloned().collect(),
+                paths,
             },
         )?;
         Ok(true)
@@ -568,6 +749,43 @@ pub struct Imported {
     /// The names that some of the copies have in the archive they come from.
     pub names: InputNames,
     pub tickets: Vec<ImportedTicket>,
+    #[cfg(target_os = "macos")]
+    copies: CutItems<Received>,
+}
+
+#[cfg(target_os = "macos")]
+impl Imported {
+    /// Bind Add's observation to the files just written. Save then checks
+    /// these same private inputs against the review before reading them.
+    pub fn bind_plan(&self, plan: &mut crate::archive::InputPlan) -> Result<(), ArchiveError> {
+        self.check_copies(plan.items.iter_mut().filter_map(|item| item.pasted_input()))
+    }
+
+    fn check_copies<'a>(
+        &self,
+        inputs: impl IntoIterator<Item = &'a mut StagedInput>,
+    ) -> Result<(), ArchiveError> {
+        for input in inputs {
+            if input.directory || !input.source.starts_with(self.folder.path()) {
+                continue;
+            }
+            if let Some(copy) = self.copies.stamps.get(&input.source) {
+                if input.stamp.untouched_since(copy.stamp) {
+                    input.pasted_sha256 = copy.digest.map(Box::new);
+                    continue;
+                }
+            } else if !self.tickets.iter().any(|transfer| {
+                transfer.ticket.observed.is_some() && input.source.starts_with(&transfer.root)
+            }) {
+                continue;
+            }
+            return Err(ArchiveError::InputUnavailable {
+                path: input.source.to_string_lossy().into_owned(),
+                reason: "changed during Paste. Copy the original again".into(),
+            });
+        }
+        Ok(())
+    }
 }
 
 /// One transfer whose items were imported.
@@ -632,6 +850,8 @@ pub fn import(
         },
     )?;
     let mut tickets: Vec<ImportedTicket> = Vec::new();
+    #[cfg(target_os = "macos")]
+    let mut copies = CutItems::default();
     let mut names = InputNames::new();
     let mut imported = Vec::with_capacity(sources.len());
     for (source, found) in sources.iter().zip(found) {
@@ -653,6 +873,11 @@ pub fn import(
                         names.insert(root.join(relative), name);
                     }
                 }
+                #[cfg(target_os = "macos")]
+                let ticket = Ticket {
+                    observed: moving.then(Arc::default),
+                    ..ticket
+                };
                 tickets.push(ImportedTicket {
                     ticket,
                     root,
@@ -668,7 +893,15 @@ pub fn import(
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }
-        copy_tree(source, &target, cancel)?;
+        copy_tree(
+            source,
+            &target,
+            cancel,
+            #[cfg(target_os = "macos")]
+            &mut tickets[index],
+            #[cfg(target_os = "macos")]
+            &mut copies,
+        )?;
         imported.push(target);
     }
     Ok(Some(Imported {
@@ -676,19 +909,51 @@ pub fn import(
         sources: imported,
         names,
         tickets,
+        #[cfg(target_os = "macos")]
+        copies,
     }))
 }
 
 /// Copy `source` to `target`, which does not exist, without following
 /// links: a link is created again as a link.
-fn copy_tree(source: &Path, target: &Path, cancel: &CancellationToken) -> Result<(), ArchiveError> {
+fn copy_tree(
+    source: &Path,
+    target: &Path,
+    cancel: &CancellationToken,
+    #[cfg(target_os = "macos")] transfer: &mut ImportedTicket,
+    #[cfg(target_os = "macos")] copies: &mut CutItems<Received>,
+) -> Result<(), ArchiveError> {
     let mut pending = vec![(source.to_path_buf(), target.to_path_buf())];
     while let Some((from, to)) = pending.pop() {
         cancel.check()?;
         let (metadata, stamp) = InputStamp::read_path(&from)?;
+        #[cfg(target_os = "macos")]
+        if let Some(items) = transfer.ticket.observed.as_mut()
+            && to
+                .strip_prefix(&transfer.root)
+                .ok()
+                .and_then(|path| Arc::make_mut(items).remember(path.to_owned(), stamp))
+                .is_none()
+        {
+            transfer.ticket.observed = None;
+        }
         let kind = metadata.file_type();
         if kind.is_symlink() {
             copy_link(&from, &to)?;
+            #[cfg(target_os = "macos")]
+            if transfer.ticket.observed.is_some()
+                && copies
+                    .remember(
+                        to.clone(),
+                        Received {
+                            stamp: InputStamp::read_path(&to)?.1,
+                            digest: None,
+                        },
+                    )
+                    .is_none()
+            {
+                transfer.ticket.observed = None;
+            }
         } else if kind.is_dir() {
             fs::create_dir(&to)?;
             for entry in fs::read_dir(&from)? {
@@ -701,10 +966,38 @@ fn copy_tree(source: &Path, target: &Path, cancel: &CancellationToken) -> Result
             let file = fs::File::create_new(&to)?;
             check_needed(volume_space(&file), input.size)?;
             let mut output = SpaceChecked::new(file);
-            copy_contents(&input, cancel, |chunk| output.write_all(chunk))?;
+            // Hash the source bytes as they pass through Paste. A writer
+            // could change the beginning of the private file before its
+            // first observed stamp. Save checks the actual stream again.
+            #[cfg(target_os = "macos")]
+            let mut digest = transfer.ticket.observed.as_ref().map(|_| Sha256::new());
+            copy_contents(&input, cancel, |chunk| {
+                #[cfg(target_os = "macos")]
+                if let Some(digest) = digest.as_mut() {
+                    digest.update(chunk);
+                }
+                output.write_all(chunk)
+            })?;
             let file = output.finish()?;
             file.set_modified(metadata.modified()?.into_std())?;
             file.set_permissions(metadata.permissions().into_std(&file)?)?;
+            #[cfg(target_os = "macos")]
+            if let Some(digest) = digest {
+                let metadata = cap_std::fs::Metadata::from_just_metadata(file.metadata()?);
+                let copied = InputStamp::from_file(&file, &metadata)?;
+                if copies
+                    .remember(
+                        to,
+                        Received {
+                            stamp: copied,
+                            digest: Some(digest.finalize().into()),
+                        },
+                    )
+                    .is_none()
+                {
+                    transfer.ticket.observed = None;
+                }
+            }
         } else {
             return Err(ArchiveError::InputUnavailable {
                 path: from.to_string_lossy().into_owned(),

@@ -527,7 +527,7 @@ impl<'a> Builder<'a> {
             || path
                 .split('/')
                 .any(|part| part.is_empty() || matches!(part, "." | ".."));
-        let hidden = hidden_path(path);
+        let hidden = is_hidden_archive_path(path);
         let mut folders = Vec::new();
         let label = if unstructured {
             entry.name.display.as_str()
@@ -622,7 +622,7 @@ impl<'a> Builder<'a> {
                         label: escape_display(folder.rsplit('/').next().unwrap_or(folder)),
                         parent,
                         children: Vec::new(),
-                        hidden: hidden_path(folder),
+                        hidden: is_hidden_archive_path(folder),
                         record: None,
                         unstructured_path: false,
                         totals: None,
@@ -760,12 +760,28 @@ impl<'a> Builder<'a> {
     }
 }
 
-fn hidden_path(path: &str) -> bool {
+/// Whether Quick Look and the Mac workspace hide a display path by default.
+/// Visibility is independent of selection, extraction and path safety.
+pub fn is_hidden_archive_path(path: &str) -> bool {
+    visible_archive_prefix(path).len() != path.len()
+}
+
+/// The full display path if visible, otherwise the containing folder up
+/// to the first hidden component. The archive root is the empty string.
+pub fn visible_archive_prefix(path: &str) -> &str {
     // `.` and `..` say where a path leads and hide nothing: an entry that
     // leaves the archive's folder is shown.
-    path.split('/')
-        .any(|part| part.starts_with('.') && !matches!(part, "." | ".."))
-        || path.split('/').next() == Some("__MACOSX")
+    let mut offset = 0;
+    for component in path.split_inclusive('/') {
+        let part = component.strip_suffix('/').unwrap_or(component);
+        if (part.starts_with('.') && !matches!(part, "." | ".."))
+            || (offset == 0 && part == "__MACOSX")
+        {
+            return &path[..offset];
+        }
+        offset += component.len();
+    }
+    path
 }
 
 fn escaped_len(value: &str) -> usize {

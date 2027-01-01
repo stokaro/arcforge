@@ -2,6 +2,10 @@
 
 ## Toolchain and prerequisites
 
+The macOS UI tests use `python3` from the developer tools to create
+[workspace fixtures](verification/macos-workspace.md) and read back ZIPs.
+These checks use the Python standard library.
+
 Use the pinned **Rust 1.100.1** toolchain from `rust-toolchain.toml`. Commit `Cargo.lock` and use locked dependencies for repeatable local and CI builds. Install the native linker, SDK, and desktop development libraries required by the target platform; these are separate from the Rust toolchain.
 
 `cargo xtask verify-library` builds C programs against the [C library](library.md) package: it needs the platform's C compiler (Visual Studio's MSVC tools on Windows, the Xcode command-line tools on macOS, GCC or Clang on Linux) and, on Linux, `pkg-config`.
@@ -559,11 +563,12 @@ and the [Linux file manager research](../research/linux-archive-folder/README.md
 
 ### Volumes without owners or hard links, and network volumes
 
-Three ignored tests save files on a real volume. Pass an empty folder on it as `ARCFORGE_FAT_TEST_DIR`.
+Four ignored tests save files on a real volume. Pass an empty folder on it as `ARCFORGE_FAT_TEST_DIR`.
 
 - `volume_without_owners_takes_every_save` needs a volume that keeps no owners: FAT, exFAT, a network folder, an NTFS or FUSE mount on Linux, or on macOS an APFS image attached with `-owners off`.
 - `fat_volume_publication` creates, changes, converts, splits and joins archives, also with Cancel and with the name taken, and checks that no private folder stays. Run it on a volume without hard links (FAT or exFAT) and on NFS, SMB and FUSE, `sshfs` and `exfat-fuse` among them.
 - `network_volume_inputs` adds files that were just written to a new archive, and checks that a file which changes meanwhile is reported. Run it on SMB and NFS. `sshfs` and exFAT keep times of whole seconds, so there it cannot notice a file that was written again with the same length in the same second.
+- `volume_that_refuses_the_mark_keeps_the_files`, on macOS only, extracts a downloaded archive. On a share that refuses `._` files it expects the files and a warning. On exFAT or FAT it expects the mark, and an error for a file whose `._` name the archive itself has taken.
 
 ```sh
 ARCFORGE_FAT_TEST_DIR=/media/stick/test cargo test --locked -p arcforge-core --all-features --lib \
@@ -750,7 +755,10 @@ desktop run does not.
 ### macOS toolbar overflow check
 
 `scripts/check_macos_toolbar_overflow.swift` compares the toolbar's overflow
-menu with the buttons that are not in the toolbar, at 1050 and 900 points. It
+menu with the buttons that are not in the toolbar, at 1050 and 900 points.
+This replay sets preferred pane widths of 230 and 422 points to exercise
+both overflow groups. The workspace keyboard replay separately checks
+the automatic pane proportions at full and compact widths. The toolbar replay
 also follows Tab and Shift-Tab between the search field, the overflow button
 and the archive list, with **Keyboard navigation** on and off. It sends real
 clicks and keys and changes that setting, so it refuses to run anywhere except
@@ -770,12 +778,54 @@ is a native window of its own: the check opens it with Command-Comma, moves
 through its pages with the arrow keys, and expects the keyboard back in the
 archive list after Command-W.
 
-It needs `scripts/check_macos_accessibility_tree.swift` as a compiled tool, and
-it runs only on a GitHub-hosted runner, on a display that is large enough for
-the window (`capture_macos_window.swift --fit-desktop`). No CI job runs it.
+The full audit needs `scripts/check_macos_accessibility_tree.swift` as a compiled tool and
+runs only on a GitHub-hosted runner, on a display that is large enough for
+the window (`capture_macos_window.swift --fit-desktop`). No CI job runs this full audit.
 Start it from a probe branch after a change to the keyboard focus, to Settings
 or to the sheets. Its output folder also holds a fixture of 4 GiB, so upload
 only the `.json`, `.txt` and `.png` files.
+
+For [B20 and M09](verification/macos-workspace.md#regression-cases),
+the focused `--workspace-inspector` mode also accepts an explicitly
+disposable virtual Mac. In a fresh test guest with Accessibility, input
+and screen recording access, unpack the direct build and run
+
+```sh
+xcrun swiftc -warnings-as-errors scripts/check_macos_keyboard_workflow.swift -o keyboard
+mkdir out
+ARCFORGE_DISPOSABLE_MAC=1 ./keyboard /Applications/ArcForge.app/Contents/MacOS/arcforge --workspace-inspector "$PWD/out"
+```
+
+This mode uses its own portable settings and a 900 × 580 point window.
+It launches once with Keyboard navigation on and once with it off,
+then verifies restoration of the original setting. Inspect
+`out/replay.json` and the three window captures. The second launch
+uses the accessibility action on a skipped button. The hosted VoiceOver
+check separately tests the reader's speech and activation keys.
+Keep the fixture and settings private.
+
+For an independent run in a fresh disposable Apple silicon guest, the
+same virtual hardware and environment checks also allow
+`--workspace-light` or `--workspace-dark`. Prepare
+`out/Archive fixtures` with `scripts/macos_workspace.py prepare`,
+compile `scripts/set_hosted_macos_reduce_motion.swift` next to the
+driver as `motion`, and start with Increase Contrast and Reduce
+Transparency off. Use one fresh guest per appearance and discard
+it on exit, including on failure. Run
+`scripts/check_macos_workspace_pixels.swift` on the output and
+`scripts/macos_workspace.py before` on the fixtures. Other modes of
+the keyboard driver still require a hosted runner.
+
+The full-edition macOS job also runs the shorter `--workspace-light` and
+`--workspace-dark` routes of this driver with the packaged direct build.
+They use [Field notes.zip](verification/macos-workspace.md) to check all
+five views, search focus, hiding and restoring both panes, a round trip
+through Preview and full screen, and extending the selection with the
+keyboard. If Control-F2 fails in both the app and TextEdit, the driver
+records the limitation and uses AXPress to open View.
+In the `macos-direct-replay` artifact,
+each appearance has its own `replay.json` and full-window captures.
+The short routes use no large conflict fixture and need no AX audit tool.
 
 ### macOS test VMs
 
@@ -922,9 +972,12 @@ the comparison with the CLI and the install and removal checks after it:
 
 ```sh
 cargo xtask package --target aarch64-apple-darwin --variant free --release
-python3 scripts/check_shortcuts_vm.py --host HOST vm 26 15 --package dist-free
+python3 scripts/check_shortcuts_vm.py --host HOST vm 27 --package dist-free
 ```
 
+Pass any available versions after `vm`, for example `27 26 15`.
+The macOS 27 check gives its disposable clone a 60 GB virtual disk to
+leave room for staging the stored ZIP. The golden image stays unchanged.
 `--package` takes the app ZIP or the folder that holds it. For each
 version, `vm` clones the golden image with `macos_test_vm.py run`, copies
 the package, the script and `check_shortcuts_vm_ui.swift` into the clone,
@@ -947,13 +1000,16 @@ the clone (`--keep` leaves it running). The guest part:
    with SIGINT where the case says so, and checks the exit status, the
    message, the files written or left alone, hidden files left in `out`
    and `ex`, the extension's log lines and that the ArcForge app did not
-   start. The canceled extraction must log the cancel within 3 seconds
-   of the job's start; the runs measure 1.9 to 2.3 seconds, of which 0.5
-   is the wait before the interrupt. A shortcut that runs past its time
+   start. Check the interrupt, the extension's cancellation request
+   and the canceled result with zero outputs in the same job. The
+   extraction must log that request within 3 seconds of starting,
+   including the 0.5 second wait before the interrupt. A shortcut that runs past its time
    limit is stopped, with a screenshot in the report;
 6. compares the archives with the CLI's (SHA-256 of `Photos.zip` and
    `Photos.tar.gz`, of every extracted file, `test` and `extract` of the
-   damaged ZIP) and the `com.apple.quarantine` attribute;
+   damaged ZIP) and the `com.apple.quarantine` attribute. The CLI
+   must skip only the damaged member (exit 11). The action leaves
+   nothing unless Keep Partial Result was on;
 7. removes the app, runs a shortcut that must fail because ArcForge is
    not installed, copies the app back and runs it again. Shortcuts can
    need some seconds more than `pluginkit` to see the action again, so
@@ -984,12 +1040,20 @@ depending on the host's load. Results land in `target/shortcuts-vm/macos-VERSION
 full `report.json`, `extension.log` (the extension's log during the run)
 and `prompts.json` (each consent window and the button pressed).
 
+In the chained extraction the next action uses Extracted Folder as its
+destination. It must create Report.zip there and Test Archive must
+read it. An encrypted input must stop the chain before creation.
+
 The cases are rows of `CASES` in the script: the shortcut's name, the
 README row it reproduces, its actions with their parameters, and the
 expected exit status, message, files and log lines. A new action or
-behavior adds a row there and in the README table. Two kinds of case
-have no row in that table: the install and removal checks, which the
-README describes after it, and `af-format-empty`, a Create Archive
+behavior adds a row there. The table records the original run. The
+current Free edition uses `af-long-zip` (ZIP level 9 on three 1,500 MiB
+files) for the long job. Before cleanup the check reads all three ZIP
+members and compares every byte with the sources. Full still uses
+TAR with bzip2. Both jobs must run for at least 65 seconds and finish.
+Other cases outside the table include the install and removal checks
+described below it, and `af-format-empty`, a Create Archive
 action with Format left empty on the shortcut's first run, which must
 make a ZIP. Before Format had its empty default, Shortcuts on macOS 26
 started that action and then waited without asking for any access until

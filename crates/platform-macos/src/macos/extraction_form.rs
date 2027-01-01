@@ -35,6 +35,7 @@ const POPUP_HEIGHT: f64 = 26.0;
 const SCOPE: isize = 0;
 const PLACEMENT: isize = 1;
 const FIRST_POLICY: isize = 2;
+const FILTER_CHOICE: isize = 5;
 const CHOOSE: isize = 0;
 const FLATTEN: isize = 1;
 const SKIP_EMPTY: isize = 2;
@@ -42,13 +43,33 @@ const LIMITS: isize = 3;
 const CONTINUE: isize = 4;
 const CANCEL: isize = 5;
 const OPTIONS: isize = 6;
+const SHOW_ALL: isize = 7;
+const EDIT_FILTER: isize = 8;
+const REMOVE_FILTER: isize = 9;
+const EDIT_AFTER: isize = 10;
+const REVEAL_AFTER: isize = 11;
+const NOTIFY_AFTER: isize = 12;
+const PROGRAMS_AFTER: isize = 13;
+const KEEP_DOWNLOAD_MARK: isize = 14;
 
 pub(super) struct ExtractionSheet {
     panel: Retained<NSPanel>,
     serial: Cell<Option<u64>>,
     visible_policies: Cell<usize>,
     expanded: Cell<bool>,
+    destination: Vec<Retained<NSView>>,
+    filter_labels: [Retained<NSTextField>; 3],
+    filter_choice: Retained<NSPopUpButton>,
+    include: Retained<NSTextField>,
+    exclude: Retained<NSTextField>,
+    edit_filter: Retained<NSButton>,
+    remove_filter: Retained<NSButton>,
+    edit_after: Retained<NSButton>,
+    reveal: Retained<NSButton>,
+    notify: Retained<NSButton>,
+    programs: Retained<NSButton>,
     options: Retained<NSButton>,
+    show_all: Retained<NSButton>,
     scope_label: Retained<NSTextField>,
     title: Retained<NSTextField>,
     scope: Retained<NSPopUpButton>,
@@ -57,6 +78,7 @@ pub(super) struct ExtractionSheet {
     folder_name: Retained<NSTextField>,
     flatten: Retained<NSButton>,
     skip_empty: Retained<NSButton>,
+    keep_download_mark: Retained<NSButton>,
     policies: [(Retained<NSTextField>, Retained<NSPopUpButton>); 3],
     note: Retained<NSTextField>,
     limits_toggle: Retained<NSButton>,
@@ -103,21 +125,57 @@ impl ExtractionSheet {
         label(&content, mtm, "Placement", row(291.0, POPUP_HEIGHT));
         let placement = extraction_popup(&content, target, PLACEMENT, 291.0, "Placement");
         label(&content, mtm, "Folder name", row(260.0, 24.0));
-        let folder_name = NSTextField::initWithFrame(
-            NSTextField::alloc(mtm),
-            rect(VALUE_X, 260.0, VALUE_WIDTH, 24.0),
+        let text_field = |y, name: &str, hint: &str| {
+            let field = NSTextField::initWithFrame(
+                NSTextField::alloc(mtm),
+                rect(VALUE_X, y, VALUE_WIDTH, 24.0),
+            );
+            field.setUsesSingleLineMode(true);
+            field.setMaximumNumberOfLines(1);
+            field.setPlaceholderString(Some(&NSString::from_str(hint)));
+            if let Some(cell) = field.cell() {
+                cell.setWraps(false);
+                cell.setScrollable(true);
+            }
+            // SAFETY: The shell retains its delegate while the panel exists.
+            unsafe { field.setDelegate(Some(ProtocolObject::from_ref(target))) };
+            accessibility_label(&field, name);
+            content.addSubview(&field);
+            field
+        };
+        let folder_name = text_field(260.0, "Folder name", "Folder name");
+        // The three filter rows replace the destination controls in this
+        // same sheet. Keep the title, summary and default buttons in place.
+        let title_view: &NSView = &title;
+        let destination = content
+            .subviews()
+            .into_iter()
+            .filter(|view| !std::ptr::eq(&**view, title_view))
+            .collect();
+        let filter_labels = [
+            label(&content, mtm, "Saved filter", row(322.0, POPUP_HEIGHT)),
+            label(&content, mtm, "Include", row(291.0, 24.0)),
+            label(&content, mtm, "Exclude", row(260.0, 24.0)),
+        ];
+        let filter_choice =
+            extraction_popup(&content, target, FILTER_CHOICE, 322.0, "Saved filter");
+        let include = text_field(291.0, "Include", "*.png");
+        let exclude = text_field(260.0, "Exclude", "First light.png");
+        let reveal = option_checkbox(
+            &content,
+            target,
+            "Show the extracted files in Finder",
+            REVEAL_AFTER,
+            322.0,
         );
-        folder_name.setUsesSingleLineMode(true);
-        folder_name.setMaximumNumberOfLines(1);
-        folder_name.setPlaceholderString(Some(&NSString::from_str("Folder name")));
-        if let Some(cell) = folder_name.cell() {
-            cell.setWraps(false);
-            cell.setScrollable(true);
-        }
-        // SAFETY: The shell retains its delegate while the panel exists.
-        unsafe { folder_name.setDelegate(Some(ProtocolObject::from_ref(target))) };
-        accessibility_label(&folder_name, "Folder name");
-        content.addSubview(&folder_name);
+        let notify = option_checkbox(&content, target, "Show a notification", NOTIFY_AFTER, 291.0);
+        let programs = option_checkbox(
+            &content,
+            target,
+            "Run approved programs from the preset",
+            PROGRAMS_AFTER,
+            260.0,
+        );
         let scope_label = label(&content, mtm, "Scope", row(227.0, POPUP_HEIGHT));
         let scope = extraction_popup(&content, target, SCOPE, 227.0, "Scope");
         let flatten = option_checkbox(
@@ -134,6 +192,15 @@ impl ExtractionSheet {
             SKIP_EMPTY,
             174.0,
         );
+        skip_empty.setFrame(rect(INSET, 174.0, 226.0, 23.0));
+        let keep_download_mark = option_checkbox(
+            &content,
+            target,
+            "Keep the download mark",
+            KEEP_DOWNLOAD_MARK,
+            174.0,
+        );
+        keep_download_mark.setFrame(rect(258.0, 174.0, 238.0, 23.0));
         let policies = std::array::from_fn(|slot| {
             let y = if slot == 1 { 117.0 } else { 145.0 };
             (
@@ -165,6 +232,31 @@ impl ExtractionSheet {
         content.addSubview(&limits);
         let limits_toggle =
             option_checkbox(&content, target, "Show Extraction Limits", LIMITS, 47.0);
+        limits_toggle.setFrame(rect(INSET, 47.0, 204.0, 23.0));
+        let edit_filter = button(
+            &content,
+            target,
+            "Filters…",
+            rect(234.0, 44.0, 126.0, 28.0),
+            sel!(runExtractionFormButton:),
+        );
+        edit_filter.setTag(EDIT_FILTER);
+        let remove_filter = button(
+            &content,
+            target,
+            "Remove Filter",
+            rect(366.0, 44.0, 130.0, 28.0),
+            sel!(runExtractionFormButton:),
+        );
+        remove_filter.setTag(REMOVE_FILTER);
+        let edit_after = button(
+            &content,
+            target,
+            "After Extraction…",
+            rect(344.0, 44.0, 152.0, 28.0),
+            sel!(runExtractionFormButton:),
+        );
+        edit_after.setTag(EDIT_AFTER);
         let options = button(
             &content,
             target,
@@ -173,6 +265,14 @@ impl ExtractionSheet {
             sel!(runExtractionFormButton:),
         );
         options.setTag(OPTIONS);
+        let show_all = button(
+            &content,
+            target,
+            "Show All…",
+            rect(174.0, 14.0, 105.0, 28.0),
+            sel!(runExtractionFormButton:),
+        );
+        show_all.setTag(SHOW_ALL);
         let cancel = button(
             &content,
             target,
@@ -203,7 +303,19 @@ impl ExtractionSheet {
             serial: Cell::new(None),
             visible_policies: Cell::new(0),
             expanded: Cell::new(false),
+            destination,
+            filter_labels,
+            filter_choice,
+            include,
+            exclude,
+            edit_filter,
+            remove_filter,
+            edit_after,
+            reveal,
+            notify,
+            programs,
             options,
+            show_all,
             scope_label,
             title,
             scope,
@@ -212,6 +324,7 @@ impl ExtractionSheet {
             folder_name,
             flatten,
             skip_empty,
+            keep_download_mark,
             policies,
             note,
             limits_toggle,
@@ -225,22 +338,106 @@ impl ExtractionSheet {
             self.dismiss();
             self.serial.set(Some(form.serial));
         }
-        self.expanded.set(form.expanded);
+        let filtering = form.filter.is_some();
+        let choosing_after = form.after.is_some();
+        let editing = filtering || choosing_after;
+        let was_after = !self.reveal.isHidden();
+        let switching = self.filter_choice.isHidden() == filtering || was_after != choosing_after;
+        if switching {
+            self.panel.makeFirstResponder(None);
+        }
+        let expanded = form.expanded && !editing;
+        self.expanded.set(expanded);
+        for field in &self.destination {
+            field.setHidden(editing);
+        }
+        for label in &self.filter_labels {
+            label.setHidden(!filtering);
+        }
+        self.filter_choice.setHidden(!filtering);
+        self.include.setHidden(!filtering);
+        self.exclude.setHidden(!filtering);
+        self.reveal.setHidden(!choosing_after);
+        self.notify.setHidden(!choosing_after);
+        self.programs.setHidden(
+            form.after
+                .as_ref()
+                .is_none_or(|after| after.programs.is_none()),
+        );
+        if let Some(after) = &form.after {
+            self.reveal.setState(check_state(after.reveal));
+            self.notify.setState(check_state(after.notify));
+            self.programs
+                .setState(check_state(after.programs == Some(true)));
+        }
+        self.options.setHidden(editing);
+        self.show_all.setHidden(editing);
+        self.edit_filter
+            .setHidden(editing || !form.can_filter || !(expanded || form.filter_active));
+        self.remove_filter.setHidden(editing || !form.filter_active);
+        self.edit_after
+            .setHidden(!(expanded && form.can_choose_after));
+        // Keep a full-size native checkbox and three buttons on one row.
+        // The short sheet retains the filter controls only.
+        if expanded && form.can_choose_after {
+            self.limits_toggle.setTitle(&NSString::from_str("Limits"));
+            self.limits_toggle.setFrame(rect(INSET, 47.0, 70.0, 23.0));
+            self.edit_filter.setFrame(rect(92.0, 44.0, 120.0, 28.0));
+            self.remove_filter.setFrame(rect(216.0, 44.0, 124.0, 28.0));
+        } else {
+            self.limits_toggle
+                .setTitle(&NSString::from_str("Show Extraction Limits"));
+            self.limits_toggle.setFrame(rect(INSET, 47.0, 204.0, 23.0));
+            self.edit_filter.setFrame(rect(234.0, 44.0, 126.0, 28.0));
+            self.remove_filter.setFrame(rect(366.0, 44.0, 130.0, 28.0));
+        }
+        self.edit_filter
+            .setTitle(&NSString::from_str(if form.filter_active {
+                "Edit Filters…"
+            } else {
+                "Filters…"
+            }));
+        if let Some(filter) = &form.filter {
+            set_options(&self.filter_choice, filter.names, filter.selected);
+            for (field, text) in [
+                (&self.include, filter.include),
+                (&self.exclude, filter.exclude),
+            ] {
+                field.setEnabled(filter.selected == 0);
+                if field.currentEditor().is_none() {
+                    set_label(field, if filter.selected == 0 { text } else { "" });
+                }
+            }
+        }
         self.options.setTitle(&NSString::from_str(if form.expanded {
             "Fewer Options"
         } else {
             "More Options"
         }));
-        self.scope_label.setHidden(!form.expanded);
-        self.scope.setHidden(!form.expanded);
-        self.flatten.setHidden(!form.expanded);
-        self.skip_empty.setHidden(!form.expanded);
-        self.limits_toggle.setHidden(!form.expanded);
-        if !form.expanded {
-            self.limits_toggle.setState(check_state(false));
-            self.limits.setHidden(true);
-        }
-        set_label(&self.title, form.title);
+        // A preset starts with the entire archive, even with highlighted
+        // rows. Let the user narrow it before leaving the short sheet.
+        let show_scope = expanded || (!editing && form.selected != 0);
+        self.scope_label.setHidden(!show_scope);
+        self.scope.setHidden(!show_scope);
+        self.flatten.setHidden(!expanded);
+        self.skip_empty.setHidden(!expanded);
+        self.keep_download_mark.setHidden(!expanded);
+        self.limits_toggle.setHidden(!expanded);
+        let show_limits = expanded && form.show_limits;
+        self.limits_toggle.setState(check_state(show_limits));
+        self.limits.setHidden(!show_limits);
+        set_label(
+            &self.title,
+            if !editing {
+                form.title
+            } else if choosing_after {
+                "After Extraction"
+            } else if form.all {
+                "Filter Archive"
+            } else {
+                "Filter Selected Files"
+            },
+        );
         let scopes = [
             format!("Selected ({})", form.selected),
             format!("All Entries ({})", form.total),
@@ -267,28 +464,50 @@ impl ExtractionSheet {
         self.skip_empty
             .setState(check_state(form.skip_empty_folders));
         self.skip_empty.setEnabled(!form.flatten);
+        self.keep_download_mark
+            .setState(check_state(form.keep_download_mark));
         for (slot, (label, popup)) in self.policies.iter().enumerate() {
             let policy = form.policies.iter().find(|policy| policy.slot == slot);
-            label.setHidden(!form.expanded || policy.is_none());
-            popup.setHidden(!form.expanded || policy.is_none());
+            label.setHidden(!expanded || policy.is_none());
+            popup.setHidden(!expanded || policy.is_none());
             if let Some(policy) = policy {
                 set_label(label, policy.title);
                 accessibility_label(popup, policy.title);
                 set_options(popup, policy.choices, policy.selected);
             }
         }
-        let note_color = if form.folder_error.is_some() {
+        let folder_error = form.folder_error.filter(|_| !editing);
+        let note_color = if folder_error.is_some() {
             NSColor::systemRedColor()
         } else {
             NSColor::secondaryLabelColor()
         };
         self.note.setTextColor(Some(&note_color));
-        set_label(&self.note, form.folder_error.unwrap_or(form.note));
+        set_label(&self.note, folder_error.unwrap_or(form.note));
         set_label(&self.limits, form.limits);
         self.visible_policies.set(form.policies.len());
         self.resize();
-        self.accept.setTitle(&NSString::from_str(form.action));
+        self.accept.setTitle(&NSString::from_str(if editing {
+            "Apply"
+        } else {
+            form.action
+        }));
+        if switching && self.panel.sheetParent().is_some() {
+            self.panel.recalculateKeyViewLoop();
+            if choosing_after {
+                self.panel.makeFirstResponder(Some(&self.reveal));
+            } else if filtering && self.include.isEnabled() {
+                self.panel.makeFirstResponder(Some(&self.include));
+            } else if filtering {
+                self.panel.makeFirstResponder(Some(&self.filter_choice));
+            } else if !self.edit_after.isHidden() && was_after {
+                self.panel.makeFirstResponder(Some(&self.edit_after));
+            } else {
+                self.panel.makeFirstResponder(Some(&self.edit_filter));
+            }
+        }
         self.accept.setEnabled(form.can_continue);
+        self.show_all.setEnabled(form.can_continue);
         if self.panel.sheetParent().is_none() && parent.attachedSheet().is_none() {
             // AppKit applies the initial first responder only the first time a
             // window appears. Start from it on every later use too.
@@ -370,6 +589,7 @@ impl ExtractionSheet {
         self.command(match sender.tag() {
             SCOPE => Action::ScopeAll(choice != 0),
             PLACEMENT => Action::NewFolder(choice != 0),
+            FILTER_CHOICE => Action::FilterChoice(choice),
             slot => Action::ConflictChoice {
                 slot: usize::try_from(slot - FIRST_POLICY).ok()?,
                 choice,
@@ -382,27 +602,39 @@ impl ExtractionSheet {
         object: Option<&objc2::runtime::AnyObject>,
     ) -> Option<Command> {
         let field = object?.downcast_ref::<NSTextField>()?;
-        if !std::ptr::eq(field, &*self.folder_name) {
+        let action = if std::ptr::eq(field, &*self.folder_name) {
+            Action::FolderName
+        } else if std::ptr::eq(field, &*self.include) {
+            Action::Include
+        } else if std::ptr::eq(field, &*self.exclude) {
+            Action::Exclude
+        } else {
             return None;
-        }
-        let draft = self
-            .folder_name
+        };
+        let draft = field
             .currentEditor()
-            .map_or_else(|| self.folder_name.stringValue(), |editor| editor.string());
-        self.command(Action::FolderName(draft.to_string()))
+            .map_or_else(|| field.stringValue(), |editor| editor.string());
+        self.command(action(draft.to_string()))
     }
 
     pub(super) fn button_pressed(&self, sender: &NSButton) -> Option<Command> {
         let checked = sender.state() == NSControlStateValueOn;
         self.command(match sender.tag() {
             OPTIONS => Action::Options(!self.expanded.get()),
+            SHOW_ALL => Action::ShowAll,
+            EDIT_FILTER => Action::EditFilter,
+            REMOVE_FILTER => Action::RemoveFilter,
+            EDIT_AFTER => Action::EditAfter,
+            REVEAL_AFTER => Action::RevealAfter(checked),
+            NOTIFY_AFTER => Action::NotifyAfter(checked),
+            PROGRAMS_AFTER => Action::ProgramsAfter(checked),
             CHOOSE => Action::ChooseParent,
             FLATTEN => Action::Flatten(checked),
             SKIP_EMPTY => Action::SkipEmptyFolders(checked),
-            LIMITS => {
-                self.show_limits(checked);
-                return None;
-            }
+            KEEP_DOWNLOAD_MARK => Action::KeepDownloadMark(checked),
+            LIMITS => Action::ShowLimits(checked),
+            CONTINUE if !self.filter_choice.isHidden() => Action::ApplyFilter,
+            CONTINUE if !self.reveal.isHidden() => Action::ApplyAfter,
             CONTINUE => Action::Continue,
             CANCEL => Action::Cancel,
             _ => return None,
@@ -430,12 +662,19 @@ impl ExtractionSheet {
             LIMITS_HEIGHT
         };
         let unused_policies = 2_usize.saturating_sub(self.visible_policies.get()) as f64;
-        // The destination controls stay anchored to the top. In the compact
-        // sheet the note replaces the rows between Folder Name and the footer.
+        // The destination controls stay anchored to the top. Keep the
+        // 33-point row below Folder Name when the user can change scope.
         let (body, extra) = if self.expanded.get() {
             (HEIGHT - unused_policies * POLICY_HEIGHT, 23.0 + limits)
         } else {
-            (HEIGHT - 144.0, 0.0)
+            (
+                HEIGHT - 144.0 + if self.scope.isHidden() { 0.0 } else { 33.0 },
+                if self.edit_filter.isHidden() {
+                    0.0
+                } else {
+                    23.0
+                },
+            )
         };
         let height = body + extra + note_height - DEFAULT_NOTE_HEIGHT;
         self.note

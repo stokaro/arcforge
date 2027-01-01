@@ -270,6 +270,10 @@ fn after_restart(
     assert_eq!(found.target, target, "{case}");
     assert_eq!(found.target_present, original.is_some(), "{case}");
     let recovered = session.recover_into(&place.rescued());
+    assert!(
+        recovered.removed && recovered.failed.is_empty(),
+        "{case}: {recovered:?}"
+    );
     let [moved] = recovered.moved.as_slice() else {
         panic!("{case}: {recovered:?}");
     };

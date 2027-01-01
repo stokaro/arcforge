@@ -33,6 +33,35 @@ use super::{
 
 const CHUNK_BYTES: usize = 64 * 1024;
 
+/// How much of an entry is decoded to see whether a password is right before
+/// an extraction makes its outputs. Compressed data shows a wrong one in its
+/// first bytes, and stored data only in the checksum at the end.
+const PASSWORD_PROBE_BYTES: usize = if cfg!(test) {
+    1024 * 1024
+} else {
+    64 * 1024 * 1024
+};
+
+/// Takes `left` bytes and refuses the next one.
+struct Probe {
+    left: usize,
+}
+
+impl Write for Probe {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.left == 0 {
+            return Err(io::Error::other("enough for the password check"));
+        }
+        let count = bytes.len().min(self.left);
+        self.left -= count;
+        Ok(count)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 impl Session {
     /// The bytes of the entries before `index` in its solid block
     /// `layout`, which a read of it decodes first.
@@ -90,12 +119,11 @@ impl Session {
         meter: Option<ReadMeter>,
         cancel: &CancellationToken,
     ) -> Result<Entries<'a>, ArchiveError> {
-        let key = match self.password() {
-            Some(password) if self.encrypted_blocks => Some(Password::new(&password)?),
-            _ => None,
-        };
+        let held = self.password().filter(|_| self.encrypted_blocks);
+        let key = held.as_ref().map(Password::new).transpose()?;
         Ok(Entries {
             session: self,
+            held,
             key_fits: key.is_some() && self.password_fits(),
             fitting_block: None,
             key,
@@ -268,6 +296,57 @@ impl ArchiveSession for Session {
         Ok(())
     }
 
+    fn verifies_extraction_password(&self) -> bool {
+        self.encrypted_blocks
+    }
+
+    /// The extraction decodes a block from its start, so the first member of
+    /// the first encrypted block it needs is where a wrong password would
+    /// show. It leaves out what no decoder here can read.
+    fn check_held_password(
+        &self,
+        entries: &[EntryId],
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        if self.password_status() != PasswordStatus::Unchecked {
+            return Ok(());
+        }
+        let Some(layout) = entries
+            .iter()
+            .filter_map(|id| self.entry(*id).ok())
+            .filter(|(_, entry)| entry.has_stream)
+            .filter_map(|(index, _)| self.archive.stream_map.file_block_index[index])
+            .map(|block| &self.blocks[block])
+            .find(|layout| layout.encrypted && layout.decoder.is_ok())
+        else {
+            return Ok(());
+        };
+        let Some(first) = (layout.first_entry..layout.end_entry).find(|&index| {
+            let file = &self.archive.files[index];
+            file.has_stream && file.size > 0
+        }) else {
+            return Ok(());
+        };
+        let mut entries = self.entries(
+            self.binding(),
+            limits,
+            &self.stream_read_limits(limits),
+            limits.max_read_bytes,
+            None,
+            cancel,
+        )?;
+        let mut probe = Probe {
+            left: PASSWORD_PROBE_BYTES,
+        };
+        match entries.copy(first as EntryId, &mut probe, &mut |_| {}, true) {
+            Err(error @ (ArchiveError::WrongPassword { .. } | ArchiveError::Cancelled)) => {
+                Err(error)
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn unlock_for_extraction(
         &self,
         password: &ArchivePassword,
@@ -319,7 +398,7 @@ impl ArchiveSession for Session {
         cancel.check()?;
         let mut kept = self.password.lock().unwrap_or_else(PoisonError::into_inner);
         *kept = Some(password.share());
-        self.password_proven();
+        self.password_checked.store(true, Ordering::Relaxed);
         Ok(())
     }
 
@@ -908,8 +987,9 @@ impl Cursor {
 
 struct Entries<'a> {
     session: &'a Session,
-    /// The session's password as 7z derives keys from it, for encrypted
-    /// blocks.
+    /// The password that the session had when this read began.
+    held: Option<ArchivePassword>,
+    /// It as 7z derives keys from it, for encrypted blocks.
     key: Option<Password>,
     /// Encrypted data matched its checksum with the key. 7z keeps no check
     /// value for a password, so before that, data that does not match says
@@ -998,8 +1078,12 @@ impl Entries<'_> {
                     }
                     error => error,
                 })?;
-            if layout.encrypted && verified && record_password {
-                self.session.password_proven();
+            if layout.encrypted
+                && verified
+                && record_password
+                && let Some(held) = &self.held
+            {
+                self.session.password_proven(held);
             }
             (verified, block_checked)
         } else {

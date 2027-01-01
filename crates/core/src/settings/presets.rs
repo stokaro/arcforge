@@ -208,6 +208,15 @@ impl Settings {
         });
     }
 
+    /// Editing the program list on Mac requires a fresh local decision,
+    /// even if a later edit restores the earlier arguments.
+    #[cfg(target_os = "macos")]
+    pub fn revoke_preset_programs(&mut self, id: &str) {
+        self.change_object(APPROVED_PROGRAMS, |approved| {
+            approved.remove(id);
+        });
+    }
+
     /// Copy a preset under a free name, after the original. The copy of
     /// approved programs is approved.
     pub fn duplicate_preset(&mut self, id: &str) -> Result<String, SavedError> {

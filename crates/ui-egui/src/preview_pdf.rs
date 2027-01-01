@@ -69,13 +69,16 @@ fn open_message(error: &Error) -> &'static str {
             ..
         } => "This PDF has too many pages to preview.",
         Error::Limit { .. } => "This PDF exceeds the limits of the preview.",
+        Error::PasswordNeeded if !BuildVariant::CURRENT.has(EditionFeature::Passwords) => {
+            "ArcForge Unpacker can’t preview encrypted PDFs."
+        }
         Error::PasswordNeeded => "This PDF requires a password.",
         // The crate has the same kind if it cannot start its thread.
         Error::NotSupported { what } if !what.contains("encryption") => {
             "Could not start the PDF preview."
         }
         Error::NotSupported { .. } if !BuildVariant::CURRENT.has(EditionFeature::Passwords) => {
-            "This edition of ArcForge does not open encrypted PDF files."
+            "ArcForge Unpacker can’t preview encrypted PDFs."
         }
         Error::NotSupported { .. } => "The preview does not know the encryption of this PDF.",
         Error::NoSuchPage { .. } => "The PDF has no pages.",
@@ -209,6 +212,11 @@ impl PdfPreview {
         }))
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn failed_to_open(&self) -> bool {
+        matches!(self.layout, Some(Err(_)))
+    }
+
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -311,7 +319,7 @@ impl PdfPreview {
                 }
                 let font = egui::TextStyle::Body.resolve(ui.style());
                 for index in range {
-                    let (row, _) = ui.allocate_exact_size(
+                    let (row, page_response) = ui.allocate_exact_size(
                         egui::vec2(ui.available_width(), page_height),
                         egui::Sense::hover(),
                     );
@@ -326,6 +334,33 @@ impl PdfPreview {
                     let note = cached
                         .as_ref()
                         .and_then(|(_, page)| page.as_ref().ok()?.note.as_deref());
+                    let mut status = "Loading page…";
+                    if cached.is_none() && !self.pending {
+                        match self.requests.try_send(index) {
+                            Ok(()) => self.pending = true,
+                            Err(mpsc::TrySendError::Disconnected(_)) => {
+                                status = "The PDF renderer stopped.";
+                            }
+                            Err(mpsc::TrySendError::Full(_)) => {}
+                        }
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    let _ = page_response;
+                    // The page and its error are painted directly. Give the
+                    // Mac reader a single label with the same page number.
+                    // A partial page already has a label in page_note.
+                    #[cfg(target_os = "macos")]
+                    if note.is_none() {
+                        page_response.widget_info(|| {
+                            let name = number.as_deref().unwrap_or("PDF page");
+                            let label = match cached.as_ref().map(|(_, result)| result) {
+                                Some(Ok(_)) => name.to_owned(),
+                                Some(Err(error)) => format!("{name} · {error}"),
+                                None => format!("{name} · {status}"),
+                            };
+                            egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), label)
+                        });
+                    }
                     if let Some(note) = note {
                         page_note(ui, row, number.as_deref(), note);
                     } else if let Some(number) = number {
@@ -364,16 +399,6 @@ impl PdfPreview {
                             }
                         }
                         None => {
-                            let mut status = "Loading page…";
-                            if !self.pending {
-                                match self.requests.try_send(index) {
-                                    Ok(()) => self.pending = true,
-                                    Err(mpsc::TrySendError::Disconnected(_)) => {
-                                        status = "The PDF renderer stopped.";
-                                    }
-                                    Err(mpsc::TrySendError::Full(_)) => {}
-                                }
-                            }
                             ui.painter().text(
                                 image_rect.intersect(ui.clip_rect()).center(),
                                 egui::Align2::CENTER_CENTER,
@@ -909,7 +934,7 @@ mod tests {
             assert_eq!(attachments.unwrap().pixels()[0], egui::Color32::RED);
             assert_eq!(with_password.unwrap_err(), "This PDF requires a password.");
         } else {
-            let message = "This edition of ArcForge does not open encrypted PDF files.";
+            let message = "ArcForge Unpacker can’t preview encrypted PDFs.";
             assert_eq!(open.unwrap_err(), message);
             assert_eq!(attachments.unwrap_err(), message);
             assert_eq!(with_password.unwrap_err(), message);
@@ -969,6 +994,85 @@ mod tests {
         single[at.unwrap()..][..list.len()].copy_from_slice(new.as_bytes());
         let output = settled_frame(Arc::new(single), 700.0);
         assert!(painted(&output, MISSING));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_mac_reader_hears_the_renderer_stop_instead_of_waiting_for_a_page() {
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let mut pdf = PdfPreview {
+            requests: mpsc::sync_channel(1).0,
+            replies: mpsc::sync_channel(1).1,
+            stop: Stop::new(),
+            layout: Some(Ok(DocumentLayout {
+                pages: 1,
+                first_page_aspect: 1.0,
+                note: None,
+            })),
+            pending: false,
+            window_scroll_offset: 0.0,
+            pages: VecDeque::new(),
+        };
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            pdf.show(ui, "Inspector", Some(false), false);
+        });
+        output.textures_delta.clear();
+        let message = "The PDF renderer stopped.";
+        assert!(super::super::tests::painted_text_rect(&output, message).is_some());
+        let tree = output.platform_output.accesskit_update.unwrap();
+        let mut labels = tree
+            .nodes
+            .iter()
+            .filter(|(_, node)| node.role() == egui::accesskit::Role::Label)
+            .filter_map(|(_, node)| node.label().or(node.value()));
+        assert!(labels.any(|name| name == "PDF page · The PDF renderer stopped."));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_mac_reader_can_distinguish_a_damaged_page_between_readable_pages() {
+        let context = egui::Context::default();
+        context.enable_accesskit();
+        let mut pdf = start(damaged_pdf(), &context);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(180.0, 980.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| pdf.show(ui, "Inspector", Some(false), false),
+            );
+            output.textures_delta.clear();
+            if pdf.pages.len() == 3 {
+                let tree = output.platform_output.accesskit_update.unwrap();
+                let mut labels = tree
+                    .nodes
+                    .iter()
+                    .filter(|(_, node)| node.role() == egui::accesskit::Role::Label)
+                    .filter_map(|(_, node)| {
+                        Some((node.bounds()?.y0, node.label().or(node.value())?))
+                    })
+                    .filter(|(_, text)| text.starts_with("Page "))
+                    .collect::<Vec<_>>();
+                assert_eq!(labels.len(), 3, "{labels:?}");
+                labels.sort_by(|a, b| a.0.total_cmp(&b.0));
+                assert_eq!(labels[0].1, format!("Page 1 of 3 · {MISSING}"));
+                assert!(
+                    labels[1]
+                        .1
+                        .starts_with("Page 2 of 3 · This page cannot be shown.")
+                );
+                assert_eq!(labels[2].1, "Page 3 of 3");
+                break;
+            }
+            assert!(Instant::now() < deadline, "all three pages must settle");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     #[test]

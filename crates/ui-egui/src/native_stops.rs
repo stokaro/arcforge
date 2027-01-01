@@ -23,6 +23,12 @@ pub enum NativeControl {
     /// workspace, and its place is before the archive list only while the
     /// keyboard came from it.
     ToolbarOverflow,
+    #[cfg(target_os = "macos")]
+    InspectorHexCopy,
+    #[cfg(target_os = "macos")]
+    InspectorMetadata,
+    #[cfg(target_os = "macos")]
+    InspectorEncoding,
 }
 
 impl NativeControl {
@@ -34,6 +40,13 @@ impl NativeControl {
     /// System Settings. A text field is always a stop. The two startup buttons
     /// are too: without an archive, Tab has nowhere else to go.
     fn needs_keyboard_navigation(self) -> bool {
+        #[cfg(target_os = "macos")]
+        if matches!(
+            self,
+            Self::InspectorHexCopy | Self::InspectorMetadata | Self::InspectorEncoding
+        ) {
+            return true;
+        }
         matches!(
             self,
             Self::FilesRefresh
@@ -120,6 +133,38 @@ impl ArchiveWorkspace {
         if self.reaches_native_stop(ui, control, bounds) {
             self.native_stops.entering = Some(control);
         }
+    }
+
+    /// Keep a clipped control in the Tab order. AppKit can take the keyboard
+    /// only after the scroll area has placed the entire button on screen.
+    #[cfg(target_os = "macos")]
+    pub(super) fn scrolling_native_stop(
+        &mut self,
+        ui: &Ui,
+        control: NativeControl,
+        bounds: Rect,
+    ) -> bool {
+        let clip = ui.clip_rect();
+        let visible = clip.contains_rect(bounds);
+        if self.reaches_native_stop(ui, control, bounds) {
+            if visible {
+                self.native_stops.entering = Some(control);
+            } else if clip.left() <= bounds.left()
+                && bounds.right() <= clip.right()
+                && clip.height() >= bounds.height()
+            {
+                ui.scroll_to_rect_animation(
+                    bounds,
+                    Some(egui::Align::Center),
+                    egui::style::ScrollAnimation::none(),
+                );
+                ui.memory_mut(|memory| memory.request_focus(control.id()));
+                ui.ctx().request_repaint();
+            } else {
+                self.go_on_from(control, ui.ctx());
+            }
+        }
+        visible
     }
 
     /// The place of the toolbar's overflow button, just before the archive

@@ -66,9 +66,13 @@ preview listing ([crate README](../../crates/spotlight-macos/README.md)).
   and an index is a copy that outlives the archive's own access rules; leaving
   them out is the narrower choice. No password is asked for or read.
 - **Temporary copies give nothing.** ArcForge keeps temporary and recovery
-  copies, decrypted ones among them, in the system's temporary folders. The
-  importer skips any path there, and Spotlight does not index those folders by
-  default either.
+  copies, decrypted ones among them, in temporary folders. macOS 27.3
+  passed `/.resolve/<number>/private/var/folders/…` to the importer.
+  Recognize the system folder behind this prefix before opening anything.
+  Leave the reader's original path intact. A custom `TMPDIR` can differ
+  between ArcForge and the importer. Skip the complete ArcForge session
+  directory sequence there as well. This covers both numbered `copy-`
+  folders for editors and `work-` folders for transfers.
 - **Bounds.** 100,000 entries, 5 seconds and the preview's work limits per
   archive; at most 1 MiB of names. A damaged or unsupported archive, a panic or
   a timeout gives no names and does not stop `mdworker`.
@@ -114,3 +118,14 @@ name within 30 and 43 seconds. Then Remove Spotlight Importer…, ArcForge quit
 and moved to the Trash at once: the reindex process went on alone, macOS 15
 stopped listing the importer within 15 seconds and macOS 26 after about two
 minutes, the names were gone and the temporary copy was deleted.
+
+On macOS 27.3 (Apple silicon), the [Full direct package at
+`3ad5e6a8d`](../../screenshots/macos-workspace/README.md#i17-and-i19-on-apple-silicon)
+found the last of 20,001 short names in a 7z. The same members under a
+longer folder name exceeded the background header budget. A separate
+preview listing reported a source limit before returning any entry.
+The [fixture checks](../release.md#spotlight-importer) also compared both
+member sets and verified the explicit memory refusal. Spotlight returned
+no names for the longer paths, damaged and encrypted archives or temporary
+copies. Changing, deleting and removing the importer were checked against
+the live index.

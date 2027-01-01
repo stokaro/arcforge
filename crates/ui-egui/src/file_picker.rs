@@ -8,9 +8,23 @@ use crate::AlertParent;
 
 #[derive(Clone, Debug)]
 pub enum FilePickerMode {
-    Files { multiple: bool },
-    Folders { multiple: bool },
-    Save { name: String },
+    Files {
+        multiple: bool,
+    },
+    Folders {
+        multiple: bool,
+    },
+    Save {
+        name: String,
+    },
+    /// A fixed file type with the operation and preservation guarantee
+    /// visible in the Mac save sheet.
+    #[cfg(target_os = "macos")]
+    SaveCopy {
+        name: String,
+        prompt: &'static str,
+        message: &'static str,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -179,6 +193,8 @@ impl FilePickerRequest {
             }
             FilePickerMode::Files { multiple: false } => single(dialog.pick_file()),
             FilePickerMode::Folders { multiple: false } => single(dialog.pick_folder()),
+            #[cfg(target_os = "macos")]
+            FilePickerMode::SaveCopy { name, .. } => single(dialog.set_file_name(name).save_file()),
             FilePickerMode::Save { name } => {
                 let chosen = dialog.set_file_name(name).save_file();
                 let formats = self.formats;

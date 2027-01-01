@@ -155,6 +155,117 @@ fn highlighted(output: &egui::FullOutput) -> Vec<&'static str> {
         .collect()
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_reader_focus_in_files_keeps_selection_until_a_keyboard_action() {
+    for prior in [false, true] {
+        let mut window = Window::new();
+        if prior {
+            window.focus(Pane::Files.id());
+            window.press(Key::Home, Modifiers::NONE);
+        }
+        let expected = highlighted(&window.draw(vec![]));
+        let folder = window.workspace.selected_place.clone();
+        let update = nodes(window.draw(vec![]));
+        window.reader_click(named(&update, "first.txt").0);
+        window.press(Key::ArrowDown, Modifiers::SHIFT);
+        assert_eq!(window.workspace.selection_count(), 2);
+        let generation = window.workspace.generation;
+        for title in ["Inner", "Notes.zip"] {
+            let item = named(&nodes(window.draw(vec![])), title).0;
+            window.reader_focus(item);
+            let output = window.draw(vec![]);
+            assert_eq!(highlighted(&output), expected, "{title} took the selection");
+            assert_eq!(reader_place(&nodes(output)).label(), Some(title));
+            assert_eq!(window.workspace.selected_place, folder);
+            assert_eq!(window.workspace.selection_count(), 2);
+            assert_eq!(window.workspace.generation, generation);
+        }
+        let up = window.press(Key::ArrowUp, Modifiers::NONE);
+        assert_eq!(highlighted(&up), ["Inner"]);
+        assert_eq!(reader_place(&nodes(up)).label(), Some("Inner"));
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_files_reader_losing_a_row_does_not_select_its_replacement() {
+    let mut window = Window::new();
+    let item = named(&nodes(window.draw(vec![])), "Notes.zip").0;
+    window.reader_focus(item);
+    window.workspace.favorites_rows.remove(3);
+    for _ in 0..3 {
+        let output = window.draw(vec![]);
+        assert!(highlighted(&output).is_empty());
+        assert_eq!(window.workspace.selected_place, None);
+    }
+    window.press(Key::Home, Modifiers::NONE);
+    assert_eq!(window.workspace.files_selected_index(), Some(0));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_files_reader_activation_preserves_the_focused_copy_of_the_path() {
+    for (row, key) in [
+        (1, Key::ArrowLeft),
+        (2, Key::Enter),
+        (2, Key::ArrowRight),
+        (3, Key::Enter),
+    ] {
+        let mut window = Window::new();
+        let mut alias = window.workspace.favorites_rows[row].clone();
+        alias.root_id = egui::Id::unique("alias");
+        alias.label = "Alias".into();
+        window.workspace.favorites_rows.push(alias);
+        let item = named(&nodes(window.draw(vec![])), "Alias").0;
+        window.reader_focus(item);
+        let output = window.press(key, Modifiers::NONE);
+        assert_eq!(window.workspace.files_selected_index(), Some(5));
+        assert_eq!(
+            reader_place(&nodes(output)).label(),
+            Some("Alias"),
+            "{key:?} on {row}"
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_files_refresh_runs_for_the_clicked_folder_without_a_watcher() {
+    let mut window = Window::new();
+    let target = window.workspace.favorites_rows[1].clone();
+    let browser = FilesystemBrowser::without_platform_places(window.context.clone()).unwrap();
+    window.workspace.filesystem = Some(browser);
+    window.workspace.filesystem_startup_expanded = true;
+    window.workspace.select_files_item(0);
+    let prior = window.workspace.selected_place.clone();
+    window.workspace.set_native_context_menus(true);
+    window.workspace.open_files_context_menu(
+        target.clone(),
+        egui::pos2(32., 90.),
+        &window.context,
+        None,
+    );
+    let menu = window.workspace.take_context_menu().unwrap();
+    let refresh = menu.entries.iter().position(|entry| {
+        matches!(entry, MenuEntry::Item {title, enabled: true, ..} if *title == "Refresh Folder")
+    }).unwrap();
+    assert!(window.workspace.opened_place.is_none());
+    window
+        .workspace
+        .answer_context_menu(Some(refresh), &window.context);
+    assert_eq!(window.workspace.opened_place.as_ref(), Some(&target.path));
+    assert!(
+        window
+            .workspace
+            .filesystem
+            .as_ref()
+            .unwrap()
+            .pending(&target.path)
+    );
+    assert_eq!(window.workspace.selected_place, prior);
+}
+
 #[test]
 fn files_has_one_selected_item_which_is_the_keyboards() {
     let mut window = Window::new();
@@ -341,6 +452,92 @@ fn escape_in_search_files_gives_the_keyboard_to_the_tree() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn an_empty_document_claims_the_renderer_after_the_open_panel() {
+    let fixture = Fixture::new(b"Field notes.zip");
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_managed_windows();
+    let mut window = Window {
+        workspace,
+        context,
+        frame: 0,
+        _fixture: fixture,
+    };
+    window.draw(vec![]);
+    let context = window.context.clone();
+    for cancel in [true, false] {
+        let workspace = &mut window.workspace;
+        let (picker, answer) = controlled_picker(workspace.generation, &context);
+        workspace.native_picker = Some(picker);
+        answer
+            .send((!cancel).then(|| window._fixture.path.clone()))
+            .unwrap();
+        workspace.poll_native_picker(&context);
+        assert!(!workspace.take_render_view_request());
+    }
+    let path = window.workspace.take_window_open_request().unwrap();
+    window.workspace.open_window_request(path, &context);
+    finish_job(&mut window.workspace);
+    assert!(window.workspace.document.is_some());
+    assert!(
+        window.workspace.take_render_view_request(),
+        "AppKit must route keys to the new list"
+    );
+    assert!(
+        !window.workspace.take_render_view_request(),
+        "do not reclaim focus every frame"
+    );
+    window.draw(vec![]);
+    assert_eq!(window.workspace.selection_count(), 0);
+    let update = nodes(window.press(Key::ArrowDown, Modifiers::NONE));
+    assert_eq!(window.workspace.selection_count(), 1);
+    assert_eq!(reader_place(&update).label(), Some("Field notes.zip"));
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn arrow_in_the_second_window_uses_the_modifiers_on_the_key_press() {
+    let mut window = Window::new();
+    window.workspace.set_managed_windows();
+    let command = Modifiers {
+        command: true,
+        mac_cmd: true,
+        ..Modifiers::NONE
+    };
+    for modifier in [command, Modifiers::ALT, CONTROL] {
+        window.draw(archive_key(Key::ArrowDown, modifier));
+        assert_eq!(window.workspace.selection_count(), 0);
+    }
+    // The open panel or a native menu can receive the Command release.
+    // The renderer still reports Command but Down carries no modifier.
+    window.draw_with(archive_key(Key::ArrowDown, Modifiers::NONE), command);
+    finish_job(&mut window.workspace);
+    assert!(window.workspace.row_selected(&RowKey::Entry(0)));
+    window.draw(archive_key(Key::ArrowDown, Modifiers::SHIFT));
+    finish_job(&mut window.workspace);
+    assert_eq!(window.workspace.selection_count(), 2);
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn mac_arrow_key_and_range_modifier_come_from_the_same_press() {
+    let mut window = Window::new();
+    window.press(Key::ArrowDown, Modifiers::NONE);
+    let mut events = archive_key(Key::ArrowDown, Modifiers::NONE);
+    events.extend(archive_key(Key::ArrowUp, Modifiers::SHIFT));
+    window.draw_with(events, Modifiers::SHIFT);
+    finish_job(&mut window.workspace);
+    // The first press is Down. It has no Shift even though Shift was
+    // held on the next press when the renderer started its frame.
+    assert!(window.workspace.row_selected(&RowKey::Entry(1)));
+    assert_eq!(window.workspace.selection_count(), 1);
+}
+
+#[test]
 fn readers_are_on_the_list_after_an_archive_opens() {
     let mut window = Window::new();
     for mode in [ViewMode::Outline, ViewMode::List, ViewMode::Icons] {
@@ -435,6 +632,50 @@ fn the_empty_folder_hint_is_for_the_pointer_only() {
         .expect("the notice");
     assert_eq!(notice.description(), None);
     assert!(!notice.supports_action(Action::Click));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn increase_contrast_outlines_only_the_keyboard_row_in_the_selected_range() {
+    let mut window = Window::new();
+    let update = nodes(window.draw(vec![]));
+    window.reader_click(named(&update, "first.txt").0);
+    window.press(Key::ArrowDown, Modifiers::SHIFT);
+    for (contrast, editing) in [
+        (false, false),
+        (true, false),
+        (true, true),
+        (true, false),
+        (false, false),
+    ] {
+        window.workspace.set_native_text_editing(editing);
+        window.workspace.set_increased_contrast(contrast);
+        let frame = window.draw(vec![]);
+        for name in ["first.txt", "second.txt"] {
+            let (label, _) = painted_row_rect(&frame, name).unwrap();
+            let outlined = frame.shapes.iter().any(|shape| {
+                matches!(
+                    &shape.shape, egui::Shape::Rect(row)
+                        if row.stroke.width >= 1.0 && row.stroke.color.a() > 0
+                            && row.rect.contains(label.center())
+                            // Keep a pixel of the fill outside the light stroke.
+                            && (row.rect.height() - (METRICS.list_row - 2.0)).abs() < 0.1
+                )
+            });
+            assert_eq!(
+                outlined,
+                contrast && !editing && name == "second.txt",
+                "{name}, contrast={contrast}, editing={editing}"
+            );
+        }
+        let update = nodes(frame);
+        for name in ["first.txt", "second.txt"] {
+            assert_eq!(named(&update, name).1.is_selected(), Some(true));
+        }
+        if !editing {
+            assert_eq!(reader_place(&update).label(), Some("second.txt"));
+        }
+    }
 }
 
 /// The row gets the keyboard also from an AppKit field, which the host has to
@@ -631,6 +872,32 @@ fn a_tile_is_in_the_tree_once() {
             .map(|(_, node)| node.role())
             .collect::<Vec<_>>();
         assert_eq!(shown, [egui::accesskit::Role::ListBoxOption], "{name}");
+    }
+}
+
+/// In the Outline a folder has a disclosure button. Here VoiceOver has to
+/// hear it.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_folder_is_called_one_in_columns_and_icons() {
+    let fixture = Fixture::new(b"unused.txt");
+    let entries: &[(&[u8], &[u8])] = &[(b"Maps/north.txt", b"one"), (b"Notes.txt", b"two")];
+    fs::write(&fixture.path, stored_zip_entries(entries)).unwrap();
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    for mode in [ViewMode::Columns, ViewMode::Icons] {
+        workspace.set_view(mode, &context);
+        finish_job(&mut workspace);
+        let update = nodes(native_workspace_frame(
+            &context,
+            &mut workspace,
+            SIZE,
+            1,
+            vec![],
+        ));
+        let kinds = ["Maps", "Notes.txt"].map(|name| named(&update, name).1.role_description());
+        assert_eq!(kinds, [Some("folder"), None], "{mode:?}");
     }
 }
 

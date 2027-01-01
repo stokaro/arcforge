@@ -42,6 +42,8 @@ pub struct RenderScene<'a> {
     pub expand_recursively: Option<&'a str>,
     /// Click Show Hidden Items after expanding.
     pub toggle_hidden: bool,
+    /// Exercise the same outline through a column change and a hidden-item reload.
+    pub check_configuration: bool,
     pub select: Option<&'a str>,
     /// Drag the divider at Date Modified's right edge by this many points,
     /// to the right when positive, through the header's own tracking.
@@ -164,7 +166,7 @@ pub fn render_scene(scene: &RenderScene) -> Result<RenderReport, String> {
                 .expandItem_expandChildren(item.as_deref(), true)
         };
     }
-    if scene.toggle_hidden {
+    let toggle_hidden = || {
         let on = views.hidden.state() != NSControlStateValueOn;
         views.hidden.setState(if on {
             NSControlStateValueOn
@@ -173,6 +175,11 @@ pub fn render_scene(scene: &RenderScene) -> Result<RenderReport, String> {
         });
         // SAFETY: The checkbox's own action, with the checkbox as sender.
         let _: () = unsafe { msg_send![&*controller, toggleHiddenItems: &*views.hidden] };
+    };
+    if scene.check_configuration {
+        verify_configuration(&controller, views, toggle_hidden)?;
+    } else if scene.toggle_hidden {
+        toggle_hidden();
     }
     if let Some(distance) = scene.drag_date_divider {
         window.layoutIfNeeded();
@@ -249,6 +256,69 @@ pub fn render_scene(scene: &RenderScene) -> Result<RenderReport, String> {
     };
     window.close();
     Ok(report)
+}
+
+// Trip Photos has two children with the same label. Keep the second
+// one's actual model index through both kinds of presentation changes.
+fn verify_configuration(
+    controller: &PreviewController,
+    views: &Views,
+    toggle_hidden: impl Fn(),
+) -> Result<(), String> {
+    let outline = &views.outline;
+    let second = row(controller, views, "readme.txt")? + 1;
+    let index = node_index(outline.itemAtRow(second).as_deref())
+        .ok_or("Missing the second readme after recursive expansion")?;
+    if controller.ivars().model.borrow().nodes[index].label != "readme.txt" {
+        return Err("Expected the two nested readmes together".into());
+    }
+    outline.selectRowIndexes_byExtendingSelection(
+        &NSIndexSet::indexSetWithIndex(second as usize),
+        false,
+    );
+    let check = |hidden_shown: bool, packed_shown: bool| -> Result<(), String> {
+        if outline.numberOfRows() != if hidden_shown { 9 } else { 7 }
+            || controller.selected_nodes(views) != [index]
+            || views.summary.stringValue().to_string().contains("4 hidden") == hidden_shown
+            || row(controller, views, ".private").is_ok() != hidden_shown
+        {
+            return Err("Quick Look lost its expansion, hidden count or selection".into());
+        }
+        for (column, field) in &views.columns {
+            let shown =
+                Column::DEFAULT.contains(column) || (*column == Column::Packed && packed_shown);
+            if field.isHidden() == shown {
+                return Err(format!("Wrong visibility for {}", column.title()));
+            }
+        }
+        Ok(())
+    };
+    check(false, false)?;
+    let mut found = false;
+    for item in views.header_menu.itemArray() {
+        if item.title().to_string() == Column::Name.title() {
+            return Err("The header must not offer to hide Name".into());
+        }
+        if item.title().to_string() == Column::Packed.title() {
+            if found
+                || item.state() != NSControlStateValueOff
+                || !controller.apply_column_choice(&item)
+                || item.state() != NSControlStateValueOn
+            {
+                return Err("The Packed Size menu item did not turn on exactly once".into());
+            }
+            found = true;
+        }
+    }
+    if !found {
+        return Err("Packed Size is missing from the header".into());
+    }
+    check(false, true)?;
+    for shown in [true, false, true] {
+        toggle_hidden();
+        check(shown, true)?;
+    }
+    Ok(())
 }
 
 fn row(controller: &PreviewController, views: &Views, label: &str) -> Result<isize, String> {

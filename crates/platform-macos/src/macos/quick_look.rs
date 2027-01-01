@@ -12,8 +12,8 @@ use objc2::rc::{Allocated, Retained, Weak};
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, extern_protocol, msg_send};
 use objc2_app_kit::{
-    NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSImage, NSPanel, NSResponder, NSView,
-    NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWorkspace,
+    NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSImage, NSPanel, NSProgressIndicator,
+    NSResponder, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_core_foundation::{CFString, CFURL, CFURLPathStyle};
 use objc2_core_graphics::CGPDFDocument;
@@ -23,6 +23,9 @@ use objc2_foundation::{
 };
 use objc2_uniform_type_identifiers::UTType;
 use raw_window_handle::{RawWindowHandle, WindowHandle};
+
+mod watch;
+pub use watch::{LoadStep, LoadWatch};
 
 #[link(name = "Quartz", kind = "framework")]
 unsafe extern "C" {}
@@ -184,6 +187,9 @@ impl EmbeddedQuickLook {
     ) -> Option<Self> {
         let mtm = MainThreadMarker::new()?;
         let parent = content_view(&handle)?;
+        // A detached viewport cannot host a preview. The owner can retry
+        // once AppKit has installed its content view in the window.
+        let _owner = parent.window()?;
         let rect = content_rect(parent, bounds)?;
         let class = AnyClass::get(c"QLPreviewView")?;
         let item = preview_item(path, title, lease, mtm)?;
@@ -196,10 +202,15 @@ impl EmbeddedQuickLook {
                 msg_send![allocated, initWithFrame: rect, style: 0usize];
             let view = view?;
             let _: () = msg_send![&*view, setShouldCloseWithWindow: false];
+            // Assigning the item starts loading. Attach the replacement to
+            // its window first, including on an explicit PDF reload.
+            parent.addSubview(&view);
             let _: () = msg_send![&*view, setPreviewItem: &*item];
             view
         };
-        parent.addSubview(&view);
+        if std::env::var_os("ARCFORGE_TRACE_PREVIEW_FRAMES").is_some() {
+            eprintln!("ArcForge embedded Quick Look attached");
+        }
         let key_monitor = monitor_preview_keys(&view, browse_images);
         Some(Self {
             view,
@@ -233,6 +244,17 @@ impl EmbeddedQuickLook {
         true
     }
 
+    /// Whether the visible view shows its spinner in place of the document.
+    /// The service draws the document in a view of its own, so an indicator
+    /// among the children always belongs to loading.
+    pub fn is_loading(&self) -> bool {
+        shows_progress(&self.view)
+    }
+
+    pub fn is_hidden(&self) -> bool {
+        self.view.isHidden()
+    }
+
     /// Hide the rendered preview without restarting Quick Look on the next tab switch.
     pub fn hide(&self) {
         if !self.view.isHidden() {
@@ -263,7 +285,16 @@ impl Drop for EmbeddedQuickLook {
         // owner still holds the item and its file throughout this call.
         let _: () = unsafe { msg_send![&*self.view, close] };
         self.view.removeFromSuperview();
+        if std::env::var_os("ARCFORGE_TRACE_PREVIEW_FRAMES").is_some() {
+            eprintln!("ArcForge embedded Quick Look detached");
+        }
     }
+}
+
+fn shows_progress(view: &NSView) -> bool {
+    !view.isHidden()
+        && (view.downcast_ref::<NSProgressIndicator>().is_some()
+            || view.subviews().iter().any(|child| shows_progress(&child)))
 }
 
 pub(super) fn content_view<'window>(handle: &'window WindowHandle<'_>) -> Option<&'window NSView> {

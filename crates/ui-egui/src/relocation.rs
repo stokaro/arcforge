@@ -127,6 +127,28 @@ pub(super) struct Relocating {
     result: mpsc::Receiver<Result<Outcome, String>>,
 }
 
+#[cfg(all(test, target_os = "macos"))]
+impl Relocating {
+    pub(super) fn verified_copy(source: PathBuf, path: PathBuf, reason: &str) -> Self {
+        let (sender, result) = mpsc::channel();
+        sender
+            .send(Ok(Outcome::Moved {
+                file: MovedFile {
+                    path,
+                    copied: true,
+                    source_kept: Some(reason.into()),
+                },
+                remember_destination: true,
+            }))
+            .unwrap();
+        Self {
+            source,
+            cancel: CancellationToken::new(),
+            result,
+        }
+    }
+}
+
 /// The file type of the rename panel on Windows, for an archive of the format
 /// `label`. Explorer hides the suffix unless the user wants to see it, and
 /// then the panel does too. Only with a type does it put the suffix back on
@@ -518,13 +540,22 @@ impl ArchiveWorkspace {
                 );
                 let folder = moved.path.parent().map(archive_label).unwrap_or_default();
                 let new_label = archive_label(&moved.path);
-                self.relocated_status = Some(if new_label == label {
+                let status = if new_label == label {
                     format!("Moved {label} to {folder}.")
                 } else if moved.path.parent() == relocating.source.parent() {
                     format!("Renamed {label} to {new_label}.")
                 } else {
                     format!("Moved {label} to {folder} as {new_label}.")
+                };
+                #[cfg(target_os = "macos")]
+                let notice = moved.source_kept.map(|reason| {
+                    super::macos_move::Notice::original_kept(
+                        relocating.source,
+                        &moved.path,
+                        &reason,
+                    )
                 });
+                #[cfg(not(target_os = "macos"))]
                 if let Some(reason) = moved.source_kept {
                     self.error = Some(format!(
                         "The archive was copied to {folder} and checked, but the original could not be removed: {reason}"
@@ -532,7 +563,23 @@ impl ArchiveWorkspace {
                 }
                 // The window shows the archive at its new path; edits the
                 // user chose not to save are gone with the old document.
+                #[cfg(not(target_os = "macos"))]
+                {
+                    self.relocated_status = Some(status);
+                }
                 self.open_document_keeping(true, moved.path, None, None, None, context);
+                // Queue this after the reopen. A pending sheet blocks new
+                // requests and installing a document clears the old error.
+                #[cfg(target_os = "macos")]
+                {
+                    let status = if notice.is_some() {
+                        format!("Verified {new_label} in {folder}. Check the original location.")
+                    } else {
+                        status
+                    };
+                    self.relocated_status = self.current.map(|ticket| (ticket, status));
+                    self.move_notice = notice;
+                }
             }
             Ok(Outcome::NameTaken(folder)) => {
                 self.status = format!("{} already has {label}.", archive_label(&folder));

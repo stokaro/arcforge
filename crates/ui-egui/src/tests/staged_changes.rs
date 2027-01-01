@@ -185,6 +185,207 @@ fn a_collapsed_folder_shows_that_it_holds_a_change() {
     );
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_delete_follows_visible_order_and_undo_restores_the_original_record() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    // The physical IDs run in the opposite direction from the display.
+    let mut workspace = three_entry_workspace(
+        &fixture,
+        &context,
+        &[
+            (b"Charlie.txt", b"third"),
+            (b"Bravo.txt", b"middle"),
+            (b"Alpha.txt", b"first"),
+        ],
+    );
+    let original = fs::read(&fixture.path).unwrap();
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    for (command, id, bytes, remaining) in [
+        (WorkspaceCommand::DeleteSelected, 0, "third", 2),
+        (WorkspaceCommand::Undo, 1, "middle", 3),
+        (WorkspaceCommand::Redo, 0, "third", 2),
+        (WorkspaceCommand::DeleteSelected, 2, "first", 1),
+        (WorkspaceCommand::Undo, 0, "third", 2),
+        (WorkspaceCommand::Undo, 1, "middle", 3),
+    ] {
+        workspace.dispatch_command(command, &context);
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none(), "{:?}", workspace.error);
+        let document = workspace.document.as_deref().unwrap();
+        assert_eq!(document.totals.entries, remaining);
+        assert_eq!(document.edits.removed.len(), 3 - remaining as usize);
+        assert_eq!(workspace.selected, Some(id));
+        assert_eq!(workspace.keyboard_row_key(), Some(RowKey::Entry(id)));
+        assert_eq!(workspace.selection_anchor, Some(RowKey::Entry(id)));
+        assert_eq!(workspace.selected_entries, BTreeSet::from([id]));
+        assert_eq!(workspace.selection_count(), 1);
+        let preview = &workspace.preview.as_ref().unwrap().preview;
+        assert_eq!(preview.entry_id, id);
+        assert_eq!(preview.bytes.as_slice(), bytes.as_bytes());
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_delete_never_selects_a_folder_containing_hidden_siblings() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = three_entry_workspace(
+        &fixture,
+        &context,
+        &[
+            (b"Docs/.keep", b"hidden"),
+            (b"Docs/only.txt", b"visible"),
+            (b"Docs/", b""),
+        ],
+    );
+    workspace.toggle_folder("Docs/".into(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.rows.len(), 2);
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.keyboard_row_key(),
+        Some(RowKey::Folder("Docs/".into()))
+    );
+    assert_eq!(workspace.selection_count(), 0);
+    assert!(!workspace.toolbar_state().can_delete);
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    finish_job(&mut workspace);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().edits.removed,
+        BTreeSet::from([1])
+    );
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.selected, Some(1));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_delete_last_row_clears_the_preview_until_undo() {
+    let fixture = Fixture::new(b"last.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::DeleteSelected, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.rows.is_empty());
+    assert!(workspace.selected.is_none() && workspace.preview.is_none());
+    assert!(workspace.keyboard_row_key().is_none());
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.selected, Some(0));
+    assert_eq!(workspace.preview.as_ref().unwrap().preview.entry_id, 0);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_staged_filter_follows_the_selected_record_through_undo_and_redo() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.toggle_folder("Docs/".into(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let bytes = workspace.preview.as_ref().unwrap().preview.bytes.clone();
+    stage(
+        &mut workspace,
+        rename(RowKey::Entry(1), "manual.txt"),
+        &context,
+    );
+    for (command, name, filtered) in [
+        (WorkspaceCommand::ToggleStagedChanges, "manual.txt", true),
+        (WorkspaceCommand::Undo, "guide.txt", false),
+        (WorkspaceCommand::Redo, "manual.txt", false),
+    ] {
+        workspace.dispatch_command(command, &context);
+        finish_job(&mut workspace);
+        let document = workspace.document.as_deref().unwrap();
+        assert_eq!(workspace.applied_show_changes, filtered);
+        assert!(workspace.selected_entries.contains(&1));
+        assert_eq!(workspace.selection_count(), 1);
+        assert_eq!(
+            workspace.selected_preview_entry(document).map(|e| e.id),
+            Some(1)
+        );
+        assert_eq!(entry_name(&workspace, 1), format!("Docs/{name}"));
+        let shown = workspace.preview.as_ref().unwrap();
+        assert!(Arc::ptr_eq(&bytes, &shown.preview.bytes));
+        assert_eq!(shown.preview.bytes.as_slice(), b"guide");
+    }
+    // A different physical record hidden by the filter must lose its
+    // inspector, bytes and selection, even though its folder remains.
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.selected, Some(0));
+    workspace.dispatch_command(WorkspaceCommand::ToggleStagedChanges, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.selection_count(), 0);
+    assert!(workspace.selected.is_none() && workspace.preview.is_none());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_staged_filter_restores_the_expanded_outline_at_the_same_offset() {
+    let fixture = Fixture::new(b"unused.txt");
+    let names: Vec<_> = (0..96).map(|i| format!("Docs/Report {i:02}.txt")).collect();
+    let entries: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"text".as_slice()))
+        .collect();
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = three_entry_workspace(&fixture, &context, &entries);
+    workspace.set_native_toolbar_attached(true);
+    workspace.toggle_folder("Docs/".into(), &context);
+    finish_job(&mut workspace);
+    stage(
+        &mut workspace,
+        rename(RowKey::Entry(61), "Report 61a.txt"),
+        &context,
+    );
+    let mut tick = 0;
+    let mut draw = |workspace: &mut ArchiveWorkspace| {
+        tick += 1;
+        native_workspace_frame(&context, workspace, egui::vec2(1280.0, 480.0), tick, vec![])
+    };
+    workspace.reveal_keyboard_row = Some(62);
+    for _ in 0..4 {
+        draw(&mut workspace);
+    }
+    let old_range = workspace.visible_rows.clone();
+    assert!(old_range.start > 0 && old_range.contains(&62));
+    let before = painted_text_rect(&draw(&mut workspace), "Report 61a.txt")
+        .unwrap()
+        .0;
+    for filtered in [true, false] {
+        workspace.dispatch_command(WorkspaceCommand::ToggleStagedChanges, &context);
+        finish_job(&mut workspace);
+        for _ in 0..4 {
+            draw(&mut workspace);
+        }
+        assert_eq!(workspace.applied_show_changes, filtered);
+        if filtered {
+            assert_eq!(workspace.visible_rows, 0..2);
+        }
+    }
+    assert!(workspace.expanded_folders.contains("Docs/"));
+    assert_eq!(workspace.visible_rows, old_range);
+    let after = painted_text_rect(&draw(&mut workspace), "Report 61a.txt")
+        .unwrap()
+        .0;
+    assert_eq!(before.center().y, after.center().y);
+}
+
 #[test]
 fn only_staged_changes_shows_changed_rows_and_their_folders() {
     let fixture = Fixture::new(b"unused.txt");

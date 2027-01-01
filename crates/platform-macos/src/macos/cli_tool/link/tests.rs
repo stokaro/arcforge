@@ -20,14 +20,17 @@ fn install_recognize_and_remove_only_the_link() {
     let root = tempfile::tempdir().unwrap();
     let link = fixture(root.path());
     assert_eq!(link.inspect(), Ok(State::Missing));
+    assert!(!link.installed());
     assert!(!link.folder.exists());
     link.apply(&Change::Install).unwrap();
+    assert!(link.installed());
     assert_eq!(fs::read_link(link.path()).unwrap(), link.source);
     let State::Current(identity) = link.inspect().unwrap() else {
         panic!("not ours")
     };
     assert_eq!(link.apply(&Change::Install), Err(Problem::Conflict));
     link.apply(&Change::Remove(identity)).unwrap();
+    assert!(!link.installed());
     assert_eq!(link.inspect(), Ok(State::Missing));
     assert_eq!(fs::read_dir(&link.folder).unwrap().count(), 0);
     assert_eq!(fs::read(&link.source).unwrap(), b"example");
@@ -93,12 +96,15 @@ fn repair_only_after_the_user_chooses_the_moved_app() {
     fs::create_dir_all(new.source.parent().unwrap()).unwrap();
     fs::copy(&old.source, &new.source).unwrap();
     assert!(matches!(new.inspect(), Ok(State::Other(_))));
+    assert!(!new.installed());
     assert_eq!(fs::read_link(new.path()).unwrap(), old.source);
     fs::remove_file(&old.source).unwrap();
+    assert!(!new.installed());
     let State::Stale(previous) = new.inspect().unwrap() else {
         panic!("not stale")
     };
     new.apply(&Change::Repair(previous.clone())).unwrap();
+    assert!(new.installed());
     assert_eq!(new.apply(&Change::Remove(previous)), Err(Problem::Conflict));
     assert_eq!(fs::read_link(new.path()).unwrap(), new.source);
     fs::remove_file(&new.source).unwrap();
@@ -254,6 +260,7 @@ fn the_link_of_an_earlier_version_goes_and_only_that_one() {
     let State::Old(id) = link.inspect().unwrap() else {
         panic!("the old link is not seen")
     };
+    assert!(link.installed());
     assert_eq!(
         link.apply(&Change::Retire("1:1".into())),
         Err(Problem::Conflict)

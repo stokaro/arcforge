@@ -394,6 +394,163 @@ fn a_refused_name_comes_back_in_the_editor_with_the_reason() {
     assert!(context.memory(|memory| memory.has_focus(crate::rename::editor_id())));
 }
 
+#[cfg(target_os = "macos")]
+fn refused_name_on_mac(context: &egui::Context, fixture: &Fixture) -> ArchiveWorkspace {
+    context.enable_accesskit();
+    let (mut workspace, _) = editing(fixture, context, "Docs");
+    native_workspace_frame(
+        context,
+        &mut workspace,
+        SIZE,
+        3,
+        vec![key(egui::Key::Enter)],
+    );
+    finish_job(&mut workspace);
+    for frame in 4..=5 {
+        native_workspace_frame(context, &mut workspace, SIZE, frame, vec![]);
+    }
+    assert_eq!(workspace.inline_rename.as_ref().unwrap().text, "Docs");
+    workspace
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_escape_dismisses_only_the_error_for_this_name() {
+    let fixture = Fixture::new(b"unused.txt");
+    for replaced in [false, true] {
+        let context = egui::Context::default();
+        let mut workspace = refused_name_on_mac(&context, &fixture);
+        assert!(workspace.error.is_some());
+        let other = replaced.then(|| "The archive changed on disk.".to_owned());
+        if replaced {
+            workspace.error.clone_from(&other);
+        }
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            SIZE,
+            6,
+            vec![key(egui::Key::Escape)],
+        );
+        assert!(workspace.inline_rename.is_none());
+        assert_eq!(workspace.error, other);
+        assert_eq!(entry_name(&workspace, 0), "notes.txt");
+        assert!(!workspace.toolbar_state().can_undo);
+        assert!(!workspace.toolbar_state().dirty);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_paste_interrupts_composition_and_clears_the_previous_conflict() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = refused_name_on_mac(&context, &fixture);
+    native_workspace_frame(&context, &mut workspace, SIZE, 6, vec![preedit("資料")]);
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        SIZE,
+        7,
+        vec![egui::Event::Paste("Corrected.txt".into())],
+    );
+    let editor = workspace.inline_rename.as_ref().unwrap();
+    assert_eq!(editor.text, "Corrected.txt");
+    assert_eq!(workspace.error, None);
+    assert_eq!(editor.collision, None);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_canceling_composition_after_a_collision_restores_the_explanation() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = refused_name_on_mac(&context, &fixture);
+    let reason = workspace.error.clone().unwrap();
+    native_workspace_frame(&context, &mut workspace, SIZE, 6, vec![preedit("資料")]);
+    native_workspace_frame(&context, &mut workspace, SIZE, 7, vec![preedit("")]);
+    assert_eq!(workspace.inline_rename.as_ref().unwrap().text, "Docs");
+    assert_eq!(workspace.error.as_ref(), Some(&reason));
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        SIZE,
+        8,
+        vec![egui::Event::Ime(egui::ImeEvent::Commit("資料".into()))],
+    );
+    assert_eq!(workspace.inline_rename.as_ref().unwrap().text, "資料");
+    assert_eq!(workspace.error, None);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_folder_name_collision_keeps_the_explanation_with_the_editor() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = moving_workspace(&fixture, &context);
+    workspace.dispatch_command(WorkspaceCommand::NewFolder, &context);
+    finish_job(&mut workspace);
+    let folder = workspace.created_folder.take().unwrap();
+    workspace.name_created_folder(&folder, &context);
+    workspace.inline_rename.as_mut().unwrap().text = "notes.txt".into();
+    workspace.finish_inline_rename(&context, true);
+    finish_job(&mut workspace);
+    let editor = workspace.inline_rename.as_ref().unwrap();
+    assert_eq!(editor.text, "notes.txt");
+    let explanation = editor.collision.as_ref().expect("folder collision help");
+    assert!(explanation.contains("notes.txt"));
+    assert_eq!(workspace.error.as_ref(), Some(explanation));
+    workspace.finish_inline_rename(&context, false);
+    assert!(workspace.error.is_none());
+    assert!(workspace.has_staged_edits());
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.has_staged_edits());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_collision_explains_the_problem_on_the_editor_until_corrected() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = refused_name_on_mac(&context, &fixture);
+    let help = |output: egui::FullOutput| {
+        let update = output.platform_output.accesskit_update.unwrap();
+        let (_, editor) = update
+            .nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some("New name"))
+            .unwrap();
+        editor.description().map(str::to_owned)
+    };
+    let output = native_workspace_frame(&context, &mut workspace, SIZE, 6, vec![]);
+    let detail = help(output).expect("explain the rejected name to VoiceOver");
+    assert!(
+        detail.contains("already in use") && detail.contains("Docs"),
+        "{detail}"
+    );
+    let output = native_workspace_frame(
+        &context,
+        &mut workspace,
+        SIZE,
+        7,
+        vec![egui::Event::Text("Corrected.txt".into())],
+    );
+    assert_eq!(help(output), None);
+    assert!(workspace.error.is_none());
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        SIZE,
+        8,
+        vec![key(egui::Key::Enter)],
+    );
+    finish_job(&mut workspace);
+    assert_eq!(entry_name(&workspace, 0), "Corrected.txt");
+    assert!(workspace.toolbar_state().can_undo);
+}
+
 /// A pointer click that chooses a drawn menu item is outside the newly
 /// rendered editor. The first typed text must still replace the selected stem.
 #[test]
@@ -537,6 +694,24 @@ fn opening_edit_with_the_pointer_keeps_rename_and_undoes_only_its_text() {
         assert!(context.text_edit_focused());
         assert!(!workspace.has_staged_edits());
     }
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn macos_missing_recent_stages_the_unfinished_name_before_asking() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let (mut workspace, _) = editing(&fixture, &context, "manual.txt");
+    let path = fixture.directory.join("absent.zip");
+    workspace.recent_archives.push(path.clone());
+    workspace.open_recent_archive(path, &context);
+    finish_job(&mut workspace);
+    native_workspace_frame(&context, &mut workspace, SIZE, 3, vec![]);
+    finish_job(&mut workspace);
+    assert!(workspace.native_alert_pending());
+    workspace.answer_missing_recent(NativeAlertAnswer::Cancel, &context);
+    assert_eq!(entry_name(&workspace, 0), "manual.txt");
+    assert!(workspace.has_staged_edits());
 }
 
 #[test]

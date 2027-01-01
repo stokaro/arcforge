@@ -14,6 +14,38 @@ use super::{
 mod options;
 mod reports;
 
+#[cfg(target_os = "macos")]
+pub use reports::{ReviewedRebuild, VolumeReview};
+
+#[cfg(target_os = "macos")]
+pub fn review_rar_volume_set(
+    _path: &Path,
+    _cancel: &CancellationToken,
+    _progress: &WorkProgressSink,
+) -> Result<VolumeReview, ArchiveError> {
+    absent()
+}
+
+#[cfg(target_os = "macos")]
+pub fn rebuild_reviewed_set(
+    _review: &VolumeReview,
+    _folder: &Path,
+    _cancel: &CancellationToken,
+    _progress: &WorkProgressSink,
+) -> Result<ReviewedRebuild, ArchiveError> {
+    absent()
+}
+
+#[cfg(target_os = "macos")]
+pub fn repair_open_rar(
+    _snapshot: &super::ArchiveSnapshot,
+    _destination: &Path,
+    _cancel: &CancellationToken,
+    _progress: &WorkProgressSink,
+) -> Result<RepairReport, ArchiveError> {
+    absent()
+}
+
 pub use options::{
     RAR_CREATE_POLICY, RAR_DEFAULT_LEVEL, RAR_LEVELS, RAR_RECOVERY_RECORDS, RAR_RECOVERY_VOLUMES,
     RAR_RECOVERY_VOLUMES_NEED_SET, RAR_SMALLEST_CHOICE, RAR_SMALLEST_LEVEL, RAR_VOLUME_SIZES,

@@ -814,6 +814,26 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
         ))
     }
 
+    /// Does successful extraction unlock prove this exact candidate before
+    /// any output? A tentative session password does not provide that proof.
+    fn verifies_extraction_password(&self) -> bool {
+        false
+    }
+
+    /// Whether the password the session holds, but never proved, opens the
+    /// first encrypted data that extracting `entries` in this order reads.
+    /// Only `WrongPassword` and a cancel are errors. What a short read cannot
+    /// tell is left to the extraction, and so is any other problem of the
+    /// data.
+    fn check_held_password(
+        &self,
+        _entries: &[EntryId],
+        _limits: &StreamLimits,
+        _cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        Ok(())
+    }
+
     /// Accept a password before a previously suspended extraction tries to
     /// write again. Providers with no password check value can test it with
     /// a read in isolation before putting it in the document session.
@@ -842,6 +862,15 @@ pub trait ArchiveSession: fmt::Debug + Send + Sync {
     /// What recovery data can do for the archive; see [`RecoveryData`].
     fn recovery_data(&self) -> RecoveryData {
         RecoveryData::default()
+    }
+
+    /// Return the verified source handle for a delayed repair of an open
+    /// document. Only providers with recovery records can do this.
+    #[cfg(all(target_os = "macos", not(arcforge_variant = "unpacker-free")))]
+    fn reopen_for_repair(&self) -> Result<std::fs::File, ArchiveError> {
+        Err(ArchiveError::Unsupported(
+            "this archive has no recovery record".into(),
+        ))
     }
 
     /// Whether an entry without a mark of encryption did not decode without
@@ -1791,12 +1820,24 @@ impl ProviderRegistry {
         cancel.check()?;
         let policy = FilenamePolicy::default();
         let limits = ArchiveLimits::user_started();
+        // The Mac opens the newly published .zip in place. A split ZIP
+        // still needs its central directory rewritten with joined offsets.
+        // Give that metadata the same private storage as a normal open.
+        #[cfg(target_os = "macos")]
+        let max_temp_bytes =
+            if super::source::split_zip::SetName::parse(path).is_some_and(|set| !set.numbered()) {
+                super::source::TraversalLimits::default().max_temp_bytes
+            } else {
+                0
+            };
+        #[cfg(not(target_os = "macos"))]
+        let max_temp_bytes = 0;
         let budget = super::source::TraversalBudget::new(
             super::source::TraversalLimits {
                 max_depth: 0,
                 max_read_bytes: limits.max_read_bytes,
                 max_metadata_bytes: limits.max_metadata_bytes,
-                max_temp_bytes: 0,
+                max_temp_bytes,
                 time_limit: limits.operation_timeout,
                 ..super::source::TraversalLimits::default()
             },
@@ -1807,6 +1848,11 @@ impl ProviderRegistry {
         request.progress = progress.clone();
         request.default_limits = true;
         request.in_place = true;
+        // No provider may use the directory allowance to copy the payload.
+        #[cfg(target_os = "macos")]
+        {
+            request.spool_limit = Some(0);
+        }
         super::source::open_host(self, path, &request)
     }
 
@@ -2611,6 +2657,30 @@ impl ArchiveSnapshot {
         cancel.check()?;
         self.session
             .unlock_for_extraction(password, entry, limits, cancel)
+            .map_err(|error| self.or_changed(error))
+    }
+
+    /// Refuse a wrong password before an extraction that reads `entries` in
+    /// this order makes any output. A format without a check value, such as
+    /// 7z, takes a password on trust, so one remembered for an earlier
+    /// archive at this path would otherwise show only in files that are
+    /// already written.
+    pub(in crate::archive) fn check_held_password(
+        &self,
+        entries: &[EntryId],
+        limits: &StreamLimits,
+        cancel: &CancellationToken,
+    ) -> Result<(), ArchiveError> {
+        cancel.check()?;
+        self.session
+            .check_held_password(entries, limits, cancel)
+            .map_err(|error| self.or_changed(error))
+    }
+
+    /// Whether a successful `unlock_for_extraction` proves the supplied
+    /// password without needing a later read from the shared session.
+    pub fn verifies_extraction_password(&self) -> bool {
+        self.session.verifies_extraction_password()
     }
 
     /// What the document's session knows about its password.

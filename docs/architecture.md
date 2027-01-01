@@ -71,11 +71,36 @@ the held worker and returns to the destination options.
 
 Settings that persist between launches live in `arcforge_core::settings`: a versioned, bounded JSON object in the user configuration folder. Saving reads the current file, changes its keys and replaces the file in one rename, so keys and schema versions from a newer version and changes from another window are kept; a file that cannot be read is never overwritten. The desktop saves on a thread of its own, collapsing quick changes into the newest. The settings include appearance, hidden files and custom places in Favorites, pane visibility and preferred widths, and the list view. Windows and Linux also save the window size, toolbar visibility, and toolbar layout. Toolbar visibility is saved independently of individual button settings. macOS keeps the window frame and toolbar configuration with AppKit's autosave in the user defaults. Native Favorite paths use a platform-tagged, reversible representation separate from their display labels; a settings file copied to another OS ignores only the foreign paths. **Reset Settings** asks in the platform alert and removes only keys this version owns. `ARCFORGE_PORTABLE_HOME` selects an explicit absolute portable settings directory; an invalid relative value disables persistence instead of falling back to the user profile. egui applies a chosen appearance to the window through winit (`NSWindow.appearance` on macOS, the dark title bar on Windows). The desktop entry point adds what winit leaves out: the Linux portal's color scheme as egui's system theme, and the Win32 menu appearance.
 
+On macOS, **Reset Settings** waits for the settings worker to replace the
+file before applying defaults to the window. Cancel is the default. A change
+of edition during confirmation requires a fresh decision. An unchanged
+second window cannot restore old divider widths when it closes. Other
+windows see the committed preview preference unless a user has made a
+later choice. A failed reset keeps the current layout and preferences.
+The [preset records](presets.md#passwords) and their Keychain references
+survive a reset. Saved filters understood by this version, preset defaults,
+Drop Bar choices and program approvals are cleared where the edition
+supports them.
+
+An unreadable settings file at startup puts Mac preferences and activity
+in session storage until the next launch, even if another process repairs
+the file. The General page can reveal it in Finder. A newer schema still
+supplies supported choices for this session. Neither case permits a reset
+or a new Keychain password that would require writing a preset reference.
+
 Normal Open and extraction-parent selection use `rfd` native asynchronous panels parented to the real application window. The UI starts and polls the future on its main thread; it retains native `PathBuf` values independently of display text. Native path labels use the UI's `native_path` formatter: Windows separators remain single, controls and invalid native units remain escaped, and labels are never reopened. Extraction result displays keep the chosen native destination, and saved completions carry the published native path even if preparing its view fails. One pending picker prevents duplicate panels. A document generation guards each result, so cancellation or a stale completion cannot replace a newer document. An extraction parent choice is followed by a compact scope/new-folder review; final placement still uses the core's exclusive new-directory contract. A deliberate advanced Open-by-path action remains secondary.
 
 Filesystem Favorites use a separate worker for actual platform Desktop, Documents and Downloads locations, falling back to an existing Home directory when none are available. At start Files selects Downloads, or else the first place, and lists it, except on macOS when the place is privacy-protected (Desktop, Documents, Downloads, iCloud Drive and other File Provider storage, volumes under `/Volumes`): reading one makes macOS ask the user for access, so Files lists it only once the user opens it (#671). Users add a real folder through the platform folder panel, then remove, rename its display label or reorder it in the sidebar. Temporary and recovery locations are excluded. Discovery, availability checks and directory reads happen off the UI thread and cannot cancel an archive job. Scans inspect immediate children only, limited to 512 entries, 1 MiB of retained metadata and 500 ms checked between filesystem calls. OS-blocked calls are not preemptible. The cache holds at most 32 directories with 16 pending requests; per-path generations reject superseded results. A one-second, nonrecursive metadata observer covers custom roots and expanded folders. A change discards the exact cached generation and queues a fresh bounded scan; missing, removable and inaccessible roots keep their native path with an explicit status. Display labels are separate from native paths. A ZIP badge reports a complete immediate scan of regular `.zip` candidates, not recursive totals or proven-valid archives; partial/error listings have no complete-count badge and say that more items are not shown. Entries the platform's file manager hides are left out, as Finder, Explorer and GNOME Files do: a leading dot and the `UF_HIDDEN` flag on macOS, a leading dot, a trailing `~` and the folder's `.hidden` list on Linux, and the Hidden attribute on Windows. View > Show Hidden Files (Shift-Command-Period on macOS, Ctrl+H on Linux, Explorer's "Hidden Items" wording on Windows) lists them and is saved in `settings.json`; switching it scans the cached folders again, so a hidden entry counts toward the 512-entry limit only while it is shown. Windows files that are both Hidden and System stay out of view, as Explorer keeps protected system files under a separate option. There is no recursive filesystem index.
 
 On Windows, Copy, Cut and Paste wait for a busy clipboard on the UI thread. This is a deliberate exception to the rule that blocking work stays off that thread ([#709](https://github.com/stokaro/arcforge/issues/709)). Only one process at a time can have the Windows clipboard open, and Microsoft Defender, the clipboard history and remote desktop open it after every copy: 10 to 34 ms each time on the GitHub-hosted runners. The window layer gives up after about 25 ms and drops the operation without a message. `crates/ui-egui/src/system_clipboard.rs` replaces it there and tries again every 5 ms. All copies and pastes of one egui pass share a limit of 500 ms; after that the status line says what did nothing and why, and a held shortcut key cannot add up waits within a pass. A worker thread does not remove the wait. Its paste would arrive behind the characters typed after it, or in another field or archive, unless the window held all input until then, and the user would see the same pause. macOS and Linux have no such lock and keep the window layer.
+
+On macOS, Help copies plain text through AppKit. Diagnostics report the live
+edition and renderer, scale, menu mode, provider and format information and
+selected nonidentifying settings. Desktop Setup reports which integrations
+ship with the bundle. Neither operation copies the document selection or its
+path. Only a successful pasteboard write reports success. The result appears
+for six seconds beside the native path or in the status bar when space is
+limited. A new status supersedes it and the selection remains intact.
 
 ## Shared operations
 
@@ -117,6 +142,18 @@ keeps them secret. A thread of its own appends it to `activity.jsonl` beside
 `settings.json`, under a lock that another ArcForge window respects. The file
 is bounded by the number of entries the user keeps; a damaged file is renamed
 and its readable entries are kept.
+
+On Mac the extraction worker records each regular file's relative name,
+volume and file number from the open handle. A new file counts even if
+the transfer stops halfway. A staged copy counts only after publication.
+The optional `extracted` list in the local log uses the same limit of
+500 names as the report, with at most 64 KiB of name bytes in total.
+When a limit is exceeded the whole selection is omitted. Encrypted names
+and archives inside encrypted parents never supply this list. File numbers
+stay out of copied text and CLI reports. The Finder worker checks each
+relative component and every file identity before requesting a selection.
+This is a best-effort check at the time of the request. The filesystem
+can change again before Finder displays the files.
 
 A change of the settings reads `settings.json`, changes it and replaces it
 under a lock of its own (`settings.lock`), so changes that two processes make
@@ -160,6 +197,12 @@ flowchart TD
 `ArchiveSession` pins source state for the life of the snapshot, including during filename reinterpretation and staged renames. Entry IDs are dense and scoped to the snapshot. The host owns selection, edit history and extraction placement. Each `EntryStream` must implement selected-entry preflight; the host invokes it before returning an extraction plan and before creating a destination. Adapters validate their retained structure within the stream's limits and then write verified entry streams into host-owned sinks. A preflight error poisons the stream, and so does any copy error. A test reads entries through `verify_entry`, which also reads a symbolic link's target (extraction uses it only to read and check a target, never to write one as a file), and may call `resume_after_entry_error` to go on after damage in one entry's own data; a provider that cannot resume safely keeps the default, which refuses. The built-in ZIP adapter owns ZIP record validation, decoding, bounded reads and the verified Save Copy transaction. Save Copy keeps the provider and format variant and returns a new snapshot with the copy's capabilities.
 
 ### Sources, detection and nesting
+
+On macOS, each open archive level keeps a separate scroll position
+for the main view and the staged changes view. The window restores
+the parent's view generation when returning from a child. If the
+selected record was already visible, it stays at the previous offset.
+Opening a different child at the same depth resets that level's view.
 
 [Provider workflow checks](verification/provider-workflows.md) follow a file through different views, an image partition and two levels of edits.
 
@@ -260,6 +303,172 @@ On Windows, attaching the integrated caption compensates for the newly extended 
 
 ## Document generations and background results
 
+On macOS, a member move conflict belongs to one edit request. A later
+request invalidates the question. A verified copy of the archive file
+whose original could not be removed is already on disk. Its warning
+owns both paths across the reopen. Queue it after submitting the open
+so the modal state cannot block that request. Installing the new document
+may clear the old error but must keep the warning. Show in Finder uses
+the original path even after the represented URL changes. Bind the
+status to the reopen request. A failed or canceled open must never pass
+its status to an unrelated archive.
+
+The Mac extraction sheet gives each open Limits disclosure its own
+response channel. The worker opens the chosen parent and reads the
+volume's available space and reserve using the same calculation as
+extraction. It holds no archive. Changing the parent, retrying after
+a failed preflight or closing the disclosure retires the receiver.
+The sheet stops waiting after five seconds. At most two queries per
+workspace may remain in flight so an unresponsive mount can be
+superseded without starting unlimited threads. If both are occupied,
+the sheet reports the measurement as unavailable. The extraction
+worker still checks the destination independently before and during
+the write.
+
+On macOS, Share can use one saved file. The preparation worker derives
+its identity from the original host handle or the writer's retained file.
+Undo and Redo must never adopt the file currently occupying a path.
+The sharing worker binds a temporary system file reference and checks
+both its resolved target and the document path against that identity.
+The window discards a late result when the generation, prepared document
+or eligibility changes. The picker receives the reference itself. A
+replacement at the old path cannot take its place while the picker is up.
+
+On macOS, Repair Copy retains the open RAR session while the save panel
+is up. The worker reopens through that session and checks the same file
+handle through publication. A failed open has no session. Its repair
+starts from the selected path. Rebuild Volumes keeps the identities
+of the checked parts through the question and any folder picker. Before
+staging, compare those identities and the complete report with a fresh
+check. Only that checked set can reach the writer. A different set needs
+another decision, even if the missing filenames are identical.
+
+When a Mac test report asks to select entries, keep the current selection
+until the archive worker checks the tested session again. A new request
+supersedes this check. Only a reply for the current request and document
+generation can expand ancestors and move the Inspector. The saved archive
+can include entries already staged for deletion. Keep them in the report
+and exclude them from the reveal action.
+
+The Mac extraction form's Show All command pins the full output review and
+the outstanding metadata question to the queued extraction request. The
+worker optionally retains the new paths from the same preflight as the
+conflict rows. The list includes implicit parents and resolved ancestor
+names. These paths are display data. The writer plans again against the
+open destination and the selected source. Back from Activity parks the
+preview and any waiting decoder with the same job. Cancel drops the
+question and stops the job. A fresh destination form starts a new request.
+
+On a preflight space or folder access refusal, the Mac can reopen the
+folder panel for a foreground request. Recheck document identity, target
+and selected entry and folder identities first. Discard the old request,
+including target decisions. Canceling the panel returns to the editable
+draft. A partial write has a report and cannot take this shortcut.
+
+On macOS a path decision retains the entry ID and the target's device,
+inode, kind, length, modification time and change time. The worker samples
+the target without following links. A merged directory can gain children
+without invalidating decisions for its siblings. The final output list
+limits blanket replacement policies to the replacements shown. Preflight
+checks the entry and the target again. The writer also checks the target
+when placing a file, publishing a staged copy or creating a link. These
+checks leave a short interval between the last inspection and the system
+rename. They cannot exclude a concurrent change during that interval.
+
+On macOS a change of view can interrupt the automatic preview on the same
+worker. The layout request keeps the entry ID and the new filter ticket.
+Only a successful reply for that ticket can visit the parent in Columns
+or Icons and restart a bounded preview for a still-selected record.
+Entering Outline opens the selected file's ancestors. Canceling the
+transition preserves the previous Forward destination. Searching within
+the same folder and filename policy keeps a visible selection and its
+preview. A newer query can take over an interrupted automatic read only
+for the same physical record. Hiding that record or changing documents
+discards the retry. Explicit preview requests are never replayed
+automatically.
+
+After search narrows a range to one selected row, the Inspector, arrow
+keys and next Shift selection follow that row. A staged copy retains its
+staged key. A stored folder retains its own entry ID as well as its path.
+Clearing search cannot select hidden rows again. A result list with no
+surviving selection opens without an automatic first selection.
+
+On the Mac, the job that builds the rows receives the visibility flag
+with the list order. It drops hidden matches before building the outline
+and marking a selection. The complete snapshot, edit history and archive
+totals stay intact. The inspector counts identical full paths by searching
+the sorted outline, independent of the visible sort. Only the record ID
+within that document generation identifies a preview, checksum or edit.
+
+The Mac folder Overview looks up the folder in that same sorted outline.
+It samples up to four images from the first 64 rows in the subtree and
+uses the existing thumbnail worker and preview limits. Hidden descendants
+respect the current view. An image waiting for a password or a staged
+replacement keeps its original bytes out of the sample. In Icons the
+overview uses only cached pictures so it cannot replace the grid's queue.
+Folder totals and extraction still include the complete subtree.
+
+The Mac extraction sheet evaluates a preset or one-time filter on a
+worker bound to the prepared document, scope and selected record IDs
+and folders. A rule change drops the pending job and its private reply
+channel. The workspace checks the document and scope again before
+accepting a result and submitting an extraction. The worker expands
+folders, removes overlapping IDs and intersects the result with the
+filter. Only a nonempty answer can start path review or extraction.
+Both consume the same exact IDs, including when a relative date rule
+would yield different results if evaluated later. The extraction task
+retains the Automation requirement and the count excluded for missing
+metadata. Password checks use only the reviewed records. A destination
+retry requires the original scope and a matching result in that document.
+
+On macOS, releasing an archive drag while a folder opens can leave a
+move or copy waiting for the list. Escape withdraws that edit before
+the list can submit it. The folder can finish opening. Canceling the
+worker or restoring the previous list also discards a pending drop.
+The edit still validates all selected records together.
+
+On macOS, Open Recent stages an inline rename before routing to an
+existing window. If no window owns the path, the document worker checks
+it under the usual access grants before a document transition. A check
+queued behind a list or preview belongs to that ticket. The routing
+request and the missing-file sheet both belong to the document
+generation. Removing the recent record invalidates a late reply.
+
+On macOS, reading a different archive into this window uses a new
+request number in the current document generation. The old document
+keeps its selection, reports, edits and temporary copies. The incoming
+file uses the current entitlement and its own set of companion files.
+The window claims both paths while reading or waiting for the matching
+password, access, recovery or file choice. An unrelated panel cannot
+claim a canceled path. A close request stops the replacement before
+asking about edits. Only the current worker's successful listing
+advances the generation, releases the old document and installs the new
+one. A changed input during recovery cannot invalidate the old source.
+
+For preview transitions, the document's AppKit observer listens only
+to its registered preview. It records the document frame and display
+on entry and uses them on exit. For up to two seconds the observer
+can also correct one return to the exact launch frame on the same display
+after the Space switch, even when Space closed the viewer and made the
+document active. AppKit can first move the origin back to the launch
+position and then signal a resize while the document still has its
+chosen size. A move notification, a drag, another viewer or any other
+resize cancels that correction. Closing the preview removes its observer registrations. A new
+document that exceeds the display's usable area fits within that area.
+Only the first document restores the main window's saved frame.
+
+On Mac, each selected archive row retains its name and selection
+attribute. Its accessibility help also says “Selected” before the path
+and edit detail. VoiceOver can read a row under the pointer without
+speaking its selection attribute.
+
+The Mac path bar and selection overview total up to 512 selected records
+from prepared metadata, counting each selected subtree once. The overview
+samples at most four names beyond this limit and leaves out totals and
+common properties. Pictures share the bounded Icons worker. While the
+grid owns its queue the overview draws only cached results for that source.
+Unconfirmed replacements and staged items use file icons.
+
 The desktop implements this snapshot/generation approach adapted from [hiewbie](hiewbie-reuse.md). `ArchiveSnapshot` owns metadata and a provider session. Its per-open identity and entry IDs remain stable during reinterpretation. For ZIP, the reproducible metadata revision includes the central directory/footer and every bounded local header, original name and extra field. Reinterpretation, including explicit selection of a local or central filename representation, uses this retained evidence. It never discovers a new output path during streaming. The UI advances a checked generation on open, close, and interpretation changes, and gives each request a separate checked identity. It applies a completion only when the exact generation/request ticket is current, and preview results must also match the selected entry.
 
 One persistent worker performs the jobs over an open document: archive reads, search/cache preparation, filename reinterpretation, bounded previews, staged editing and Save As. Testing, extraction, conversion and the writing of a new archive run as queued operations beside it (below). Request and reply channels are bounded; the UI retains at most one latest pending request and cancels superseded work. Preview rows have explicit limits. Prepared names and folder rows grow with the listing that opening holds; a folder row refers to the name that holds its path instead of copying it, so memory stays linear in the listing however deep the names are. Lists are rendered virtualized. Work the user starts over an opened document (a filename review, a UTF-8 conversion check, a listing export, a cleanup review, a save) reports through the same latest-progress slot: the core's `WorkProgressSink` passes a phase change on at once and other reports at most every 100 ms. A save reports through `ArchiveSession::save_copy_reviewed` as it checks the entries it keeps, writes them to its stage and reads the stage back, with the entries done and the bytes; the RAR provider forwards the entries rars has packed and the bytes it reports writing. PNG/JPEG pixel decoding runs on that worker after core payload verification, with input/dimension/output limits; the UI only uploads the prepared image texture. Opening and reopening an archive report their progress through the same latest-progress slot as extraction, tagged with the request's ticket: the core's `OpenProgressSink` passes a phase change on at once and other reports at most every 100 ms, and RAR header reads report from inside the reader rars keeps, which lets go of the sink once the headers are read. Read-only cancellation invalidates its ticket without blocking the UI. Each open (Open, Revert, Scan for Entries, an open with a chosen interpretation or password, and an archive inside another) runs on a thread of its own, so a canceled one whose read does not return, as on a share that stopped answering, does not hold up the next (#562). The canceled open ends by itself: its ticket makes its result stale, its progress reports are dropped, and it removes its private copy, spilled index and session folder when it returns. At most two canceled opens may still be ending when the next one starts. With more, the new open waits, the status line says "Stopping the previous open…", and it starts when one of them has ended. An open is refused like any other job while an exclusive ticket is held. A job that waits for a thread of its own, as the compressed TAR listing waits for its decoder and a RAR stream for its producer, waits in 20 ms steps that check cancellation and the deadline, and does not join a thread that may be blocked in a read: the job returns, and the thread ends after that read and releases its handle. A RAR producer that is no longer wanted is canceled, its channel closed, and left to end by itself (#564). The [open progress decision](decisions/open-progress.md) defines the stages, counters, totals and terminal states of an open and the measured gaps that remain. An extraction that holds the decoder of a solid archive for its review (#578, [solid archives](apple-double.md#solid-archives)) keeps its job while the review is open: the job sends the review through its progress slot with a channel for the answer, and waits on the channel in 100 ms steps that check cancellation, with the stream and the staged files on its own stack. The conflict list or the metadata review sends the answer to that job instead of submitting a new one. Closing the review drops the channel; the job then ends canceled. Quitting while the conflict list is open closes it the same way, and the window stays open until the job has ended and removed its stage. The source and resource limits are documented in [the ZIP contract](zip-browser.md).
@@ -272,6 +481,16 @@ The decoded raster is capped to a final 2,048-pixel side before upload.
 Cancellation checks run during the metadata scan and JPEG decode. The
 verified original payload remains the source for Hex and file operations.
 
+On macOS, the Inspector and the Preview window format a whole Hex copy
+on a worker using the same immutable bytes as the preview. The Inspector
+checks the generation, selected entry, active tab and payload identity
+again before publishing. Closing the preview cancels its pending copy.
+Both paths sample the pasteboard ownership count without reading its
+contents. AppKit checks it again before preparing the text item and
+immediately before clearing the pasteboard. This discards deferred results
+when another app or document has copied in the meantime. The final check
+and write are separate calls.
+
 Each workspace can run a paged preview beside one canceled preview whose
 read has yet to return. The bound also covers paged image decoding and
 preparation for system Quick Look. At capacity the workspace keeps the
@@ -281,6 +500,13 @@ for these preview jobs to return and drops their canceled replies before
 starting. Standalone compressed streams open a checked input cursor per
 decode. A canceled read can keep its own cursor until it returns.
 [Stream source checks](streams.md#reading-and-its-results).
+
+On macOS, a worker that detects a changed source invalidates the displayed
+preview even when the document is minimized. The background poll releases
+the embedded viewer, drops the old thumbnail worker and cancels outstanding
+preview reads. Neither the icon grid nor the selection summary starts a new
+worker for that revision. Reopen validates the source and still asks about
+staged changes. A renderer failure alone leaves verified bytes available.
 
 Maintain a distinct document identity and a monotonically increasing generation. Advance the generation when staged contents change, including undo/redo, when the backing source changes or is replaced, and when provider selection or settings change the interpretation of the document. Never reuse a generation for the same document identity; handle counter exhaustion explicitly. Keep one document-wide generation until measurements justify finer invalidation.
 
@@ -294,6 +520,12 @@ request remains pending until it reaches its document window, another
 window is found to own that source, or routing fails. When another window
 owns the archive, ArcForge brings it forward and keeps the edited copy
 available for recovery from the original workspace.
+
+On macOS the startup scan can finish before the desktop routes a Finder
+request. Delay the recovery question until routing and the first archive
+read finish. An earlier sheet would reserve the empty window and cause the
+requested document to open in another window above the question. Keep the
+scan result pending and let Open use the window in the meantime.
 
 The startup recovery scan classifies abandoned files before spending any
 remaining budget hashing editor updates. An update from a dragged copy
@@ -315,6 +547,30 @@ A nested layer (#53) is a snapshot of its own, with its own identity and entry I
 
 A desktop window shows one level of a chain at a time (#54, [archives inside the archive](zip-browser.md#archives-inside-the-archive)). The core's `nesting::Levels` keeps the levels behind the current one, outermost first, each with its folder history (`FolderHistory`), the entry the next level came from (`NestedEntry`: entry ID, display path, its place among the parent's entries with that path and their number (`NameOrdinal`), the chosen interpretation and the parent's metadata revision) and what the window keeps of it, an opaque value the core never reads. In one revision the entry ID alone names the entry, so a reinterpretation of the parent's filenames keeps it; a parent read again with other metadata must also show the same name under that ID, as the same one of as many entries with that name. A ZIP entry's ID is its record's index, so after an entry before two with the same name is removed, the ID names the other one, and Forward refuses it as no longer in the archive. It also keeps the child the current level left last, with that child's history and its own child, so Forward opens the chain again; showing a new folder or opening another entry drops it. The window opens a child with a job of its own (`Task::OpenNested`) against the parent document it captured, with blocking selection, and installs it only while that ticket is current. Until the job ends the window treats it as a file operation and starts no other job, since the single worker would cancel the copy for it; the controls that would start one are dimmed, and a drop, the Files sidebar or another open that reaches the window says to wait or request cancellation; the copy takes the decoder memory the user agreed to for the parent, through `OpenRequest::copy_memory`, and the child's own open takes only what the user agreed to for the child, which a new copy starts without. Installing the child advances the generation and gives it a document token of its own, so no job, copy or alert of the parent applies to it. Leaving a level advances the generation again, shows the kept parent as it was, with its folder, selection, inspector tab and preview, and releases the child's document, its decrypted copies and, once no snapshot reads it, its spool. Every copy from a level inside an encrypted one counts as decrypted: the child's `LayerEntry` records whether its entry or its parent's list of files was encrypted, and `ArchiveSnapshot::inside_encrypted_layer` asks every layer down to it; for the same reason such a level's filename choices stay in the session, and remembering them returns `PrivateArchive`. Opening another file, closing the window or reopening the file releases every level. A change found inside a level marks the parent's file as changed too. Back and the path bar keep a dirty child active until its edits have been saved or reverted.
 
+The macOS workspace commits a folder visit or a Back or Forward step
+only when the matching filter result replaces the rows. It retains
+one lead key, its selection state and the vertical position per
+unfiltered visit, bounded by the same 128 steps as `FolderHistory`.
+Repeated visits to a path have separate positions. Each parent keeps
+its positions while a nested archive is open. An edit, a replacement
+document or a visibility change that removes private history clears
+the saved positions. A row number alone never restores selection.
+Returning checks the entry ID or folder or staged path against the
+current rows and requests a fresh preview where appropriate. A changed
+layout can require revealing the lead instead of reusing the offset.
+Archive Test supplies its own destination selection.
+
+On macOS, entering full screen with a document records its frame and
+display separately from the image viewer. At the document's exit
+notification, AppKit can fill the original display's entire usable
+area. In that case the observer restores the user's frame immediately.
+After that notification only the exact launch frame on the same display
+can trigger a correction. For list
+and outline rows, a taller viewport can clip the requested scroll offset
+at the last page. Shrinking the viewport recovers the offset while keeping
+the current visible lead in view. Scrolling away from that limit or
+replacing the rows supersedes the earlier position.
+
 A child Save writes to a caller-owned new file using the already verified private copy. Before publishing, the ZIP writer computes SHA-256 from the verified stage on the worker, within the save's read and time limits. The saved-child receipt binds that digest to the opened parent's identity, revision and entry ID. A changed parent prevents staging even when the new child copy is intact. A parent Save compares the digest while reading the replacement and refuses to publish if the child's bytes differ. The UI applies the worker result only to the requesting document generation. A successful handoff restores the enclosing document with one undoable replacement and stops any pending document transition so the user can decide whether to save the parent. Published child files live outside the disposable spool and remain at the chosen path across cancellation, failure, close and restart.
 
 What reading an AppleDouble member found (#553, [macOS metadata](apple-double.md)) is kept per document, not per generation: each snapshot builds its own index of names from its own entries, and shares the contents read with every snapshot that `with_origin_of` derives from it over the same provider session and with each clone, such as the snapshot that projects staged renames, since names do not change bytes. A clone never inherits an index: a staged rename to or from a `._` name changes which members are metadata, and Undo returns to the snapshot of the stored names. Building an index is a pass over every entry, so the desktop's worker builds it when it prepares a document, its staged names included, before the Kind column or the inspector asks on the interface thread. Only a result a later read would repeat is kept (metadata, not metadata, unreadable); a locked member is asked again once the password is given, and a canceled or failed pass, or one that finds the source changed, keeps nothing. A save or a reopen makes a new session and starts empty.
@@ -335,6 +591,16 @@ Current headless tests cover stale read/preview completions, newer requests, can
 
 A staged edit uses original entry IDs and rebuilds the active view off-thread. A rename projects the effective name onto the view while retaining the source snapshot for verification and streaming. Undo and Redo move bounded rename, deletion, conversion or archive-comment batches between history stacks. Folder renames remap the selected folder, expanded paths and the folder history. Extraction expands the selection against the edited view and passes exact IDs to the core. Save and Save As reserve the exclusive worker ticket through publication and report their terminal result before the workspace adopts the clean saved snapshot. The writer shares the destination capability checks and CRC stream verifier with extraction. Its publication boundary and format limits are described in [the ZIP contract](zip-browser.md#staged-editing-save-and-save-as).
 
+On macOS, deleting a selected file in a staged document records its
+original entry ID with the history step. The workspace finds the next
+row in display order, or the preceding one at the end of the list.
+Only a successful reply to that edit ticket may follow the row and
+start its normal preview. A neighboring folder takes keyboard focus
+without becoming a target for another Delete. Undo follows the restored
+ID if it is visible, including when removal also discarded a pending
+editor replacement. Synchronization and cleanup can remove entries too,
+so a difference in the number of records cannot identify the command.
+
 ### Queued operations
 
 Work that a user starts and that can take long runs as an operation of the window's `queue::JobQueue` (#46): Test Archive, every extraction with its destination check and its review, the writing of a reviewed conversion, and the writing of a new archive. The reviews before a conversion or a new archive, saves, edits and opens stay on the worker. Each operation is a job with a thread of its own, so the window, its worker and its previews keep answering while it runs, and two unrelated operations run at once. The core's `jobs::Scheduler` decides when a job starts. It knows nothing of the UI: a job has a stable `JobId`, a kind, the paths it reads and writes (`Claims`) and a state (`Queued`, `Running`, `WaitingForInput`, `Cancelling` or one of the terminal outcomes). A terminal state is final, so a Stop that arrives after the result changes nothing.
@@ -349,6 +615,66 @@ The window keeps what each job is for in `operations::Operations`, with the tick
 
 Progress goes through a latest-report slot per job, read once a frame. `jobs::ProgressMeter` turns the reports into a `ProgressView` that says only what was measured: the bytes done, a fraction only when the total is known, the current entry, the throughput over the last 5 seconds once a second of reports exists, and a time left only when the total is known, the job does not read a solid stream, it has run 5 seconds in this phase, and the speed of the two halves of the window differs by at most half their mean. The status bar shows the one running operation, or "N Operations…", which opens Activity. Activity lists running and queued operations above the log, with Stop.
 
+On macOS the job queue keeps the creation phase after the window
+consumes a worker report. During `CreatePhase::Opening`, the parts are
+already published and each read may restart its counters. Activity and
+the status bar show the phase without a fraction, speed or estimate.
+Closing withdraws any pending Stop Writing warning and waits for the
+reader. The worker's final report decides the creation outcome.
+
+Mac documents in the same desktop and settings profile share finished
+Activity rows and one background writer. The first window contributes
+the current history and writer when the next document joins. The shared
+history assigns row keys, trims to the selected limit and publishes a
+new revision after an operation, a load, a retention change or a clear.
+Each window reads a snapshot of bounded reports and refreshes it before
+handling a native table action. A stale Clear confirmation cannot
+delete a later report. The choice of how long to keep history has a
+separate revision so that an earlier settings reset cannot overwrite
+a later decision to keep reports only until quit.
+
+Only the originating document owns live jobs, Stop, outstanding questions
+and links from its status bar. Closing that document waits for the worker
+and leaves its final report available to other windows. A window that
+could not read settings cannot join another window's disk writer.
+
+For the Mac rate calculation, keep the initial point and the latest
+sample in each tenth of a second within the rolling window. A burst of
+updates cannot push the whole measured second out of the sample buffer.
+The byte count and current member still follow every report. A change
+of phase or a decrease in the byte count starts a new measurement.
+
+On macOS the extraction sheet resolves a current entry against the
+request's document. A background review without a request cannot borrow
+the foreground document. Activity and the sheet use the prepared
+document's cached name visibility. The worker computes it while preparing
+the recent-file decision, since a header check can visit every record.
+Private names stay out of progress, queued titles and Activity. The sheet
+also withholds a folder derived from a decrypted child archive. Only the
+running job with the matching ticket can supply the sheet's transfer rate
+and estimated time during the write phase.
+
+On macOS a planning pass counts entries after checking their proposed
+names. It reports every 256 entries at most once per 100 ms and flushes
+the last count for plans of at least 256 entries. A repeated naming pass
+or automatic recheck of the same selection cannot decrease that count.
+The worker checks cancellation after publishing and before proceeding.
+A new review can change the inputs and start a fresh count. Checking
+never reports a percentage. During writing, if any planned file lacks a
+recorded size, the worker still enforces the byte budget but reports
+an unknown total to the progress meter.
+
+On macOS the Activity writer reads history before it appends new reports
+or clears the log. The window reserves the first 1,000 keys for loaded
+reports. A late read cannot redirect a pending Copy or Show in Finder to
+an older operation. While clearing, the window discards the initial read
+and waits for the writer's reply before reporting success. The writer also
+checks for damaged copies when there are no readable reports. A running
+job keeps its own ID and can still append its result after Clear Log.
+The writer checks the file names again after acquiring the lock because
+another window may have set an unreadable log aside. Without a writer,
+the confirmation covers only reports in this session.
+
 After **Continue in Background**, an extraction keeps its original source,
 destination, choices, and job ID. A new conflict waits in Activity. Review
 either uses the decoder already held by the extraction or puts the job back
@@ -361,6 +687,25 @@ writing also waits in Activity. The same scheduler job checks the supplied
 password against the original archive session before retrying the original
 request. Canceling the prompt leaves the job waiting. A partial extraction
 retains its report and the files it wrote.
+
+On macOS, the conflict sheet and each page of the output list opened from
+Activity name the archive from the waiting request. They keep that name
+when Back returns the question to Activity and a later review checks the
+paths again. The window can show another document throughout. The source
+line uses the same protected archive names as the Activity report.
+
+On macOS, a waiting extraction can consult Keychain for a single saved
+archive when its provider verifies the submitted password during unlock.
+For 7z the worker checks the encrypted member or its compression block
+against a recorded checksum. A provisional unlock cannot authorize storage.
+The job keeps its own store availability and a reference to the exact
+candidate the user agreed to save. A later selection, another document's
+preset and a previous prompt's Remember choice cannot supply that consent.
+An automatic refusal returns to the same review if its window still owns
+the request. Cancel leaves it in Activity. Stop discards pending consent.
+The store worker binds the canonical account to the original file stamp
+on both lookup and replacement. If that path now resolves to a different
+file, the worker leaves Keychain unchanged.
 
 Operations run in the process. They start no helper processes; programs that run after an operation are [post actions](post-actions.md), with their own cancellation. Pause and resume are not offered: no provider supports them under test. Queued and running operations do not survive a restart. Quitting stops them, and the activity log keeps the outcome of each one that ended.
 
@@ -565,7 +910,10 @@ file in an ArcForge-owned private folder. The normal edit worker
 stages that input by entry ID and the ordinary writer consumes it on Save or
 Save As. Undo history keeps the pinned input alive independently of the editor
 copy. Source or entry conflicts leave the external copy available to save
-separately. After an in-place Save, the review follows the entry into the
+separately. On macOS, canceling the Keep panel brings back that decision.
+If another save has settled in the meantime, the newer version takes
+precedence. Save As leaves this watch attached to the original archive.
+After an in-place Save, the review follows the entry into the
 saved archive: the new metadata revision and the ID of the one file at the
 entry's name after staged renames and moves. The version that Save wrote
 becomes the baseline, so the copy's original bytes count as a change. An
@@ -630,11 +978,40 @@ macOS gives every file of a sandboxed application's container a quarantine attri
 
 `arcforge_core::archive::temporary` owns the private copies ArcForge writes for other programs, independent of the UI. A process has one `Session` folder in the user's recovery root; `process_session()` shares it between the desktop's copies and core components such as spools, which create a `PrivateFolder` in it. The session holds an exclusive file lock for its lifetime and writes its marker after taking it, so a marker without a held lock belongs to a process that ended. A copy's record is written after its payload; a copy folder without a record is partial output. Records hold the archive path, entry ID, generation and revision, never a password, and never an entry name for a sensitive copy. `TemporaryCopy::release` removes an unchanged copy and hands back a changed one or the only copy of a missing archive; dropping a copy without a decision removes it only when it is unchanged and its archive exists, and otherwise marks it retained, so a crash or a forgotten decision never deletes work. `Session::end` is the one release path of a session, used by the drop of its last holder, by the desktop once quitting has released every copy, and through `end_process_session` by the CLI: it tries the folders it could not remove before again and, when the session holds nothing but its marker and lock, closes its handles and removes the marker, the lock and its own folder, while other holders may remain; they then find it ended, and `process_session` starts a new one. A session that still holds a retained copy or a private folder keeps all three for the next startup scan. It removes only the folder it opened, checked against the entry of that name in the recovery root. The startup scan is bounded, takes the lock of each abandoned session it examines and holds it until the user decides, and deletes through handles opened inside the root without following links. Save stages live beside the target, outside the root, so a save records its stage in its session as `save-<n>.json` (#39): `writing` once the stage exists, with the target's path and the stage's name and identity; `verified` once the stage has been read back and checked, with each staged file, the name it is published under and its identity; `retained` when a checked stage could not be published, which keeps the session for the next start even after a normal exit; and `discarding` before a checked stage is removed. The record goes when the stage does. The startup scan opens the stage of a record it finds through a handle that does not follow links and checks it is the folder the save made, and decides by identity. On Unix an identity is the inode number with the birth time where the file system keeps one (statx on Linux, `st_birthtime` on macOS): ext4 gives a folder made again under the stage's name the number of the stage just removed, and the number alone would let the scan empty another program's folder. A `writing` stage was never checked, so nothing was published from it, and its files are partial output; a stage whose files all have their published names finished, and only its own names of those files go; a checked file that is in neither place in a `discarding` stage means the save failed while removing its stage. Those are cleaned with the session. In a stage that was not being removed, such a file was published and then moved away, as a volume published by rename on a volume without hard links can be, so the remaining files are the only copies and are offered as an incomplete set. A checked archive that is not in place is offered with the session's copies: Recover moves it, or each volume of a set, to a folder the user chooses under a name that replaces nothing there, and Discard deletes it. A record that is unreadable, names another folder, or names a file the save did not check is forgotten without touching anything beside the archive. The scan never finishes a publication and never touches the archive a save would have replaced, so no cleanup removes the only good copy: the archive on disk is the original, or the new one fully published, or the checked stage is kept until the user decides.
 
+On macOS a [save offer](../crates/core/src/archive/temporary/save/offer.rs)
+binds the startup review to the staged and already published volumes
+in memory. A file at the intended path does not prove that the original
+is unchanged. The recovery worker checks each volume against the journal
+identity and its observed size, modification time and write count or change
+time. A volume missing at review cannot silently rejoin the set. Recovery
+uses free names, copies from an open file across volumes and verifies the
+complete set before removing staged names. A failed operation retains the
+journal. Rollback checks each new output before removing it. As with other
+name-based operations, another process with the same permissions can race
+the final check and unlink.
+
 A transfer folder (`temporary::Outgoing`, purpose `transfer`, #55) holds the rows of one Cut or Copy for other windows and apps. Its record (`transfer.json`) holds the SHA-256 of the clipboard text, never a name, whether it is a cut, and the archive's file name; `wanted` is a request from another window, `ready.json` the extracted items below `items/`, `failed.json` why there are none, `live` marks a cut that may still move, and `moved.json` the items a target's save wrote. `names.json` holds the archive's names of the items that the disk could not hold, so that the target stores those names again when its format can. Another window finds a transfer by the text's hash (`Ticket::find_by_key`, the newest of the running sessions' transfers) or by a pasted path below `items/` (`Ticket::of_path`), and `temporary::import` copies what it pastes into a transfer folder of its own session, which the staged inputs keep (`InputPlan::keep_folder`), so they outlive the source. The target preserves each file's modification time and owns an independent copy. It checks free space on the destination volume, reads with Save's file identity, length and change checks, polls Stop between chunks and checks the path again at the end of the read. A failed transfer discards the private folder before any move can be reported. A hard link would share the change time that Save checks during a read. Closing the source window or pasting into a third window could then interrupt Save even if no bytes changed. Records are bounded, written atomically and read without following links. The source window binds a transfer to the archive snapshot it was cut from and computes entry IDs from the document it shows: a move is staged only while the window shows that snapshot, is idle and has no unsaved changes, and only for entry IDs below the reported paths. Each transfer's thread creates its folder and watches it every 200 ms; it stops, and withdraws `live`, when the transfer drops.
 
 The transfer watcher schedules work for the viewport that owns the cut or
 copy. It wakes that viewport when the transfer folder is created, another
 window requests the extracted files, or a target reports a completed move.
+
+On macOS, the source worker records the filesystem identity, size and
+change time of the clipboard items before publishing them. The destination
+records the same observations while copying. It checks its own private
+copies against the Add review. For a regular file, Save also checks the
+bytes it reads against the SHA-256 digest of the bytes Paste copied from
+the source. Save As reports the name actually written. For each cut the worker
+reports its random transfer ID and a digest over the ordered paths and
+observations for the committed subset. This binds a move to one transfer
+and lets the source detect substitutions even when the clipboard folder
+has since been restored. These observations detect stale files. They do
+not authenticate another process running as the same user.
+
+Each inventory limits path and record data to 64 MiB. If a stamp cannot
+be verified, the source keeps the group. Withdrawing the cut releases its
+inventory even when Finder still needs the files. A separate source Save
+is always required to write a staged removal.
 
 ## Remembered passwords
 
@@ -1102,6 +1479,13 @@ The [SDK ZIP writer](library.md) writes a Zstandard frame for each
 method 93 entry. It checks the encoder budget before emitting the entry
 header. The budget covers the match tables, two windows of input and
 one block. It stays fixed when the input length is unknown.
+
+On macOS, opening a newly written split ZIP permits the same private
+central directory file as opening the saved set later. The split reader
+checks the directory size and offsets and charges its rewritten records
+to the traversal budget. The session owns this file for the lifetime of
+the snapshot. The payload copy limit remains zero. Opening a set for a
+preview retains its separate zero temporary disk limit.
 
 The following boundaries apply to the current ZIP reader and future providers:
 

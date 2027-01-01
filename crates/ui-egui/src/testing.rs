@@ -47,6 +47,9 @@ pub(super) struct TestState {
     /// The last test's report and the generation it tested.
     result: Option<(u64, Arc<TestReport>)>,
     alert: Option<AlertStage>,
+    /// Only the list requested by Select Damaged Entries may scroll to it.
+    #[cfg(target_os = "macos")]
+    pub reveal: Option<super::jobs::Ticket>,
 }
 
 type Answer = Pin<Box<dyn Future<Output = NativeAlertAnswer> + Send>>;
@@ -214,6 +217,21 @@ fn problem_lines(report: &TestReport) -> String {
         let _ = writeln!(text, "{}", escape_display(damage));
     }
     let problems: Vec<_> = report.problems().collect();
+    // On Mac a single corrupt record is named in the alert. Reserve its
+    // full line even when earlier unreadable or encrypted records fill it.
+    #[cfg(target_os = "macos")]
+    let problems = {
+        let mut problems = problems;
+        if problems.len() > DETAIL_LINES
+            && let Some(index) = problems
+                .iter()
+                .position(|entry| matches!(entry.verdict, EntryVerdict::Damaged { .. }))
+            && index >= DETAIL_LINES
+        {
+            problems.swap(DETAIL_LINES - 1, index);
+        }
+        problems
+    };
     for entry in problems.iter().take(DETAIL_LINES) {
         let _ = writeln!(
             text,
@@ -235,6 +253,25 @@ fn problem_lines(report: &TestReport) -> String {
     text.trim_end().to_owned()
 }
 
+/// Keep the filename visible even for deep paths. Details retains the
+/// complete escaped path and explanation.
+#[cfg(target_os = "macos")]
+fn describe_damage(detail: &mut String, entry: &TestedEntry) {
+    let EntryVerdict::Damaged { reason } = &entry.verdict else {
+        return;
+    };
+    let path = escape_display(&entry.name);
+    let mut reason = escape_display(reason);
+    if let Some((end, _)) = reason.char_indices().nth(144) {
+        reason.truncate(end);
+        reason.push('…');
+    }
+    let _ = match path.char_indices().rev().nth(96) {
+        Some((at, ch)) => write!(detail, "\n\n…{}: {reason}", &path[at + ch.len_utf8()..]),
+        None => write!(detail, "\n\n{path}: {reason}"),
+    };
+}
+
 /// The platform alert for a completed test, or None when its persistent
 /// status bar says enough.
 pub(super) fn finding(
@@ -245,6 +282,18 @@ pub(super) fn finding(
 ) -> Option<Finding> {
     let intact = report.verified;
     let total = report.entries.len();
+    // TestReport counts read failures in damaged. In a mixed Mac report,
+    // only confirmed damage belongs to Select Damaged Entries.
+    let unreadable = if report.damaged > 0 {
+        report.unreadable()
+    } else {
+        0
+    };
+    let damage_count = if cfg!(target_os = "macos") {
+        report.damaged.saturating_sub(unreadable)
+    } else {
+        report.damaged
+    };
     let (question, mut detail, kind, select, action) = match report.outcome {
         TestOutcome::Verified if cfg!(target_os = "macos") => (
             match total {
@@ -269,7 +318,7 @@ pub(super) fn finding(
             Vec::new(),
             None,
         ),
-        TestOutcome::Damaged if report.unreadable() == report.damaged => (
+        TestOutcome::Damaged if unreadable == report.damaged => (
             if report.damaged == 1 {
                 format!("An entry in “{name}” could not be read.")
             } else {
@@ -293,10 +342,10 @@ pub(super) fn finding(
             }),
         ),
         TestOutcome::Damaged => (
-            if report.damaged == 1 {
+            if damage_count == 1 {
                 format!("“{name}” has a damaged entry.")
             } else {
-                format!("“{name}” has {} damaged entries.", report.damaged)
+                format!("“{name}” has {damage_count} damaged entries.")
             },
             format!(
                 "{} intact. A file extracted from a damaged entry is incomplete or wrong.",
@@ -306,7 +355,13 @@ pub(super) fn finding(
             report
                 .entries
                 .iter()
-                .filter(|entry| entry.verdict.damaged())
+                .filter(|entry| {
+                    if cfg!(target_os = "macos") {
+                        matches!(entry.verdict, EntryVerdict::Damaged { .. })
+                    } else {
+                        entry.verdict.damaged()
+                    }
+                })
                 .map(|entry| entry.entry_id)
                 .collect::<Vec<_>>(),
             Some(AlertAction {
@@ -361,6 +416,24 @@ pub(super) fn finding(
     }
     if report.recovered {
         detail.push_str(" The archive's directory is missing, so the archive stays damaged.");
+    }
+    #[cfg(target_os = "macos")]
+    if report.outcome == TestOutcome::Damaged && damage_count > 0 {
+        if unreadable > 0 {
+            let _ = write!(
+                detail,
+                " {} could not be read. Check the disk or connection and test again.",
+                count(unreadable, "entry", "entries")
+            );
+        }
+        if damage_count == 1
+            && let Some(entry) = report
+                .entries
+                .iter()
+                .find(|entry| matches!(entry.verdict, EntryVerdict::Damaged { .. }))
+        {
+            describe_damage(&mut detail, entry);
+        }
     }
     Some(Finding {
         generation,
@@ -657,6 +730,27 @@ impl ArchiveWorkspace {
         self.status = status_line(&report, &name);
         self.error = None;
         if let Some(finding) = finding(&report, &name, self.generation, self.appearance) {
+            #[cfg(target_os = "macos")]
+            let finding = {
+                let mut finding = finding;
+                let saved = finding.select.len();
+                finding.select.retain(|id| document.entry(*id).is_some());
+                if saved > finding.select.len() {
+                    let _ = write!(
+                        finding.alert.detail,
+                        "\n\n{} marked for deletion. Undo the deletion to see the saved entries.",
+                        count(
+                            saved - finding.select.len(),
+                            "affected entry is",
+                            "affected entries are"
+                        )
+                    );
+                    if finding.select.is_empty() {
+                        finding.alert.actions.clear();
+                    }
+                }
+                finding
+            };
             self.testing.alert = Some(AlertStage::Ask(Box::new(finding)));
         }
         self.testing.result = Some((self.generation, Arc::new(report)));
@@ -780,12 +874,22 @@ impl ArchiveWorkspace {
             return;
         }
         let mut parents = Vec::new();
+        #[cfg(target_os = "macos")]
+        let mut hidden = false;
         for &id in &self.selected_entries {
             if let Some(entry) = document.entry(id) {
                 let name = &entry.name.display;
+                #[cfg(target_os = "macos")]
+                {
+                    hidden |= arcforge_core::archive::is_hidden_archive_path(name);
+                }
                 let end = name.trim_end_matches('/').rfind('/');
                 parents.push(end.map_or("", |end| &name[..=end]));
             }
+        }
+        #[cfg(target_os = "macos")]
+        if hidden {
+            self.reveal_hidden_rows();
         }
         self.query.clear();
         self.show_changes = false;
@@ -809,6 +913,16 @@ impl ArchiveWorkspace {
         if target == self.folder {
             self.filter(context);
         } else {
+            #[cfg(target_os = "macos")]
+            {
+                self.folder = target;
+                self.filter_and_select(
+                    None,
+                    context,
+                    Some(super::folder_positions::Movement::Reveal),
+                );
+            }
+            #[cfg(not(target_os = "macos"))]
             self.navigate(target, context);
         }
     }
@@ -816,6 +930,12 @@ impl ArchiveWorkspace {
     /// Select the entries the alert named, opening their folders in the
     /// outline so they show.
     pub(super) fn select_tested(&mut self, finding: &Finding, context: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        if self.source_changed {
+            self.status =
+                "The test result no longer applies because the archive changed on disk.".into();
+            return;
+        }
         if finding.generation != self.generation || self.document.is_none() {
             self.status =
                 "The test result no longer applies: the archive was edited or opened again.".into();
@@ -825,18 +945,49 @@ impl ArchiveWorkspace {
             self.status = "Wait for the current task to finish, then select the entries.".into();
             return;
         }
+        #[cfg(target_os = "macos")]
+        if let Some(document) = self.document.clone()
+            && !finding.select.is_empty()
+        {
+            self.repaint = Some(context.clone());
+            self.submit(
+                Task::CheckTestSelection {
+                    document,
+                    entries: Arc::from(finding.select.as_slice()),
+                },
+                true,
+                "Checking the tested archive…",
+                context,
+            );
+        }
+        #[cfg(not(target_os = "macos"))]
+        self.reveal_tested(&finding.select, context);
+    }
+
+    pub(super) fn reveal_tested(&mut self, entries: &[EntryId], context: &egui::Context) {
         let Some(document) = self.document.clone() else {
             return;
         };
-        self.selected_entries = finding.select.iter().copied().collect();
+        // A report can replace the selection without rebuilding the list.
+        // Drop the previous preview and keyboard anchor even in that case.
+        #[cfg(target_os = "macos")]
+        self.clear_selection();
+        self.selected_entries = entries.iter().copied().collect();
         self.selected_folders.clear();
         self.selected_staged.clear();
         self.show_inspector = true;
         self.show_selected_entries(&document, context);
         // A changed search or folder cleared the inspected entry.
-        self.selected = finding.select.first().copied();
+        self.selected = entries.first().copied();
         self.selection_anchor = self.selected.map(RowKey::Entry);
-        let count = finding.select.len();
+        #[cfg(target_os = "macos")]
+        {
+            self.testing.reveal = self.current;
+            if self.current.is_none() {
+                self.reveal_keyboard_row = self.keyboard_row_index(&document);
+            }
+        }
+        let count = entries.len();
         self.status = if count == 1 {
             "Selected 1 entry from the test.".into()
         } else {

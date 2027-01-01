@@ -8,13 +8,13 @@ use std::rc::Rc;
 
 use arcforge_form::{Accept, Control, Form, FormEvent, Page, Row};
 use objc2::rc::Retained;
-use objc2::runtime::ProtocolObject;
-use objc2::{MainThreadOnly, sel};
+use objc2::runtime::{AnyClass, AnyObject, ProtocolObject};
+use objc2::{ClassType, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSBox, NSBoxType, NSButton, NSColor, NSControl, NSControlSize,
     NSControlStateValueOff, NSControlStateValueOn, NSFont, NSLineBreakMode, NSMenuItem,
-    NSPopUpButton, NSSearchField, NSSwitch, NSTextField, NSTextInputClient, NSTextView,
-    NSTitlePosition, NSView, NSWindow,
+    NSPopUpButton, NSPopUpButtonCell, NSSearchField, NSSwitch, NSTextField, NSTextInputClient,
+    NSTextView, NSTitlePosition, NSView, NSWindow,
 };
 use objc2_foundation::{MainThreadMarker, NSRange, NSRect, NSSize};
 
@@ -53,6 +53,8 @@ const LEAST_PANE: f64 = 170.0;
 /// The question of an assistant's page: as large as a second title of macOS.
 const QUESTION_SIZE: f64 = 17.0;
 const UNDER_QUESTION: f64 = 14.0;
+/// What a pop-up shows while none of its items is chosen.
+const NOT_CHOSEN: &str = "Not Chosen";
 
 /// The views of the page on screen.
 pub(super) struct Shown {
@@ -202,7 +204,7 @@ impl Shown {
             let label = NSTextField::wrappingLabelWithString(&text(&page.question), mtm);
             label.setSelectable(false);
             label.setFont(Some(&NSFont::boldSystemFontOfSize(QUESTION_SIZE)));
-            label.setAccessibilityRole(Some(&text("AXHeading")));
+            name_heading(&label);
             document.addSubview(&label);
             label
         });
@@ -242,6 +244,7 @@ impl Shown {
             && question.stringValue().to_string() != page.question
         {
             question.setStringValue(&text(&page.question));
+            name_heading(question);
             moved = true;
         }
         for (views, row) in self.rows.iter().zip(&page.rows) {
@@ -612,6 +615,20 @@ impl Edit {
     }
 }
 
+/// Make a heading of `label` for VoiceOver. It does not read the text of an
+/// element with this role, only its name.
+fn name_heading(label: &NSTextField) {
+    // AppKit names this role from macOS 26; VoiceOver knows it before.
+    label.setAccessibilityRole(Some(&text("AXHeading")));
+    label.setAccessibilityLabel(Some(&label.stringValue()));
+}
+
+fn is_heading(label: &NSTextField) -> bool {
+    label
+        .accessibilityRole()
+        .is_some_and(|role| role.to_string() == "AXHeading")
+}
+
 impl Labels {
     pub(super) fn new(mtm: MainThreadMarker) -> Self {
         let label = |size: f64, color: &NSColor| {
@@ -635,8 +652,7 @@ impl Labels {
     pub(super) fn make_heading(&self) {
         let bold = NSFont::boldSystemFontOfSize(NSFont::systemFontSize());
         self.title.setFont(Some(&bold));
-        // AppKit names this role from macOS 26; VoiceOver knows it before.
-        self.title.setAccessibilityRole(Some(&text("AXHeading")));
+        name_heading(&self.title);
     }
 
     fn add_to(&self, parent: &NSView) {
@@ -667,6 +683,9 @@ impl Labels {
         for (label, value) in [(&self.title, title), (&self.detail, detail)] {
             if label.stringValue().to_string() != value {
                 label.setStringValue(&text(value));
+                if is_heading(label) {
+                    name_heading(label);
+                }
                 changed = true;
             }
             label.setHidden(value.is_empty());
@@ -856,11 +875,7 @@ impl ControlView {
                     Self::Toggle(switch)
                 }
                 Control::Choice { .. } => {
-                    let button = NSPopUpButton::initWithFrame_pullsDown(
-                        NSPopUpButton::alloc(mtm),
-                        rect(0.0, 0.0, 120.0, 25.0),
-                        false,
-                    );
+                    let button = Retained::into_super(ChoiceButton::new(mtm));
                     button.setTarget(Some(host));
                     button.setAction(Some(sel!(formChoose:)));
                     // The end of a path says more than its middle.
@@ -926,11 +941,8 @@ impl ControlView {
                 }
                 let selected = isize::try_from(*selected)
                     .ok()
-                    .filter(|selected| *selected < button.numberOfItems())
-                    .unwrap_or(-1);
-                if button.indexOfSelectedItem() != selected {
-                    button.selectItemAtIndex(selected);
-                }
+                    .filter(|selected| *selected < button.numberOfItems());
+                choose(button, selected);
                 changed
             }
             (Self::Button(button), Control::Button { title }) => {
@@ -956,6 +968,82 @@ impl ControlView {
             }
             _ => false,
         }
+    }
+}
+
+define_class!(
+    // SAFETY: NSPopUpButtonCell has no subclassing requirements.
+    #[unsafe(super = NSPopUpButtonCell)]
+    #[thread_kind = MainThreadOnly]
+    struct ChoiceCell;
+
+    impl ChoiceCell {
+        /// AppKit takes the spoken value from the menu alone.
+        #[unsafe(method_id(accessibilityValue))]
+        fn value(&self) -> Option<Retained<AnyObject>> {
+            if self.usesItemFromMenu() {
+                // SAFETY: This is the signature of the method in NSCell.
+                return unsafe { msg_send![super(self), accessibilityValue] };
+            }
+            self.menuItem()
+                .map(|item| Retained::into_super(Retained::into_super(item.title())))
+        }
+    }
+);
+
+define_class!(
+    // SAFETY: NSPopUpButton has no subclassing requirements. Its cell is of a
+    // subclass of the class that it has by itself.
+    #[unsafe(super = NSPopUpButton)]
+    #[thread_kind = MainThreadOnly]
+    struct ChoiceButton;
+
+    impl ChoiceButton {
+        #[unsafe(method(cellClass))]
+        fn cell_class() -> Option<&'static AnyClass> {
+            Some(ChoiceCell::class())
+        }
+    }
+);
+
+impl ChoiceButton {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        let frame = rect(0.0, 0.0, 120.0, 25.0);
+        // SAFETY: This is the designated initializer of NSPopUpButton.
+        unsafe {
+            msg_send![super(Self::alloc(mtm).set_ivars(())), initWithFrame: frame, pullsDown: false]
+        }
+    }
+}
+
+/// Choose the item at `index`. A pop-up without a chosen item is empty, so
+/// with `None` it shows a title that is not in its menu.
+fn choose(button: &NSPopUpButton, index: Option<isize>) {
+    let cell = button
+        .cell()
+        .and_then(|cell| cell.downcast::<NSPopUpButtonCell>().ok());
+    let Some(cell) = cell else {
+        return;
+    };
+    if let Some(index) = index {
+        if !cell.usesItemFromMenu() {
+            cell.setUsesItemFromMenu(true);
+            // The title follows only a change of the chosen item.
+            button.selectItemAtIndex(-1);
+        }
+        if button.indexOfSelectedItem() != index {
+            button.selectItemAtIndex(index);
+        }
+        return;
+    }
+    if button.indexOfSelectedItem() != -1 {
+        button.selectItemAtIndex(-1);
+    }
+    if cell.usesItemFromMenu() {
+        cell.setUsesItemFromMenu(false);
+        let item = NSMenuItem::new(button.mtm());
+        item.setTitle(&text(NOT_CHOSEN));
+        cell.setMenuItem(Some(&item));
     }
 }
 

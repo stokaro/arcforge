@@ -130,6 +130,49 @@ fn an_archive_over_the_background_budget_opens_and_shows_its_progress() {
     assert!(workspace.preview.is_some());
 }
 
+#[cfg(all(feature = "native-capture", target_os = "macos"))]
+#[test]
+fn list_preparation_capture_starts_from_an_empty_window_after_a_clean_document() {
+    use crate::native_capture::{ReadyScene, Scene};
+
+    let fixture = Fixture::new(b"first.txt");
+    let large = fixture.directory.join("Large listing.zip");
+    write_many_entries(&large, 12_000, 0).unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = opened_workspace(&fixture, &context);
+    super::rar_capture::files_sidebar(&mut workspace, &context);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    for frame in 1.. {
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            egui::vec2(1100.0, 760.0),
+            frame,
+            vec![],
+        );
+        let next =
+            workspace.prepare_native_capture(Scene::ListPreparation, &context, &fixture.path);
+        if next.is_err() {
+            workspace.finish_native_capture(&context).unwrap();
+        }
+        if let Some(ready) = next.unwrap() {
+            let ReadyScene::ListPreparation(rows) = ready else {
+                panic!("no progress")
+            };
+            assert!(workspace.document.is_none());
+            assert!(workspace.current.is_some());
+            assert_eq!(rows.first_visible_row, many_entries_name(0));
+            assert!((1..12_000).contains(&rows.prepared));
+            assert_eq!(rows.total, 12_000);
+            workspace.finish_native_capture(&context).unwrap();
+            return;
+        }
+        assert!(Instant::now() < deadline, "{}", workspace.status);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
 #[test]
 fn opening_a_large_archive_shows_indexed_rows_and_stop_replaces_them() {
     let fixture = Fixture::new(b"unused.txt");

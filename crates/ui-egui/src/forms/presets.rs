@@ -26,6 +26,9 @@ use crate::password_prompt::{
 use crate::preferences::{Change, PresetChange};
 use crate::{ArchiveWorkspace, NativePickerPurpose, PickerRepaint, native_path};
 
+#[cfg(target_os = "macos")]
+mod import;
+
 pub(super) const LIST: u16 = 100;
 pub(super) const IMPORT: u16 = 101;
 
@@ -117,16 +120,32 @@ struct Asking {
 pub(crate) struct PresetWork {
     jobs: Vec<mpsc::Receiver<Done>>,
     asking: Option<Asking>,
+    #[cfg(target_os = "macos")]
+    reading_import: bool,
+    #[cfg(target_os = "macos")]
+    review: Option<import::Review>,
+    #[cfg(target_os = "macos")]
+    saving_import: Option<import::Review>,
 }
 
 impl PresetWork {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn reviewing_import(&self) -> bool {
+        self.review.is_some()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn import_busy(&self) -> bool {
+        self.reading_import || self.reviewing_import() || self.saving_import.is_some()
+    }
+
     /// The password prompt is wanted or on screen.
     pub(crate) fn asking(&self) -> bool {
         self.asking.is_some()
     }
 }
 
-fn key(item: &Saved<Preset>) -> u32 {
+pub(super) fn key(item: &Saved<Preset>) -> u32 {
     table_key(item.id.bytes())
 }
 
@@ -231,6 +250,8 @@ impl ArchiveWorkspace {
             },
             Row {
                 keywords: &["json", "file", "share"],
+                #[cfg(target_os = "macos")]
+                enabled: !self.preset_work.import_busy() && !self.settings_read_only(),
                 ..row(
                     IMPORT,
                     "Presets from a file",
@@ -278,6 +299,15 @@ impl ArchiveWorkspace {
                 };
                 let added = list.add(&name, value);
                 let id = added.clone().ok();
+                #[cfg(target_os = "macos")]
+                if self.appkit_forms()
+                    && let Some(item) = id.as_ref().and_then(|id| list.get(id))
+                {
+                    let mut state = preset::State::new(item.id.clone());
+                    state.begin(None, item.clone());
+                    self.open_preset_window(state);
+                    return;
+                }
                 self.add_preset(&list, added, None, true, context);
                 if let Some(id) = id {
                     self.open_preset(id);
@@ -377,6 +407,20 @@ impl ArchiveWorkspace {
     }
 
     fn open_preset_window(&mut self, state: preset::State) {
+        #[cfg(target_os = "macos")]
+        let state = if self.appkit_forms() {
+            if self.forms.preset.is_some() {
+                self.forms.activate[FormWindow::Preset as usize] = true;
+                return;
+            }
+            let mut state = state;
+            if let Some(item) = self.presets.get(&state.id) {
+                state.begin(Some(item), item.clone());
+            }
+            state
+        } else {
+            state
+        };
         if self.forms.is_modal(FormWindow::Settings) && self.forms.settings.is_some() {
             self.forms.return_to = self.forms.settings.take();
             self.forms.waiting_preset = Some(state);
@@ -391,6 +435,10 @@ impl ArchiveWorkspace {
     /// Ask for a path in the system's panel. It belongs to the window that
     /// asked where that one stays open, and to the archive window otherwise.
     pub(super) fn choose_preset_path(&mut self, purpose: PresetPath) {
+        #[cfg(target_os = "macos")]
+        if purpose == PresetPath::Import && self.preset_work.import_busy() {
+            return;
+        }
         if self.native_picker_pending() || self.preset_work.asking() {
             return;
         }
@@ -451,10 +499,22 @@ impl ArchiveWorkspace {
         context: &egui::Context,
     ) {
         match purpose {
-            PresetPath::Import => self.preset_job(context, move || {
-                let read = PresetFile::read(&path).map_err(|error| error.to_string());
-                Done::Read(path, read)
-            }),
+            PresetPath::Import => {
+                #[cfg(target_os = "macos")]
+                if self.preset_work.import_busy() {
+                    return;
+                }
+                #[cfg(target_os = "macos")]
+                let pending = self.preset_work.jobs.len();
+                self.preset_job(context, move || {
+                    let read = PresetFile::read(&path).map_err(|error| error.to_string());
+                    Done::Read(path, read)
+                });
+                #[cfg(target_os = "macos")]
+                {
+                    self.preset_work.reading_import = self.preset_work.jobs.len() > pending;
+                }
+            }
             PresetPath::Export => {
                 let Some(item) = self.presets.get(id) else {
                     return;
@@ -508,6 +568,12 @@ impl ArchiveWorkspace {
             Err(mpsc::TryRecvError::Empty) => true,
             Err(mpsc::TryRecvError::Disconnected) => false,
         });
+        #[cfg(target_os = "macos")]
+        if self.preset_work.jobs.is_empty()
+            || finished.iter().any(|job| matches!(job, Done::Read(..)))
+        {
+            self.preset_work.reading_import = false;
+        }
         for done in finished {
             match done {
                 Done::Read(path, Ok(file)) => self.import_presets(&path, file, context),
@@ -556,6 +622,10 @@ impl ArchiveWorkspace {
             }
         };
         let list = settings.presets();
+        #[cfg(target_os = "macos")]
+        if self.appkit_forms() {
+            return self.review_import(path, imported, &list, context);
+        }
         let mut waits = false;
         for item in imported
             .iter()
@@ -573,6 +643,16 @@ impl ArchiveWorkspace {
             );
         }
         let first = imported.first().and_then(|imported| list.get(&imported.id));
+        self.imported_presets(path, &imported, first, waits);
+    }
+
+    fn imported_presets(
+        &mut self,
+        path: &Path,
+        imported: &[arcforge_core::settings::ImportedPreset],
+        first: Option<&Saved<Preset>>,
+        waits: bool,
+    ) {
         let settings = self.forms.settings.as_mut();
         if let Some(state) = settings.or(self.forms.return_to.as_mut())
             && let Some(first) = first
@@ -605,10 +685,7 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn ask_preset_password(&mut self) {
-        if self.settings_from_newer_version
-            || self.native_picker_pending()
-            || self.preset_work.asking()
-        {
+        if self.settings_read_only() || self.native_picker_pending() || self.preset_work.asking() {
             return;
         }
         let Some(id) = self.forms.preset.as_ref().map(|state| state.id.clone()) else {
@@ -677,9 +754,15 @@ impl ArchiveWorkspace {
             None => self.preset_work.asking = None,
             Some(Entered::Password(password)) => {
                 self.preset_work.asking = None;
-                if !self.settings_from_newer_version
+                if !self.settings_read_only()
                     && let Some(store) = self.credentials.clone()
                 {
+                    #[cfg(target_os = "macos")]
+                    if self.appkit_forms() {
+                        self.draft_password(&preset, password);
+                        context.request_repaint();
+                        return;
+                    }
                     self.preset_job(context, move || {
                         let kept = CredentialId::new()
                             .map_err(|error| error.to_string())

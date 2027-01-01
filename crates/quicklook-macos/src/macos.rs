@@ -340,12 +340,9 @@ define_class!(
         // whose tags are indices into Column::ALL.
         #[unsafe(method(toggleColumn:))]
         fn toggle_column(&self, sender: &NSMenuItem) {
-            let Some(column) = usize::try_from(sender.tag()).ok().and_then(|tag| Column::ALL.get(tag)) else {
-                return;
-            };
-            self.ivars().settings.borrow_mut().toggle(*column);
-            self.apply_columns();
-            save_columns(&self.ivars().settings.borrow());
+            if self.apply_column_choice(sender) {
+                save_columns(&self.ivars().settings.borrow());
+            }
         }
     }
 
@@ -869,6 +866,20 @@ impl PreviewController {
                 NSWorkspace::sharedWorkspace().iconForContentType(&content_type)
             })
             .clone()
+    }
+
+    // Keep persistence in the action so the offscreen renderer can test
+    // the same menu items without modifying anyone's column preferences.
+    fn apply_column_choice(&self, sender: &NSMenuItem) -> bool {
+        let Some(column) = usize::try_from(sender.tag())
+            .ok()
+            .and_then(|tag| Column::ALL.get(tag))
+        else {
+            return false;
+        };
+        self.ivars().settings.borrow_mut().toggle(*column);
+        self.apply_columns();
+        true
     }
 
     fn apply_columns(&self) {

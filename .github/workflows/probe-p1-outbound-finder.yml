@@ -1,10 +1,14 @@
-name: Archive drops to Finder
+name: Mac workspace and archive drops to Finder
 
 on:
   schedule:
     - cron: '13 4 * * 1'
   workflow_dispatch:
     inputs:
+      workspace:
+        description: Check the full direct package on Intel and Apple silicon. Skip the drop probe unless app_store is also selected.
+        type: boolean
+        default: false
       app_store:
         description: Exercise the packaged App Store edition and its native folder grant
         type: boolean
@@ -17,7 +21,7 @@ permissions:
 
 jobs:
   finder-drop:
-    if: github.event_name != 'schedule' || github.repository == 'stokaro/arcforge'
+    if: (!inputs.workspace || inputs.app_store) && (github.event_name != 'schedule' || github.repository == 'stokaro/arcforge')
     strategy:
       fail-fast: false
       matrix:
@@ -136,3 +140,214 @@ jobs:
           if-no-files-found: warn
           compression-level: 0
           retention-days: 14
+
+  workspace:
+    if: inputs.workspace
+    name: Packaged workspace on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    # Intel took 72 minutes to build and hit the old 135-minute limit
+    # during the final VoiceOver pass in 52701785235, before upload.
+    timeout-minutes: ${{ matrix.runner == 'macos-15-intel' && 225 || 165 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - runner: macos-26
+            target: aarch64-apple-darwin
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: 1.100.1-${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Confirm the native CPU and select the Mac SDK
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          case "$TARGET" in
+            x86_64-apple-darwin)
+              test "$(uname -m)" = x86_64
+              test "$(sysctl -in sysctl.proc_translated)" != 1
+              export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+              echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV" ;;
+            aarch64-apple-darwin) test "$(uname -m)" = arm64 ;;
+            *) exit 1 ;;
+          esac
+          echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: mac-workspace-${{ matrix.target }}
+          save-if: false
+      - name: Build and verify the full direct download on this Mac
+        run: |
+          cargo xtask package --target "$TARGET"
+          cargo xtask verify-package --target "$TARGET"
+      - name: Check document ownership, views, keyboard and pointer input
+        id: desktop
+        run: bash scripts/check_macos_full_integration.sh
+      - name: Check PDF and RTF renderers, original bytes and cleanup
+        if: ${{ !cancelled() && steps.desktop.outputs.program != '' }}
+        env:
+          PROGRAM: ${{ steps.desktop.outputs.program }}
+        run: bash scripts/check_macos_workspace_documents.sh "$PROGRAM"
+      - name: Read the selection, cancel the destination and open Preview with VoiceOver
+        if: ${{ !cancelled() && steps.desktop.outputs.program != '' }}
+        env:
+          PROGRAM: ${{ steps.desktop.outputs.program }}
+        run: |
+          root=$(mktemp -d "$RUNNER_TEMP/arcforge-voiceover.XXXXXX")
+          python3 -B scripts/macos_workspace.py prepare "$root/fixtures"
+          swiftc -warnings-as-errors scripts/check_macos_voiceover_row.swift -o "$root/reader"
+          npx --yes @guidepup/setup@0.30.0 setup --ci
+          evidence="$RUNNER_TEMP/arcforge-direct-replay/speech.json"
+          before=$(defaults read -g AppleKeyboardUIMode 2>/dev/null || true)
+          restore_keyboard() {
+            if [[ -n "$before" ]]; then
+              defaults write -g AppleKeyboardUIMode -int "$before"
+            else
+              defaults delete -g AppleKeyboardUIMode
+            fi
+            test "$(defaults read -g AppleKeyboardUIMode 2>/dev/null || true)" = "$before"
+          }
+          trap restore_keyboard EXIT
+          defaults write -g AppleKeyboardUIMode -int 0
+          # Keep the canonical archive intact. Only this reader needs the
+          # Markdown entry with a heading different from the archive title.
+          mkdir "$root/speech"
+          cp "$root/fixtures/Field notes.zip" "$root/fixtures/Delivery.zip" "$root/speech/"
+          python3 -B - "$root/speech/Field notes.zip" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1], "a") as notes:
+              notes.writestr("README.md", "# Morning ferry\n\n[Schedule](https://fixture.invalid/)\n\n<script>Hidden script</script>\n")
+          PY
+          cp "$root/speech/Field notes.zip" "$root/before.zip"
+          ARCFORGE_VOICEOVER_SCENE=workspace "$root/reader" "$PROGRAM" "$root/speech/Field notes.zip" "$evidence"
+          cmp "$root/before.zip" "$root/speech/Field notes.zip"
+          jq -e --arg sha "$GITHUB_SHA" '
+            .source_commit == $sha and .status == "spoken" and .problems == []
+            and .archive_focus and .range_before == ["Alpine lake.png", "Blue hour.png", "First light.png"]
+            and .range_after == .range_before
+            and .cancel_spoken == true and .focus_restored == true and .range_restored == .range_before
+            and .keyboard_navigation == false
+            and .inspector_spoken == true and .inspector_pressed == true and .preview_closed == true
+            and (.preview_selection | length == 1) and (.preview_selection[0] as $entry | .range_before | index($entry) != null)
+            and .preview_restored == .preview_selection
+            and (.preview_focus_before == "archive list" or .preview_focus_before == "preview button")
+            and .preview_focus_after == .preview_focus_before
+            and .folder_spoken == true and .file_spoken == true
+            and .files_preserved == .preview_selection
+            and .heading_files_focus == true
+            and (.heading_keyboard_steps | type == "number" and . > 0 and . == floor)
+            and .heading_spoken == true and .heading_selection == ["README.md"]
+          ' "$evidence"
+          python3 -B scripts/macos_workspace.py before "$root/fixtures"
+      - name: Walk every control of the main window and the forms with VoiceOver
+        if: ${{ !cancelled() && steps.desktop.outputs.program != '' }}
+        timeout-minutes: 40
+        env:
+          PROGRAM: ${{ steps.desktop.outputs.program }}
+          ARCFORGE_DISPOSABLE_MAC: "1"
+        run: |
+          root=$(mktemp -d "$RUNNER_TEMP/arcforge-voiceover-walk.XXXXXX")
+          python3 -B scripts/macos_workspace.py prepare "$root/fixtures"
+          swiftc -warnings-as-errors scripts/check_macos_voiceover_walk.swift -o "$root/walk"
+          TMPDIR="$root/" "$root/walk" "$PROGRAM" "$root/fixtures/Field notes.zip" \
+            "$RUNNER_TEMP/arcforge-direct-replay/voiceover-walk.json"
+          python3 -B scripts/macos_workspace.py before "$root/fixtures"
+      - name: Invoke Test from the compact toolbar with the keyboard
+        if: ${{ !cancelled() && steps.desktop.outputs.program != '' }}
+        env:
+          PROGRAM: ${{ steps.desktop.outputs.program }}
+          ARCFORGE_WORKSPACE_MENU: "1"
+        run: |
+          output="$RUNNER_TEMP/arcforge-direct-replay/overflow"
+          swiftc -warnings-as-errors scripts/check_macos_toolbar_overflow.swift -o "$RUNNER_TEMP/overflow-check"
+          before=$(defaults read -g AppleKeyboardUIMode 2>/dev/null || true)
+          restore_keyboard() {
+            if [[ -n "$before" ]]; then
+              defaults write -g AppleKeyboardUIMode -int "$before"
+            else
+              defaults delete -g AppleKeyboardUIMode 2>/dev/null || true
+            fi
+          }
+          trap restore_keyboard EXIT
+          "$RUNNER_TEMP/overflow-check" "${PROGRAM%/Contents/MacOS/arcforge}" "$output"
+          jq -e --arg sha "$GITHUB_SHA" '
+            .source_commit == $sha and .result == "passed" and .failures == []
+            and any(.steps[]; .keyboard_command == "Archive > Test" and .verified and .source_unchanged)
+          ' "$output/report.json"
+      - name: Mount read-only archives in Finder and check the busy and changed cases
+        if: ${{ !cancelled() && steps.desktop.outputs.program != '' }}
+        timeout-minutes: 10
+        env:
+          PROGRAM: ${{ steps.desktop.outputs.program }}
+        run: bash scripts/check_macos_workspace_folders.sh "$PROGRAM"
+      - name: Keep the selected Quick Look entry through header and hidden item changes
+        if: ${{ !cancelled() && steps.desktop.outputs.program != '' }}
+        run: |
+          input=$(mktemp -d)
+          out="$RUNNER_TEMP/arcforge-direct-replay/workspace-outline"
+          mkdir "$out"
+          xxd -r -p tests/fixtures/native-preview.hex "$input/Trip Photos.zip"
+          cargo run --locked --release --target "$TARGET" -p arcforge-quicklook-macos \
+            --features render-scenes --example render_scenes -- "$input" "$out" --workspace > "$input/outline.json"
+          jq -se --arg sha "$GITHUB_SHA" '
+            if length == 1 and (.[0] | .scene == "I12.png" and .state == "Complete"
+              and .rows == 9 and .message == "" and .points == [760,480] and .pixels == [1520,960])
+            then .[0] + {source_commit:$sha, capture:"controller"} else error("Unexpected outline") end
+          ' "$input/outline.json" > "$out/outline.json"
+          test -s "$out/I12.png"
+      - name: Repeat the extraction and save checks in a narrow dark window with VoiceOver
+        if: ${{ !cancelled() && steps.desktop.outputs.program != '' }}
+        env:
+          PROGRAM: ${{ steps.desktop.outputs.program }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_ACTIONS" == true && "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          root=$(mktemp -d "$RUNNER_TEMP/arcforge-assisted.XXXXXX")
+          swiftc -warnings-as-errors scripts/check_macos_keyboard_workflow.swift -o "$root/keyboard"
+          trap 'osascript -e "tell application \"VoiceOver\" to quit" >/dev/null' EXIT
+          /System/Library/CoreServices/VoiceOver.app/Contents/MacOS/VoiceOverStarter
+          ready=false
+          for _ in {1..20}; do
+            if osascript -e 'tell application "VoiceOver" to return content of last phrase' >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = true
+          failed=0
+          for mode in cancel extract save moved denied; do
+            bash scripts/check_macos_workspace_operation.sh "$root/keyboard" "$PROGRAM" "$mode" assisted || failed=1
+          done
+          exit "$failed"
+      # No app, scratch directory, settings, editor copy or fixture archive.
+      - name: Retain the reports and synthetic scenes
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-workspace-${{ matrix.runner }}
+          path: |
+            ${{ runner.temp }}/arcforge-direct-replay/*.json
+            ${{ runner.temp }}/arcforge-direct-replay/*.png
+            ${{ runner.temp }}/arcforge-direct-replay/workspace-*/replay.json
+            ${{ runner.temp }}/arcforge-direct-replay/workspace-*/preview-pixels.json
+            ${{ runner.temp }}/arcforge-direct-replay/workspace-outline/outline.json
+            ${{ runner.temp }}/arcforge-direct-replay/workspace-*/*.png
+            ${{ runner.temp }}/arcforge-direct-replay/pointer-*/marquee.json
+            ${{ runner.temp }}/arcforge-direct-replay/pointer-*/*.png
+            ${{ runner.temp }}/arcforge-direct-replay/dividers-*/sidebar.json
+            ${{ runner.temp }}/arcforge-direct-replay/dividers-*/*.png
+            ${{ runner.temp }}/arcforge-direct-replay/documents/*/result.json
+            ${{ runner.temp }}/arcforge-direct-replay/overflow/report.json
+            ${{ runner.temp }}/arcforge-direct-replay/documents/*/*.png
+          retention-days: 7
+          if-no-files-found: warn

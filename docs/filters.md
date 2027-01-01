@@ -20,6 +20,10 @@ The list is made again after each change of the rules and of the archive: a stag
 | Extract… | Selects them and asks where to extract, as Extract Selected does. The filter of a default preset does not count: what was in the list is extracted |
 | Delete | Stages their deletion. Nothing is written before Save, and Undo brings all of them back at once |
 
+On macOS, changing a rule or staging an archive edit disables the previous results right away. The next scan waits 250 ms after the last change. A negative size keeps the draft open and explains how to enter a nonnegative value.
+
+Escape on macOS closes the rule editor and keeps the previous selection and search. Select returns keyboard focus to the matching rows and clears the text in the toolbar search field. Extract also clears that field when it reveals the matches.
+
 A rule that is not finished or not valid says what is wrong, beside its value. Until it is corrected the filter takes nothing.
 
 **Save as** keeps the rules under a new name. A saved filter changes only with **Save Changes** below the rules, which is on once they differ. **Settings > Filters** lists the saved filters, and renames, duplicates and removes them. **Copy as JSON** copies one in the form that `--filter` reads. The list starts with three filters that are right for every archive: the folders of version control systems, what macOS adds (`__MACOSX`, `.DS_Store`, `._` files), and empty folders. There is none for build products or temporary files, because their names depend on the project.

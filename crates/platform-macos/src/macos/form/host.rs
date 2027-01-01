@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
-use arcforge_form::{Form, FormEvent, Page};
+use arcforge_form::{Control, Form, FormEvent, Page};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, Message, define_class, msg_send, sel};
@@ -37,6 +37,8 @@ pub(in crate::macos) struct HostState {
     shown: RefCell<Option<Rc<Shown>>>,
     /// What the search field says.
     query: RefCell<String>,
+    /// Arrow keys preview a match without changing the last chosen page.
+    search_hit: Cell<Option<u16>>,
     /// AppKit reports a change that the host makes itself.
     quiet: Cell<bool>,
     /// The window is open: a close that comes now is the user's.
@@ -376,6 +378,7 @@ impl FormHost {
             root: RefCell::new(None),
             shown: RefCell::new(None),
             query: RefCell::new(String::new()),
+            search_hit: Cell::new(None),
             quiet: Cell::new(false),
             open: Cell::new(true),
             parked: RefCell::new(None),
@@ -422,7 +425,7 @@ impl FormHost {
         }
         self.build_root();
         self.refresh();
-        let frame = text(identifier);
+        let frame = Kind::of(&self.form()).frame_name(identifier);
         if identifier.is_empty() || !window.setFrameUsingName(&frame) {
             window.center();
         }
@@ -447,8 +450,10 @@ impl FormHost {
             }
             list.or(search).or(table)
         });
-        self.announce_choices();
-        if self.focus_brief() {
+        if let Some(brief) = self.form().brief() {
+            self.announce(&brief.notice);
+        }
+        if self.focus_name(false) {
             return;
         }
         window.setInitialFirstResponder(first.as_deref());
@@ -591,7 +596,7 @@ impl FormHost {
     }
 
     pub(super) fn takes_files(&self) -> bool {
-        self.form().assistant.is_some() && self.window().attachedSheet().is_none()
+        self.form().accepts_files() && self.window().attachedSheet().is_none()
     }
 
     pub(super) fn files_dropped(&self, files: Vec<std::path::PathBuf>) {
@@ -599,16 +604,25 @@ impl FormHost {
         self.notify(FormEvent::Files(files));
     }
 
-    /// Press the button of an assistant that starts the work. False when the
-    /// window is no assistant.
+    /// Commit the field first so validation sees the final keystroke.
     pub(super) fn finish(&self) -> bool {
         let form = self.form();
+        if let Some(editor) = &form.editor {
+            self.commit_edits();
+            if editor.can_save {
+                self.notify(FormEvent::Finish);
+            }
+            return true;
+        }
         let Some(assistant) = &form.assistant else {
             return false;
         };
         if assistant.can_finish {
             self.commit_edits();
-            self.notify(FormEvent::Finish);
+            self.notify(match assistant.question {
+                Some((row, _)) => FormEvent::Press { row },
+                None => FormEvent::Finish,
+            });
         }
         true
     }
@@ -617,7 +631,7 @@ impl FormHost {
     fn press_step(&self, button: isize) {
         let form = self.form();
         match button {
-            root::CANCEL => self.leave(),
+            root::CANCEL => self.dismiss_step(),
             root::BACK => {
                 if let Some((_, steps)) = form.detail_button() {
                     self.commit_edits();
@@ -657,7 +671,7 @@ impl FormHost {
     }
 
     /// Close the window as the user does.
-    pub(super) fn leave(&self) {
+    fn leave(&self) {
         if self.ivars().parent.is_none() {
             self.window().performClose(None);
             return;
@@ -732,17 +746,16 @@ impl FormHost {
         result
     }
 
-    fn announce_choices(&self) {
+    fn announce(&self, message: &str) {
         use objc2_app_kit::{
             NSAccessibilityAnnouncementKey, NSAccessibilityAnnouncementRequestedNotification,
             NSAccessibilityPostNotificationWithUserInfo,
         };
         use objc2_foundation::NSDictionary;
-        let form = self.form();
-        let Some(brief) = form.brief().filter(|it| !it.notice.is_empty()) else {
+        if message.is_empty() {
             return;
-        };
-        let notice = text(&brief.notice);
+        }
+        let notice = text(message);
         // SAFETY: The panel is an AppKit accessibility element on its main
         // thread. The required announcement value is an NSString.
         unsafe {
@@ -758,11 +771,14 @@ impl FormHost {
         }
     }
 
-    fn focus_brief(&self) -> bool {
+    fn focus_name(&self, after_question: bool) -> bool {
         let form = self.form();
-        let Some(brief) = form.brief() else {
+        let Some(brief) = form.assistant.as_ref().and_then(|a| a.brief.as_ref()) else {
             return false;
         };
+        if !brief.shown && !after_question {
+            return false;
+        }
         let Some(view) = self
             .shown()
             .and_then(|shown| shown.enabled_stop(&format!("row.{}", brief.focus)))
@@ -774,6 +790,7 @@ impl FormHost {
         };
         self.window().setInitialFirstResponder(Some(&view));
         if self.window().makeFirstResponder(Some(field)) {
+            view.scrollRectToVisible(view.bounds());
             // SAFETY: NSTextField accepts nil as the sender of selectText:.
             unsafe { field.selectText(None) };
         }
@@ -784,21 +801,30 @@ impl FormHost {
         let kind = Kind::of(&form);
         let previous = self.form();
         let entering = previous.brief().is_none() && form.brief().is_some();
+        // The name question owns a locked assistant with no progress
+        // message. Escape returns to its name row in either form. An
+        // ordinary update must leave the field editor's selection alone.
+        let after_question = previous
+            .assistant
+            .as_ref()
+            .is_some_and(|a| a.locked && a.status.is_empty() && a.brief.is_some())
+            && form.assistant.as_ref().is_some_and(|a| !a.locked);
         let announce = previous.brief().map(|it| &it.notice) != form.brief().map(|it| &it.notice);
         *self.ivars().form.borrow_mut() = Rc::new(form);
         if self.root().is_none_or(|root| root.kind != kind) {
             self.quietly(|| {
                 self.ivars().query.borrow_mut().clear();
+                self.ivars().search_hit.set(None);
                 self.ivars().shown.replace(None);
                 self.build_root();
             });
         }
         self.refresh();
-        if entering {
-            self.focus_brief();
+        if entering || after_question {
+            self.focus_name(after_question);
         }
-        if announce {
-            self.announce_choices();
+        if announce && let Some(brief) = self.form().brief() {
+            self.announce(&brief.notice);
         }
     }
 
@@ -811,7 +837,15 @@ impl FormHost {
         let form = self.form();
         let query = self.query();
         let searching = root.kind == Kind::Pages && !query.trim().is_empty();
-        let (place, page) = if searching {
+        let preview = self
+            .ivars()
+            .search_hit
+            .get()
+            .and_then(|key| setting_hits(&form, &query).find(|&(_, found)| found == key));
+        let (place, page) = if let Some((index, _)) = preview {
+            (Some(index), Cow::Borrowed(&form.pages[index]))
+        } else if searching {
+            self.ivars().search_hit.set(None);
             (None, Cow::Owned(form.results(&query)))
         } else {
             let page = form.current().map(Cow::Borrowed);
@@ -821,7 +855,14 @@ impl FormHost {
             )
         };
         self.quietly(|| {
-            self.refresh_frame(&root, &form, &page, searching);
+            let subtitle =
+                preview
+                    .and_then(|(_, key)| form.row(key))
+                    .map_or(form.subtitle.as_str(), |row| match &row.control {
+                        Control::Button { title } if row.label.is_empty() => title,
+                        _ => &row.label,
+                    });
+            self.refresh_frame(&root, &form, &page, place, subtitle);
             let table_query = if root.kind == Kind::Table {
                 &*query
             } else {
@@ -919,7 +960,17 @@ impl FormHost {
         );
         root.scroll.reflectScrolledClipView(&clip);
         if same_place && let Some(focus) = focus {
+            // A file panel can insert the chosen files above the name.
+            // Restoring the old scroll position alone can leave the entire
+            // field editor below the fold. Keep its selection intact.
+            let name = form
+                .brief()
+                .filter(|brief| focus.identifier == format!("row.{}", brief.focus))
+                .and_then(|_| shown.enabled_stop(&focus.identifier));
             shown.restore_focus(self.window(), focus, self.is_answered());
+            if let Some(name) = name {
+                name.scrollRectToVisible(name.bounds());
+            }
         }
     }
 
@@ -979,6 +1030,7 @@ impl FormHost {
             return;
         }
         self.ivars().query.replace(query.clone());
+        self.ivars().search_hit.set(None);
         if root.kind != Kind::Table {
             self.refresh();
             return;
@@ -1008,12 +1060,21 @@ impl FormHost {
         }
     }
 
-    /// Escape: clear the search, or close the window.
+    /// A secondary question must not close the underlying assistant.
+    pub(super) fn dismiss_step(&self) {
+        if let Some((_, row)) = self.form().assistant.as_ref().and_then(|it| it.question) {
+            self.notify(FormEvent::Press { row });
+        } else {
+            self.leave();
+        }
+    }
+
+    /// Escape clears the search or dismisses the current question.
     pub(super) fn cancel(&self) {
         if !self.query().is_empty() {
             self.clear_search();
         } else if !self.clear_table_search() {
-            self.leave();
+            self.dismiss_step();
         }
     }
 
@@ -1022,20 +1083,61 @@ impl FormHost {
         let Ok(page) = usize::try_from(table.selectedRow()) else {
             return;
         };
-        let form = self.form();
-        let changed = page != form.page;
-        if changed {
-            self.show_page(page);
-        }
+        self.choose_page(page);
+    }
+
+    fn choose_page(&self, page: usize) {
         if let Some(root) = self.root()
             && let Some(field) = &root.search
         {
             field.setStringValue(&text(""));
             self.ivars().query.borrow_mut().clear();
+            self.ivars().search_hit.set(None);
         }
-        self.refresh();
-        if changed {
+        if page != self.form().page {
+            self.show_page(page);
             self.notify(FormEvent::Page(page));
+        } else {
+            self.refresh();
+        }
+    }
+
+    /// Keep typing in the search field while browsing. Only Return commits
+    /// the page and gives the control focus, without sending its action.
+    fn reveal_setting(&self, command: Sel) {
+        let form = self.form();
+        let hits: Vec<_> = setting_hits(&form, &self.query()).collect();
+        if hits.is_empty() {
+            return;
+        }
+        let selected = self.ivars().search_hit.get();
+        let current = hits.iter().position(|&(_, key)| Some(key) == selected);
+        let commit = command == sel!(insertNewline:);
+        let index = if commit {
+            current.unwrap_or(0)
+        } else if command == sel!(moveUp:) {
+            current
+                .and_then(|i| i.checked_sub(1))
+                .unwrap_or(hits.len() - 1)
+        } else {
+            current.map_or(0, |i| (i + 1) % hits.len())
+        };
+        let (page, key) = hits[index];
+        if commit {
+            self.choose_page(page);
+        } else {
+            self.ivars().search_hit.set(Some(key));
+            self.refresh();
+            self.announce(&self.window().subtitle().to_string());
+        }
+        if let Some(view) = self
+            .shown()
+            .and_then(|shown| shown.enabled_stop(&format!("row.{key}")))
+        {
+            view.scrollRectToVisible(view.bounds());
+            if commit {
+                self.window().makeFirstResponder(Some(&view));
+            }
         }
     }
 
@@ -1106,6 +1208,15 @@ impl FormHost {
         if control.downcast_ref::<NSSearchField>().is_none() {
             let form = self.form();
             let enter = form.assistant.as_ref().and_then(|it| it.enter);
+            if command == sel!(cancelOperation:)
+                && form
+                    .assistant
+                    .as_ref()
+                    .is_some_and(|it| it.question.is_some())
+            {
+                self.dismiss_step();
+                return true;
+            }
             if command == sel!(insertNewline:)
                 && let Some((field, button)) = enter
                 && control.tag() == tag_of(field)
@@ -1126,7 +1237,21 @@ impl FormHost {
             return true;
         }
         // The arrow keys move through the rows the search leaves.
-        let kind = self.root().map(|root| root.kind);
+        let root = self.root();
+        let kind = root.as_ref().map(|root| root.kind);
+        if kind == Some(Kind::Pages)
+            && root
+                .as_ref()
+                .and_then(|root| root.search.as_deref())
+                .is_some_and(|field| std::ptr::eq::<NSControl>(&***field, control))
+            && !self.ivars().query.borrow().trim().is_empty()
+            && (command == sel!(moveDown:)
+                || command == sel!(moveUp:)
+                || command == sel!(insertNewline:))
+        {
+            self.reveal_setting(command);
+            return true;
+        }
         let shown = self.shown();
         let Some(pane) = shown.as_ref().and_then(|shown| {
             shown.panes().find(|pane| {
@@ -1148,6 +1273,14 @@ impl FormHost {
             command == sel!(insertNewline:) && self.accept_row(tag_of(pane.key))
         }
     }
+}
+
+fn setting_hits<'a>(form: &'a Form, query: &str) -> impl Iterator<Item = (usize, u16)> + 'a {
+    form.search(query).into_iter().filter_map(|hit| {
+        let row = &form.pages[hit.page].rows[hit.row];
+        (row.enabled && !matches!(row.control, Control::Note { button: None, .. }))
+            .then_some((hit.page, row.key))
+    })
 }
 
 /// The search field that `notification` is about.

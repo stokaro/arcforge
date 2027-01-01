@@ -102,6 +102,11 @@ you cancel an export into a folder, the finished messages stay and the hidden
 file is removed. If ArcForge is stopped from outside, a file that starts with
 `.arcforge-extract-` can stay in the folder, and you can delete it.
 
+On macOS, if a finished message lacks a damaged attachment and the
+export then stops, the warning says whether you canceled or the export
+failed. It counts the saved messages and identifies the omitted part
+under the actual filename, including any number added to avoid a conflict.
+
 In the save panel you can choose a file to replace, but not the Outlook file
 itself. ArcForge refuses that also through a link or another name of the file,
 and for every part of an archive that the Outlook file is in.

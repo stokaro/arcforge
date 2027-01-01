@@ -426,6 +426,184 @@ fn created_7z_archives_round_trip_in_every_mode() {
     }
 }
 
+/// 7z has no value to check a password with. Before an extraction makes its
+/// outputs, a short read tells a wrong one, and leaves in doubt only stored
+/// data that is longer than the read.
+#[test]
+fn a_wrong_7z_password_is_found_before_an_extraction_writes() {
+    let place = TempArchive::new(b"");
+    let input = place.directory.join("input");
+    fs::create_dir(&input).unwrap();
+    fs::write(input.join("a-small.txt"), b"alpha\n").unwrap();
+    fs::write(input.join("b-large.bin"), vec![7_u8; 3 * 1024 * 1024]).unwrap();
+    let cancel = CancellationToken::new();
+    let inputs = plan_new_archive_inputs(
+        std::slice::from_ref(&input),
+        &InputLimits::default(),
+        &cancel,
+    )
+    .unwrap();
+    let write = |name: &str, level: u8, encrypted: bool| {
+        let destination = place.directory.join(name);
+        let encryption = NewArchiveEncryption {
+            password: password(FIXTURE_PASSWORD),
+            encrypt_names: false,
+        };
+        create_archive_encrypted(
+            &inputs,
+            &destination,
+            &CreateOptions {
+                format: CreateFormat::SevenZip(SevenZipWriteOptions::level(level)),
+                ..CreateOptions::default()
+            },
+            encrypted.then_some(&encryption),
+            &StreamLimits::user_started(),
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        destination
+    };
+    let open = |path: &Path, held: Option<&str>| {
+        let snapshot = open_archive(
+            path,
+            &FilenamePolicy::default(),
+            &ArchiveLimits::default(),
+            &cancel,
+        )
+        .unwrap();
+        if let Some(held) = held {
+            snapshot.unlock(&password(held), None, &cancel).unwrap();
+            assert_eq!(snapshot.password_status(), PasswordStatus::Unchecked);
+        }
+        snapshot
+    };
+    let id = |snapshot: &ArchiveSnapshot, leaf: &str| {
+        let entry = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.name.display.ends_with(leaf));
+        entry.unwrap().id
+    };
+    let check = |snapshot: &ArchiveSnapshot, entries: &[EntryId]| {
+        snapshot.check_held_password(entries, &StreamLimits::user_started(), &cancel)
+    };
+    let all = |snapshot: &ArchiveSnapshot| -> Vec<EntryId> {
+        snapshot.entries.iter().map(|entry| entry.id).collect()
+    };
+    let packed = write("packed.7z", 3, true);
+    let stored = write("stored.7z", 0, true);
+
+    for path in [&packed, &stored] {
+        let right = open(path, Some(FIXTURE_PASSWORD));
+        check(&right, &all(&right)).unwrap();
+        assert_eq!(right.password_status(), PasswordStatus::Checked);
+
+        let wrong = open(path, Some("earlier"));
+        let small = id(&wrong, "a-small.txt");
+        assert!(
+            matches!(
+                check(&wrong, &all(&wrong)),
+                Err(ArchiveError::WrongPassword { entry_id: Some(found), .. }) if found == small
+            ),
+            "{path:?}"
+        );
+        // The caller decides what happens to the password.
+        assert_eq!(wrong.password_status(), PasswordStatus::Unchecked);
+        let canceled = CancellationToken::new();
+        canceled.cancel();
+        assert_eq!(
+            wrong.check_held_password(&all(&wrong), &StreamLimits::user_started(), &canceled),
+            Err(ArchiveError::Cancelled)
+        );
+    }
+
+    // Each file is a block of its own, and only the selected one is read.
+    let wrong = open(&packed, Some("earlier"));
+    let large = id(&wrong, "b-large.bin");
+    assert!(matches!(
+        check(&wrong, &[large]),
+        Err(ArchiveError::WrongPassword { entry_id: Some(found), .. }) if found == large
+    ));
+    // Stored data tells it at its end, which is beyond the short read.
+    let wrong = open(&stored, Some("earlier"));
+    check(&wrong, &[id(&wrong, "b-large.bin")]).unwrap();
+    assert_eq!(wrong.password_status(), PasswordStatus::Unchecked);
+
+    // Without a password, or without encryption, there is nothing to check.
+    let locked = open(&packed, None);
+    check(&locked, &all(&locked)).unwrap();
+    let plain = open(&write("plain.7z", 3, false), None);
+    check(&plain, &all(&plain)).unwrap();
+
+    // The extraction checks it only when asked to, and makes no folder then.
+    let out = place.directory.join("out");
+    let extract = |snapshot: &ArchiveSnapshot, options: &ExtractionOptions| {
+        extract_archive_with(
+            snapshot,
+            &ExtractionSelection::All,
+            &out,
+            options,
+            &ExtractionLimits::default(),
+            &cancel,
+            &mut |_| {},
+        )
+    };
+    let checked = ExtractionOptions {
+        check_password: true,
+        ..ExtractionOptions::default()
+    };
+    assert!(matches!(
+        extract(&open(&packed, Some("earlier")), &checked),
+        Err(ArchiveError::WrongPassword { .. })
+    ));
+    assert!(!out.exists());
+    assert!(matches!(
+        preview_extraction(
+            &open(&packed, Some("earlier")),
+            &ExtractionSelection::All,
+            &out,
+            &checked,
+            &ExtractionLimits::default(),
+            &cancel,
+        ),
+        Err(ArchiveError::WrongPassword { .. })
+    ));
+    let report = extract(
+        &open(&packed, Some("earlier")),
+        &ExtractionOptions::default(),
+    );
+    assert_eq!(report.unwrap().status, ExtractionStatus::Failed);
+    fs::remove_dir_all(&out).unwrap();
+    let report = extract(&open(&packed, Some(FIXTURE_PASSWORD)), &checked);
+    assert_eq!(report.unwrap().status, ExtractionStatus::Completed);
+
+    // A file that exists and is skipped is never read, so its damage does
+    // not make a right password look wrong.
+    let mut bytes = fs::read(&packed).unwrap();
+    bytes[32] ^= 0xff;
+    let damaged = place.directory.join("damaged.7z");
+    fs::write(&damaged, &bytes).unwrap();
+    fs::remove_file(out.join("input/b-large.bin")).unwrap();
+    let skipping = ExtractionOptions {
+        placement: Placement::ExistingDirectory,
+        files: ConflictChoice::Skip,
+        ..checked.clone()
+    };
+    let snapshot = open(&damaged, Some(FIXTURE_PASSWORD));
+    assert!(matches!(
+        check(&snapshot, &all(&snapshot)),
+        Err(ArchiveError::WrongPassword { .. })
+    ));
+    let report = extract(&snapshot, &skipping).unwrap();
+    assert_eq!(report.status, ExtractionStatus::Completed, "{report:?}");
+    assert_eq!(report.files_written, 1);
+    assert_eq!(
+        fs::read(out.join("input/b-large.bin")).unwrap(),
+        vec![7_u8; 3 * 1024 * 1024]
+    );
+}
+
 /// The number at the start of a 7z header's `bytes`, and what follows it.
 fn header_number(bytes: &[u8]) -> (u64, &[u8]) {
     let extra = bytes[0].leading_ones() as usize;
