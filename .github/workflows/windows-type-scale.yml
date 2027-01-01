@@ -168,11 +168,26 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: ${{ env.TARGET }}-field-notes
+      - name: Check out the exact PR revision for the two desktop comparisons
+        if: '!inputs.accessibility'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: faad7dcc95af510d8a84d1b97fcef8de3570d34c
+          path: application
+          persist-credentials: false
+      - name: Build the PR application separately from the desktop observer
+        if: '!inputs.accessibility'
+        working-directory: application
+        run: |
+          $revision = git rev-parse HEAD
+          if ($revision -cne 'faad7dcc95af510d8a84d1b97fcef8de3570d34c' -or (git status --porcelain)) { throw 'Unexpected application source.' }
+          "ARCFORGE_PRODUCT_COMMIT=$revision" | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_ENV
+          cargo build --locked --target $env:TARGET -p arcforge --features native-capture --target-dir ../target
       - name: Prepare the DWM variants
         if: inputs.native_scenes && inputs.accessibility && !inputs.keyboard_only
         run: python scripts/measure_caption_layout.py
       - name: Build the normal Rust application
-        if: ${{ !(inputs.native_scenes && inputs.accessibility && inputs.keyboard_only) }}
+        if: inputs.accessibility && !(inputs.native_scenes && inputs.keyboard_only)
         run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
       - name: Research comparison with AppWindowTitleBar.Tall in the isolated SDK build
         if: inputs.native_scenes && inputs.accessibility && inputs.keyboard_only
@@ -222,6 +237,13 @@ jobs:
           ARCFORGE_CAPTURE_NOTEPAD: "1"
           ARCFORGE_CAPTURE_ALL_WINDOWS: "1"
         run: ./scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/evidence/gallery"
+      - name: Check stale 7z passwords and cancel, retry and stop through the workspace
+        if: always() && !cancelled() && !inputs.accessibility
+        working-directory: application
+        run: |
+          cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib --features native-capture --target-dir ../target extraction_sheet::stale_passwords
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked --target $env:TARGET -p arcforge-platform-windows --lib --target-dir ../target file_icons::tests
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always() && !cancelled()
         with:
