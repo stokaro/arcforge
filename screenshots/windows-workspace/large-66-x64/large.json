@@ -1,0 +1,579 @@
+{
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "entries": 100000,
+  "source_sha256": "903955676B6F4F8A91EA27856934B4AE8C67D2B889861CD0573E04F756B81B91",
+  "runs": {
+    "baseline": {
+      "revision": "804a8bbb032043e111e38198403b0002a1df93b1",
+      "binary_sha256": "B046B867C9D709CBC519E2A43B6D8703F2411EEDBCFF72B7F400484C23A48790",
+      "first_row_ms": 6457,
+      "open_working_set_bytes": 251383808,
+      "dpi": 96,
+      "first_pixels": [
+        942,
+        661
+      ],
+      "wheel_down_ms": 223,
+      "wheel_down_pixels": [
+        942,
+        661
+      ],
+      "wheel_up_ms": 419,
+      "wheel_up_pixels": [
+        942,
+        661
+      ],
+      "first_record_bounds": [
+        206.0,
+        162.0,
+        478.0,
+        31.0
+      ],
+      "motion": [
+        {
+          "round": 1,
+          "ticks": -8,
+          "delivery": 62,
+          "first": 126,
+          "last": 443,
+          "frames": 9,
+          "original": -1,
+          "endpoint_delta": 1348,
+          "first_row": "Note 000010.txt",
+          "elapsed": 937
+        },
+        {
+          "round": 1,
+          "ticks": 8,
+          "delivery": 60,
+          "first": 124,
+          "last": 472,
+          "frames": 9,
+          "original": 472,
+          "endpoint_delta": 0,
+          "first_row": "Note 000000.txt",
+          "elapsed": 931
+        },
+        {
+          "round": 2,
+          "ticks": -8,
+          "delivery": 61,
+          "first": 110,
+          "last": 459,
+          "frames": 8,
+          "original": -1,
+          "endpoint_delta": 1348,
+          "first_row": "Note 000010.txt",
+          "elapsed": 943
+        },
+        {
+          "round": 2,
+          "ticks": 8,
+          "delivery": 63,
+          "first": 174,
+          "last": 428,
+          "frames": 8,
+          "original": 428,
+          "endpoint_delta": 0,
+          "first_row": "Note 000000.txt",
+          "elapsed": 959
+        },
+        {
+          "round": 3,
+          "ticks": -8,
+          "delivery": 60,
+          "first": 125,
+          "last": 442,
+          "frames": 9,
+          "original": -1,
+          "endpoint_delta": 1348,
+          "first_row": "Note 000010.txt",
+          "elapsed": 941
+        },
+        {
+          "round": 3,
+          "ticks": 8,
+          "delivery": 62,
+          "first": 158,
+          "last": 474,
+          "frames": 8,
+          "original": 474,
+          "endpoint_delta": 0,
+          "first_row": "Note 000000.txt",
+          "elapsed": 948
+        },
+        {
+          "round": 4,
+          "ticks": -8,
+          "delivery": 62,
+          "first": 126,
+          "last": 443,
+          "frames": 9,
+          "original": -1,
+          "endpoint_delta": 1348,
+          "first_row": "Note 000010.txt",
+          "elapsed": 935
+        },
+        {
+          "round": 4,
+          "ticks": 8,
+          "delivery": 60,
+          "first": 126,
+          "last": 443,
+          "frames": 8,
+          "original": 443,
+          "endpoint_delta": 0,
+          "first_row": "Note 000000.txt",
+          "elapsed": 934
+        },
+        {
+          "round": 5,
+          "ticks": -8,
+          "delivery": 62,
+          "first": 126,
+          "last": 459,
+          "frames": 8,
+          "original": -1,
+          "endpoint_delta": 1348,
+          "first_row": "Note 000010.txt",
+          "elapsed": 943
+        },
+        {
+          "round": 5,
+          "ticks": 8,
+          "delivery": 60,
+          "first": 173,
+          "last": 426,
+          "frames": 6,
+          "original": 426,
+          "endpoint_delta": 0,
+          "first_row": "Note 000000.txt",
+          "elapsed": 959
+        },
+        {
+          "round": 6,
+          "ticks": -8,
+          "delivery": 62,
+          "first": 126,
+          "last": 426,
+          "frames": 8,
+          "original": -1,
+          "endpoint_delta": 1348,
+          "first_row": "Note 000010.txt",
+          "elapsed": 957
+        },
+        {
+          "round": 6,
+          "ticks": 8,
+          "delivery": 60,
+          "first": 157,
+          "last": 474,
+          "frames": 7,
+          "original": 474,
+          "endpoint_delta": 0,
+          "first_row": "Note 000000.txt",
+          "elapsed": 936
+        },
+        {
+          "round": 7,
+          "ticks": -8,
+          "delivery": 62,
+          "first": 126,
+          "last": 458,
+          "frames": 9,
+          "original": -1,
+          "endpoint_delta": 1348,
+          "first_row": "Note 000010.txt",
+          "elapsed": 949
+        },
+        {
+          "round": 7,
+          "ticks": 8,
+          "delivery": 60,
+          "first": 126,
+          "last": 459,
+          "frames": 8,
+          "original": 459,
+          "endpoint_delta": 0,
+          "first_row": "Note 000000.txt",
+          "elapsed": 958
+        },
+        {
+          "round": 8,
+          "ticks": -8,
+          "delivery": 61,
+          "first": 111,
+          "last": 459,
+          "frames": 9,
+          "original": -1,
+          "endpoint_delta": 1348,
+          "first_row": "Note 000010.txt",
+          "elapsed": 958
+        },
+        {
+          "round": 8,
+          "ticks": 8,
+          "delivery": 61,
+          "first": 158,
+          "last": 459,
+          "frames": 8,
+          "original": 459,
+          "endpoint_delta": 0,
+          "first_row": "Note 000000.txt",
+          "elapsed": 943
+        },
+        {
+          "round": 9,
+          "ticks": -8,
+          "delivery": 62,
+          "first": 126,
+          "last": 458,
+          "frames": 9,
+          "original": -1,
+          "endpoint_delta": 1348,
+          "first_row": "Note 000010.txt",
+          "elapsed": 941
+        },
+        {
+          "round": 9,
+          "ticks": 8,
+          "delivery": 62,
+          "first": 173,
+          "last": 443,
+          "frames": 8,
+          "original": 443,
+          "endpoint_delta": 0,
+          "first_row": "Note 000000.txt",
+          "elapsed": 948
+        },
+        {
+          "round": 10,
+          "ticks": -8,
+          "delivery": 61,
+          "first": 126,
+          "last": 459,
+          "frames": 9,
+          "original": -1,
+          "endpoint_delta": 1348,
+          "first_row": "Note 000010.txt",
+          "elapsed": 933
+        },
+        {
+          "round": 10,
+          "ticks": 8,
+          "delivery": 62,
+          "first": 157,
+          "last": 457,
+          "frames": 6,
+          "original": 457,
+          "endpoint_delta": 0,
+          "first_row": "Note 000000.txt",
+          "elapsed": 940
+        }
+      ],
+      "End_ms": 326,
+      "End_pixels": [
+        942,
+        661
+      ],
+      "Home_ms": 312,
+      "Home_pixels": [
+        942,
+        661
+      ],
+      "peak_working_set_bytes": 258195456
+    },
+    "candidate": {
+      "revision": "f70274b2430b87d08aa000b4cbb99f30ae7c1fd2",
+      "binary_sha256": "A09C00CAC8A1DE91FF607747F7FEFF18F2AFFF999E7A2EE1DC4414AFA4C413EE",
+      "first_row_ms": 4474,
+      "open_working_set_bytes": 249724928,
+      "dpi": 96,
+      "first_pixels": [
+        942,
+        661
+      ],
+      "wheel_down_ms": 177,
+      "wheel_down_pixels": [
+        942,
+        661
+      ],
+      "wheel_up_ms": 269,
+      "wheel_up_pixels": [
+        942,
+        661
+      ],
+      "first_record_bounds": [
+        206.0,
+        162.0,
+        478.0,
+        31.0
+      ],
+      "motion": [
+        {
+          "round": 1,
+          "ticks": -8,
+          "delivery": 60,
+          "first": 124,
+          "last": 487,
+          "frames": 8,
+          "original": -1,
+          "endpoint_delta": 1348,
+          "first_row": "Note 000010.txt",
+          "elapsed": 958
+        },
+        {
+          "round": 1,
+          "ticks": 8,
+          "delivery": 62,
+          "first": 173,
+          "last": 486,
+          "frames": 7,
+          "original": 486,
+          "endpoint_delta": 0,
+          "first_row": "Note 000000.txt",
+          "elapsed": 958
+        },
+        {
+          "round": 2,
+          "ticks": -8,
+          "delivery": 61,
+          "first": 125,
+          "last": 517,
+          "frames": 6,
+          "original": -1,
+          "endpoint_delta": 1348,
+          "first_row": "Note 000010.txt",
+          "elapsed": 955
+        },
+        {
+          "round": 2,
+          "ticks": 8,
+          "delivery": 61,
+          "first": 203,
+          "last": 487,
+          "frames": 6,
+          "original": 487,
+          "endpoint_delta": 0,
+          "first_row": "Note 000000.txt",
+          "elapsed": 943
+        },
+        {
+          "round": 3,
+          "ticks": -8,
+          "delivery": 62,
+          "first": 126,
+          "last": 459,
+          "frames": 8,
+          "original": -1,
+          "endpoint_delta": 1348,
+          "first_row": "Note 000010.txt",
+          "elapsed": 943
+        },
+        {
+          "round": 3,
+          "ticks": 8,
+          "delivery": 60,
+          "first": 158,
+          "last": 474,
+          "frames": 7,
+          "original": 474,
+          "endpoint_delta": 0,
+          "first_row": "Note 000000.txt",
+          "elapsed": 957
+        },
+        {
+          "round": 4,
+          "ticks": -8,
+          "delivery": 62,
+          "first": 110,
+          "last": 458,
+          "frames": 8,
+          "original": -1,
+          "endpoint_delta": 1348,
+          "first_row": "Note 000010.txt",
+          "elapsed": 958
+        },
+        {
+          "round": 4,
+          "ticks": 8,
+          "delivery": 62,
+          "first": 158,
+          "last": 427,
+          "frames": 8,
+          "original": 427,
+          "endpoint_delta": 0,
+          "first_row": "Note 000000.txt",
+          "elapsed": 957
+        },
+        {
+          "round": 5,
+          "ticks": -8,
+          "delivery": 61,
+          "first": 111,
+          "last": 443,
+          "frames": 9,
+          "original": -1,
+          "endpoint_delta": 1348,
+          "first_row": "Note 000010.txt",
+          "elapsed": 948
+        },
+        {
+          "round": 5,
+          "ticks": 8,
+          "delivery": 60,
+          "first": 124,
+          "last": 441,
+          "frames": 9,
+          "original": 441,
+          "endpoint_delta": 0,
+          "first_row": "Note 000000.txt",
+          "elapsed": 930
+        },
+        {
+          "round": 6,
+          "ticks": -8,
+          "delivery": 61,
+          "first": 125,
+          "last": 442,
+          "frames": 8,
+          "original": -1,
+          "endpoint_delta": 1348,
+          "first_row": "Note 000010.txt",
+          "elapsed": 940
+        },
+        {
+          "round": 6,
+          "ticks": 8,
+          "delivery": 63,
+          "first": 158,
+          "last": 427,
+          "frames": 8,
+          "original": 427,
+          "endpoint_delta": 0,
+          "first_row": "Note 000000.txt",
+          "elapsed": 945
+        },
+        {
+          "round": 7,
+          "ticks": -8,
+          "delivery": 61,
+          "first": 111,
+          "last": 443,
+          "frames": 9,
+          "original": -1,
+          "endpoint_delta": 1348,
+          "first_row": "Note 000010.txt",
+          "elapsed": 941
+        },
+        {
+          "round": 7,
+          "ticks": 8,
+          "delivery": 62,
+          "first": 160,
+          "last": 458,
+          "frames": 8,
+          "original": 458,
+          "endpoint_delta": 0,
+          "first_row": "Note 000000.txt",
+          "elapsed": 932
+        },
+        {
+          "round": 8,
+          "ticks": -8,
+          "delivery": 62,
+          "first": 111,
+          "last": 427,
+          "frames": 8,
+          "original": -1,
+          "endpoint_delta": 1348,
+          "first_row": "Note 000010.txt",
+          "elapsed": 957
+        },
+        {
+          "round": 8,
+          "ticks": 8,
+          "delivery": 60,
+          "first": 110,
+          "last": 475,
+          "frames": 8,
+          "original": 475,
+          "endpoint_delta": 0,
+          "first_row": "Note 000000.txt",
+          "elapsed": 941
+        },
+        {
+          "round": 9,
+          "ticks": -8,
+          "delivery": 62,
+          "first": 126,
+          "last": 442,
+          "frames": 8,
+          "original": -1,
+          "endpoint_delta": 1348,
+          "first_row": "Note 000010.txt",
+          "elapsed": 942
+        },
+        {
+          "round": 9,
+          "ticks": 8,
+          "delivery": 61,
+          "first": 157,
+          "last": 458,
+          "frames": 8,
+          "original": 458,
+          "endpoint_delta": 0,
+          "first_row": "Note 000000.txt",
+          "elapsed": 941
+        },
+        {
+          "round": 10,
+          "ticks": -8,
+          "delivery": 62,
+          "first": 126,
+          "last": 490,
+          "frames": 9,
+          "original": -1,
+          "endpoint_delta": 1348,
+          "first_row": "Note 000010.txt",
+          "elapsed": 947
+        },
+        {
+          "round": 10,
+          "ticks": 8,
+          "delivery": 60,
+          "first": 158,
+          "last": 458,
+          "frames": 8,
+          "original": 458,
+          "endpoint_delta": 0,
+          "first_row": "Note 000000.txt",
+          "elapsed": 958
+        }
+      ],
+      "End_ms": 327,
+      "End_pixels": [
+        942,
+        661
+      ],
+      "Home_ms": 302,
+      "Home_pixels": [
+        942,
+        661
+      ],
+      "peak_working_set_bytes": 257101824
+    }
+  },
+  "status": "passed"
+}
