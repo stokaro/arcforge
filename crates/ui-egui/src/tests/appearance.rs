@@ -680,6 +680,42 @@ fn windows_inspector_only_reports_a_test_for_the_current_saved_archive() {
 }
 
 #[test]
+fn windows_title_material_is_anchored_to_the_window_and_clear_of_native_buttons() {
+    use egui::{Color32, Rect, pos2, vec2};
+
+    let context = egui::Context::default();
+    let band = Rect::from_min_size(pos2(7., 8.), vec2(1024., 48.));
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        context.set_theme(theme);
+        for width in [0., 144., 176., 1060.] {
+            let mut output = context.run_ui(Default::default(), |ui| {
+                windows_workspace::caption_surface(ui, band, vec2(width, 30.));
+            });
+            output.textures_delta.clear();
+            let layer = output.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Mesh(mesh) => Some((mesh, s.clip_rect)),
+                _ => None,
+            });
+            if theme == egui::Theme::Dark || width > band.width() {
+                assert!(layer.is_none());
+                continue;
+            }
+            let (mesh, clip) = layer.unwrap();
+            let area = mesh.calc_bounds().intersect(clip);
+            assert!(area.right() <= band.right() - width);
+            assert!(area.left() <= band.left());
+            let center = band.center().x;
+            let central = Color32::from_rgb(232, 235, 246);
+            for x in [center - 64., center + 96.] {
+                let left = mesh.vertices.iter().rfind(|v| v.pos.x <= x).unwrap();
+                let right = mesh.vertices.iter().find(|v| v.pos.x >= x).unwrap();
+                assert_eq!((left.color, right.color), (central, central));
+            }
+        }
+    }
+}
+
+#[test]
 #[cfg(not(target_os = "macos"))]
 fn windows_light_archive_uses_the_design_selection_and_strip_rule() {
     let fixture = Fixture::new(b"guide.txt");

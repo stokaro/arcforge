@@ -34,47 +34,57 @@ pub(super) fn surface(ui: &Ui) -> Color32 {
 /// Only the light title region has the blue-to-lilac material. Native
 /// caption buttons, system menus and non-client hit tests stay with DWM.
 #[cfg(any(windows, test))]
-pub(super) fn caption_surface(ui: &Ui, mut band: Rect, controls: egui::Vec2) {
+pub(super) fn caption_surface(ui: &Ui, band: Rect, controls: egui::Vec2) {
     if ui.visuals().dark_mode || appearance::system_contrast(ui.ctx()).is_some() {
         return;
     }
-    // The DWM caption controls live *under* the transparent client
-    // surface. Leave every pixel of their hover and hit region clear.
-    let tint = Color32::from_rgb(237, 235, 247);
-    let button_left = (band.right() - controls.x.max(0.)).max(band.left());
-    let below = Rect::from_min_max(pos2(button_left, band.top() + controls.y.max(0.)), band.max);
+    // The title material spans the whole window. Clip the paint, not the
+    // gradient, when DWM changes its button bounds on a DPI or frame change.
+    let mut visible = band;
+    visible.max.x = (band.right() - controls.x.max(0.)).max(band.left());
+    let tint = Color32::from_rgb(239, 237, 247);
+    let below = Rect::from_min_max(
+        pos2(visible.right(), band.top() + controls.y.max(0.)),
+        band.max,
+    );
     if below.is_positive() {
         ui.painter().rect_filled(below, 0, tint);
     }
-    band.max.x = button_left;
-    if !band.is_positive() {
+    if !visible.is_positive() {
         return;
     }
+
+    let blue = Color32::from_rgb(233, 239, 249);
+    let cool = Color32::from_rgb(231, 237, 248);
+    let neutral = Color32::from_rgb(233, 237, 247);
+    let center = Color32::from_rgb(232, 235, 246);
+    let lilac = Color32::from_rgb(235, 237, 247);
     let mut mesh = egui::epaint::Mesh::default();
-    for (x, color) in [
-        (band.left(), Color32::from_rgb(233, 239, 249)),
-        (
-            band.left() + band.width() * 0.16,
-            Color32::from_rgb(231, 237, 248),
-        ),
-        (
-            band.left() + band.width() * 0.48,
-            Color32::from_rgb(232, 235, 246),
-        ),
-        (
-            band.left() + band.width() * 0.74,
-            Color32::from_rgb(232, 235, 246),
-        ),
-        (band.right(), tint),
+    for (fraction, color) in [
+        (0., blue),
+        (0.08, blue),
+        (0.125, cool),
+        (0.24, cool),
+        (0.27, neutral),
+        (0.37, neutral),
+        (0.42, center),
+        (0.63, center),
+        (0.66, neutral),
+        (0.70, lilac),
+        (0.78, lilac),
+        (0.87, tint),
+        (1., tint),
     ] {
+        let x = band.left() + band.width() * fraction;
+        let i = mesh.vertices.len() as u32;
         mesh.colored_vertex(pos2(x, band.top()), color);
         mesh.colored_vertex(pos2(x, band.bottom()), color);
+        if i > 0 {
+            mesh.add_triangle(i - 2, i - 1, i);
+            mesh.add_triangle(i - 1, i + 1, i);
+        }
     }
-    for i in [0, 2, 4, 6] {
-        mesh.add_triangle(i, i + 1, i + 2);
-        mesh.add_triangle(i + 1, i + 3, i + 2);
-    }
-    ui.painter().add(mesh);
+    ui.painter().with_clip_rect(visible).add(mesh);
 }
 
 pub(super) fn search_frame() -> Frame {
@@ -126,11 +136,15 @@ fn positive(ui: &Ui) -> Color32 {
 
 fn check(ui: &mut Ui) {
     let (r, _) = ui.allocate_exact_size(vec2(16., 16.), Sense::hover());
-    let stroke = Stroke::new(1.35, positive(ui));
+    let stroke = Stroke::new(1., positive(ui));
     let c = r.center();
-    ui.painter().circle_stroke(c, 6.6, stroke);
+    ui.painter().circle_stroke(c, 6.4, stroke);
     ui.painter().add(egui::Shape::line(
-        vec![c + vec2(-3., 0.), c + vec2(-1., 2.), c + vec2(3., -2.)],
+        vec![
+            c + vec2(-2.25, 0.),
+            c + vec2(-0.75, 1.5),
+            c + vec2(2.25, -1.5),
+        ],
         stroke,
     ));
 }
@@ -213,17 +227,20 @@ fn zip_icon(ui: &Ui, rect: Rect) {
     };
     p.add(egui::Shape::convex_polygon(
         vec![
-            pt(2., 1.),
+            pt(2.5, 2.),
+            pt(3.5, 1.),
             pt(10., 1.),
-            pt(14., 5.),
-            pt(14., 15.),
-            pt(2., 15.),
+            pt(13.5, 4.5),
+            pt(13.5, 14.),
+            pt(12.5, 15.),
+            pt(3.5, 15.),
+            pt(2.5, 14.),
         ],
         bg,
         stroke,
     ));
     p.add(egui::Shape::line(
-        vec![pt(10., 1.), pt(10., 5.), pt(14., 5.)],
+        vec![pt(10., 1.), pt(10., 4.5), pt(13.5, 4.5)],
         stroke,
     ));
     for y in [2., 5., 8.] {
@@ -285,8 +302,8 @@ pub(super) fn tabs(ui: &mut Ui, current: &mut u8) -> bool {
         if selected {
             let r = response.rect;
             let mark = Rect::from_min_max(
-                pos2(r.left() + 0.5, r.bottom() + 1.5),
-                pos2(r.right() - 0.5, r.bottom() + 4.),
+                pos2(r.left() + 0.5, r.bottom() + 2.5),
+                pos2(r.right() - 0.5, r.bottom() + 4.5),
             );
             ui.painter().rect_filled(mark, 2., accent(ui));
         }
@@ -409,8 +426,10 @@ impl ArchiveWorkspace {
                             5.,
                             if ui.visuals().dark_mode {
                                 Color32::from_white_alpha(17)
-                            } else {
+                            } else if appearance::system_contrast(ui.ctx()).is_some() {
                                 Color32::from_black_alpha(9)
+                            } else {
+                                Color32::from_rgb(235, 237, 241)
                             },
                         );
                     }
@@ -422,7 +441,7 @@ impl ArchiveWorkspace {
                     ui.painter()
                         .with_clip_rect(rect.intersect(ui.clip_rect()))
                         .text(
-                            rect.left_center() + vec2(33., 0.),
+                            rect.left_center() + vec2(34., 0.),
                             Align2::LEFT_CENTER,
                             label,
                             typography::regular(14.),
@@ -677,9 +696,14 @@ impl ArchiveWorkspace {
         );
         crumbs.set_clip_rect(bounds.intersect(ui.clip_rect()));
         crumbs.spacing_mut().item_spacing.x = 9.;
-        if !ui.visuals().dark_mode && appearance::system_contrast(ui.ctx()).is_none() {
-            crumbs.visuals_mut().override_text_color = Some(Color32::from_rgb(73, 78, 87));
-        }
+        let footer_text =
+            if !ui.visuals().dark_mode && appearance::system_contrast(ui.ctx()).is_none() {
+                let ink = Color32::from_rgb(73, 78, 87);
+                crumbs.visuals_mut().override_text_color = Some(ink);
+                ink
+            } else {
+                quiet_color(ui)
+            };
         self.portable_archive_path(&mut crumbs, &document);
         if self.direct_mode
             || self.current.is_some()
@@ -711,7 +735,7 @@ impl ArchiveWorkspace {
                     egui::Label::new(
                         RichText::new(summary)
                             .font(typography::regular(13.))
-                            .color(quiet_color(ui)),
+                            .color(footer_text),
                     )
                     .truncate(),
                 )
@@ -740,7 +764,7 @@ impl ArchiveWorkspace {
                     egui::Label::new(
                         RichText::new(format!("1 file selected · {}", format_bytes(size)))
                             .font(typography::regular(13.))
-                            .color(quiet_color(ui)),
+                            .color(footer_text),
                     )
                     .truncate(),
                 )
@@ -770,7 +794,7 @@ impl ArchiveWorkspace {
                 egui::Label::new(
                     RichText::new(summary)
                         .font(typography::regular(13.))
-                        .color(quiet_color(ui)),
+                        .color(footer_text),
                 )
                 .truncate(),
             )
@@ -1071,16 +1095,17 @@ impl ArchiveWorkspace {
                 .as_ref()
                 .is_some_and(|p| p.preview.entry_id == entry.id && p.preview.crc32_verified)
         {
-            ui.add_space(6.);
+            ui.add_space(9.);
             ui.horizontal(|ui| {
                 check(ui);
+                let label = if entry.recorded_crc32().is_some() {
+                    "CRC32 verified"
+                } else {
+                    "Data verified"
+                };
                 ui.colored_label(
                     positive(ui),
-                    if entry.recorded_crc32().is_some() {
-                        "CRC32 verified"
-                    } else {
-                        "Data verified"
-                    },
+                    RichText::new(label).font(typography::regular(13.)),
                 );
             });
         }

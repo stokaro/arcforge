@@ -253,7 +253,7 @@ impl TitleBar {
         }
         // DWM expects a COLORREF in 0x00bbggrr order.
         let color = if light {
-            0x00f7_ebed
+            0x00f7_edef
         } else {
             DWMWA_COLOR_DEFAULT
         };

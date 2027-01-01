@@ -802,17 +802,17 @@ impl ArchiveWorkspace {
                     && right - left > 64.0 * scale
                     && let Some(icon) = super::arcforge_page::icon(ui.ctx())
                 {
-                    let side = 25.0 * scale;
+                    let side = 26.0 * scale;
                     ui.painter().image(
                         icon,
                         egui::Rect::from_center_size(
-                            pos2(left + side * 0.5, band.center().y),
+                            pos2(left + side * 0.5, band.center().y + scale),
                             vec2(side, side),
                         ),
                         egui::Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
                         egui::Color32::WHITE,
                     );
-                    left += side + 8.0 * scale;
+                    left += side + 7.0 * scale;
                 }
                 if self.windows_workspace
                     && !settings
@@ -849,7 +849,7 @@ impl ArchiveWorkspace {
                             if !clear {
                                 let icon = egui::Rect::from_center_size(
                                     pos2(bounds.right() - 18.0 * scale, bounds.center().y),
-                                    vec2(14.0, 14.0) * scale,
+                                    vec2(13.0, 13.0) * scale,
                                 );
                                 super::paint_icon(
                                     ui.painter(),

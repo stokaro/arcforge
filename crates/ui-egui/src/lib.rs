@@ -13024,8 +13024,9 @@ impl ArchiveWorkspace {
                         ui.painter().rect_filled(header, 0, content_color(ui));
                         side_pane::paint_horizontal_hairline(
                             ui,
-                            header.bottom(),
-                            header.x_range(),
+                            header.bottom()
+                                - side_pane::hairline_width(ui.ctx().pixels_per_point()),
+                            ui.clip_rect().x_range(),
                             true,
                         );
                     } else {
@@ -13337,12 +13338,12 @@ impl ArchiveWorkspace {
                                         }
                                         let bounds = egui::Rect::from_center_size(
                                             egui::pos2(fill_rect.left() + 2.0, rect.center().y),
-                                            egui::vec2(1.5, (rect.height() - 14.0).max(4.0)),
+                                            egui::vec2(1.3, (rect.height() - 14.0).max(4.0)),
                                         );
                                         ui.painter().rect_filled(
                                             bounds,
                                             2,
-                                            workspace_selection_color(ui),
+                                            windows_workspace::accent(ui),
                                         );
                                     } else {
                                         ui.painter().rect_filled(fill_rect, 0, fill);
@@ -13447,7 +13448,9 @@ impl ArchiveWorkspace {
                                                 node.add_action(action);
                                             }
                                         });
-                                        let disclosure_color = if selected {
+                                        let disclosure_color = if accent_row {
+                                            quiet_color(ui)
+                                        } else if selected {
                                             color
                                         } else {
                                             native_colors.map_or(color, |colors| colors.disclosure)
@@ -17415,7 +17418,7 @@ fn paint_disclosure(
         };
         painter.add(egui::Shape::line(
             chevron.map(|offset| center + offset).into(),
-            egui::Stroke::new(1.2, color),
+            egui::Stroke::new(1., color),
         ));
         return;
     }
