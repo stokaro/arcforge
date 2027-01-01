@@ -367,7 +367,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: arcforge-${{ matrix.target }}
-          run-id: 53149775055
+          run-id: 53171389039
           github-token: ${{ github.token }}
           path: dist
       - name: Verify the archive and prepare a disposable copy
@@ -381,7 +381,7 @@ jobs:
           Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir
           $app = Join-Path $dir $zip.BaseName
           $info = Get-Content -LiteralPath "$app/BUILD-INFO.json" -Raw | ConvertFrom-Json
-          if ($info.source_commit -notin @('8be62fb075fd855a86419801da1aedf91ecf1b87', '67db53ccd70f1db9bd506770bfcb91be0f817d85') -or $info.source_dirty -ne $false -or $info.target -ne $env:TARGET) {
+          if ($info.source_commit -notin @('f70274b2430b87d08aa000b4cbb99f30ae7c1fd2', 'ebc3d3eb0e69b0ca67c75933e4577ea6080cee13') -or $info.source_dirty -ne $false -or $info.target -ne $env:TARGET) {
             throw 'Unexpected product revision, tree or architecture.'
           }
           $output = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/evidence"
@@ -393,6 +393,9 @@ jobs:
         shell: powershell
         run: ./scripts/probe_p1_parity_display.ps1 -Action Select -Report "$env:RUNNER_TEMP/evidence/display-mode.json"
       - name: Measure all five states with the release executable
+        env:
+          CHECK_DOCUMENT_COMMANDS: "1"
+          VERIFY_SEARCH_RETURN: "1"
         if: inputs.native_scenes
         run: ./scripts/design_capture.ps1 -Application "$env:ARCFORGE_FIELD_NOTES_EXE" -Output "$env:RUNNER_TEMP/evidence/desktop"
       - name: Measure Paint, Settings, Explorer and Notepad on the same client desktop

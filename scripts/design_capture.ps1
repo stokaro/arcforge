@@ -171,6 +171,10 @@ try{
     Shot 'D03'
     Wait-ArchiveForeground
     Send-Chord $app.Id 'Escape'
+    if ($env:VERIFY_SEARCH_RETURN -eq '1') {
+        $null=Wait-For 'close extraction' { -not (Find-Named $window 'Keep folder structure') }
+        Invoke-SearchRoundTrip
+    }
     if ((Get-FileHash -LiteralPath $archive).Hash -cne $hash){throw 'Input changed.'}
     $report.status='passed'
 } catch{

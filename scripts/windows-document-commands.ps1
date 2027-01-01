@@ -168,3 +168,61 @@ function Invoke-DocumentCheck {
     if (-not (Test-Selected $window 'Alpine lake.png')) { throw 'Lost selection on return from maximized.' }
     $proof.stage = 'passed'
 }
+
+function Invoke-SearchRoundTrip {
+    Wait-ArchiveForeground
+    $state = [ordered]@{ original = [ArcForgeDesktop]::FrameBounds($window) }
+    $report.typed_search = $state
+    $state.stage = 'Ctrl+F'
+    Send-Chord $app.Id 'Ctrl+F'
+    $null = Wait-For 'archive search' {
+        $focus = Get-Focused $app.Id
+        $focus -and $focus.Current.Name -eq 'Search archive' -and
+            $focus.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit
+    }
+    [ArcForgeDesktop]::TypeText($app.Id, 'notes')
+    foreach ($phase in 'filtered','fullscreen','returned','about') {
+        $state.stage = $phase
+        if ($phase -eq 'fullscreen' -or $phase -eq 'returned') {
+            Send-Chord $app.Id 'F11'
+            $null = Wait-For "search window placement at $phase" {
+                $framed = [ArcForgeDesktop]::HasFrameStyle($window)
+                $current = [ArcForgeDesktop]::FrameBounds($window)
+                if ($phase -eq 'fullscreen') {
+                    -not $framed -and ([ArcForgeDesktop]::ClientSize($window) -join ',') -ceq ([ArcForgeDesktop]::Screen() -join ',')
+                } else {
+                    $framed -and ($current -join ',') -ceq ($state.original -join ',')
+                }
+            }
+        }
+        if ($phase -eq 'about') {
+            Send-Chord $app.Id 'Alt+H'
+            $null = Wait-For 'About menu in a search' { [ArcForgeDesktop]::PopupContains($app.Id, 'About ArcForge') }
+            Move-MenuTo $app.Id 'About ArcForge'
+            Send-Chord $app.Id 'Enter'
+            $dialog = Wait-For 'owned About with OK focused' {
+                $front = [ArcForgeDesktop]::GetForegroundWindow()
+                if ($front -ne $window -and [ArcForgeDesktop]::Owner($front) -eq $window -and
+                     [ArcForgeDesktop]::ProcessOf($front) -eq $app.Id -and
+                     (Find-NamesContaining $front 'About ArcForge') -and (Get-Focused $app.Id).Current.Name -eq 'OK') { $front }
+            }
+            $state.about_size = [ArcForgeDesktop]::Capture($dialog, $app.Id, (Join-Path $Output 'About-OK.png'))
+            Send-Chord $app.Id 'Enter'
+            $null = Wait-For 'owner after OK' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window }
+        }
+        $null = Wait-For "one Notes.txt and focused query at $phase" {
+            $focus = Get-Focused $app.Id
+            $names = @(Get-Rows $window | ForEach-Object { $_.Current.Name })
+            $focus -and $focus.Current.Name -eq 'Search archive' -and
+                (Get-ElementValue $focus) -ceq 'notes' -and $names.Count -eq 1 -and $names[0] -ceq 'Notes.txt'
+        }
+        Start-Sleep -Milliseconds 650
+        $state[$phase] = [ordered]@{
+            focus = Describe-Element (Get-Focused $app.Id)
+            rows = @(Get-Rows $window | ForEach-Object { $_.Current.Name })
+            bounds = [ArcForgeDesktop]::FrameBounds($window)
+            captured = [ArcForgeDesktop]::Capture($window,$app.Id,(Join-Path $Output "Search-$phase.png"))
+        }
+    }
+    $state.stage = 'passed'
+}
