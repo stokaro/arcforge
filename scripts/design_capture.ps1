@@ -46,9 +46,20 @@ function Fit-Frame([int]$h) {
     }
     throw "DWM returned $size, expected 1536 by $h."
 }
+function Wait-ArchiveForeground {
+    if ([ArcForgeDesktop]::GetForegroundWindow() -eq $script:window) {return}
+    Write-Host "Another window has the foreground. Pausing the replay."
+    $null=Wait-For 'archive window before desktop input' {
+        if ($script:app.HasExited) {throw 'The archive window exited.'}
+        if ([ArcForgeDesktop]::GetForegroundWindow() -eq $script:window) {return $true}
+        [void][ArcForgeDesktop]::SetForegroundWindow($script:window)
+    } 85
+    Start-Sleep -Milliseconds 400
+}
 function Press-Label([string]$text) {
     $element=Wait-For $text {Find-Named $window $text} 15
     $bounds=$element.Current.BoundingRectangle
+    Wait-ArchiveForeground
     [ArcForgeDesktop]::ClickAt($window,($bounds.Left+$bounds.Width/2),($bounds.Top+$bounds.Height/2))
     Start-Sleep -Milliseconds 520
 }
@@ -57,10 +68,7 @@ function Shot([string]$id) {
     Start-Sleep -Milliseconds 780
     # A runner notification can steal focus between frames. Wait for
     # the actual client before measuring DWM. Do not send input elsewhere.
-    $null=Wait-For 'document foreground before screenshot' {
-        if ([ArcForgeDesktop]::GetForegroundWindow() -eq $window) {return $true}
-        [void][ArcForgeDesktop]::SetForegroundWindow($window)
-    } 85
+    Wait-ArchiveForeground
     Start-Sleep -Milliseconds 450
     $dims=[ArcForgeDesktop]::Capture($window,$app.Id,(Join-Path $Output "$id.png"))
     $dpi=[ArcForgeDesktop]::GetDpiForWindow($window)
@@ -113,40 +121,51 @@ try{
     Press-Label 'Info'
     if (Find-Named $window 'Expand Illustrations') {Press-Label 'Expand Illustrations'}
     if (-not (Find-Row $window 'Alpine lake.png')){
-        $null=Select-ArchiveRow $app.Id 'Illustrations'
+        Wait-ArchiveForeground
+        $null=Select-ArchiveRow $app.Id 'Illustrations' -BeforeKey {Wait-ArchiveForeground}
+        Wait-ArchiveForeground
         Send-Chord $app.Id 'Right'
         $null=Wait-For 'illustrations expanded' {Find-Row $window 'Alpine lake.png'}
     }
     if (@(Get-Rows $window|Where-Object {Test-Selected $window $_.Current.Name}).Count){
         $r=(Find-Row $window 'Illustrations').Current.BoundingRectangle
+        Wait-ArchiveForeground
         [ArcForgeDesktop]::ClickAt($window,($r.Right-50),($r.Top+$r.Height/2),$false,0x11)
     }
     Shot 'B01'
     Press-Label 'Preview'
-    $null=Select-ArchiveRow $app.Id 'Alpine lake.png'
+    Wait-ArchiveForeground
+    $null=Select-ArchiveRow $app.Id 'Alpine lake.png' -BeforeKey {Wait-ArchiveForeground}
     $null=Wait-For 'image ready' {(Test-Selected $window 'Alpine lake.png') -and ((Find-NamesContaining $window '2400') -or (Find-NamesContaining $window 'CRC32 verified'))} 60
     Shot 'B02'
-    $null=Select-ArchiveRow $app.Id 'Notes.txt'
+    Wait-ArchiveForeground
+    $null=Select-ArchiveRow $app.Id 'Notes.txt' -BeforeKey {Wait-ArchiveForeground}
     $null=Wait-For 'text ready' {Find-NamesContaining $window 'Text (UTF-8)'} 30
     Shot 'C05'
-    $null=Select-ArchiveRow $app.Id 'Alpine lake.png'
+    Wait-ArchiveForeground
+    $null=Select-ArchiveRow $app.Id 'Alpine lake.png' -BeforeKey {Wait-ArchiveForeground}
     $null=Wait-For 'preview before test' {Find-NamesContaining $window 'CRC32 verified'} 30
+    Wait-ArchiveForeground
     Send-Chord $app.Id 'Ctrl+T'
     $null=Wait-For 'archive tested' {Find-NamesContaining $window 'intact'} 60
     Press-Label 'Info'
     $null=Wait-For 'member verification' {Find-NamesContaining $window 'This file is intact'} 30
     Shot 'H01'
     Press-Label 'Preview'
-    $null=Select-ArchiveRow $app.Id 'Alpine lake.png'
+    Wait-ArchiveForeground
+    $null=Select-ArchiveRow $app.Id 'Alpine lake.png' -BeforeKey {Wait-ArchiveForeground}
     $null=Wait-For 'image ready again' {Find-NamesContaining $window 'CRC32 verified'} 30
+    Wait-ArchiveForeground
     Send-Chord $app.Id 'Shift+Down'
     $null=Wait-For 'second selected' {Test-Selected $window 'Blue hour.png'}
+    Wait-ArchiveForeground
     Send-Chord $app.Id 'Shift+Down'
     $null=Wait-For 'third selected' {Test-Selected $window 'First light.png'}
     Fit-Frame 936
     Press-Label 'Extract 3 files'
     $null=Wait-For 'extraction review' {Find-NamesContaining $window 'Alpine lake.png'}
     Shot 'D03'
+    Wait-ArchiveForeground
     Send-Chord $app.Id 'Escape'
     if ((Get-FileHash -LiteralPath $archive).Hash -cne $hash){throw 'Input changed.'}
     $report.status='passed'
