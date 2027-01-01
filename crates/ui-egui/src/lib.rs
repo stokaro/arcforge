@@ -13316,13 +13316,10 @@ impl ArchiveWorkspace {
                                     };
                                     if selected && accent_row {
                                         ui.painter().rect_filled(fill_rect, 4, fill);
-                                        // After a native menu closes, the window can
-                                        // own focus on behalf of the archive. Follow the
-                                        // same active descendant as UI Automation.
-                                        if active_row
-                                            .as_ref()
-                                            .is_some_and(|(_, active)| *active == key)
-                                            && ui.is_enabled()
+                                        if active_row.as_ref().is_some_and(|(holder, active)| {
+                                            *holder == pane_focus::Pane::Archive.id()
+                                                && *active == key
+                                        }) && ui.is_enabled()
                                             && ui.input(|input| input.focused)
                                         {
                                             ui.painter().rect_stroke(

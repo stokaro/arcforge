@@ -742,13 +742,6 @@ fn windows_light_archive_outlines_the_active_descendant_after_a_menu() {
     workspace.select_row(0, egui::Modifiers::NONE);
     drop(frame(&context, &mut workspace, Some(egui::Theme::Light)));
 
-    // On return from a native menu the window itself can own keyboard
-    // focus. Its active descendant still receives archive navigation.
-    context.memory_mut(|m| {
-        if let Some(id) = m.focused() {
-            m.surrender_focus(id);
-        }
-    });
     let outlined = |output: &egui::FullOutput| {
         let (entry, _) = painted_row_rect(output, "guide.txt").unwrap();
         output.shapes.iter().any(|s| {
@@ -757,15 +750,38 @@ fn windows_light_archive_outlines_the_active_descendant_after_a_menu() {
                 && r.rect.height() < 45. && r.rect.width() > 200.)
         })
     };
+    // The title menu borrows focus. Escape returns it to the pane that
+    // owned it, and does not give the list an editor's Undo history.
+    workspace.set_native_context_menus(true);
+    let pane = pane_focus::Pane::Archive.id();
+    context.memory_mut(|m| m.request_focus(pane));
+    workspace.open_desktop_menu(
+        desktop_menu::DesktopMenuTarget::Heading(1),
+        egui::Pos2::ZERO,
+        &context,
+    );
+    let edit = workspace.take_context_menu().expect("native Edit menu");
+    assert!(edit.entries.iter().any(|entry| matches!(entry,
+        MenuEntry::Item { title, enabled: false, .. } if title == "Undo"
+    )));
+    context.memory_mut(|m| m.surrender_focus(pane));
+    workspace.answer_context_menu(None, &context);
+    let output = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    assert_eq!(workspace.archive_focus_holder(&context), Some(pane));
+    assert!(
+        outlined(&output),
+        "native menu lost the archive focus border"
+    );
+
+    // A pointer click outside the list can leave the window itself
+    // with an active descendant. It must not paint a second focus cue.
+    context.memory_mut(|m| m.surrender_focus(pane));
     let output = frame(&context, &mut workspace, Some(egui::Theme::Light));
     assert_eq!(
         workspace.archive_focus_holder(&context),
         Some(egui::accesskit_root_id())
     );
-    assert!(
-        outlined(&output),
-        "the row announced by UIA lost its focus border"
-    );
+    assert!(!outlined(&output), "window focus drew an extra row border");
 
     workspace.dispatch_command(WorkspaceCommand::FocusSearch, &context);
     drop(frame(&context, &mut workspace, Some(egui::Theme::Light)));

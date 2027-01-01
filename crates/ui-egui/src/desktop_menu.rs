@@ -432,7 +432,7 @@ fn remember_menu_focus(context: &egui::Context) {
 }
 
 #[cfg(any(windows, test))]
-pub(super) fn take_caption_menu_editor(context: &egui::Context) -> Option<egui::Id> {
+pub(super) fn take_caption_menu_focus(context: &egui::Context) -> Option<egui::Id> {
     let id = menu_return_focus_id(context);
     let saved = context.data_mut(|data| {
         let saved = data.get_temp::<MenuReturnFocus>(id);
@@ -444,7 +444,17 @@ pub(super) fn take_caption_menu_editor(context: &egui::Context) -> Option<egui::
             || context.memory(|memory| memory.focused()),
             |focus| focus.id,
         )
-        .filter(|id| egui::TextEdit::load_state(context, *id).is_some())
+        .filter(|id| {
+            *id == super::pane_focus::Pane::Archive.id()
+                || egui::TextEdit::load_state(context, *id).is_some()
+        })
+}
+
+// A caption menu can hand focus back to the list or to an editor.
+// Only the latter should enable text Undo and Redo.
+#[cfg(any(windows, test))]
+pub(super) fn caption_edits_text(focus: Option<egui::Id>) -> bool {
+    focus.is_some_and(|id| id != super::pane_focus::Pane::Archive.id())
 }
 
 struct DesktopHeading<'a> {
