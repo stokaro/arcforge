@@ -586,6 +586,10 @@ impl FormHost {
         let image =
             NSImage::imageWithSystemSymbolName_accessibilityDescription(&text(page.symbol), None)
                 .map(|image| NSImageView::imageViewWithImage(&image, mtm));
+        // The title says it. VoiceOver would add the name of the symbol.
+        if let Some(cell) = image.as_ref().and_then(|image| image.cell()) {
+            cell.setAccessibilityElement(false);
+        }
         if form.assistant.is_some() {
             return Some(step_cell(&cell, &title, image.as_deref(), &page.state));
         }
