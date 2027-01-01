@@ -1,0 +1,159 @@
+{
+  "B01": {
+    "reference": "bc89ba26a04e734ac230d459e3c57b5dbbfba227e0971aa7b88f072635e58988",
+    "before": "978f742114a69e31f6d9e5bbcf06a7655c2a744016dca1ee12213fa1ba7a661e",
+    "after": "13bf59eeb1a6267db3011f6b51be70c525b7a1ffb207e6cd328ea1eee18c5344",
+    "before_count": 747264,
+    "after_count": 733588,
+    "changed_from_before": 93885,
+    "before_over_two": 166542,
+    "after_over_two": 163808
+  },
+  "B02": {
+    "reference": "ce58cde8fc7364f7ede29af002028f74c8177796b6f50c80e2fee0ceee1bf72a",
+    "before": "1195f0af95423903cdd310031bbd5de58183a629b89483ca6d496696c91d9bbb",
+    "after": "01f5dc2c15c946a734f61422ae8741a1ba0a3ad63a6e116fced89aa1284b9baf",
+    "before_count": 397412,
+    "after_count": 356896,
+    "changed_from_before": 104088,
+    "before_over_two": 296018,
+    "after_over_two": 292790,
+    "samples": [
+      {
+        "label": "Focused row",
+        "x": 600,
+        "y": 324,
+        "design": "#E5F1FB",
+        "before": "#E5F1FB",
+        "after": "#E5F1FB"
+      },
+      {
+        "label": "Command strip rule",
+        "x": 848,
+        "y": 143,
+        "design": "#E1E3E9",
+        "before": "#E1E3E9",
+        "after": "#E1E3E9"
+      },
+      {
+        "label": "Footer rule",
+        "x": 709,
+        "y": 872,
+        "design": "#E0E2E7",
+        "before": "#E0E2E7",
+        "after": "#E0E2E7"
+      },
+      {
+        "label": "Footer",
+        "x": 709,
+        "y": 897,
+        "design": "#F5F7F9",
+        "before": "#F5F7F9",
+        "after": "#F5F7F9"
+      },
+      {
+        "label": "Search edge",
+        "x": 764,
+        "y": 59,
+        "design": "#A3A5A7",
+        "before": "#A3A5A7",
+        "after": "#A3A5A7"
+      },
+      {
+        "label": "Search fill",
+        "x": 764,
+        "y": 32,
+        "design": "#F9FBFD",
+        "before": "#F9FBFD",
+        "after": "#F9FBFD"
+      },
+      {
+        "label": "Title centre",
+        "x": 727,
+        "y": 9,
+        "design": "#E8EBF6",
+        "before": "#E8EBF6",
+        "after": "#E8EBF6"
+      },
+      {
+        "label": "Title left",
+        "x": 495,
+        "y": 9,
+        "design": "#E9EDF7",
+        "before": "#E8ECF7",
+        "after": "#E9EDF7"
+      },
+      {
+        "label": "Title right",
+        "x": 1242,
+        "y": 9,
+        "design": "#EDEBF7",
+        "before": "#ECEBF7",
+        "after": "#ECEDF7"
+      },
+      {
+        "label": "Extract",
+        "x": 581,
+        "y": 101,
+        "design": "#0066C1",
+        "before": "#0066C1",
+        "after": "#0066C1"
+      },
+      {
+        "label": "Recent archive",
+        "x": 246,
+        "y": 558,
+        "design": "#EBEDF1",
+        "before": "#EAEDF1",
+        "after": "#EBEDF1"
+      }
+    ],
+    "glyph_centres": [
+      [
+        37.0,
+        37.0,
+        37.0
+      ],
+      [
+        22.0,
+        22.0,
+        22.0
+      ],
+      [
+        22.0,
+        22.0,
+        22.0
+      ]
+    ]
+  },
+  "C05": {
+    "reference": "e265f1eb03abf29797864ee95a942bc9f67e4e4b136287303ebd965cb8558292",
+    "before": "7c755e0f8a5a60c1f651e8543aa9380dd9c31281edd652f98589b2e253e96e1f",
+    "after": "a81f168191ed822fae2f313ce4b4c593318bc0f748dfe4369c78219a6343c81d",
+    "before_count": 532754,
+    "after_count": 509535,
+    "changed_from_before": 108203,
+    "before_over_two": 215176,
+    "after_over_two": 212490
+  },
+  "H01": {
+    "reference": "70c8c931d37ab2ae362c74f7f3147432ea739c9f0d4c926e2bde1f4bc4b9e95e",
+    "before": "5b96f217e1f0288d3be8d371f90bae2467c47b106f6799f48958f0e8ddae98d1",
+    "after": "57c7c929246a5c9bee68afb37e5c61226db71045b9626f56d20b6f719a2ee473",
+    "before_count": 748267,
+    "after_count": 739287,
+    "changed_from_before": 97229,
+    "before_over_two": 189991,
+    "after_over_two": 187173
+  },
+  "D03": {
+    "reference": "ca9b6b8598ded39437ad180286e3e556d0ded2e766054a74550690c422e3235c",
+    "before": "3942e3a0f2f24a72fa735ceb7b003a6d8d6b771c39fd4ce025d6a7a59ad5d121",
+    "after": "969c039eed89a864f2b0c0fd3fa2cf081d0e7594cac56b67bc10a17086567c00",
+    "before_count": 678997,
+    "after_count": 670211,
+    "changed_from_before": 99322,
+    "before_over_two": 183229,
+    "after_over_two": 175091
+  }
+}
