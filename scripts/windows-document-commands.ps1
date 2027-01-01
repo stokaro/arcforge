@@ -73,6 +73,8 @@ function Invoke-DocumentCheck {
         if ($fg -ne $window -and [ArcForgeDesktop]::ProcessOf($fg) -eq $app.Id -and (([ArcForgeDesktop]::Title($fg) -eq 'About ArcForge') -or (Find-NamesContaining $fg 'About ArcForge'))) { $fg }
     } 18
     Start-Sleep -Milliseconds 600
+    $proof.owned = [ArcForgeDesktop]::Owner($dialog) -eq $window
+    if (-not $proof.owned) { throw 'About does not belong to this document.' }
     $proof.about_title = [ArcForgeDesktop]::Title($dialog)
     $proof.about_text = @((Get-Root $dialog).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name })
     $proof.about_size = [ArcForgeDesktop]::Capture($dialog, $app.Id, (Join-Path $Output 'About.png'))
@@ -81,5 +83,60 @@ function Invoke-DocumentCheck {
     $null = Wait-For 'return to the archive after About' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window }
     Start-Sleep -Milliseconds 600
     $proof.after_about = Describe-Element (Get-Focused $app.Id)
+    # Re-enter through the menu while maximized. Restore must recover
+    # both the maximized placement and the underlying normal rectangle.
+    . "$PSScriptRoot/windows_workspace_display.ps1"
+    foreach ($action in 'maximize', 'restore') {
+        $proof.stage = "native $action"
+        Wait-ArchiveForeground
+        $pos = [ArcForgeDesktop]::FrameBounds($window)
+        $y = $pos[1] + 22
+        $hits = @(foreach ($offset in 177,108,36) {
+            [ArcForgeDesktop]::HitTest($window, ($pos[2] - $offset), $y)
+        })
+        $proof[$action] = @{ hits = $hits; bounds = $pos }
+        if (($hits -join ',') -ne '8,9,20') { throw "Caption hit tests before $action returned $hits." }
+        [ArcForgeDesktop]::ClickAt($window, ($pos[2] - 108), $y)
+        [ArcForgeDesktop]::MovePointer(3, 3)
+        $null = Wait-For "the caption button to $action" {
+            [WorkspaceDisplay]::IsZoomed($window) -eq ($action -eq 'maximize') -and
+                [ArcForgeDesktop]::GetForegroundWindow() -eq $window -and (Find-Row $window 'Alpine lake.png')
+        }
+        Start-Sleep -Milliseconds 800
+        if ($action -ne 'maximize') { continue }
+        $proof.maximized = [ArcForgeDesktop]::FrameBounds($window)
+        foreach ($choice in 'Enter full screen','Exit full screen') {
+            $proof.stage = "View > $choice"
+            Wait-ArchiveForeground
+            Send-Chord $app.Id 'Alt+V'
+            $null = Wait-For $choice { [ArcForgeDesktop]::PopupContains($app.Id,$choice) }
+            Move-MenuTo $app.Id $choice 'Up'
+            $proof[$choice] = [ArcForgeDesktop]::Popups($app.Id)
+            Start-Sleep -Milliseconds 300
+            Send-Chord $app.Id 'Enter'
+            $entering = $choice -eq 'Enter full screen'
+            $null = Wait-For "applied $choice" {
+                $proof.view_frame = [ArcForgeDesktop]::HasFrameStyle($window)
+                $proof.view_bounds = [ArcForgeDesktop]::FrameBounds($window)
+                $proof.view_zoomed = [WorkspaceDisplay]::IsZoomed($window)
+                if ($entering) {
+                    -not $proof.view_frame -and
+                      ([ArcForgeDesktop]::ClientSize($window) -join ',') -ceq ($screen -join ',')
+                } else {
+                    $proof.view_frame -and $proof.view_zoomed -and
+                      ($proof.view_bounds -join ',') -ceq ($proof.maximized -join ',')
+                }
+            } 15
+            Start-Sleep -Milliseconds 900
+            $id = if ($entering) { 'From-maximized' } else { 'Back-to-maximized' }
+            $proof[$id] = [ArcForgeDesktop]::Capture($window,$app.Id,(Join-Path $Output "$id.png"))
+        }
+    }
+    $proof.stage = 'return from maximized'
+    $null = Wait-For 'original frame after maximize, View full screen, exit and Restore' {
+        ([ArcForgeDesktop]::FrameBounds($window) -join ',') -eq ($proof.start_bounds -join ',')
+    }
+    Shot 'After-menu'
+    if (-not (Test-Selected $window 'Alpine lake.png')) { throw 'Lost selection on return from maximized.' }
     $proof.stage = 'passed'
 }
