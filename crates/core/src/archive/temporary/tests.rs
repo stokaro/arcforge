@@ -935,15 +935,21 @@ fn dragged_out_copies_survive_release_and_a_new_process_during_the_grace_period(
     let record_path = path.parent().unwrap().parent().unwrap().join(RECORD_FILE);
     let record: CopyRecord = serde_json::from_slice(&fs::read(record_path).unwrap()).unwrap();
     assert!(record.retained);
+    let session_path = session.path().to_owned();
     end_session(session);
 
     let next = Session::start(&scratch.root()).unwrap();
     let scan = next.scan(&ScanLimits::default(), &CancellationToken::new());
     assert!(scan.sessions.is_empty());
     assert_eq!(scan.cleared, 0);
+    // Each scan locks the old session. A concurrent spawn may keep
+    // that lock alive briefly, even after the scan has returned. Both
+    // cleanup checks must reach the record instead of skipping a busy lock.
+    session::wait_for_unlock(&session_path);
     assert_eq!(next.clear_abandoned_work(), 0);
     assert_eq!(fs::read(&path).unwrap(), b"original");
 
+    session::wait_for_unlock(&session_path);
     age_dragged_copy(&path);
 
     let scan = next.scan(&ScanLimits::default(), &CancellationToken::new());
