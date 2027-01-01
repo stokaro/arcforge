@@ -169,6 +169,22 @@ The [Server 2025 x64 recheck](../../screenshots/windows-workspace/README.md#serv
 
 ## Reproduction and follow-up
 
+### Remaining acceptance work after #1202
+
+The [merged workspace](https://github.com/stokaro/arcforge/commit/804a8bbb032043e111e38198403b0002a1df93b1) has the same tree as the application head reviewed in #1202. Use its [release ZIP observations](https://github.com/stokaro/arcforge/pull/1202#issuecomment-8284371061) and [installed Explorer commands](https://github.com/stokaro/arcforge/pull/1202#issuecomment-8284872853) as the starting point. The [design originals](https://github.com/stokaro/arcforge/tree/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows) stay separate from the desktop captures.
+
+| Area | Starting observation | Evidence still needed |
+| --- | --- | --- |
+| B02 and adjacent states | At 150%, the search rule crosses x 764 at y 59. The ARM64 B02 capture differs from the reference at 424,089 of 1,414,656 points. | Measure typography, button edges, divider colors, Shell icons, selection, Inspector and footer. Repeat B01, B02, C05, H01 and D03 at the same sizes. Report whole-frame counts separately from measurements of controls and actual archive contents. |
+| Window buttons | Native glyph centres are at y 22 against y 37 in B02. The [isolated Tall trial](https://github.com/stokaro/arcforge/pull/1202#issuecomment-8237698890) reached y 35 using the excluded Windows App SDK. | Keep the real system targets. Test drag, system menu, Snap, maximize, Restore, pointer hit tests, keyboard and DPI changes together. Record any unmet alignment constraint. |
+| Client desktops | Windows 11 ARM64 and Server 2025 x64 ran the packaged checks. | Run on Windows 10 and a native Windows 11 x64 client. Record architecture, OS build, executable digest, light, dark and contrast, compact and narrow windows, text size, 100%, 125%, 150% and 200% display scales and a live return to 100%. |
+| Narrator | A first ARM64 attempt had an empty Speech recap after one conflict decision. A fresh desktop returned all nine phrases. | Distinguish an unavailable recap from missing speech. Retain the failed observations, repeat conflict review and cancellation, and verify focus, result and saved files. |
+| Task coverage | The menu matrix inventories 149 macOS and 132 Windows entries. The scene index links 191 designs to observations of varying scope. | Reconcile source-only and unverified routes with the [eleven scenarios](#regression-scenarios). Check disabled actions, cancellation, focus return and real outputs on equivalent editions. Keep outstanding platform gaps explicit. |
+
+Use the [original measurements](https://github.com/stokaro/arcforge/blob/93d1de57521bd8994a8db25c40037b1d7ea24fdb/screenshots/windows-workspace/final-apps/geometry.md) to reproduce the color samples. Only mark an interaction verified for the desktop and input route actually observed.
+
+### Fixtures
+
 Create a new fixture directory with `python3 scripts/windows_workspace_fixtures.py /tmp/field-notes --large`. Keep the existing workspace-demo.zip control. The new scene includes four 2400 × 1800 PNGs, a PDF, text and two already occupied names under Projects. Nested.zip contains an editable child. Collisions.zip puts two basenames in distinct folders. Duplicates.zip repeats the same name with different bytes. Names.zip and Protected.7z use the repository's name evidence and AES header fixtures. Large.zip has 100,000 numbered entries.
 
 The PR author tracks U items on [#1200](https://github.com/stokaro/arcforge/issues/1200). Record Windows 10 and Windows 11 x64 client runs, packaged scaling, client keyboard and Narrator results, and the same Mac inputs before closing. A prior client screenshot does not establish a result for a changed route.
