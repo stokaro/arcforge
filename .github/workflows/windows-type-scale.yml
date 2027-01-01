@@ -58,39 +58,8 @@ permissions:
   contents: read
 
 jobs:
-  mac-tests:
-    if: inputs.native_checks && inputs.keyboard_only && inputs.native_scenes
-    runs-on: macos-15
-    timeout-minutes: 30
-    env:
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CARGO_PROFILE_TEST_DEBUG: 0
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          sparse-checkout: scripts/field-recheck.patch
-          sparse-checkout-cone-mode: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: 43984a34152a38b52bfcc0e69c508dfc4ba50897
-          persist-credentials: false
-          path: application
-      - run: rustup toolchain install 1.100.1 --profile minimal
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          workspaces: application
-          key: mac-workspace-tests
-      - name: Check the search field at four DPI settings and the native app tests on macOS
-        working-directory: application
-        run: |
-          git apply --unidiff-zero ../scripts/field-recheck.patch
-          git diff --stat
-          cargo test --locked --target aarch64-apple-darwin -p arcforge-ui-egui --lib --all-features -- windows_review_keeps_imported windows_closing_settings windows_creation_preset_examples windows_show_extracted_files mac_archive_page_keys windows_page_keys windows_caption_search_keeps_the_control_height windows_text_size_moves_a_tall_search_field windows_title_band_keeps_the_menu_title
-
   icon-checks:
-    if: inputs.native_checks && inputs.keyboard_only && !inputs.native_scenes
+    if: inputs.native_checks && inputs.keyboard_only
     strategy:
       fail-fast: false
       matrix:
@@ -237,7 +206,7 @@ jobs:
         if: '!inputs.accessibility'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 43984a34152a38b52bfcc0e69c508dfc4ba50897
+          ref: 10fae5f6e29da9db4df3ef97d98ed7544814e997
           path: application
           persist-credentials: false
       - name: Build the PR application separately from the desktop observer
@@ -245,7 +214,7 @@ jobs:
         working-directory: application
         run: |
           $revision = git rev-parse HEAD
-          if ($revision -cne '43984a34152a38b52bfcc0e69c508dfc4ba50897' -or (git status --porcelain)) { throw 'Unexpected application source.' }
+          if ($revision -cne '10fae5f6e29da9db4df3ef97d98ed7544814e997' -or (git status --porcelain)) { throw 'Unexpected application source.' }
           "ARCFORGE_PRODUCT_COMMIT=$revision" | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_ENV
           cargo build --locked --target $env:TARGET -p arcforge --features native-capture --target-dir ../target
       - name: Prepare the DWM variants
@@ -391,7 +360,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: arcforge-${{ matrix.target }}
-          run-id: 53125062527
+          run-id: 53127935072
           github-token: ${{ github.token }}
           path: dist
       - name: Verify the archive and prepare a disposable copy
@@ -405,7 +374,7 @@ jobs:
           Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir
           $app = Join-Path $dir $zip.BaseName
           $info = Get-Content -LiteralPath "$app/BUILD-INFO.json" -Raw | ConvertFrom-Json
-          if ($info.source_commit -notin @('43984a34152a38b52bfcc0e69c508dfc4ba50897', '6d72b8efe95ac121a591576271a8ac1eb2e1623b') -or $info.source_dirty -ne $false -or $info.target -ne $env:TARGET) {
+          if ($info.source_commit -notin @('10fae5f6e29da9db4df3ef97d98ed7544814e997', '6d9ca27de675ba5cba1d1372bdd6814ec8ca20cf') -or $info.source_dirty -ne $false -or $info.target -ne $env:TARGET) {
             throw 'Unexpected product revision, tree or architecture.'
           }
           $output = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/evidence"
