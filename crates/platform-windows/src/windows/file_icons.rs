@@ -15,7 +15,7 @@ use windows_sys::Win32::UI::Shell::{
     SHDefExtractIconW, SHFILEINFOW, SHGFI_ICON, SHGFI_SMALLICON, SHGFI_SYSICONINDEX,
     SHGFI_USEFILEATTRIBUTES, SHGSI_ICON, SHGSI_LARGEICON, SHGSI_SMALLICON, SHGSI_SYSICONINDEX,
     SHGetFileInfoW, SHGetStockIconInfo, SHLoadIndirectString, SHSTOCKICONID, SHSTOCKICONINFO,
-    SIID_AUDIOFILES, SIID_DOCNOASSOC, SIID_IMAGEFILES, SIID_VIDEOFILES,
+    SIID_AUDIOFILES, SIID_DOCNOASSOC, SIID_FOLDER, SIID_IMAGEFILES, SIID_VIDEOFILES,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};
 
@@ -66,21 +66,28 @@ pub fn file_type_icon(extension: Option<&str>, pixels: u16) -> Option<Vec<u8>> {
             SHGFI_ICON | SHGFI_USEFILEATTRIBUTES | size_flag | index,
         )
     };
-    if information.hIcon.is_null() {
-        return None;
-    }
-    let icon = Icon(information.hIcon);
+    let icon = (!information.hIcon.is_null()).then(|| Icon(information.hIcon));
     if found == 0 {
         return None;
     }
 
-    // A clean Windows profile need not have an app for an image. Only
-    // replace the Shell's blank document, never a user's associated icon.
-    let stock = category.and_then(|kind| media_icon(kind, information.iIcon, pixels));
+    // Concurrent first lookups can succeed without returning an HICON.
+    // Ask for the stock type in that case. Otherwise replace only the
+    // Shell's blank page, preserving the user's associated application.
+    let stock = if icon.is_none() {
+        let fallback = if extension.is_some() {
+            SIID_DOCNOASSOC
+        } else {
+            SIID_FOLDER
+        };
+        stock_icon(category.unwrap_or(fallback), pixels)
+    } else {
+        category.and_then(|kind| media_icon(kind, information.iIcon, pixels))
+    };
     let mut rgba = stock
         .as_ref()
         .and_then(|image| premultiplied_bgra(image, pixels))
-        .or_else(|| premultiplied_bgra(&icon, pixels))?;
+        .or_else(|| premultiplied_bgra(icon.as_ref()?, pixels))?;
     for pixel in rgba.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
@@ -100,11 +107,7 @@ fn media_kind(extension: &str) -> Option<SHSTOCKICONID> {
 // Both image-list indices come from the same Shell process and icon size.
 // Query on the existing worker. Neither operation needs an archive pathname.
 fn media_icon(kind: SHSTOCKICONID, index: i32, pixels: u16) -> Option<Icon> {
-    let size = if pixels <= 16 {
-        SHGSI_SMALLICON
-    } else {
-        SHGSI_LARGEICON
-    };
+    let size = stock_size(pixels);
     let mut info = SHSTOCKICONINFO {
         cbSize: size_of::<SHSTOCKICONINFO>() as u32,
         ..Default::default()
@@ -115,9 +118,25 @@ fn media_icon(kind: SHSTOCKICONID, index: i32, pixels: u16) -> Option<Icon> {
     {
         return None;
     }
+    stock_icon(kind, pixels)
+}
+
+fn stock_size(pixels: u16) -> u32 {
+    if pixels <= 16 {
+        SHGSI_SMALLICON
+    } else {
+        SHGSI_LARGEICON
+    }
+}
+
+fn stock_icon(kind: SHSTOCKICONID, pixels: u16) -> Option<Icon> {
+    let mut info = SHSTOCKICONINFO {
+        cbSize: size_of::<SHSTOCKICONINFO>() as u32,
+        ..Default::default()
+    };
     // SAFETY: The Shell owns its image list and transfers the requested HICON
     // to the caller. Icon destroys it after conversion, including on failure.
-    let result = unsafe { SHGetStockIconInfo(kind, SHGSI_ICON | size, &mut info) };
+    let result = unsafe { SHGetStockIconInfo(kind, SHGSI_ICON | stock_size(pixels), &mut info) };
     (result >= 0 && !info.hIcon.is_null()).then(|| Icon(info.hIcon))
 }
 
