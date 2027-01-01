@@ -209,6 +209,12 @@ jobs:
           ref: 0317662768c763f6d11eba1ba5c321b8929292b1
           path: application
           persist-credentials: false
+      - name: Check both document commands on the previous application
+        if: inputs.keyboard_only && !inputs.accessibility && !inputs.live_workspace
+        working-directory: application
+        run: |
+          Get-Content ../scripts/windows-command-test.txt -Raw | Add-Content crates/ui-egui/src/tests/commands.rs
+          cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib --features native-capture --target-dir ../target windows_document_commands_show_about
       - name: Build the PR application separately from the desktop observer
         if: '!inputs.accessibility'
         working-directory: application
