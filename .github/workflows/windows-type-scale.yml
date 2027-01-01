@@ -307,13 +307,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [aarch64-pc-windows-msvc]
-    name: Field notes on Windows 11 ARM64 (${{ matrix.target }})
-    runs-on: windows-11-arm
+        include:
+          - target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2025
+    name: Field notes, nested editing and Activity (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
       TARGET: ${{ matrix.target }}
-      ARCFORGE_PRODUCT_COMMIT: ${{ github.sha }}
+      ARCFORGE_PRODUCT_COMMIT: f70274b2430b87d08aa000b4cbb99f30ae7c1fd2
       CARGO_PROFILE_DEV_DEBUG: 0
     defaults:
       run:
@@ -326,20 +330,48 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ env.TARGET }}-field-notes
-      - run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: f70274b2430b87d08aa000b4cbb99f30ae7c1fd2
+          path: application
+          persist-credentials: false
+      - run: |
+          if ((git -C application rev-parse HEAD) -cne $env:ARCFORGE_PRODUCT_COMMIT -or (git -C application status --porcelain)) { throw 'Unexpected application source.' }
+          cargo build --manifest-path application/Cargo.toml --target-dir target --locked --target $env:TARGET -p arcforge --features native-capture
       - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Review and confirm the three selected files on the isolated desktop
-        run: ./scripts/run_windows_native_desktop.ps1 -Check FieldNotes -Output "$env:RUNNER_TEMP/field-notes"
-      - name: Keyboard including the system menu
+      - name: Record display settings on the disposable desktop
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/field-notes" | Out-Null
+          ./scripts/probe_p1_parity_display.ps1 -Action Select -Report "$env:RUNNER_TEMP/field-notes/display-mode.json"
+      - name: Clear first-sign-in overlay without selecting privacy options
+        if: matrix.runner == 'windows-11-arm'
+        run: |
+          if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or -not [Environment]::UserInteractive) {throw 'Expected a disposable interactive desktop.'}
+          $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+          Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, WWAHost -ErrorAction SilentlyContinue |
+              Where-Object { $_.SessionId -eq $session } | Stop-Process -Force -ErrorAction SilentlyContinue
+      - name: Check both themes, staged edits, extraction, conflict review and nested save cancellation
+        run: ./scripts/run_windows_native_desktop.ps1 -Check FieldNotes -Output "$env:RUNNER_TEMP/field-notes/document"
+      - name: Verify the owner of the late conflict, Stop and retained bytes for a background job
         if: always() && !cancelled()
-        run: ./scripts/run_windows_native_desktop.ps1 -Check KeyboardWorkflow -Output "$env:RUNNER_TEMP/field-notes/keyboard"
-      - name: Follow both searches and the Windows history lists in the packaged application
-        if: always() && !cancelled() && env.ARCFORGE_FIELD_NOTES_EXE
-        run: ./scripts/run_windows_native_desktop.ps1 -Check KeyboardWorkflow -Output "$env:RUNNER_TEMP/evidence/keyboard"
+        run: ./scripts/check_windows_waiting_job.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/field-notes/job"
+      - name: Verify clipboard, cancellation and outputs on a separate desktop
+        if: always() && !cancelled()
+        run: ./scripts/run_windows_native_desktop.ps1 -Check TransferReview -Output "$env:RUNNER_TEMP/field-notes/transfer"
+      - name: Drag within the archive and inspect the saved archive
+        if: always() && !cancelled()
+        run: ./scripts/run_windows_native_desktop.ps1 -Check InternalArchiveEdits -Output "$env:RUNNER_TEMP/field-notes/edit"
+      - name: Restore display settings
+        if: always() && !cancelled()
+        shell: powershell
+        run: |
+          $report="$env:RUNNER_TEMP/field-notes/display-mode.json"
+          if (Test-Path -LiteralPath $report) { ./scripts/probe_p1_parity_display.ps1 -Action Restore -Report $report }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
-          name: windows-11-arm-field-notes-${{ matrix.target }}
+          name: windows-field-notes-${{ matrix.target }}
           path: ${{ runner.temp }}/field-notes
           retention-days: 14
 
