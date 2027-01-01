@@ -284,12 +284,6 @@ jobs:
         run: |
           $report="$env:RUNNER_TEMP/evidence/display-mode.json"
           if (Test-Path -LiteralPath $report) { ./scripts/probe_p1_parity_display.ps1 -Action Restore -Report $report }
-      - name: Capture the native Windows gallery
-        if: inputs.keyboard_only && !inputs.accessibility && inputs.live_workspace
-        env:
-          ARCFORGE_CAPTURE_NOTEPAD: "1"
-          ARCFORGE_CAPTURE_ALL_WINDOWS: "1"
-        run: ./scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/evidence/gallery"
       - name: Check stale 7z passwords and cancel, retry and stop through the workspace
         if: always() && !cancelled() && !inputs.accessibility && !inputs.keyboard_only
         working-directory: application
@@ -355,17 +349,27 @@ jobs:
           Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, WWAHost -ErrorAction SilentlyContinue |
               Where-Object { $_.SessionId -eq $session } | Stop-Process -Force -ErrorAction SilentlyContinue
       - name: Check both themes, staged edits, extraction, conflict review and nested save cancellation
-        if: "!inputs.keyboard_only"
+        if: "!inputs.keyboard_only && !inputs.accessibility"
         run: ./scripts/run_windows_native_desktop.ps1 -Check FieldNotes -Output "$env:RUNNER_TEMP/field-notes/document"
       - name: Verify the owner of the late conflict, Stop and retained bytes for a background job
-        if: always() && !cancelled() && !inputs.keyboard_only
+        if: always() && !cancelled() && !inputs.keyboard_only && !inputs.accessibility
         run: ./scripts/check_windows_waiting_job.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/field-notes/job"
       - name: Verify reveal after extraction, import cancellation and preset copies
-        if: always() && !cancelled()
+        if: always() && !cancelled() && !inputs.accessibility
         run: ./scripts/run_windows_native_desktop.ps1 -Check TransferReview -Output "$env:RUNNER_TEMP/field-notes/transfer"
       - name: Drag within the archive and inspect the saved archive
-        if: always() && !cancelled() && !inputs.keyboard_only
+        if: always() && !cancelled() && !inputs.keyboard_only && !inputs.accessibility
         run: ./scripts/run_windows_native_desktop.ps1 -Check InternalArchiveEdits -Output "$env:RUNNER_TEMP/field-notes/edit"
+      - name: Capture the native gallery from the clean application worktree
+        if: inputs.accessibility
+        working-directory: application
+        env:
+          ARCFORGE_CAPTURE_NOTEPAD: "1"
+          ARCFORGE_CAPTURE_ALL_WINDOWS: "1"
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: |
+          if ((git rev-parse HEAD) -cne $env:ARCFORGE_PRODUCT_COMMIT -or (git status --porcelain)) { throw 'Unexpected application source.' }
+          ./scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/field-notes/gallery"
       - name: Restore display settings
         if: always() && !cancelled()
         shell: powershell
