@@ -679,12 +679,13 @@ jobs:
           } else {
             ./scripts/check_windows_archive_open_scroll.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output $output
           }
-      - name: Verify the Windows archive save and Explorer paste observers under exclusive access
+      - name: Verify the Windows save, Explorer paste, notification and Narrator observers
         if: runner.os == 'Windows' && runner.environment == 'github-hosted'
         shell: pwsh
         run: |
           ./scripts/test_windows_archive_pointer_observer.ps1
           ./scripts/test_windows_completion_report.ps1
+          ./scripts/test_windows_narrator_recap.ps1
       - name: Exercise Windows archive menus, row dragging and native file drops
         id: windows-archive-pointer
         if: runner.os == 'Windows' && runner.environment == 'github-hosted'

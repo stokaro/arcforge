@@ -145,29 +145,24 @@ try {
             }
             Send-Chord $AppId 'Insert+Tab'
             Start-Sleep -Milliseconds 2200
-            # A recap window can exist but fail to serve any text through
-            # UI Automation. Reopen just that window once in this case.
-            # Never repeat an archive action or replace nonempty speech.
-            for ($read = 1; $read -le 2; $read++) {
+            $recap = [ordered]@{}
+            $report.speech[$SceneName] = $recap
+            Read-WorkspaceRecap $recap {
                 Send-Chord $AppId 'Insert+Alt+X'
-                if ($read -eq 1) {
-                    $recap = Read-Recap
-                } else {
-                    $json = & "$PSHOME/pwsh.exe" -NoLogo -NoProfile -NonInteractive -File `
-                        "$PSScriptRoot/read_windows_narrator_recap.ps1" -FreshClient
-                    if ($LASTEXITCODE) { throw 'The fresh Speech recap reader failed.' }
-                    $recap = $json | ConvertFrom-Json -AsHashtable
-                }
-                $recap.attempts = $read
-                $report.speech[$SceneName] = $recap
+            } {
                 # Return to the same window, including an owned review,
                 # without setting focus on an individual control.
+                $window = [ArcForgeDesktop]::GetForegroundWindow()
+                if ([ArcForgeDesktop]::ProcessOf($window) -eq $narrator.Id -and
+                    [ArcForgeDesktop]::Title($window) -eq 'Speech recap') {
+                    Send-Chord $narrator.Id 'Escape'
+                }
                 $script:target = $owner
-                Clear-NarratorWindows
-                $script:target = [IntPtr]::Zero
-                if ($recap.recap_window -and $recap.text.Count) { return }
+                try { Clear-NarratorWindows } finally { $script:target = [IntPtr]::Zero }
             }
-            throw "Narrator exposed no Speech recap text at $SceneName."
+            if (-not $recap.recap_window -or -not $recap.text.Count) {
+                throw "Narrator exposed no Speech recap text at $SceneName."
+            }
         }
         Save-FieldNotesWorkspace $Application $Output -ObserveSpeech $observe
         if ($selectionCheck) {
