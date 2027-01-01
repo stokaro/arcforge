@@ -183,6 +183,12 @@ The [merged workspace](https://github.com/stokaro/arcforge/commit/804a8bbb032043
 
 Use the [original measurements](https://github.com/stokaro/arcforge/blob/93d1de57521bd8994a8db25c40037b1d7ea24fdb/screenshots/windows-workspace/final-apps/geometry.md) to reproduce the color samples. Only mark an interaction verified for the desktop and input route actually observed.
 
+### Rechecking the focused row and Speech recap
+
+For B02 at 1536 × 921 and 144 DPI, compare the light focused row at (600, 324) and the command strip rule at (848, 143). The toolbar and footer have separate rules. Also sample the footer at (709, 872). Keep the active window, archive selection and native frame in the comparison. The Windows UI test opens an archive, selects its first entry and checks the actual row above the breadcrumb in both light and dark themes.
+
+Run `pwsh -NoProfile -File scripts/test_windows_narrator_recap.ps1` for the desktop-independent checks. On the disposable Windows desktop, inspect `speech.<scene>.reads` in `narrator.json`. The reader records each attempt, including the window number, client, number of UI Automation scans and last descendant count. An empty view can trigger a second client on the same window and at most one reopening. All attempts without a transcript fail the scene. The first readable transcript is final. A missing phrase in its new interval fails the speech check even if that phrase occurred earlier. A screenshot records visible state only.
+
 ### Fixtures
 
 Create a new fixture directory with `python3 scripts/windows_workspace_fixtures.py /tmp/field-notes --large`. Keep the existing workspace-demo.zip control. The new scene includes four 2400 × 1800 PNGs, a PDF, text and two already occupied names under Projects. Nested.zip contains an editable child. Collisions.zip puts two basenames in distinct folders. Duplicates.zip repeats the same name with different bytes. Names.zip and Protected.7z use the repository's name evidence and AES header fixtures. Large.zip has 100,000 numbered entries.

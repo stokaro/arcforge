@@ -105,6 +105,15 @@ impl ArchiveWorkspace {
                             });
                         });
                 }
+                // The strip has a lighter rule than the pane and footer
+                // dividers. Limit the override to this panel's last shape.
+                if self.windows_workspace
+                    && !ui.visuals().dark_mode
+                    && appearance::system_contrast(ui.ctx()).is_none()
+                {
+                    ui.visuals_mut().widgets.noninteractive.bg_stroke.color =
+                        Color32::from_rgb(225, 227, 233);
+                }
                 horizontal_hairline(ui);
             });
     }

@@ -13277,7 +13277,7 @@ impl ArchiveWorkspace {
                                         } else if ui.visuals().dark_mode {
                                             egui::Color32::from_rgb(28, 66, 92)
                                         } else {
-                                            egui::Color32::from_rgb(228, 241, 252)
+                                            egui::Color32::from_rgb(229, 241, 251)
                                         }
                                     } else if selected {
                                         native_colors.map_or_else(
