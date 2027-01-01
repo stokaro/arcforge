@@ -125,7 +125,14 @@ function Original-Button([int]$expected) {
 $report.sessions=[ordered]@{}
 try {
  Set-DisplayScale 150
- Start-Sleep -Seconds 10
+ # A hosted ARM runner can start Terminal after the display change.
+ # Wait before starting the document. Keep the foreground checks strict
+ # during capture and never click through a competing window.
+ if ($env:RUNNER_ARCH -eq 'ARM64') {
+     Start-Sleep -Seconds 60
+ } else {
+     Start-Sleep -Seconds 10
+ }
  foreach($variant in 'base') {
     $app=$null
     $window=[IntPtr]::Zero
