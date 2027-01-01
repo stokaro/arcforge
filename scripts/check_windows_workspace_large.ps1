@@ -160,7 +160,7 @@ function Measure-ArchiveWindow([string]$Name, [string]$Binary, [string]$Revision
             }
         }
         [ArcForgeDesktop]::MovePointer(4,4)
-        if ($Name -eq 'candidate') {
+        if ($Name -in @('baseline','candidate')) {
             foreach ($step in @(@('End', 'Note 099999.txt'), @('Home', 'Note 000000.txt'))) {
                 $timer.Restart()
                 Send-Chord $app.Id $step[0]
@@ -196,7 +196,7 @@ try {
     $failures = [Collections.Generic.List[string]]::new()
     try { Measure-ArchiveWindow 'baseline' $Baseline $BaselineCommit }
     catch { $failures.Add("baseline $($_.Exception.Message)") }
-    try { Measure-ArchiveWindow 'candidate' $Application $env:GITHUB_SHA }
+    try { Measure-ArchiveWindow 'candidate' $Application $env:ARCFORGE_PRODUCT_COMMIT }
     catch { $failures.Add("candidate $($_.Exception.Message)") }
     if ($failures.Count) { throw ($failures -join ' / ') }
     $report.status = 'passed'

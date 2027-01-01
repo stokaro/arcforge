@@ -436,12 +436,13 @@ jobs:
 
   large-archive:
     if: ${{ inputs.macos_comparison == 'skip' && !inputs.packaged && !inputs.windows11_only && (inputs.large_only || (inputs.live_workspace && !inputs.keyboard_only && !inputs.accessibility)) }}
-    name: Compare 100,000 rows with the default branch
+    name: Compare 100,000 rows across the previous merge and the follow-up
     runs-on: windows-2025
     timeout-minutes: 45
     env:
       TARGET: x86_64-pc-windows-msvc
       CARGO_PROFILE_DEV_DEBUG: 0
+      ARCFORGE_PRODUCT_COMMIT: f70274b2430b87d08aa000b4cbb99f30ae7c1fd2
     defaults:
       run:
         shell: pwsh
@@ -451,8 +452,13 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.repository.default_branch }}
+          ref: 804a8bbb032043e111e38198403b0002a1df93b1
           path: workspace-baseline
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: f70274b2430b87d08aa000b4cbb99f30ae7c1fd2
+          path: application
           persist-credentials: false
       - run: rustup toolchain install 1.100.1 --profile minimal --target $env:TARGET
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -460,15 +466,20 @@ jobs:
           key: ${{ env.TARGET }}-workspace-measurement
       - name: Build both products with the same toolchain and features
         run: |
+          if ((git -C workspace-baseline rev-parse HEAD) -cne '804a8bbb032043e111e38198403b0002a1df93b1' -or (git -C application rev-parse HEAD) -cne $env:ARCFORGE_PRODUCT_COMMIT) { throw 'Unexpected revision' }
+          if ((git -C workspace-baseline status --porcelain) -or (git -C application status --porcelain)) { throw 'Unexpected source changes' }
           cargo build --manifest-path workspace-baseline/Cargo.toml --locked --target $env:TARGET --target-dir "$env:RUNNER_TEMP/arcforge-baseline" -p arcforge --features native-capture
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force -Path "target/$env:TARGET/debug" | Out-Null
           Move-Item "$env:RUNNER_TEMP/arcforge-baseline/$env:TARGET/debug/arcforge.exe" "target/$env:TARGET/debug/arcforge-baseline.exe"
-          cargo build --locked --target $env:TARGET -p arcforge --features native-capture
+          cargo build --manifest-path application/Cargo.toml --target-dir target --locked --target $env:TARGET -p arcforge --features native-capture
       - run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
       - name: Measure first row, End, Home and memory on the same display
         run: |
           ./scripts/check_windows_workspace_large.ps1 -Baseline "target/$env:TARGET/debug/arcforge-baseline.exe" -BaselineCommit (git -C workspace-baseline rev-parse HEAD) -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/large-window"
+      - name: Switch from a large in-flight preview and check both sources
+        if: always() && !cancelled()
+        run: ./scripts/check_windows_switch_preview.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/large-window/switch"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always() && !cancelled()
         with:
