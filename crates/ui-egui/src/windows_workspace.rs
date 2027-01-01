@@ -120,7 +120,11 @@ pub(super) fn caption_buttons(ui: &Ui, area: Rect, state: CaptionButtons) {
     let pixels = p.pixels_per_point();
     let edge = |i: usize| ((area.left() + width * i as f32) * pixels).round() / pixels;
     let y = p.round_to_pixel_center(area.center().y + unit);
-    for i in 0..3 {
+    let hairline = (unit * pixels).floor().max(1.) / pixels;
+    // Keep the 48 DIP document metrics independent of the variable extra
+    // inset Windows reports on the left of the group. When the reserved
+    // width is smaller, centre each glyph inside its own hit target.
+    for (i, inset) in [118., 72., 24.].into_iter().enumerate() {
         let slot = Rect::from_min_max(pos2(edge(i), area.top()), pos2(edge(i + 1), area.bottom()));
         let mut ink = if ui.input(|input| input.focused) {
             appearance::strong_color(ui)
@@ -142,11 +146,24 @@ pub(super) fn caption_buttons(ui: &Ui, area: Rect, state: CaptionButtons) {
             };
             p.rect_filled(slot, 0, hover);
         }
-        let pen = Stroke::new(unit, ink);
-        let c = pos2(p.round_to_pixel_center(slot.center().x), y);
+        let pen = Stroke::new(if i == 2 { unit } else { hairline }, ink);
+        let x = if (144. * unit..=150. * unit).contains(&area.width()) {
+            area.right() - inset * unit
+        } else {
+            slot.center().x
+        };
+        let c = pos2(p.round_to_pixel_center(x), y);
         let half = 4. * unit;
         match i {
-            0 => p.line_segment([c - vec2(half, 0.), c + vec2(half, 0.)], pen),
+            0 => {
+                let left = ((x - half) * pixels).round() / pixels;
+                let top = ((area.center().y + unit - hairline * 0.5) * pixels).round() / pixels;
+                p.rect_filled(
+                    Rect::from_min_size(pos2(left, top), vec2(2. * half, hairline)),
+                    0,
+                    ink,
+                )
+            }
             1 if state.maximized => {
                 let d = vec2(1., -1.) * unit;
                 let front = Rect::from_center_size(c - d, vec2(7., 7.) * unit);

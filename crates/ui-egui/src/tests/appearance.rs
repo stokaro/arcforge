@@ -710,7 +710,9 @@ fn windows_caption_glyphs_share_the_document_centre_and_leave_the_rest_of_the_ba
         for paint in &out.shapes {
             match &paint.shape {
                 Shape::LineSegment { points, .. } => glyphs.push(points[0].lerp(points[1], 0.5)),
-                Shape::Rect(r) if r.stroke.width > 0. => glyphs.push(r.rect.center()),
+                Shape::Rect(r) if r.stroke.width > 0. || r.rect.height() <= 1. => {
+                    glyphs.push(r.rect.center())
+                }
                 Shape::Rect(r) if r.fill == Color32::from_rgb(196, 43, 28) => hover = Some(r.rect),
                 _ => continue,
             }
@@ -720,7 +722,7 @@ fn windows_caption_glyphs_share_the_document_centre_and_leave_the_rest_of_the_ba
         assert_eq!(close.right(), area.right());
         assert_eq!(close.width(), 48.);
         assert_eq!(glyphs.len(), 4);
-        for (c, x) in glyphs.iter().zip([324., 372., 420., 420.]) {
+        for (c, x) in glyphs.iter().zip([326., 372., 420., 420.]) {
             assert!((c.x - x).abs() * dpi_scale <= 0.51);
             assert!((c.y - 25.).abs() * dpi_scale <= 0.51);
             if dpi_scale == 1.5 {
