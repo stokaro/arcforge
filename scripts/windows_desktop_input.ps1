@@ -327,6 +327,14 @@ public static class ArcForgeDesktop
             throw new InvalidOperationException("The window is not in the foreground under the pointer.");
     }
 
+    public static void BeginHold(IntPtr hwnd, int x, int y)
+    {
+        MovePointer(x, y);
+        RequirePointerWindow(hwnd, x, y, true);
+        Button(0x0002);
+    }
+    public static void EndHold() { Button(0x0004); }
+
     public static void DragWithin(IntPtr hwnd, int x, int y, int endX, int endY, bool copy)
     {
         MovePointer(x, y);

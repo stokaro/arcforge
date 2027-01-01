@@ -78,6 +78,8 @@ public static class FrameMetrics {
     [StructLayout(LayoutKind.Sequential)] public struct Box { public int x1,y1,x2,y2; }
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out Box b, int length);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Box r);
+    [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr window,int command);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
     public static int[] Buttons(IntPtr window,int x,int y) {
         if (!GetWindowRect(window,out var r)) throw new InvalidOperationException();
@@ -151,6 +153,17 @@ try {
     $buttons=[FrameMetrics]::Buttons($window,$b[0],$b[1])
     $x=$b[2]-108
     $y=$b[1]+37
+    $session.grip=[ArcForgeDesktop]::HitTest($window,($b[0]+435),($b[1]+1))
+    $session.drag=[ArcForgeDesktop]::HitTest($window,($b[0]+435),$y)
+    [ArcForgeDesktop]::BeginHold($window,$x,($b[1]+57))
+    try {
+        Snap-Window "$variant-held" 500
+        [ArcForgeDesktop]::MovePointer(($b[2]-37),$y)
+        Snap-Window "$variant-outside" 450
+    } finally { [ArcForgeDesktop]::EndHold() }
+    Start-Sleep -Milliseconds 500
+    if ($app.HasExited -or [FrameMetrics]::IsZoomed($window)) {throw 'Moving from Maximize to Close must cancel.'}
+    $session.cancelledMaximize=$true
     [ArcForgeDesktop]::DragWithin($window,($b[2]-37),$y,($b[2]-177),$y,$false)
     Start-Sleep -Milliseconds 400
     if ($app.HasExited -or [FrameMetrics]::IsZoomed($window) -or [ArcForgeDesktop]::GetForegroundWindow() -ne $window) { throw 'Cancel on a different button failed.' }
@@ -175,6 +188,16 @@ try {
     }
     $r=[ArcForgeDesktop]::FrameBounds($window)
     $session.restored=(($r -join ',') -eq ($b -join ','))
+    [ArcForgeDesktop]::ClickAt($window,($b[2]-177),($b[1]+57),$true)
+    $null=Wait-For 'physical click to minimize' { [FrameMetrics]::IsIconic($window) } 10
+    $session.minimized=$true
+    [void][FrameMetrics]::ShowWindowAsync($window,9)
+    $null=Wait-For 'restored foreground window' {
+       [void][ArcForgeDesktop]::SetForegroundWindow($window)
+       -not [FrameMetrics]::IsIconic($window) -and [ArcForgeDesktop]::GetForegroundWindow() -eq $window
+    } 10
+    [ArcForgeDesktop]::MovePointer(3,3)
+    Snap-Window "$variant-from-min" 850
     Send-Chord $app.Id 'Win+Left'
     Snap-Window "$variant-left" 1300
     $after=[ArcForgeDesktop]::FrameBounds($window)

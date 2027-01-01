@@ -113,6 +113,26 @@ try {
     }
     $report.steps.Add($report.stage)
 
+    Activate-Window $second
+    $bounds=[ArcForgeDesktop]::FrameBounds($second)
+    $dpi=[ArcForgeDesktop]::GetDpiForWindow($second)
+    $x=$bounds[2]-[int](24*$dpi/96)
+    $y=$bounds[1]+[int](36*$dpi/96)
+    [ArcForgeDesktop]::MovePointer(3,3)
+    Start-Sleep -Milliseconds 400
+    Save-Frame $second '00-second-idle'
+    [ArcForgeDesktop]::MovePointer($x,$y)
+    Start-Sleep -Milliseconds 550
+    Save-Frame $second '00-second-hover'
+    [ArcForgeDesktop]::BeginHold($second,$x,$y)
+    try{
+        Start-Sleep -Milliseconds 400
+        Save-Frame $second '00-second-press'
+        [ArcForgeDesktop]::MovePointer(($x-140),($y+80))
+    }finally{ [ArcForgeDesktop]::EndHold() }
+    Start-Sleep -Milliseconds 400
+    Save-Frame $second '00-second-cancel'
+
     $report.stage = 'Stage a rename only in the North window'
     Activate-Window $first
     $null = Select-ArchiveRow $app.Id 'North.txt'
@@ -158,7 +178,11 @@ try {
 
     $report.stage = 'Cancel closing a dirty document'
     Activate-Window $first
-    [ArcForgeDesktop]::Close($first)
+    $bounds=[ArcForgeDesktop]::FrameBounds($first)
+    $x=$bounds[2]-[int](24*$dpi/96)
+    $y=$bounds[1]+[int](36*$dpi/96)
+    if ([ArcForgeDesktop]::HitTest($first,$x,$y) -ne 20) {throw 'Missing full-height Close button.'}
+    [ArcForgeDesktop]::ClickAt($first,$x,$y,$true)
     Stop-Closing '03a-owned-close-question'
     $report.steps.Add($report.stage)
 

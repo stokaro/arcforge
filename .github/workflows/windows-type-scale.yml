@@ -270,6 +270,9 @@ jobs:
       - name: Check window button centres, cancellation, Snap, maximize and restore on the PR
         if: inputs.keyboard_only && !inputs.accessibility && !inputs.live_workspace
         run: ./scripts/caption_controls.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/caption"
+      - name: Verify the second window and cancel closing a staged document
+        if: always() && !cancelled() && inputs.keyboard_only && !inputs.accessibility && !inputs.live_workspace
+        run: ./scripts/run_windows_native_desktop.ps1 -Check DocumentWindows -Output "$env:RUNNER_TEMP/evidence/documents"
       - name: Keep the same document during 100, 150, 125 and 200 percent scale changes
         if: inputs.keyboard_only && !inputs.accessibility && !inputs.live_workspace
         run: ./scripts/check_windows_workspace_scale.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/scale"
