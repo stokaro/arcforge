@@ -126,7 +126,7 @@ function Observe-Workspace([string]$Step, [int]$Dpi) {
 
 try {
     . "$PSScriptRoot/capture_field_notes.ps1"
-    Save-FieldNotesWorkspace $Application $Output
+    if ($env:VERIFY_200_SCALE -ne '1') { Save-FieldNotesWorkspace $Application $Output }
     $start = [Diagnostics.ProcessStartInfo]::new($Application)
     $start.UseShellExecute = $false
     $start.Environment['ARCFORGE_PORTABLE_HOME'] = $portable
@@ -176,6 +176,22 @@ try {
         if ($restored.after_dpi -ne 96) { throw 'Windows did not restore 100% after 125%.' }
         $restoreScale = $false
         Observe-Workspace '05-restored-100' 96
+    }
+    if ($env:VERIFY_200_SCALE -eq '1') {
+        $restoreScale = $true
+        $double = Set-DisplayScale 200 '06-200'
+        $report.scale200 = $double.status
+        if ($double.status -eq 'observed-target-dpi') {
+            if ($double.after_dpi -ne 192) { throw 'Expected 192 DPI at 200%.' }
+            Observe-Workspace '06-scaled-200' 192
+            Test-CaptionButtons '06-scaled-200' 192
+        } elseif ($double.status -ne 'unsupported-by-runner') {
+            throw 'Windows could not apply the 200% scale option.'
+        }
+        $restored = Set-DisplayScale 100 '06-return'
+        if ($restored.after_dpi -ne 96) { throw 'Windows did not restore 100% after 200%.' }
+        $restoreScale = $false
+        Observe-Workspace '06-returned-100' 96
     }
     [WorkspaceDisplay]::Narrow($workspace)
     $null = Wait-For 'compact window' { ([ArcForgeDesktop]::ClientSize($workspace))[0] -lt 820 }

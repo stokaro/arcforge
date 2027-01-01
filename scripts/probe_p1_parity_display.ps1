@@ -84,6 +84,10 @@ if ($Action -eq 'Select') {
         $_.BitsPerPel -eq 32 -and $_.Width -ge 1600 -and $_.Height -ge 1000
     } | Sort-Object -Property @{ Expression = { $_.Width * $_.Height } } -Descending)
     $state.available_sizes = @($candidates | ForEach-Object { "$($_.Width)x$($_.Height)" } | Select-Object -Unique)
+    if ($env:VERIFY_200_SCALE -eq '1') {
+        # The default 1080p mode only advertises scaling up to 175%.
+        $candidates = @($candidates | Sort-Object -Property Height -Descending)
+    }
     foreach ($candidate in $candidates) {
         $attempt = [ordered]@{ size = @($candidate.Width, $candidate.Height); test = [ArcForge.ParityDisplay.Native]::Select($candidate, $true) }
         $state.attempts += $attempt
