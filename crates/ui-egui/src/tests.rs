@@ -14291,6 +14291,7 @@ mod help;
 mod hit_test;
 mod inline_rename;
 mod keyboard;
+mod keys_after_click;
 mod large_open;
 mod layout;
 #[cfg(target_os = "macos")]

@@ -65,6 +65,7 @@ mod image_damage;
 mod jobs;
 mod kdialog;
 mod keys;
+mod keys_after_click;
 mod levels;
 mod lifecycle;
 mod listing;
@@ -4391,6 +4392,8 @@ impl ArchiveWorkspace {
         match self.style_retina.replace(retina) {
             None => {
                 ui.ctx().add_plugin(accessible_bounds::VisibleBounds);
+                ui.ctx()
+                    .add_plugin(keys_after_click::KeysAfterClick::default());
                 configure_style(ui.ctx());
                 appearance::apply(ui.ctx(), self.appearance);
             }
