@@ -16124,8 +16124,17 @@ impl ArchiveWorkspace {
                         }
                     });
                 }
+                ExtractionState::Finished(Err(ArchiveError::Cancelled)) => {
+                    ui.heading("Extraction canceled");
+                    ui.label(native_path::bounded(&target));
+                    let new_folder = self.extraction.placement == Placement::NewDirectory;
+                    ui.label(extraction_report::before_writing_notice(new_folder));
+                    dialog_actions(ui, |ui| {
+                        dismiss = ui.button("Return to archive").clicked();
+                    });
+                }
                 ExtractionState::Finished(Err(error)) => {
-                    ui.heading(if matches!(error, ArchiveError::Cancelled) { "Extraction canceled" } else { "Could not extract" });
+                    ui.heading("Could not extract");
                     ui.add_space(8.0);
                     ui.colored_label(ui.visuals().error_fg_color, native_path::archive_error(error));
                     let new_folder = self.extraction.placement == Placement::NewDirectory;

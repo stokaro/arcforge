@@ -2568,6 +2568,48 @@ fn windows_extraction_publishes_the_live_result_before_the_native_report() {
 }
 
 #[test]
+fn stopping_before_output_reports_the_destination_without_a_recovery_question() {
+    let fixture = archive(&[(b"Note.txt", b"Archive contents")]);
+    for (placement, notice) in [
+        (
+            Placement::ExistingDirectory,
+            "Nothing was written to the folder.",
+        ),
+        (
+            Placement::NewDirectory,
+            "No destination directory was created by this operation.",
+        ),
+    ] {
+        let context = egui::Context::default();
+        let mut workspace = open(&fixture);
+        workspace.windows_workspace = true;
+        workspace.extraction = ExtractionDialog {
+            open: true,
+            destination: fixture.directory.join("Output"),
+            placement,
+            state: ExtractionState::Finished(Err(ArchiveError::Cancelled)),
+            ..Default::default()
+        };
+        let target = native_path::display(&workspace.extraction.target());
+        let alerts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let shown = alerts.clone();
+        workspace.set_native_alerts(Box::new(move |alert, _| {
+            shown.borrow_mut().push(alert);
+            Box::pin(std::future::pending())
+        }));
+        workspace.service_native_picker(&NoNativeParent, &context);
+        let alerts = alerts.borrow();
+        assert_eq!(alerts.len(), 1);
+        let alert = &alerts[0];
+        assert_eq!(alert.question, "Extraction canceled");
+        assert_eq!(alert.detail, format!("{target}\n\n{notice}"));
+        assert_eq!(alert.kind, crate::AlertKind::Information);
+        assert!(alert.actions.is_empty());
+        assert_eq!(alert.default_label(), "Done");
+    }
+}
+
+#[test]
 fn completed_extraction_opens_an_owned_native_report_with_its_destination() {
     let fixture = archive(&[(b"Note.txt", b"Archive contents")]);
     let context = egui::Context::default();

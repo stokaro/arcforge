@@ -305,6 +305,13 @@ impl ArchiveWorkspace {
                     alert.actions.push(report_action("Show in Finder", 'F'));
                 }
             }
+            ExtractionState::Finished(Err(ArchiveError::Cancelled)) => {
+                // A stop after writing carries an ExtractionReport and is
+                // handled above. Only this branch can promise no output.
+                let new_folder = self.extraction.placement == Placement::NewDirectory;
+                alert.question = "Extraction canceled".into();
+                alert.detail = format!("{target}\n\n{}", before_writing_notice(new_folder));
+            }
             ExtractionState::Finished(Err(error)) => {
                 #[cfg(target_os = "macos")]
                 if self.offer_other_folder(error) {
@@ -325,18 +332,8 @@ impl ArchiveWorkspace {
                         .push(report_action("Choose Another Folder…", 'F'));
                     return Some(alert);
                 }
-                let cancelled = matches!(error, ArchiveError::Cancelled);
-                alert.question = if cancelled {
-                    "Extraction canceled"
-                } else {
-                    "Could not extract"
-                }
-                .into();
-                alert.kind = if cancelled {
-                    AlertKind::Warning
-                } else {
-                    AlertKind::Error
-                };
+                alert.question = "Could not extract".into();
+                alert.kind = AlertKind::Error;
                 let new_folder = self.extraction.placement == Placement::NewDirectory;
                 alert.detail = format!(
                     "{}\n\n{}\n{}",

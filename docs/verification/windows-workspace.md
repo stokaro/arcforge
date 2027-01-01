@@ -249,3 +249,19 @@ On Debian x64, Rust 1.100.1, the regression test advances egui time and checks t
 cargo test --locked -p arcforge-ui-egui --lib -- tests::extraction_sheet:: status_announcement::
 CARGO_INCREMENTAL=0 cargo clippy --locked --tests --target x86_64-pc-windows-msvc -p arcforge-ui-egui -p arcforge-platform-windows -p arcforge-platform-fs -p arcforge --features arcforge/native-capture --target-dir ../scratch/target-win -j 2 -- -D warnings
 ```
+
+### Replacing a protected 7z archive at the same path
+
+[Windows follow-up](https://github.com/stokaro/arcforge/issues/1200#issuecomment-8251191333) · [Initial desktop replay](https://github.com/stokaro/arcforge/actions/runs/53117822022) · [Fixture and input driver](https://github.com/stokaro/arcforge/blob/a2f33ac2179ced9fa9e00cbfb6945392742fd382/scripts/check_stale_extraction.ps1)
+
+On a disposable Windows desktop, create two 7z files with readable directories, different test passwords and one encrypted member each. The replacement uses a 48 MiB stored member so the entire first block fits in the check. Test the first archive with Ctrl+T, remember its password in Credential Manager, close the application and replace the archive at the same path. Reopen it and submit the Inspector plan. Repeat with a fresh directory for each case.
+
+- The foreground prompt identifies the remembered value that failed. The directory must still contain only the archive after answering. Confirm the plan again and compare the extracted file's SHA-256 with the input.
+- Continue in background. Activity must say Waiting for password. Review and dismiss the prompt. Confirm that the same operation still waits and nothing has appeared beside the archive. Review again, supply the replacement value and compare the output digest.
+- Stop during the check. Expect an acknowledgment of cancellation before any output. Dismiss it and verify that no password prompt follows. A stop after writing instead needs the report of actual retained output.
+
+On Server 2025 x64 at 100%, the first two paths reproduced identical output digests at f678c603. The stop check found a cancellation report with unrelated filename advice. The driver had treated any dialog as an unexpected prompt. Inspect the final dialog and distinguish an acknowledgment from a password request.
+
+```sh
+cargo test --locked -p arcforge-ui-egui --lib --features native-capture -- extraction_sheet::stale_passwords stopping_before_output_reports_the_destination
+```
