@@ -462,8 +462,32 @@ jobs:
           path: ${{ runner.temp }}/large-window
           retention-days: 14
 
+  macos-session:
+    if: inputs.macos_comparison != 'skip' && inputs.keyboard_only
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ce38c54447e04b60ee5957dd3a42f5c97ca13f9c
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Check temporary session recovery on Apple silicon
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD)" = ce38c54447e04b60ee5957dd3a42f5c97ca13f9c
+          test -z "$(git status --porcelain)"
+          cargo test --locked -p arcforge-core --all-features --lib archive::temporary::tests::
+      - name: Repeat the fresh launch and expired grace assertion with the same test binary
+        run: |
+          for i in {1..20}; do
+            cargo test --locked -p arcforge-core --all-features --lib -- --exact archive::temporary::tests::dragged_out_copies_survive_release_and_a_new_process_during_the_grace_period
+          done
+
   macos-comparison:
-    if: inputs.macos_comparison != 'skip'
+    if: inputs.macos_comparison != 'skip' && !inputs.keyboard_only
     runs-on: macos-15
     permissions:
       contents: read
