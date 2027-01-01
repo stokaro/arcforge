@@ -422,7 +422,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: arcforge-${{ matrix.target }}
-          run-id: 53180676270
+          run-id: 53207968731
           github-token: ${{ github.token }}
           path: dist
       - name: Verify the archive and prepare a disposable copy
@@ -436,7 +436,7 @@ jobs:
           Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir
           $app = Join-Path $dir $zip.BaseName
           $info = Get-Content -LiteralPath "$app/BUILD-INFO.json" -Raw | ConvertFrom-Json
-          if ($info.source_commit -notin @('38a7f03ce14f63b3bcb7bd1ca886043cdf2c93e6', 'ad583b8a78bf6143a186f933117dba4bf4035cb2') -or $info.source_dirty -ne $false -or $info.target -ne $env:TARGET) {
+          if ($info.source_commit -notin @('91e629c3818b0c244acb2eba0cf92e72480046fa', 'b1e5f0ccea200a537ec61b4cc588ecb2aaf9ec47') -or $info.source_dirty -ne $false -or $info.target -ne $env:TARGET) {
             throw 'Unexpected product revision, tree or architecture.'
           }
           $output = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/evidence"
