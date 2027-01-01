@@ -9,7 +9,7 @@ use objc2_app_kit::{
     NSAccessibility, NSButton, NSControlStateValueOff, NSControlStateValueOn, NSSecureTextField,
     NSSlider, NSTableView, NSTextField,
 };
-use objc2_foundation::{NSObject, NSRange, NSSize, NSString};
+use objc2_foundation::{NSObject, NSPoint, NSRange, NSSize, NSString};
 
 use super::Test;
 use super::drive::{Driven, labels, send, wait, window};
@@ -94,11 +94,22 @@ fn more_options_leave_the_size_of_the_brief_form(_: MainThreadMarker) {
         ..Default::default()
     });
     forget();
+    let mut place = 100.0;
     let sizes = [(); 3].map(|()| {
         let form = FormWindow::prepare(None, FRAME, brief.clone(), |_| {}).expect("a form window");
         let window = window(&form);
         let size = window.contentRectForFrameRect(window.frame()).size;
+        // The saved frame of the steps has the place of the last window.
+        place += 40.0;
+        window.setFrameOrigin(NSPoint::new(place, 200.0));
+        let before = window.frame();
         form.update(full.clone());
+        let after = window.frame();
+        assert_eq!(
+            (before.mid().x, before.max().y),
+            (after.mid().x, after.max().y),
+            "the window stays where it is"
+        );
         window.setContentSize(NSSize::new(size.width + 100.0, size.height + 50.0));
         form.close();
         (size.width, size.height)

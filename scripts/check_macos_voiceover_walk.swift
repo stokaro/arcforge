@@ -86,6 +86,10 @@ func controls(_ node: AXUIElement) -> [(role: String, name: String?)] {
 
 struct Failure: Error { let reason: String }
 
+/// The walk takes about ten minutes. Past this it says where it is and ends,
+/// so that a job is not stopped with VoiceOver on and without a report.
+let deadline = Date().addingTimeInterval(30 * 60)
+
 /// What VoiceOver answers. It can take seconds to answer while it speaks.
 func ask(_ request: String) -> String? {
     for _ in 0..<3 {
@@ -97,6 +101,10 @@ func ask(_ request: String) -> String? {
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         do { try process.run() } catch { return nil }
+        // The timeout of AppleScript does not cover a VoiceOver that starts.
+        let stop = DispatchWorkItem { process.terminate() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 10, execute: stop)
+        defer { stop.cancel() }
         let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         if process.terminationStatus == 0 {
@@ -114,7 +122,11 @@ struct Stop: Equatable {
     let bounds: String
 }
 
+/// Where the last answer found the cursor.
+var place = Stop(text: "", bounds: "")
+
 func cursor() throws -> Stop {
+    if Date() > deadline { throw Failure(reason: "The walk took too long. It was at “\(place.text)”.") }
     // The answer is a list: the text, which can have commas, and four numbers.
     guard let answer = ask("return {text under cursor of vo cursor, bounds of vo cursor}") else {
         throw Failure(reason: "VoiceOver does not answer.")
@@ -123,8 +135,6 @@ func cursor() throws -> Stop {
     return Stop(text: parts.dropLast(4).joined(separator: ", "), bounds: parts.suffix(4).joined(separator: ", "))
 }
 
-/// Where the last answer found the cursor.
-var place = Stop(text: "", bounds: "")
 
 /// The stop after a move, or nil at the end. A move can take a second. Going
 /// into an empty list changes the level and not the stop, so only a move to
@@ -157,12 +167,11 @@ let roleWords: Set<String> = [
     "triangle", "unchecked", "up", "vertical",
 ]
 
-/// Whether a stop has nothing but a role and a state. The divider of a split
-/// view has no name in any application, and “Outline” is the name of a view.
+/// Whether a stop has nothing but a role and a state. “Outline” is the name of
+/// a view.
 func isNameless(_ text: String) -> Bool {
     let words = text.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty && Int($0) == nil }
-    return !words.isEmpty && words.allSatisfy(roleWords.contains)
-        && !["vertical splitter", "outline"].contains(text.lowercased()) && !text.hasPrefix("Edit…")
+    return text.isEmpty || !words.isEmpty && words.allSatisfy(roleWords.contains) && text != "Outline" && !text.hasPrefix("Edit…")
 }
 
 func isContainer(_ text: String) -> Bool {
@@ -186,7 +195,10 @@ func walk(_ depth: Int, from first: Stop, limit: Int) throws {
         if depth < 6, stops.count < 400, isContainer(current.text), var inside = try move("into item") {
             // The cursor does not always enter a group at its first item. In
             // a list it starts at the selected row, and that one will do.
-            while stopsToRead(inside.text) == 80, let earlier = try move("left") { inside = earlier }
+            for _ in 0..<80 {
+                guard stopsToRead(inside.text) == 80, let earlier = try move("left") else { break }
+                inside = earlier
+            }
             try walk(depth + 1, from: inside, limit: stopsToRead(inside.text))
             if let back = try move("out of item") { current = back }
         }
@@ -198,10 +210,10 @@ func walk(_ depth: Int, from first: Stop, limit: Int) throws {
 func walkWindow() throws {
     stops = []
     place = try cursor()
-    while try move("out of item") != nil {}
+    for _ in 0..<12 { if try move("out of item") == nil { break } }
     // The first item is that of the page, and the list of pages is before it.
     _ = try move("to first item")
-    while try move("left") != nil {}
+    for _ in 0..<80 { if try move("left") == nil { break } }
     try walk(0, from: place, limit: 80)
 }
 
@@ -241,14 +253,19 @@ func wait<T>(_ what: String, _ find: () -> T?) throws -> T {
     throw Failure(reason: "\(what) did not appear.")
 }
 
-func press(_ node: AXUIElement) { AXUIElementPerformAction(node, "AXPress" as CFString); pause(1.5) }
+func press(_ node: AXUIElement) throws {
+    guard AXUIElementPerformAction(node, "AXPress" as CFString) == .success else {
+        throw Failure(reason: "Could not press \(name(node) ?? role(node)).")
+    }
+    pause(1.5)
+}
 
 func control(_ kind: String, _ title: String) throws -> AXUIElement {
     try wait(title) { windows().flatMap { descendants($0) }.first { role($0) == kind && name($0) == title } }
 }
 
 func choose(_ menu: String, _ command: String) throws {
-    press(try wait("\(menu) > \(command)") {
+    try press(wait("\(menu) > \(command)") {
         element(app, "AXMenuBar").map(children)?.first { string($0, "AXTitle") == menu }
             .flatMap { children($0).first }.map(children)?
             .first { string($0, "AXTitle") == command && string($0, "AXEnabled") == "1" }
@@ -276,15 +293,23 @@ func check(_ scene: String, dividers: [String] = [], says required: [String] = [
     try walkWindow()
     let texts = stops.map(\.stop.text)
     var found: [String] = []
-    found += texts.filter(isNameless).map { "has no name: “\($0)”" }
+    if expected.count < 3 { found.append("has only \(expected.count) controls in the tree") }
+    // The divider of a system split view has no name in any application.
+    found += texts.filter { isNameless($0) && !(dividers.isEmpty && $0 == "vertical splitter") }.map { "has no name: “\($0)”" }
     found += texts.filter { $0.contains("splitter") && $0.contains("collapsed") }.map { "is not collapsed: “\($0)”" }
-    for control in expected {
-        guard let name = control.name else {
-            // The divider of a system split view has no name in any application.
-            if control.role != "AXSplitter" { found.append("\(control.role) has no name in the tree") }
-            continue
+    for control in expected where control.name == nil && control.role != "AXSplitter" {
+        found.append("\(control.role) has no name in the tree")
+    }
+    // Each control needs a stop of its own. The longest names choose first,
+    // so that “Open” does not take the stop of “Open Preview Window”.
+    var free = texts
+    for control in expected.sorted(by: { ($0.name ?? "").count > ($1.name ?? "").count }) {
+        guard let name = control.name else { continue }
+        if let stop = free.firstIndex(where: { $0.contains(name) }) {
+            free.remove(at: stop)
+        } else {
+            found.append("was not reached: \(control.role) “\(name)”")
         }
-        if !texts.contains(where: { $0.contains(name) }) { found.append("was not reached: \(control.role) “\(name)”") }
     }
     let heard = texts.filter { $0.hasSuffix("divider vertical splitter") }.map { $0.components(separatedBy: " vertical")[0] }
     if heard != dividers { found.append("has the dividers \(heard) and not \(dividers)") }
@@ -298,9 +323,9 @@ let both = ["Files divider", "Inspector divider"]
 let all: [(name: String, run: () throws -> Void)] = [
     ("workspace", {
         try check("workspace", dividers: both, says: ["Files sidebar group", "Inspector group", "Archive group"])
-        press(try control("AXButton", "Sidebar"))
+        try press(control("AXButton", "Sidebar"))
         try check("closed sidebar", dividers: ["Inspector divider"])
-        press(try control("AXButton", "Sidebar"))
+        try press(control("AXButton", "Sidebar"))
     }),
     ("views", {
         for view in ["Columns", "Icons"] {
@@ -315,9 +340,9 @@ let all: [(name: String, run: () throws -> Void)] = [
         key(down)
         pause(2)
         try check("picture", dividers: both, says: ["Preview image"])
-        press(try control("AXRadioButton", "Information"))
-        try check("information", dividers: both)
-        press(try control("AXRadioButton", "Overview"))
+        try press(control("AXRadioButton", "Information"))
+        try check("information", dividers: both, says: ["Information selected radio button, 2 of 3", "CRC32 Checksum algorithm pop up button"])
+        try press(control("AXRadioButton", "Overview"))
         try choose("View", "as Outline")
     }),
     ("settings", {
@@ -338,13 +363,13 @@ let all: [(name: String, run: () throws -> Void)] = [
     ("creation", {
         try choose("File", "New Archive…")
         try check("new archive", says: ["Files heading", "Not Chosen Folder pop up button"])
-        press(try control("AXButton", "More Options"))
+        try press(control("AXButton", "More Options"))
         try check("new archive, all options", says: ["What goes into the archive? heading"])
         key(escape)
     }),
     ("activity", {
         try choose("Window", "Activity")
-        try check("activity")
+        try check("activity", says: ["Activity empty  table"])
         key(escape)
     }),
 ]

@@ -103,7 +103,9 @@ fn named(name: &str, before: &[&str], after: &[&str]) -> (String, Vec<String>, V
 }
 
 const WORKSPACE: &[(Role, &str, [f64; 4])] = &[
-    (Role::Pane, "Files", [0.0, 0.0, 200.0, 500.0]),
+    // Nearer to the first divider than either pane, and below both.
+    (Role::Button, "Note", [150.0, 510.0, 199.5, 530.0]),
+    (Role::Pane, "Files", [0.0, 0.0, 197.0, 500.0]),
     (Role::Splitter, "Files divider", [197.0, 0.0, 203.0, 500.0]),
     (Role::Pane, "Inspector", [700.0, 0.0, 1000.0, 500.0]),
     (Role::Splitter, "Inspector divider", [697.0, 0.0, 703.0, 500.0]),
@@ -112,8 +114,8 @@ const WORKSPACE: &[(Role, &str, [f64; 4])] = &[
 
 fn a_splitter_names_the_panes_beside_it() {
     let found = beside(Layout(WORKSPACE, Orientation::Vertical));
-    assert_eq!(found[1], named("Files divider", &["Files"], &["Archive"]));
-    assert_eq!(found[3], named("Inspector divider", &["Archive"], &["Inspector"]));
+    assert_eq!(found[2], named("Files divider", &["Files"], &["Archive"]));
+    assert_eq!(found[4], named("Inspector divider", &["Archive"], &["Inspector"]));
 }
 
 /// VoiceOver calls this splitter collapsed, and that is right.
@@ -142,7 +144,7 @@ fn a_horizontal_splitter_names_the_panes_above_and_below() {
 
 fn only_a_splitter_has_contents_beside_it() {
     let found = beside(Layout(WORKSPACE, Orientation::Vertical));
-    for pane in [0, 2, 4] {
+    for pane in [1, 3, 5] {
         assert!(found[pane].1.is_empty() && found[pane].2.is_empty(), "{:?}", found[pane]);
     }
 }

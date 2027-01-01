@@ -452,6 +452,14 @@ impl NodeWrapper<'_> {
             return None;
         }
         let horizontal = self.0.orientation() == Some(Orientation::Horizontal);
+        // An element has to reach into the line that the splitter divides.
+        let whole_line = |rect: Rect| {
+            if horizontal {
+                Rect::new(rect.x0, f64::MIN, rect.x1, f64::MAX)
+            } else {
+                Rect::new(f64::MIN, rect.y0, f64::MAX, rect.y1)
+            }
+        };
         let along = |rect: Rect| {
             if horizontal {
                 (rect.y0, rect.y1)
@@ -459,10 +467,14 @@ impl NodeWrapper<'_> {
                 (rect.x0, rect.x1)
             }
         };
-        let (start, end) = along(self.0.bounding_box()?);
+        let own = self.0.bounding_box()?;
+        let (start, end) = along(own);
         let center = (start + end) / 2.0;
         let gap = |node: &NodeRef| {
-            let rect = node.bounding_box().filter(|rect| rect.area() > 0.0)?;
+            let rect = node.bounding_box()?;
+            if rect.intersect(whole_line(own)).area() <= 0.0 {
+                return None;
+            }
             let (start, end) = along(rect);
             let gap = if before { center - end } else { start - center };
             (gap >= -0.5).then_some(gap)

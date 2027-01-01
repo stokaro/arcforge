@@ -461,6 +461,7 @@ impl FormHost {
         let kind = Kind::of(&self.form());
         let (first, least) = kind.sizes();
         let reused = self.root().is_some();
+        let old = window.frame();
         if reused {
             // The next lines must not change the saved frame of the old kind.
             window.setFrameAutosaveName(&text(""));
@@ -525,7 +526,15 @@ impl FormHost {
             && let Some(identifier) = window.identifier()
             && !identifier.is_empty()
         {
+            // AppKit also applies the frame that it has under the name.
             window.setFrameAutosaveName(&kind.frame_name(&identifier.to_string()));
+        }
+        // Take the size, and leave the top of the window where it is. A sheet
+        // stays on its owner by itself.
+        if reused && window.sheetParent().is_none() {
+            let size = window.frame().size;
+            let origin = NSPoint::new(old.mid().x - size.width / 2.0, old.max().y - size.height);
+            window.setFrameOrigin(origin);
         }
         self.ivars().root.replace(Some(Rc::new(Root {
             kind,

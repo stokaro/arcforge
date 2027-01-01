@@ -721,7 +721,7 @@ impl SidePane {
         #[cfg(target_os = "macos")]
         {
             let divider = panel_id.with("__resize");
-            if fraction == 1.0 && ui.ctx().read_response(divider).is_some() {
+            if ui.ctx().has_accesskit_node(divider) {
                 ui.ctx()
                     .accesskit_node_builder(divider, |node| node.set_label(self.divider()));
             }
