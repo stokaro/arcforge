@@ -207,7 +207,7 @@ jobs:
         if: '!inputs.accessibility'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 91e629c3818b0c244acb2eba0cf92e72480046fa
+          ref: 4619c60410b7717a4dfdb14373023061bee558f7
           path: application
           persist-credentials: false
       - name: Build the PR application separately from the desktop observer
@@ -215,7 +215,7 @@ jobs:
         working-directory: application
         run: |
           $revision = git rev-parse HEAD
-          if ($revision -cne '91e629c3818b0c244acb2eba0cf92e72480046fa' -or (git status --porcelain)) { throw 'Unexpected application source.' }
+          if ($revision -cne '4619c60410b7717a4dfdb14373023061bee558f7' -or (git status --porcelain)) { throw 'Unexpected application source.' }
           "ARCFORGE_PRODUCT_COMMIT=$revision" | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_ENV
           cargo build --locked --target $env:TARGET -p arcforge --features native-capture --target-dir ../target
       - name: Prepare the DWM variants
@@ -324,7 +324,7 @@ jobs:
     timeout-minutes: 60
     env:
       TARGET: ${{ matrix.target }}
-      ARCFORGE_PRODUCT_COMMIT: 91e629c3818b0c244acb2eba0cf92e72480046fa
+      ARCFORGE_PRODUCT_COMMIT: 4619c60410b7717a4dfdb14373023061bee558f7
       CARGO_PROFILE_DEV_DEBUG: 0
     defaults:
       run:
@@ -339,7 +339,7 @@ jobs:
           key: ${{ env.TARGET }}-field-notes
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 91e629c3818b0c244acb2eba0cf92e72480046fa
+          ref: 4619c60410b7717a4dfdb14373023061bee558f7
           path: application
           persist-credentials: false
       - run: |
@@ -427,7 +427,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: arcforge-${{ matrix.target }}
-          run-id: 53207968731
+          run-id: 53211837987
           github-token: ${{ github.token }}
           path: dist
       - name: Verify the archive and prepare a disposable copy
@@ -441,7 +441,7 @@ jobs:
           Expand-Archive -LiteralPath $zip.FullName -DestinationPath $dir
           $app = Join-Path $dir $zip.BaseName
           $info = Get-Content -LiteralPath "$app/BUILD-INFO.json" -Raw | ConvertFrom-Json
-          if ($info.source_commit -notin @('91e629c3818b0c244acb2eba0cf92e72480046fa', 'b1e5f0ccea200a537ec61b4cc588ecb2aaf9ec47') -or $info.source_dirty -ne $false -or $info.target -ne $env:TARGET) {
+          if ($info.source_commit -notin @('4619c60410b7717a4dfdb14373023061bee558f7', '06ab8dcb4f3886b6e086b2872eb3156d0af6d3ba') -or $info.source_dirty -ne $false -or $info.target -ne $env:TARGET) {
             throw 'Unexpected product revision, tree or architecture.'
           }
           $output = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/evidence"
