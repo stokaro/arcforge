@@ -17,7 +17,7 @@ function Invoke-DocumentCheck {
     $proof.stage = 'owned About dialog'
     $dialog = Wait-For 'About ArcForge' {
         $fg = [ArcForgeDesktop]::GetForegroundWindow()
-        if ($fg -ne $window -and [ArcForgeDesktop]::ProcessOf($fg) -eq $app.Id -and (Find-NamesContaining $fg 'About ArcForge')) { $fg }
+        if ($fg -ne $window -and [ArcForgeDesktop]::ProcessOf($fg) -eq $app.Id -and (([ArcForgeDesktop]::Title($fg) -eq 'About ArcForge') -or (Find-NamesContaining $fg 'About ArcForge'))) { $fg }
     } 18
     Start-Sleep -Milliseconds 600
     $proof.about_title = [ArcForgeDesktop]::Title($dialog)
@@ -43,6 +43,20 @@ function Invoke-DocumentCheck {
     $proof.fullscreen_size = [ArcForgeDesktop]::Capture($window,$app.Id,(Join-Path $Output 'Full-screen.png'))
     $proof.fullscreen_focus = Describe-Element (Get-Focused $app.Id)
     if ($proof.top_hit -ne 1 -or -not (Test-Selected $window 'Alpine lake.png')) { throw 'Unexpected frame hit or file selection in full screen.' }
+    foreach ($key in @('Alt','F10')) {
+        $proof.stage = "$key on a full-screen window"
+        Send-Chord $app.Id $key
+        $null = Wait-For "$key opens the heading strip" {
+            $item = Describe-Element (Get-Focused $app.Id)
+            $item -and $item.name -eq 'File' -and $item.control_type -eq 'Button'
+        } 10
+        Send-Chord $app.Id 'Down'
+        $null = Wait-For 'native File menu' { [ArcForgeDesktop]::PopupContains($app.Id,'Open archive') } 10
+        $proof[$key] = [ArcForgeDesktop]::Popups($app.Id)
+        Send-Chord $app.Id 'Escape'
+        $null = Wait-For 'native File menu dismissed' { -not [ArcForgeDesktop]::Popups($app.Id).Count }
+        Start-Sleep -Milliseconds 650
+    }
     $proof.stage = 'View menu'
     Send-Chord $app.Id 'Alt+V'
     $null = Wait-For 'Exit full screen in View' { [ArcForgeDesktop]::PopupContains($app.Id,'Exit full screen') } 10
