@@ -10345,7 +10345,7 @@ impl ArchiveWorkspace {
         };
         let edit = ui.add_enabled(enabled, editor);
         if styled {
-            windows_workspace::search_edge(ui, &edit);
+            windows_workspace::field_edge(ui, &edit, egui::Color32::from_rgb(163, 165, 167));
         }
         // The hint is not exposed to screen readers (#676).
         ui.ctx()

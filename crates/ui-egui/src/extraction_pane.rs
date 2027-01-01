@@ -688,6 +688,7 @@ impl ArchiveWorkspace {
                 &current,
                 Some(width),
             );
+            super::windows_workspace::field_edge(ui, &button, super::quiet_color(ui));
             if !available {
                 button.on_disabled_hover_text("Add extraction presets in Settings");
                 return;
@@ -872,8 +873,8 @@ impl ArchiveWorkspace {
         let wide =
             ui.available_width() >= 230. && ui.text_style_height(&egui::TextStyle::Body) < 23.;
         let mut path = |ui: &mut egui::Ui| {
-            egui::Frame::NONE
-                .inner_margin(egui::Margin::symmetric(8, 4))
+            let field = egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(9, 4))
                 .corner_radius(4)
                 .fill(super::content_color(ui))
                 .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
@@ -912,6 +913,7 @@ impl ArchiveWorkspace {
                         }
                     });
                 });
+            super::windows_workspace::field_edge(ui, &field.response, super::quiet_color(ui));
         };
         if wide {
             ui.horizontal_top(|ui| {
@@ -970,7 +972,7 @@ impl ArchiveWorkspace {
                     .size()
                     .x;
                 if remaining > width + 12. {
-                    ui.add_space(remaining - width - 8.);
+                    ui.add_space(remaining - width - 1.);
                 }
                 if ui.link(text).clicked() {
                     pane.show_all = !pane.show_all;
@@ -1125,7 +1127,7 @@ impl ArchiveWorkspace {
                         ui.add(
                             egui::Label::new(appearance::window_text(
                                 ui,
-                                egui::RichText::new(title).font(super::typography::semibold(17.)),
+                                egui::RichText::new(title).font(super::typography::semibold(16.)),
                             ))
                             .wrap(),
                         );
@@ -1202,11 +1204,12 @@ impl ArchiveWorkspace {
                         ui,
                         egui::RichText::new("Destination"),
                     ));
+                    ui.add_space(-4.);
                     let parent = self.extraction.parent();
                     let full = native_path::display(&parent);
                     browse = self.review_destination(ui, &full);
                     let mut wrapper = self.extraction.placement == Placement::NewDirectory;
-                    ui.add_space(4.);
+                    ui.add_space(6.);
                     if review_checkbox(ui, &mut wrapper, "Create a subfolder") {
                         self.extraction.placement_chosen = true;
                         self.extraction.placement = if wrapper {
@@ -1250,6 +1253,7 @@ impl ArchiveWorkspace {
                     {
                         ui.label("Save first to include staged file contents.");
                     }
+                    ui.add_space(2.);
                     (allowed, action) = egui::Frame::NONE
                         .inner_margin(egui::Margin { bottom: 18, ..egui::Margin::same(12) })
                         .corner_radius(6)
@@ -1565,7 +1569,7 @@ fn show_plan_paths(
     });
     for (index, path) in paths.iter().take(limit).enumerate() {
         ui.horizontal(|ui| {
-            ui.add_space(14.);
+            ui.add_space(21.);
             let name = &path[parent.len()..];
             icon(ui, icons, Some(name));
             let more = index + 1 == limit && paths.len() > limit;

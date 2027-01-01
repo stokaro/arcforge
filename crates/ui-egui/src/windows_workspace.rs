@@ -90,8 +90,14 @@ pub(super) fn search_frame() -> Frame {
         })
 }
 
-pub(super) fn search_edge(ui: &Ui, field: &egui::Response) {
-    if !field.enabled() || field.has_focus() {
+/// The bottom rule belongs to the field, not to the adjacent action.
+/// Leave the system focus indication and contrast palette intact.
+pub(super) fn field_edge(ui: &Ui, field: &egui::Response, color: Color32) {
+    if !field.enabled()
+        || field.has_focus()
+        || ui.visuals().dark_mode
+        || appearance::system_contrast(ui.ctx()).is_some()
+    {
         return;
     }
     let rect = field.rect;
@@ -101,8 +107,7 @@ pub(super) fn search_edge(ui: &Ui, field: &egui::Response) {
         pos2(rect.right() - 4., rect.bottom()),
     );
     if edge.is_positive() {
-        ui.painter()
-            .rect_filled(edge, 0, Color32::from_rgb(157, 161, 168));
+        ui.painter().rect_filled(edge, 0, color);
     }
 }
 
@@ -247,7 +252,7 @@ pub(super) fn tabs(ui: &mut Ui, current: &mut u8) -> bool {
         n.set_label("Inspector");
     });
     ui.spacing_mut().item_spacing.x = if ui.available_width() >= 224. {
-        18.
+        19.
     } else {
         7.
     };
