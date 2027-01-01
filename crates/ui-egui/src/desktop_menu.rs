@@ -793,9 +793,10 @@ impl ArchiveWorkspace {
                         .min(right - left - 140.0 * scale);
                     let x = (band.center().x - width / 2.0)
                         .clamp(left + 90.0 * scale, right - width - 48.0 * scale);
-                    // The title area includes the single-pixel window edge.
-                    // Center the edit below it at all display scales.
-                    let inset = super::side_pane::hairline_width(ui.ctx().pixels_per_point());
+                    // Keep the search centred below the one-DIP frame edge,
+                    // rounded to a whole physical pixel at fractional scales.
+                    let pixels = ui.ctx().pixels_per_point();
+                    let inset = pixels.round() / pixels;
                     let bounds = egui::Rect::from_min_size(
                         pos2(x, band.top() + inset),
                         vec2(width, height - inset),

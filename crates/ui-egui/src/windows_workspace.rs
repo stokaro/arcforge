@@ -81,7 +81,7 @@ pub(super) fn search_frame() -> Frame {
     Frame::NONE
         .fill(Color32::from_rgb(249, 251, 253))
         .corner_radius(6)
-        .stroke(Stroke::new(1., Color32::from_rgb(220, 224, 231)))
+        .stroke(Stroke::new(1., Color32::from_rgb(221, 225, 232)))
         .inner_margin(egui::Margin {
             left: 10,
             right: 27,

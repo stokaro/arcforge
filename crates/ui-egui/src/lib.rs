@@ -10332,7 +10332,9 @@ impl ArchiveWorkspace {
             // Return may confirm an input method candidate; see below.
             .return_key(None);
         let editor = if styled {
-            editor.frame(windows_workspace::search_frame())
+            editor
+                .min_size(egui::vec2(0., 31_f32.min(ui.available_height())))
+                .frame(windows_workspace::search_frame())
         } else if self.caption_search.is_some() {
             editor.margin(egui::Margin {
                 left: 10,
