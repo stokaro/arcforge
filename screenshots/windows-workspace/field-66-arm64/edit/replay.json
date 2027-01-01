@@ -1,0 +1,41 @@
+{
+  "status": "passed",
+  "product": {
+    "application_sha256": "dbcfdc66d178e59771cd66f5f41cfd2180013c9d2e580f48f80f3c2b4d98eaae",
+    "driver_commit": "38f0495915fadaf17f11696e5860c3398120abc6",
+    "product_commit": "f70274b2430b87d08aa000b4cbb99f30ae7c1fd2"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.10251",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261213.244.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "fixture_sha256": "37944b44b288f43fc8cb87653c9767c21cd5d10e65b8b0e5742758bfbb6044f6",
+  "actions": {
+    "new_folder": "Documents/Review/",
+    "pointer_move": "Documents/Move me.txt",
+    "control_pointer_copy": "Media/Copy me.txt"
+  },
+  "verification": {
+    "source_bytes_unchanged": true,
+    "source_sha256": "37944b44b288f43fc8cb87653c9767c21cd5d10e65b8b0e5742758bfbb6044f6",
+    "saved_sha256": "6815016180be2bcdf2f697b5382bfa677c05bd7fc0acbac33ba05f3af7510c3d",
+    "entries": [
+      "Copy me.txt",
+      "Documents/",
+      "Documents/Move me.txt",
+      "Documents/Review/",
+      "Media/",
+      "Media/Copy me.txt"
+    ],
+    "crc_verified": true
+  },
+  "save_picker": "owned Win32 Save ZIP As"
+}

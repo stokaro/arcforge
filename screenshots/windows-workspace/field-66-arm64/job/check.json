@@ -1,0 +1,30 @@
+{
+  "product": {
+    "application_sha256": "dbcfdc66d178e59771cd66f5f41cfd2180013c9d2e580f48f80f3c2b4d98eaae",
+    "driver_commit": "38f0495915fadaf17f11696e5860c3398120abc6",
+    "product_commit": "f70274b2430b87d08aa000b4cbb99f30ae7c1fd2"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.10251",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261213.244.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "9CBDC0CB5CCE881F28430F8C38D9B21BAF6C31E157EFB3619205B9266756DB74",
+  "second": "ABBCCA94B966BBBDF9B0BEB0474AB54B39365646CAAC50044CE645D2E1EB5BE5",
+  "frames": {},
+  "status": "failed",
+  "stage": "opening",
+  "error": "Timed out waiting for the Projects archive.",
+  "trace": "at Wait-For, D:\\a\\arcforge\\arcforge\\scripts\\windows_desktop_input.ps1: line 1038\r\nat <ScriptBlock>, D:\\a\\arcforge\\arcforge\\scripts\\check_windows_waiting_job.ps1: line 106\r\nat <ScriptBlock>, D:\\a\\_temp\\b630447d-206a-450e-a3b3-3600eaaec005.ps1: line 2\r\nat <ScriptBlock>, <No file>: line 1",
+  "files_at_error": 1,
+  "front": "Search",
+  "focus": null,
+  "capture_error": "Foreground changed at failure."
+}
