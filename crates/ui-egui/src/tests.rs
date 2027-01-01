@@ -15888,6 +15888,40 @@ fn archive_key(key: egui::Key, modifiers: egui::Modifiers) -> Vec<egui::Event> {
         .to_vec()
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_archive_page_keys_leave_the_row_selection_unchanged() {
+    use egui::{Key, Modifiers};
+    let fixture = Fixture::new(b"guide.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"a.txt", b"a"), (b"b.txt", b"b"), (b"c.txt", b"c")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    for (frame, key, selected) in [
+        (1, Key::ArrowDown, 0),
+        (2, Key::ArrowDown, 1),
+        (3, Key::End, 1),
+        (4, Key::PageUp, 1),
+        (5, Key::PageDown, 1),
+        (6, Key::Home, 1),
+        (7, Key::ArrowUp, 0),
+    ] {
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            egui::vec2(1100.0, 620.0),
+            frame,
+            archive_key(key, Modifiers::NONE),
+        );
+        finish_job(&mut workspace);
+        assert_eq!(workspace.selected, Some(selected), "{key:?}");
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn windows_page_keys_use_the_visible_archive_rows_and_respect_text_editing() {
     use egui::{Key, Modifiers};

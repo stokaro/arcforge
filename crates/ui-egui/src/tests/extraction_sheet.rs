@@ -4155,7 +4155,13 @@ fn windows_show_extracted_files_applies_only_to_the_confirmed_draft() {
     workspace.close_extraction_sheet();
     super::post_actions::finish(&mut workspace, &context);
     let asked = desktop.asked.lock().unwrap();
-    assert_eq!(asked.revealed, [destination]);
+    // Finder selects the retained files. Other desktops open their folder.
+    let expected = if cfg!(target_os = "macos") {
+        destination.join("notes.txt")
+    } else {
+        destination
+    };
+    assert_eq!(asked.revealed, [expected]);
     assert!(asked.trashed.is_empty());
 }
 

@@ -1130,7 +1130,7 @@ fn name_pattern_edits_keep_only_the_last_valid_rule_on_disk() {
 
 #[test]
 fn windows_review_keeps_imported_presets_out_of_the_profile_until_confirmed() {
-    let mut desk = Desk::new(FormHost::Modeless);
+    let mut desk = Desk::new(immediate_host());
     desk.workspace.windows_workspace = true;
     let path = desk.folder.path().join("Studio.json");
     let source = r#"{"version":1,"presets":[
@@ -1199,7 +1199,7 @@ fn windows_review_keeps_imported_presets_out_of_the_profile_until_confirmed() {
 
 #[test]
 fn windows_closing_settings_drops_an_unanswered_import() {
-    let mut desk = Desk::new(FormHost::Modeless);
+    let mut desk = Desk::new(immediate_host());
     desk.workspace.windows_workspace = true;
     let path = desk.folder.path().join("Imported.json");
     fs::write(
@@ -1225,7 +1225,7 @@ fn windows_closing_settings_drops_an_unanswered_import() {
 
 #[test]
 fn windows_creation_preset_examples_follow_the_resolved_name_and_format() {
-    let mut desk = Desk::new(FormHost::Modeless);
+    let mut desk = Desk::new(immediate_host());
     desk.workspace.windows_workspace = true;
     desk.press(SETTINGS, "Presets", "New…");
     desk.type_in("Name pattern", "Release-{name}");
