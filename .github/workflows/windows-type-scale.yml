@@ -220,7 +220,7 @@ jobs:
           cargo build --locked --target $env:TARGET -p arcforge --features native-capture --target-dir ../target
       - name: Prepare the DWM variants
         if: inputs.native_scenes && inputs.accessibility && !inputs.keyboard_only
-        run: python scripts/measure_caption_layout.py
+        run: python scripts/measure_aligned_caption.py
       - name: Build the normal Rust application
         if: inputs.accessibility && !(inputs.native_scenes && inputs.keyboard_only)
         run: cargo build --locked --target $env:TARGET -p arcforge --features native-capture
