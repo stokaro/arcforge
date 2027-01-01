@@ -169,6 +169,12 @@ The [Server 2025 x64 recheck](../../screenshots/windows-workspace/README.md#serv
 
 ## Reproduction and follow-up
 
+### Visual checks after #1211
+
+Start with the [B02 original](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B02.png) and the [two previous release ZIPs](https://github.com/stokaro/arcforge/pull/1211#issuecomment-8289593204). At 150%, all eight color samples matched on both systems. The complete B02 frame differed at 397,412 points on Windows 11 ARM64 and 397,411 on Server 2025 x64. The illustration and metadata come from the archive and are included in those counts. Keep the input hash and selection fixed across application builds. Measure the title, toolbar, list, Inspector and footer separately.
+
+Check the three glyph centers against the reference at y 37 and the last Win32 measurement at y 22. Measure the native hit targets independently. Check hover and use the pointer to maximize and restore, then verify the frame bounds, drag, resizing, Snap and keyboard paths. A change to the frame must preserve the native controls at other scales and when maximized. Keep the SDK trial separate from the desktop build.
+
 ### Remaining acceptance work after #1202
 
 The [merged workspace](https://github.com/stokaro/arcforge/commit/804a8bbb032043e111e38198403b0002a1df93b1) has the same tree as the application head reviewed in #1202. Use its [release ZIP observations](https://github.com/stokaro/arcforge/pull/1202#issuecomment-8284371061) and [installed Explorer commands](https://github.com/stokaro/arcforge/pull/1202#issuecomment-8284872853) as the starting point. The [design originals](https://github.com/stokaro/arcforge/tree/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows) stay separate from the desktop captures.
