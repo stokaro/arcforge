@@ -7,32 +7,13 @@ function Invoke-DocumentCheck {
     $proof.start_focus = Describe-Element (Get-Focused $app.Id)
     $proof.start_selected = @(Get-Rows $window | Where-Object { Test-Selected $window $_.Current.Name } | ForEach-Object { $_.Current.Name })
     if ($proof.start_selected.Count -ne 1 -or $proof.start_selected[0] -ne 'Alpine lake.png') { throw 'Expected the B02 selection.' }
-    $proof.stage = 'native Help menu'
-    Send-Chord $app.Id 'Alt+H'
-    $null = Wait-For 'About ArcForge in Help' { [ArcForgeDesktop]::PopupContains($app.Id, 'About ArcForge') }
-    $proof.help = [ArcForgeDesktop]::Popups($app.Id)
-    Send-Chord $app.Id 'End'
-    Start-Sleep -Milliseconds 400
-    Send-Chord $app.Id 'Enter'
-    $proof.stage = 'owned About dialog'
-    $dialog = Wait-For 'About ArcForge' {
-        $fg = [ArcForgeDesktop]::GetForegroundWindow()
-        if ($fg -ne $window -and [ArcForgeDesktop]::ProcessOf($fg) -eq $app.Id -and (([ArcForgeDesktop]::Title($fg) -eq 'About ArcForge') -or (Find-NamesContaining $fg 'About ArcForge'))) { $fg }
-    } 18
-    Start-Sleep -Milliseconds 600
-    $proof.about_title = [ArcForgeDesktop]::Title($dialog)
-    $proof.about_text = @((Get-Root $dialog).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name })
-    $proof.about_size = [ArcForgeDesktop]::Capture($dialog, $app.Id, (Join-Path $Output 'About.png'))
-    if (($proof.about_text -join ' ') -notmatch 'Version \d+\.\d+\.\d+' -or $proof.about_text -notcontains 'OK') { throw 'The product version or OK was missing.' }
-    Send-Chord $app.Id 'Escape'
-    $null = Wait-For 'return to the archive after About' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window }
-    Start-Sleep -Milliseconds 600
-    $proof.after_about = Describe-Element (Get-Focused $app.Id)
     $proof.stage = 'F11'
     Send-Chord $app.Id 'F11'
     $screen = [ArcForgeDesktop]::Screen()
     $proof.screen = $screen
     $null = Wait-For 'full monitor and no caption' {
+        $proof.fullscreen_frame = [ArcForgeDesktop]::HasFrameStyle($window)
+        $proof.fullscreen_client = [ArcForgeDesktop]::ClientSize($window)
         -not [ArcForgeDesktop]::HasFrameStyle($window) -and
           ([ArcForgeDesktop]::ClientSize($window) -join ',') -ceq ($screen -join ',')
     } 15
@@ -73,5 +54,32 @@ function Invoke-DocumentCheck {
     Shot 'Restored'
     $proof.end_focus = Describe-Element (Get-Focused $app.Id)
     if (-not (Test-Selected $window 'Alpine lake.png')) { throw 'Lost selection on return.' }
+    $proof.stage = 'native Help menu'
+    Send-Chord $app.Id 'Alt+H'
+    $null = Wait-For 'About ArcForge in Help' { [ArcForgeDesktop]::PopupContains($app.Id, 'About ArcForge') }
+    $proof.help = [ArcForgeDesktop]::Popups($app.Id)
+    $proof.about_enabled = [ArcForgeDesktop]::PopupEnabled($app.Id,'About ArcForge')
+    if (-not $proof.about_enabled) { throw 'About is disabled.' }
+    Move-MenuTo $app.Id 'About ArcForge'
+    $proof.about_highlighted = [ArcForgeDesktop]::PopupHighlighted($app.Id,'About ArcForge')
+    [void][ArcForgeDesktop]::Capture($window,$app.Id,(Join-Path $Output 'About-menu.png'))
+    Start-Sleep -Milliseconds 400
+    Send-Chord $app.Id 'Enter'
+    $proof.stage = 'owned About dialog'
+    $dialog = Wait-For 'About ArcForge' {
+        $fg = [ArcForgeDesktop]::GetForegroundWindow()
+        $proof.observed_windows = [ArcForgeDesktop]::Describe($app.Id)
+        $proof.about_focus = Describe-Element (Get-Focused $app.Id)
+        if ($fg -ne $window -and [ArcForgeDesktop]::ProcessOf($fg) -eq $app.Id -and (([ArcForgeDesktop]::Title($fg) -eq 'About ArcForge') -or (Find-NamesContaining $fg 'About ArcForge'))) { $fg }
+    } 18
+    Start-Sleep -Milliseconds 600
+    $proof.about_title = [ArcForgeDesktop]::Title($dialog)
+    $proof.about_text = @((Get-Root $dialog).FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name })
+    $proof.about_size = [ArcForgeDesktop]::Capture($dialog, $app.Id, (Join-Path $Output 'About.png'))
+    if (($proof.about_text -join ' ') -notmatch 'Version \d+\.\d+\.\d+' -or $proof.about_text -notcontains 'OK') { throw 'The product version or OK was missing.' }
+    Send-Chord $app.Id 'Escape'
+    $null = Wait-For 'return to the archive after About' { [ArcForgeDesktop]::GetForegroundWindow() -eq $window }
+    Start-Sleep -Milliseconds 600
+    $proof.after_about = Describe-Element (Get-Focused $app.Id)
     $proof.stage = 'passed'
 }
