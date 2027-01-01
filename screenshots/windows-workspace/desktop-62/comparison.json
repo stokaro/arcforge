@@ -1,0 +1,319 @@
+{
+  "arm64": {
+    "B01": {
+      "png_sha256": [
+        "ff192245000e8f11056fb18dcc966b57f61901d0ded73405db6847a82ba4400c",
+        "b6bbdd8108963e55e55d11cb94b49d2785c4c278ee12feed105f1bd84fe7a697",
+        "cc21f1b110474fa2cab92af3dfebe5b25c283f98c3c525078131d834d42f1478"
+      ],
+      "vs_6d9ca27d": [
+        181,
+        9812
+      ],
+      "interior": [
+        0,
+        0
+      ],
+      "vs_design": 747264
+    },
+    "B02": {
+      "png_sha256": [
+        "506524e1607c267e378a9a7ad8e8e1246a379b821248bb1061d7a6ef01de698d",
+        "858265286f7bab18734240fc9d21b636d2fff18ced2aa5c73dc5afc9a2e4b611",
+        "289662da131ad1c8da096c86c6e1da7016f9f3745ed3a28f6228b532aeca87bf"
+      ],
+      "vs_6d9ca27d": [
+        285,
+        5199
+      ],
+      "interior": [
+        0,
+        0
+      ],
+      "vs_design": 424089
+    },
+    "H01": {
+      "png_sha256": [
+        "2663d1995852c8ee07ab300a774a6ecd4277e397721b7a9431a76ad867994999",
+        "48c19a9143c8f3e8e8e785c8712849594c30fadd9bb69574d5f907490989ff51",
+        "2781fd8799340cdd7877eaca8f81ce7717acb5f2503ffbebffcbc73964a2c635"
+      ],
+      "vs_6d9ca27d": [
+        285,
+        5199
+      ],
+      "interior": [
+        0,
+        0
+      ],
+      "vs_design": 778823
+    },
+    "C05": {
+      "png_sha256": [
+        "84bcc9e0d0dd4fe1efe75fa7230c5638f709b6a9751260423e0d3cbf52013d1b",
+        "deea015eefc84b91057cbd8b78b859f1385a31f751763bb7cc5f092939635f30",
+        "87dd3acae7fa596ebfa7f15cfac373206e3bc9a6fea98b974e32d80ae0266e93"
+      ],
+      "vs_6d9ca27d": [
+        285,
+        5199
+      ],
+      "interior": [
+        0,
+        0
+      ],
+      "vs_design": 532755
+    },
+    "D03": {
+      "png_sha256": [
+        "c5e9e8a26c3e1c2d7ad2edc4bc9d684eb851f80788f8a3355e78959bac78b66d",
+        "34e36dea9759971d049a93399b33e14186f71d0cf926fdfd31bace6113ca7908",
+        "34bba6e39a9b6640948f2ac19f4a80a3a3b19aefdec267452200aee1382074e5"
+      ],
+      "vs_6d9ca27d": [
+        272,
+        6725
+      ],
+      "interior": [
+        0,
+        0
+      ],
+      "vs_design": 767652
+    },
+    "documents": {
+      "product": {
+        "application_sha256": "77e2e082bd175c7240e7398b222192d87bd2366b5843c1fdf63909ba2cd99225",
+        "driver_commit": "be85e196cda3a4e0cc718eef356adfa293ebf853",
+        "product_commit": "67db53ccd70f1db9bd506770bfcb91be0f817d85",
+        "source_dirty": false,
+        "target": "aarch64-pc-windows-msvc"
+      },
+      "steps": [
+        "Send a relative hard link and a second archive from another launch",
+        "Stage a rename only in the North window",
+        "Filter the South archive independently",
+        "Reopening the hard link raises the existing dirty document",
+        "Cancel closing a dirty document",
+        "A minimized dirty document comes back to ask before it closes",
+        "Reopening the archive of a minimized second window restores it",
+        "Close a minimized clean window beside a minimized dirty one",
+        "Undo and close the first archive without clearing the second",
+        "Track the File and Edit headings in the Windows title bar",
+        "Change a menu by key, then click another heading once and again",
+        "Open File with Alt+F",
+        "Move from File to Edit and back with arrows",
+        "Use F10 then Down to reopen File",
+        "Use Alt then Down to reopen File",
+        "Use F10 then Down to reopen File",
+        "Wrap through Help to Archive and choose Extract all",
+        "Expand and collapse the extraction form and cancel without writing",
+        "Close the last archive and exit cleanly"
+      ],
+      "replay_sha256": "b285d879b8c118691c8b582c6cfd5c995844d54b257d1e972a167211fbb023df"
+    },
+    "keyboard": {
+      "product": {
+        "application_sha256": "77e2e082bd175c7240e7398b222192d87bd2366b5843c1fdf63909ba2cd99225",
+        "driver_commit": "be85e196cda3a4e0cc718eef356adfa293ebf853",
+        "product_commit": "67db53ccd70f1db9bd506770bfcb91be0f817d85",
+        "source_dirty": false,
+        "target": "aarch64-pc-windows-msvc"
+      },
+      "steps": [
+        "empty start",
+        "open archive",
+        "browse",
+        "search",
+        "leave search with Enter",
+        "rename",
+        "keys with an extra Alt",
+        "save as",
+        "extract menu and folder",
+        "extraction options",
+        "extract",
+        "sort by size",
+        "inspector tab",
+        "focus a row",
+        "focus a row of a larger selection",
+        "menu bar",
+        "menu access keys",
+        "files tree",
+        "folder that is not pinned",
+        "pin folders",
+        "leave search files",
+        "history",
+        "independent searches",
+        "visit a folder from the native history list",
+        "close"
+      ],
+      "replay_sha256": "d63f4e0ce2605361420b10ddc2fe7e5147cffba108ff88cbb691c10d7e519d35"
+    }
+  },
+  "x64": {
+    "B01": {
+      "png_sha256": [
+        "f0765acedbe29f66c7019be8f7e574607fce09eedf26b62faa99e840a7caecba",
+        "f0765acedbe29f66c7019be8f7e574607fce09eedf26b62faa99e840a7caecba",
+        "f0765acedbe29f66c7019be8f7e574607fce09eedf26b62faa99e840a7caecba"
+      ],
+      "vs_6d9ca27d": [
+        0,
+        0
+      ],
+      "interior": [
+        0,
+        0
+      ],
+      "vs_design": 747263
+    },
+    "B02": {
+      "png_sha256": [
+        "a4f5d8757fc5a543f33e3938d76bc3e3204ad1870aa66bb988a9e960d9815829",
+        "a4f5d8757fc5a543f33e3938d76bc3e3204ad1870aa66bb988a9e960d9815829",
+        "a4f5d8757fc5a543f33e3938d76bc3e3204ad1870aa66bb988a9e960d9815829"
+      ],
+      "vs_6d9ca27d": [
+        0,
+        0
+      ],
+      "interior": [
+        0,
+        0
+      ],
+      "vs_design": 424088
+    },
+    "H01": {
+      "png_sha256": [
+        "bed5e73d118e6baae4a89dbae40ca0c3fdb82fde78db4f6372831514c0076277",
+        "bed5e73d118e6baae4a89dbae40ca0c3fdb82fde78db4f6372831514c0076277",
+        "bed5e73d118e6baae4a89dbae40ca0c3fdb82fde78db4f6372831514c0076277"
+      ],
+      "vs_6d9ca27d": [
+        0,
+        0
+      ],
+      "interior": [
+        0,
+        0
+      ],
+      "vs_design": 778822
+    },
+    "C05": {
+      "png_sha256": [
+        "4ed9027280819c74d827170782d6324c5008d6c21739c4ed5c5485451901bf80",
+        "4ed9027280819c74d827170782d6324c5008d6c21739c4ed5c5485451901bf80",
+        "4ed9027280819c74d827170782d6324c5008d6c21739c4ed5c5485451901bf80"
+      ],
+      "vs_6d9ca27d": [
+        0,
+        0
+      ],
+      "interior": [
+        0,
+        0
+      ],
+      "vs_design": 532755
+    },
+    "D03": {
+      "png_sha256": [
+        "a85de5976d3715a6ec7cd88009d387d8e04695c942d93d4d50c0b046ec75d75d",
+        "a85de5976d3715a6ec7cd88009d387d8e04695c942d93d4d50c0b046ec75d75d",
+        "a85de5976d3715a6ec7cd88009d387d8e04695c942d93d4d50c0b046ec75d75d"
+      ],
+      "vs_6d9ca27d": [
+        0,
+        0
+      ],
+      "interior": [
+        0,
+        0
+      ],
+      "vs_design": 767651
+    },
+    "documents": {
+      "product": {
+        "application_sha256": "506fb96b5050799538eb83552b274d864468cbe18e0396a5bbb6a69a103b376e",
+        "driver_commit": "be85e196cda3a4e0cc718eef356adfa293ebf853",
+        "product_commit": "67db53ccd70f1db9bd506770bfcb91be0f817d85",
+        "source_dirty": false,
+        "target": "x86_64-pc-windows-msvc"
+      },
+      "steps": [
+        "Send a relative hard link and a second archive from another launch",
+        "Stage a rename only in the North window",
+        "Filter the South archive independently",
+        "Reopening the hard link raises the existing dirty document",
+        "Cancel closing a dirty document",
+        "A minimized dirty document comes back to ask before it closes",
+        "Reopening the archive of a minimized second window restores it",
+        "Close a minimized clean window beside a minimized dirty one",
+        "Undo and close the first archive without clearing the second",
+        "Track the File and Edit headings in the Windows title bar",
+        "Change a menu by key, then click another heading once and again",
+        "Open File with Alt+F",
+        "Move from File to Edit and back with arrows",
+        "Use F10 then Down to reopen File",
+        "Use Alt then Down to reopen File",
+        "Use F10 then Down to reopen File",
+        "Wrap through Help to Archive and choose Extract all",
+        "Expand and collapse the extraction form and cancel without writing",
+        "Close the last archive and exit cleanly"
+      ],
+      "replay_sha256": "bac4604ed8b331f1128ad89c6357683ace63e640e42534a8cbca169c853ec2d7"
+    },
+    "keyboard": {
+      "product": {
+        "application_sha256": "506fb96b5050799538eb83552b274d864468cbe18e0396a5bbb6a69a103b376e",
+        "driver_commit": "be85e196cda3a4e0cc718eef356adfa293ebf853",
+        "product_commit": "67db53ccd70f1db9bd506770bfcb91be0f817d85",
+        "source_dirty": false,
+        "target": "x86_64-pc-windows-msvc"
+      },
+      "steps": [
+        "empty start",
+        "open archive",
+        "browse",
+        "search",
+        "leave search with Enter",
+        "rename",
+        "keys with an extra Alt",
+        "save as",
+        "extract menu and folder",
+        "extraction options",
+        "extract",
+        "sort by size",
+        "inspector tab",
+        "focus a row",
+        "focus a row of a larger selection",
+        "menu bar",
+        "menu access keys",
+        "files tree",
+        "folder that is not pinned",
+        "pin folders",
+        "leave search files",
+        "history",
+        "independent searches",
+        "visit a folder from the native history list",
+        "close"
+      ],
+      "replay_sha256": "a06c33440166ae7362c9786371f90391719fadcc1df44100a8581601abb0da41"
+    }
+  },
+  "first_recap": {
+    "reason": "Narrator exposed no Speech recap text at conflicts-partial.",
+    "product": {
+      "application_sha256": "77e2e082bd175c7240e7398b222192d87bd2366b5843c1fdf63909ba2cd99225",
+      "driver_commit": "be85e196cda3a4e0cc718eef356adfa293ebf853",
+      "product_commit": "67db53ccd70f1db9bd506770bfcb91be0f817d85",
+      "source_dirty": false,
+      "target": "aarch64-pc-windows-msvc"
+    },
+    "sha256": "b74d98e39e5130ffe1dc868d880cf7b7d144b0bee3430f13b898ab3c42f9b42f",
+    "recap_counts": {
+      "dark-three": 2,
+      "dark-options": 2,
+      "dark-complete": 2,
+      "conflicts-partial": 0
+    }
+  }
+}
