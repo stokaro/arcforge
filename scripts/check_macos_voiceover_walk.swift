@@ -293,7 +293,10 @@ func check(_ scene: String, dividers: [String] = [], says required: [String] = [
     try walkWindow()
     let texts = stops.map(\.stop.text)
     var found: [String] = []
-    if expected.count < 3 { found.append("has only \(expected.count) controls in the tree") }
+    // The Passwords page has the least: the search field and a button. The
+    // divider of a system split view does not count: macOS 26 does not show it here.
+    let own = expected.filter { $0.role != "AXSplitter" }.count
+    if own < 2 { found.append("has only \(own) controls in the tree") }
     // The divider of a system split view has no name in any application.
     found += texts.filter { isNameless($0) && !(dividers.isEmpty && $0 == "vertical splitter") }.map { "has no name: “\($0)”" }
     found += texts.filter { $0.contains("splitter") && $0.contains("collapsed") }.map { "is not collapsed: “\($0)”" }
