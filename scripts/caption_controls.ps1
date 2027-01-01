@@ -1,0 +1,202 @@
+param([Parameter(Mandatory)][string]$Application,[Parameter(Mandatory)][string]$Output)
+$ErrorActionPreference='Stop'
+if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or -not [Environment]::UserInteractive) {throw 'Expected an interactive hosted runner.'}
+. "$PSScriptRoot/windows_desktop_input.ps1"
+# Follow check_windows_archive_folder_ui.ps1 on this disposable VM only.
+# Dismiss the first-run overlay without selecting any privacy options.
+$session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, WWAHost -ErrorAction SilentlyContinue |
+    Where-Object { $_.SessionId -eq $session } | Stop-Process -Force -ErrorAction SilentlyContinue
+$Application = [IO.Path]::GetFullPath($Application)
+$Output=[IO.Path]::GetFullPath($Output)
+$null=New-Item -ItemType Directory -Path $Output
+$fixture=Join-Path $env:RUNNER_TEMP 'Projects'
+$archive=Join-Path $fixture 'Field notes.zip'
+python -B "$PSScriptRoot/design_fixture.py" $fixture
+if ($LASTEXITCODE) {throw 'Failed to prepare archive.'}
+7z a -t7z (Join-Path $fixture 'Postcards.7z') (Join-Path $fixture 'Drafts.zip') | Out-Host
+if ($LASTEXITCODE) {throw 'Failed to prepare 7-Zip source.'}
+$portable=(New-Item -ItemType Directory -Path (Join-Path $fixture 'portable')).FullName
+function Path-Record([string]$name) {
+    @{encoding='windows-wide-le-hex';value=[Convert]::ToHexString([Text.Encoding]::Unicode.GetBytes((Join-Path $fixture $name))).ToLowerInvariant()}
+}
+$settings=@{
+    appearance='light'; window=@{width=1024;height=614}
+    folders_first=$true
+    favorite_places=@(foreach($dir in 'Pictures','Projects'){@{label=$dir;path=(Path-Record $dir)}})
+    recent_archives=@(foreach($name in 'Postcards.7z','Trail maps.zip','Portfolio.zip','Drafts.zip'){Path-Record $name})
+}
+$settings|ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $portable 'settings.json')
+$hash=(Get-FileHash -LiteralPath $archive).Hash
+$report=[ordered]@{desktop=Get-DesktopIdentity; product=Get-ProductIdentity $Application;fixture=$hash; frames=[ordered]@{};status='failed'}
+function Set-DisplayScale([int]$Percent) {
+    $record=Join-Path $Output "scale-$Percent.json"
+    & powershell.exe -NoProfile -File "$PSScriptRoot/probe_windows_motion_scale.ps1" -Report $record -Percent $Percent|Out-Host
+    if ($LASTEXITCODE) {throw "Cannot set scale $Percent."}
+    Get-Process -Name SystemSettings -ErrorAction SilentlyContinue|ForEach-Object {[void]$_.CloseMainWindow()}
+    $r=Get-Content -LiteralPath $record -Raw|ConvertFrom-Json
+    if ($r.after_dpi -ne ($Percent*96/100)) {throw "Expected $Percent%, got $($r.after_dpi) DPI."}
+}
+function Fit-Frame([int]$h) {
+    for ($i=0;$i -lt 6;$i++){
+        [ArcForgeDesktop]::FitFrame($window,1536,$h)
+        Start-Sleep -Milliseconds 480
+        $size=[ArcForgeDesktop]::FrameSize($window)
+        if ($size[0] -eq 1536 -and $size[1] -eq $h) {return}
+    }
+    throw "DWM returned $size, expected 1536 by $h."
+}
+function Press-Label([string]$text) {
+    $element=Wait-For $text {Find-Named $window $text} 15
+    $bounds=$element.Current.BoundingRectangle
+    Write-Host "UIA $text at $bounds"
+    if ($bounds.IsEmpty -or $bounds.Width -lt 2){ throw "No bounds for $text."}
+    [ArcForgeDesktop]::ClickAt($window,($bounds.Left+$bounds.Width/2),($bounds.Top+$bounds.Height/2))
+    Start-Sleep -Milliseconds 520
+}
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class FrameMetrics {
+    [StructLayout(LayoutKind.Sequential)] public struct Title {
+        public int size;
+        public Box title;
+        [MarshalAs(UnmanagedType.ByValArray,SizeConst=6)] public int[] state;
+        [MarshalAs(UnmanagedType.ByValArray,SizeConst=6)] public Box[] buttons;
+    }
+    [DllImport("user32.dll", EntryPoint="SendMessageW")] static extern IntPtr Query(IntPtr w,int msg,IntPtr wp,ref Title info);
+    public static string Describe(IntPtr w) {
+        Title info=new Title { size = Marshal.SizeOf(typeof(Title)), state=new int[6],buttons=new Box[6] };
+        Query(w,0x33f,IntPtr.Zero,ref info);
+        string text="";
+        foreach (int i in new int[]{2,3,5}){
+            Box b=info.buttons[i];
+            text+=String.Format(" ({0},{1},{2},{3} s={4})",b.x1,b.y1,b.x2,b.y2,info.state[i]);
+        }
+        return text;
+    }
+    [StructLayout(LayoutKind.Sequential)] public struct Box { public int x1,y1,x2,y2; }
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out Box b, int length);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Box r);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+    public static int[] Buttons(IntPtr window,int x,int y) {
+        if (!GetWindowRect(window,out var r)) throw new InvalidOperationException();
+        int hr = DwmGetWindowAttribute(window,5,out var b,16);
+        if(hr<0) Marshal.ThrowExceptionForHR(hr);
+        return new[]{r.x1+b.x1-x,r.y1+b.y1-y,r.x1+b.x2-x,r.y1+b.y2-y};
+    }
+}
+'@
+function Snap-Window([string]$key,[int]$wait=400) {
+    Start-Sleep -Milliseconds $wait
+    $bounds=[ArcForgeDesktop]::FrameBounds($window)
+    $state=[ordered]@{
+        bounds=$bounds
+        dpi=[ArcForgeDesktop]::GetDpiForWindow($window)
+        buttons=[FrameMetrics]::Buttons($window,$bounds[0],$bounds[1])
+        zoomed=[FrameMetrics]::IsZoomed($window)
+        uia=[FrameMetrics]::Describe($window)
+    }
+    $state.pixels=[ArcForgeDesktop]::Capture($window,$app.Id,(Join-Path $Output "$key.png"))
+    $state.tests=@()
+    foreach ($x in 177,108,37) {
+        $targets=@(foreach($i in 0..79){[ArcForgeDesktop]::HitTest($window,($bounds[2]-$x),($bounds[1]+$i))})
+        $state.tests+=@{x=$bounds[2]-$bounds[0]-$x;hit=$targets}
+    }
+    $report.frames[$key]=$state
+    Write-Host "Measured $key at $($state.bounds), buttons $($state.buttons) $($state.uia)"
+}
+function Original-Button([int]$expected) {
+    $bounds=[ArcForgeDesktop]::FrameBounds($window)
+    $buttons=[FrameMetrics]::Buttons($window,$bounds[0],$bounds[1])
+    $x=$bounds[2]-108
+    $y=$bounds[1]+57
+    [ArcForgeDesktop]::MovePointer($x,$y)
+    $hit=[ArcForgeDesktop]::HitTest($window,$x,$y)
+    Write-Host "Caption click at $x $y hit $hit"
+    if ($hit -ne $expected -and -not [FrameMetrics]::IsZoomed($window)){throw "Missing HTMAXBUTTON at $x $y"}
+    [ArcForgeDesktop]::ClickAt($window,$x,$y,$true)
+    Start-Sleep -Milliseconds 650
+    [ArcForgeDesktop]::MovePointer(3,3)
+}
+$report.sessions=[ordered]@{}
+try {
+ Set-DisplayScale 150
+ Start-Sleep -Seconds 10
+ foreach($variant in 'base') {
+    $app=$null
+    $window=[IntPtr]::Zero
+    $session=[ordered]@{status='failed'}
+    $report.sessions[$variant]=$session
+    try {
+    $settings|ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $portable 'settings.json')
+    $start=[Diagnostics.ProcessStartInfo]::new($Application)
+    $start.UseShellExecute=$false
+    $start.Environment['ARC_PROBE_FRAME']=$variant
+    $start.Environment['ARCFORGE_PORTABLE_HOME']=$portable
+    $start.ArgumentList.Add($archive)
+    $app=[Diagnostics.Process]::Start($start)
+    $window=Wait-For 'archive rows at 150%' {
+        if ($app.HasExited){throw "Application exited $($app.ExitCode)."}
+        $w=[ArcForgeDesktop]::Find($app.Id,'Field notes.zip',$false)
+        if ($w -ne [IntPtr]::Zero){
+            if ([ArcForgeDesktop]::GetForegroundWindow() -ne $w){[void][ArcForgeDesktop]::SetForegroundWindow($w)}
+            elseif (Find-Row $w 'Illustrations'){$w}
+        }
+    } 80
+    Fit-Frame 921
+    [ArcForgeDesktop]::MovePointer(3,3)
+    Snap-Window "$variant-root" 1600
+    $b=[ArcForgeDesktop]::FrameBounds($window)
+    $buttons=[FrameMetrics]::Buttons($window,$b[0],$b[1])
+    $x=$b[2]-108
+    $y=$b[1]+37
+    [ArcForgeDesktop]::DragWithin($window,($b[2]-37),$y,($b[2]-177),$y,$false)
+    Start-Sleep -Milliseconds 400
+    if ($app.HasExited -or [FrameMetrics]::IsZoomed($window) -or [ArcForgeDesktop]::GetForegroundWindow() -ne $window) { throw 'Cancel on a different button failed.' }
+    $session.cancelledClose=$true
+    [ArcForgeDesktop]::MovePointer(3,3)
+    Snap-Window "$variant-cancel" 600
+    if ([ArcForgeDesktop]::HitTest($window,$x,$y) -ne 9){throw 'Unrecognised native maximize target'}
+    [ArcForgeDesktop]::MovePointer($x,$y)
+    Snap-Window "$variant-hover" 100
+    Snap-Window "$variant-flyout" 1700
+    [ArcForgeDesktop]::MovePointer(3,3)
+    Start-Sleep -Milliseconds 750
+    Original-Button 9
+    Snap-Window "$variant-max"
+    if (-not [FrameMetrics]::IsZoomed($window)) {throw 'Expected maximized'}
+    Original-Button 9
+    Snap-Window "$variant-restore"
+    $session.restoreByClick=-not [FrameMetrics]::IsZoomed($window)
+    if (-not $session.restoreByClick) {
+        Send-Chord $app.Id 'Win+Down'
+        Snap-Window "$variant-keyrestore" 950
+    }
+    $r=[ArcForgeDesktop]::FrameBounds($window)
+    $session.restored=(($r -join ',') -eq ($b -join ','))
+    Send-Chord $app.Id 'Win+Left'
+    Snap-Window "$variant-left" 1300
+    $after=[ArcForgeDesktop]::FrameBounds($window)
+    $session.halfLeft=(($after[0] -lt 12) -and ($after[2] -lt 1050))
+    if (-not $session.restoreByClick -or -not $session.restored) {throw 'Restore failed'}
+    $session.status='passed'
+    } catch {
+        $session.error=$_.Exception.Message
+        if ($window -ne [IntPtr]::Zero -and -not $app.HasExited -and [ArcForgeDesktop]::GetForegroundWindow() -eq $window) {
+            [void][ArcForgeDesktop]::Capture($window,$app.Id,(Join-Path $Output "$variant-stop.png"))
+        }
+        $session.at=$_.ScriptStackTrace
+        Write-Host "Stopped $variant $($session.error)"
+    } finally {
+        if ($app -and -not $app.HasExited){[void]$app.CloseMainWindow();if (-not $app.WaitForExit(5000)){$app.Kill()}}
+        Start-Sleep -Milliseconds 300
+    }
+ }
+ if ((Get-FileHash -LiteralPath $archive).Hash -cne $hash) {throw 'Input changed.'}
+ if ($report.sessions.base.status -ne 'passed'){throw 'Base session failed.'}
+ $report.status='passed'
+} finally {
+ $report|ConvertTo-Json -Depth 10|Set-Content -LiteralPath (Join-Path $Output 'measurement.json')
+ Set-DisplayScale 100
+}
