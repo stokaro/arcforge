@@ -42,7 +42,7 @@ PreviewSelected,View › Preview Selected,View › Preview selected,F10 › View
 OpenPreviewWindow,File › Quick Look (Command-Y),View › Open preview window (Space),Space opens detached Preview. Quick Look stays a Mac extension,Inspect,I · OS equivalent
 BrowseImagesFullScreen,View › Browse Images in Full Screen,View › Browse images in full screen,F10 › View › Browse images in full screen,Inspect,I · shared task
 ToggleLargeListIcons,View › Large List Icons,View › Large list icons,F10 › View › Large list icons,View,I · shared task
-ToggleFoldersFirst,View › Folders First,View › Folders first,F10 › View › Folders first,View,I · shared task
+ToggleFoldersFirst,View › Folders First,View › Sort by › Folders first,F10 › View › Sort by › Folders first,View,I · shared task
 SortBy.None,View › Sort By › Archive Order,View › Sort by › Archive order,F10 › View › Sort by › Archive order,View,I · shared task
 SortBy.Name,View › Sort By › Name,View › Sort by › Name,F10 › View › Sort by › Name,View,I · shared task
 SortBy.Modified,View › Sort By › Modified,View › Sort by › Modified,F10 › View › Sort by › Modified,View,I · shared task

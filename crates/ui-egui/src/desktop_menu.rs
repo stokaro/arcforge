@@ -2091,18 +2091,25 @@ pub(super) fn view(state: &ToolbarState) -> Vec<MenuEntry> {
             false,
             Command::ToggleLargeListIcons,
         ),
-        marked(
-            "Folders First",
-            state.can_change_folder_order,
-            state.folders_first,
-            false,
-            Command::ToggleFoldersFirst,
-        ),
-        submenu(
-            "Sort By",
-            true,
-            super::columns::sort_menu(state.sort, state.column_mask, state.can_change_folder_order),
-        ),
+    ]);
+    let folders_first = marked(
+        "Folders First",
+        state.can_change_folder_order,
+        state.folders_first,
+        false,
+        Command::ToggleFoldersFirst,
+    );
+    let mut sort =
+        super::columns::sort_menu(state.sort, state.column_mask, state.can_change_folder_order);
+    // Keep room for the Windows document full-screen command on a 1080p
+    // display at 125%. Group folder ordering with the other sort options.
+    if cfg!(windows) {
+        sort.extend([MenuEntry::Separator, folders_first]);
+    } else {
+        entries.push(folders_first);
+    }
+    entries.extend([
+        submenu("Sort By", true, sort),
         // "Columns" is already the view above. GNOME Files calls this
         // choice Visible Columns. File Explorer has Choose details…, which
         // opens a dialog; a submenu of check marks is not one (#708).

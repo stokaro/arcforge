@@ -252,7 +252,6 @@ folders](automation.md#read-an-archive-as-a-folder-on-windows).
 | View | Open preview window | Space |
 | View | Browse images in full screen |  |
 | View | Large list icons |  |
-| View | Folders first |  |
 | View › Sort by | Archive order |  |
 | View › Sort by | Name |  |
 | View › Sort by | Modified |  |
@@ -270,6 +269,7 @@ folders](automation.md#read-an-archive-as-a-folder-on-windows).
 | View › Sort by | Method |  |
 | View › Sort by | Ascending |  |
 | View › Sort by | Descending |  |
+| View › Sort by | Folders first |  |
 | View › Visible columns | Auto size columns |  |
 | View › Visible columns | Name |  |
 | View › Visible columns | Modified |  |
