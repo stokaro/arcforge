@@ -1,0 +1,113 @@
+{
+  "B01": {
+    "reference": "bc89ba26a04e734ac230d459e3c57b5dbbfba227e0971aa7b88f072635e58988",
+    "before": "f0765acedbe29f66c7019be8f7e574607fce09eedf26b62faa99e840a7caecba",
+    "after": "dfd97fc4185fe17a8589f60e75222276fbf4145e7064cf50e6c045a02b9cb979",
+    "before_count": 747263,
+    "after_count": 747263,
+    "changed_from_before": 1532,
+    "outside_outer_frame": 1532
+  },
+  "B02": {
+    "reference": "ce58cde8fc7364f7ede29af002028f74c8177796b6f50c80e2fee0ceee1bf72a",
+    "before": "a4f5d8757fc5a543f33e3938d76bc3e3204ad1870aa66bb988a9e960d9815829",
+    "after": "262277e5db4d8e9675b10a32587b5864444f827bfb25fb5aad01f5604f56f597",
+    "before_count": 424088,
+    "after_count": 397411,
+    "changed_from_before": 35722,
+    "outside_outer_frame": 35722,
+    "samples": [
+      {
+        "label": "Focused row",
+        "x": 600,
+        "y": 324,
+        "design": "#E5F1FB",
+        "before": "#E4F1FC",
+        "after": "#E5F1FB"
+      },
+      {
+        "label": "Command strip rule",
+        "x": 848,
+        "y": 143,
+        "design": "#E1E3E9",
+        "before": "#E0E2E7",
+        "after": "#E1E3E9"
+      },
+      {
+        "label": "Footer rule",
+        "x": 709,
+        "y": 872,
+        "design": "#E0E2E7",
+        "before": "#E0E2E7",
+        "after": "#E0E2E7"
+      },
+      {
+        "label": "Footer",
+        "x": 709,
+        "y": 897,
+        "design": "#F5F7F9",
+        "before": "#F5F7F9",
+        "after": "#F5F7F9"
+      },
+      {
+        "label": "Search edge",
+        "x": 764,
+        "y": 59,
+        "design": "#A3A5A7",
+        "before": "#A3A5A7",
+        "after": "#A3A5A7"
+      },
+      {
+        "label": "Search fill",
+        "x": 764,
+        "y": 32,
+        "design": "#F9FBFD",
+        "before": "#F9FBFD",
+        "after": "#F9FBFD"
+      },
+      {
+        "label": "Title",
+        "x": 727,
+        "y": 9,
+        "design": "#E8EBF6",
+        "before": "#E8EBF6",
+        "after": "#E8EBF6"
+      },
+      {
+        "label": "Extract",
+        "x": 581,
+        "y": 101,
+        "design": "#0066C1",
+        "before": "#0066C1",
+        "after": "#0066C1"
+      }
+    ]
+  },
+  "C05": {
+    "reference": "e265f1eb03abf29797864ee95a942bc9f67e4e4b136287303ebd965cb8558292",
+    "before": "4ed9027280819c74d827170782d6324c5008d6c21739c4ed5c5485451901bf80",
+    "after": "c1eb275b62f79a63c516730b1c008eeca55d1bec712bfa109f3b3d81d46c1795",
+    "before_count": 532755,
+    "after_count": 532754,
+    "changed_from_before": 35896,
+    "outside_outer_frame": 35896
+  },
+  "H01": {
+    "reference": "70c8c931d37ab2ae362c74f7f3147432ea739c9f0d4c926e2bde1f4bc4b9e95e",
+    "before": "bed5e73d118e6baae4a89dbae40ca0c3fdb82fde78db4f6372831514c0076277",
+    "after": "42eca0c927ccfe8adfd342b30d2750b2fca870aad59597cdf5821cbf0116eb7a",
+    "before_count": 778822,
+    "after_count": 748266,
+    "changed_from_before": 36553,
+    "outside_outer_frame": 36553
+  },
+  "D03": {
+    "reference": "ca9b6b8598ded39437ad180286e3e556d0ded2e766054a74550690c422e3235c",
+    "before": "a85de5976d3715a6ec7cd88009d387d8e04695c942d93d4d50c0b046ec75d75d",
+    "after": "9fcfd04962b61d0dbe93c01597c0d4c2b00845c4c2fe1366ef95d4c820f77964",
+    "before_count": 767651,
+    "after_count": 678996,
+    "changed_from_before": 105928,
+    "outside_outer_frame": 105928
+  }
+}
