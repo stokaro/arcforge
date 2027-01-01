@@ -268,11 +268,26 @@ function Invoke-SearchMenus {
             throw "Wrong popup at $name."
         }
     }
+    # Get-Rows falls back to DataItem in pre-688 archives. These release
+    # builds expose the column headers as DataItem even with zero entries.
+    function Get-MenuSearchRows {
+        Get-Rows $window | Where-Object {
+            $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::TreeItem -or
+            $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::ListItem
+        } | ForEach-Object { $_.Current.Name }
+    }
     function Read-Query([string]$name,[string]$text,[int]$count) {
         $record.stage = $name
         $null = Wait-For "focused $text at $name" {
             $f = Describe-Element (Get-Focused $app.Id)
-            $rows = @(Get-Rows $window | ForEach-Object { $_.Current.Name })
+            $rows = @(Get-MenuSearchRows)
+            if ($count -eq 0) {
+                $button = Find-Typed $window 'Extract results' ([System.Windows.Automation.ControlType]::Button)
+                $headers = @(Get-Rows $window | ForEach-Object { $_.Current.Name })
+                if (-not $button -or $button.Current.IsEnabled -or
+                    ($headers -join ',') -cne 'Name,Size,Packed,Modified' -or
+                    (Find-Typed $window 'Extract all' ([System.Windows.Automation.ControlType]::Button))) { return $false }
+            }
             -not [ArcForgeDesktop]::Popups($app.Id).Count -and $f -and $f.keyboard_focus -and
                 $f.name -eq 'Search archive' -and $f.value -ceq $text -and
                 $rows.Count -eq $count -and ($count -eq 0 -or $rows[0] -ceq 'Notes.txt')
@@ -280,7 +295,12 @@ function Invoke-SearchMenus {
         Start-Sleep -Milliseconds 500
         $record[$name] = [ordered]@{
             focus = Describe-Element (Get-Focused $app.Id)
-            rows = @(Get-Rows $window | ForEach-Object { $_.Current.Name })
+            rows = @(Get-MenuSearchRows)
+            commands = @(foreach ($label in 'Extract results','Extract all') {
+                $button = Find-Typed $window $label ([System.Windows.Automation.ControlType]::Button)
+                if ($button) { [ordered]@{ label=$label; enabled=$button.Current.IsEnabled } }
+            })
+            all_items = @(Get-Rows $window | ForEach-Object { $_.Current.Name })
             popups = @([ArcForgeDesktop]::Popups($app.Id))
             dimensions = [ArcForgeDesktop]::Capture($window,$app.Id,(Join-Path $Output "$name.png"))
         }
