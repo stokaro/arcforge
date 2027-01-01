@@ -58,8 +58,39 @@ permissions:
   contents: read
 
 jobs:
+  mac-tests:
+    if: inputs.native_checks && inputs.keyboard_only && inputs.native_scenes
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/preset_review.patch
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 1fe062e1ba9237ec39f28345274dab2d2296b721
+          persist-credentials: false
+          path: application
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: application
+          key: mac-workspace-tests
+      - name: Check preset confirmation, retained files and keyboard navigation on macOS
+        working-directory: application
+        run: |
+          git apply --unidiff-zero ../scripts/preset_review.patch
+          git diff --stat
+          cargo test --locked --target aarch64-apple-darwin -p arcforge-ui-egui --lib --all-features -- windows_review_keeps_imported windows_closing_settings windows_creation_preset_examples windows_show_extracted_files mac_archive_page_keys windows_page_keys
+
   icon-checks:
-    if: inputs.native_checks && inputs.keyboard_only
+    if: inputs.native_checks && inputs.keyboard_only && !inputs.native_scenes
     strategy:
       fail-fast: false
       matrix:

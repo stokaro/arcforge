@@ -1,0 +1,65 @@
+diff --git a/crates/ui-egui/src/tests.rs b/crates/ui-egui/src/tests.rs
+index c347080a..853bf1fd 100644
+--- a/crates/ui-egui/src/tests.rs
++++ b/crates/ui-egui/src/tests.rs
+@@ -15890,0 +15891,34 @@ fn archive_key(key: egui::Key, modifiers: egui::Modifiers) -> Vec<egui::Event> {
++#[cfg(target_os = "macos")]
++#[test]
++fn mac_archive_page_keys_leave_the_row_selection_unchanged() {
++    use egui::{Key, Modifiers};
++    let fixture = Fixture::new(b"guide.txt");
++    fs::write(
++        &fixture.path,
++        stored_zip_entries(&[(b"a.txt", b"a"), (b"b.txt", b"b"), (b"c.txt", b"c")]),
++    )
++    .unwrap();
++    let context = egui::Context::default();
++    let mut workspace = opened_workspace(&fixture, &context);
++    for (frame, key, selected) in [
++        (1, Key::ArrowDown, 0),
++        (2, Key::ArrowDown, 1),
++        (3, Key::End, 1),
++        (4, Key::PageUp, 1),
++        (5, Key::PageDown, 1),
++        (6, Key::Home, 1),
++        (7, Key::ArrowUp, 0),
++    ] {
++        native_workspace_frame(
++            &context,
++            &mut workspace,
++            egui::vec2(1100.0, 620.0),
++            frame,
++            archive_key(key, Modifiers::NONE),
++        );
++        finish_job(&mut workspace);
++        assert_eq!(workspace.selected, Some(selected), "{key:?}");
++    }
++}
++
++#[cfg(not(target_os = "macos"))]
+diff --git a/crates/ui-egui/src/tests/extraction_sheet.rs b/crates/ui-egui/src/tests/extraction_sheet.rs
+index ba623dd5..87b60b1c 100644
+--- a/crates/ui-egui/src/tests/extraction_sheet.rs
++++ b/crates/ui-egui/src/tests/extraction_sheet.rs
+@@ -4158 +4158,7 @@ fn windows_show_extracted_files_applies_only_to_the_confirmed_draft() {
+-    assert_eq!(asked.revealed, [destination]);
++    // Finder selects the retained files. Other desktops open their folder.
++    let expected = if cfg!(target_os = "macos") {
++        destination.join("notes.txt")
++    } else {
++        destination
++    };
++    assert_eq!(asked.revealed, [expected]);
+diff --git a/crates/ui-egui/src/tests/presets.rs b/crates/ui-egui/src/tests/presets.rs
+index 77dda444..eb422041 100644
+--- a/crates/ui-egui/src/tests/presets.rs
++++ b/crates/ui-egui/src/tests/presets.rs
+@@ -1133 +1133 @@ fn windows_review_keeps_imported_presets_out_of_the_profile_until_confirmed() {
+-    let mut desk = Desk::new(FormHost::Modeless);
++    let mut desk = Desk::new(immediate_host());
+@@ -1202 +1202 @@ fn windows_closing_settings_drops_an_unanswered_import() {
+-    let mut desk = Desk::new(FormHost::Modeless);
++    let mut desk = Desk::new(immediate_host());
+@@ -1228 +1228 @@ fn windows_creation_preset_examples_follow_the_resolved_name_and_format() {
+-    let mut desk = Desk::new(FormHost::Modeless);
++    let mut desk = Desk::new(immediate_host());
