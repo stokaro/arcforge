@@ -1532,6 +1532,17 @@ Apple silicon guest running macOS 27.3 (26C62), Light at 1×.
   and below the list. [Prints](G20-named.png) is still staged.
   Two Undo commands restore the generated name and then remove it.
 
+## Folder of a new archive on macOS 27
+
+[New Archive](F14-folder.png) opens without files. The folder is that of the
+first file, so none is known yet, and the pop-up says “Not Chosen”. It was
+blank before. The Full debug app came from `dfcc1b1f84cad1139f8138688d6589f7b68d5956`.
+The disposable Apple silicon guest ran macOS 27.3 (26C62), Light at 1×. The
+capture is the left 1000 points of a 1280 × 800 window with its native
+chrome. Press
+Command-N with Field notes.zip open. Open and close the form five times with
+More Options each time. The form has to stay 660 × 516 points.
+
 ## G06 on macOS 27
 
 Run the [closing replay](../../docs/verification/macos-workspace.md)

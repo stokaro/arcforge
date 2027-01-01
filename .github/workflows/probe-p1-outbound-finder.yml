@@ -147,7 +147,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     # Intel took 72 minutes to build and hit the old 135-minute limit
     # during the final VoiceOver pass in 52701785235, before upload.
-    timeout-minutes: ${{ matrix.runner == 'macos-15-intel' && 180 || 135 }}
+    timeout-minutes: ${{ matrix.runner == 'macos-15-intel' && 225 || 165 }}
     strategy:
       fail-fast: false
       matrix:
@@ -247,6 +247,19 @@ jobs:
             and (.heading_keyboard_steps | type == "number" and . > 0 and . == floor)
             and .heading_spoken == true and .heading_selection == ["README.md"]
           ' "$evidence"
+          python3 -B scripts/macos_workspace.py before "$root/fixtures"
+      - name: Walk every control of the main window and the forms with VoiceOver
+        if: ${{ !cancelled() && steps.desktop.outputs.program != '' }}
+        timeout-minutes: 40
+        env:
+          PROGRAM: ${{ steps.desktop.outputs.program }}
+          ARCFORGE_DISPOSABLE_MAC: "1"
+        run: |
+          root=$(mktemp -d "$RUNNER_TEMP/arcforge-voiceover-walk.XXXXXX")
+          python3 -B scripts/macos_workspace.py prepare "$root/fixtures"
+          swiftc -warnings-as-errors scripts/check_macos_voiceover_walk.swift -o "$root/walk"
+          TMPDIR="$root/" "$root/walk" "$PROGRAM" "$root/fixtures/Field notes.zip" \
+            "$RUNNER_TEMP/arcforge-direct-replay/voiceover-walk.json"
           python3 -B scripts/macos_workspace.py before "$root/fixtures"
       - name: Invoke Test from the compact toolbar with the keyboard
         if: ${{ !cancelled() && steps.desktop.outputs.program != '' }}
