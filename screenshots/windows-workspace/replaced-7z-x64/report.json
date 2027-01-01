@@ -1,0 +1,208 @@
+{
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "product": {
+    "application_sha256": "66efab1b579390777a31da6daa9e0dacd3d702ed30e9e3042877d84890df7a87",
+    "driver_commit": "4eabea2acad8cf7afe39b6342ab5698f58f3b96b",
+    "product_commit": "1fe062e1ba9237ec39f28345274dab2d2296b721"
+  },
+  "expected": "152BA99DBAF6C7DDE5955A8484835194ED4FC0F20A0EA774667F148A25CB03C4",
+  "cases": {
+    "foreground": {
+      "status": "passed",
+      "stage": "verify output",
+      "empty": {
+        "plan": true,
+        "before correction": true,
+        "recheck": true
+      },
+      "frames": {
+        "01-first": {
+          "title": "ArcForge",
+          "dpi": 96,
+          "size": [
+            408,
+            256
+          ]
+        },
+        "02-tested": {
+          "title": "Example.7z - ArcForge",
+          "dpi": 96,
+          "size": [
+            1026,
+            615
+          ]
+        },
+        "03-plan": {
+          "title": "Example.7z - ArcForge",
+          "dpi": 96,
+          "size": [
+            1026,
+            615
+          ]
+        },
+        "06-retry": {
+          "title": "ArcForge",
+          "dpi": 96,
+          "size": [
+            408,
+            256
+          ]
+        },
+        "07-recheck": {
+          "title": "Example.7z - ArcForge",
+          "dpi": 96,
+          "size": [
+            1026,
+            615
+          ]
+        },
+        "08-complete": {
+          "title": "ArcForge",
+          "dpi": 96,
+          "size": [
+            352,
+            194
+          ]
+        }
+      },
+      "archive": "1ECDBC52D35F6C46F7355D9994882E568955D8A7AD9F003257889401E6A6AB1C",
+      "submissions": 2,
+      "output": "152BA99DBAF6C7DDE5955A8484835194ED4FC0F20A0EA774667F148A25CB03C4"
+    },
+    "background": {
+      "status": "passed",
+      "stage": "verify output",
+      "empty": {
+        "plan": true,
+        "waiting": true,
+        "cancel": true,
+        "before correction": true
+      },
+      "frames": {
+        "01-first": {
+          "title": "ArcForge",
+          "dpi": 96,
+          "size": [
+            408,
+            256
+          ]
+        },
+        "02-tested": {
+          "title": "Example.7z - ArcForge",
+          "dpi": 96,
+          "size": [
+            1026,
+            615
+          ]
+        },
+        "03-plan": {
+          "title": "Example.7z - ArcForge",
+          "dpi": 96,
+          "size": [
+            1026,
+            615
+          ]
+        },
+        "04-waiting": {
+          "title": "Activity",
+          "dpi": 96,
+          "size": [
+            825,
+            557
+          ]
+        },
+        "05-cancel": {
+          "title": "Activity",
+          "dpi": 96,
+          "size": [
+            825,
+            557
+          ]
+        },
+        "06-retry": {
+          "title": "ArcForge",
+          "dpi": 96,
+          "size": [
+            839,
+            564
+          ]
+        },
+        "08-complete": {
+          "title": "Example.7z - ArcForge",
+          "dpi": 96,
+          "size": [
+            1026,
+            615
+          ]
+        }
+      },
+      "archive": "1ECDBC52D35F6C46F7355D9994882E568955D8A7AD9F003257889401E6A6AB1C",
+      "submissions": 2,
+      "output": "152BA99DBAF6C7DDE5955A8484835194ED4FC0F20A0EA774667F148A25CB03C4"
+    },
+    "stop": {
+      "status": "passed",
+      "stage": "stop",
+      "empty": {
+        "plan": true,
+        "stop": true,
+        "archive": true
+      },
+      "frames": {
+        "01-first": {
+          "title": "ArcForge",
+          "dpi": 96,
+          "size": [
+            408,
+            256
+          ]
+        },
+        "02-tested": {
+          "title": "Example.7z - ArcForge",
+          "dpi": 96,
+          "size": [
+            1026,
+            615
+          ]
+        },
+        "03-plan": {
+          "title": "Example.7z - ArcForge",
+          "dpi": 96,
+          "size": [
+            1026,
+            615
+          ]
+        },
+        "04-stopped": {
+          "title": "ArcForge",
+          "dpi": 96,
+          "size": [
+            352,
+            179
+          ]
+        },
+        "05-returned": {
+          "title": "Example.7z - ArcForge",
+          "dpi": 96,
+          "size": [
+            1026,
+            615
+          ]
+        }
+      },
+      "archive": "1ECDBC52D35F6C46F7355D9994882E568955D8A7AD9F003257889401E6A6AB1C",
+      "submissions": 2
+    }
+  }
+}
