@@ -3990,6 +3990,14 @@ define_class!(
 
         #[unsafe(method(drawDividerInRect:))]
         fn draw_divider(&self, _rect: NSRect) {}
+
+        // The renderer has the dividers that move the panes. VoiceOver would
+        // stop at these too, and call them collapsed, because the panes of
+        // this view are empty.
+        #[unsafe(method_id(accessibilityChildren))]
+        fn accessibility_children(&self) -> Option<Retained<NSArray>> {
+            Some(NSArray::new())
+        }
     }
 );
 

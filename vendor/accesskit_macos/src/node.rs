@@ -11,7 +11,7 @@
 #![allow(non_upper_case_globals)]
 
 use accesskit::{
-    Action, ActionData, ActionRequest, Orientation, Role, TextAlign, TextSelection, Toggled,
+    Action, ActionData, ActionRequest, Orientation, Rect, Role, TextAlign, TextSelection, Toggled,
 };
 use accesskit_consumer::{FilterResult, FullNodeId, NodeRef, Tree};
 use objc2::{
@@ -338,6 +338,17 @@ impl NodeWrapper<'_> {
             // includes a title, VoiceOver behavior is broken.
             return None;
         }
+        // ArcForge addition: an option is static text to AppKit, and VoiceOver
+        // reads neither the state nor the role description of one. It does
+        // read a title after the name.
+        if self.0.role() == Role::ListBoxOption {
+            let selected = (self.0.is_selected() == Some(true)).then_some("selected");
+            let said = selected
+                .into_iter()
+                .chain(self.0.role_description())
+                .collect::<Vec<_>>();
+            return (!said.is_empty()).then(|| said.join(", "));
+        }
         if label_is_exposed_in_value(self.0.role()) {
             return None;
         }
@@ -432,6 +443,38 @@ impl NodeWrapper<'_> {
             .filter(|row| row.level() == Some(level + 1))
             .collect()
     }
+
+    // ArcForge addition: the element next to a splitter, on its left or above
+    // it when `before` is set and on its other side otherwise. A pane that is
+    // closed is not in the tree, so there is nothing on its side.
+    fn beside_splitter(&self, before: bool) -> Option<NodeRef<'_>> {
+        if self.0.role() != Role::Splitter {
+            return None;
+        }
+        let horizontal = self.0.orientation() == Some(Orientation::Horizontal);
+        let along = |rect: Rect| {
+            if horizontal {
+                (rect.y0, rect.y1)
+            } else {
+                (rect.x0, rect.x1)
+            }
+        };
+        let (start, end) = along(self.0.bounding_box()?);
+        let center = (start + end) / 2.0;
+        let gap = |node: &NodeRef| {
+            let rect = node.bounding_box().filter(|rect| rect.area() > 0.0)?;
+            let (start, end) = along(rect);
+            let gap = if before { center - end } else { start - center };
+            (gap >= -0.5).then_some(gap)
+        };
+        self.0
+            .filtered_parent(&filter)?
+            .filtered_children(filter)
+            .filter(|node| node.role() != Role::Splitter)
+            .filter_map(|node| gap(&node).map(|gap| (gap, node)))
+            .min_by(|(one, _), (other, _)| one.total_cmp(other))
+            .map(|(_, node)| node)
+    }
 }
 
 // derived from objc2 0.6 `AnyObject::downcast_ref`
@@ -509,6 +552,18 @@ declare_class!(
         fn children_in_navigation_order(&self) -> Option<Id<NSArray<PlatformNode>>> {
             // For now, we assume the children are in navigation order.
             self.children_internal()
+        }
+
+        // ArcForge addition: VoiceOver calls a splitter with nothing beside it
+        // collapsed.
+        #[method_id(accessibilityPreviousContents)]
+        fn previous_contents(&self) -> Option<Id<NSArray<PlatformNode>>> {
+            self.beside_splitter_internal(true)
+        }
+
+        #[method_id(accessibilityNextContents)]
+        fn next_contents(&self) -> Option<Id<NSArray<PlatformNode>>> {
+            self.beside_splitter_internal(false)
         }
 
         #[method_id(accessibilitySelectedChildren)]
@@ -1507,6 +1562,11 @@ declare_class!(
                         && wrapper.is_item_like()
                         && node.is_selectable();
                 }
+                if selector == sel!(accessibilityPreviousContents)
+                    || selector == sel!(accessibilityNextContents)
+                {
+                    return node.role() == Role::Splitter;
+                }
                 if selector == sel!(accessibilityTabs) {
                     return node.role() == Role::TabList;
                 }
@@ -1606,6 +1666,15 @@ impl PlatformNode {
                     .get_or_init(|| OutlineColumn::new(self));
                 NSArray::from_vec(vec![column.clone()])
             })
+    }
+
+    fn beside_splitter_internal(&self, before: bool) -> Option<Id<NSArray<PlatformNode>>> {
+        self.resolve_with_context(|node, _, context| {
+            let beside = NodeWrapper(node)
+                .beside_splitter(before)
+                .map(|node| context.get_or_create_platform_node(node.id()));
+            NSArray::from_vec(beside.into_iter().collect())
+        })
     }
 
     fn children_internal(&self) -> Option<Id<NSArray<PlatformNode>>> {

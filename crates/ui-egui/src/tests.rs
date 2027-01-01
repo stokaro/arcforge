@@ -17167,11 +17167,11 @@ fn tab_enters_and_leaves_the_appkit_controls_at_their_places() {
         Ok(FilesRefresh),
         drawn("Pin Folder to Sidebar"),
         drawn("Files tree"),
-        drawn("Resize panel"),
+        drawn("Files divider"),
         Ok(InspectorTabs),
         drawn("Comment"),
         drawn("Archive metadata"),
-        drawn("Resize panel"),
+        drawn("Inspector divider"),
         drawn("fixture.zip"),
     ];
     workspace.set_native_keyboard_navigation(true);

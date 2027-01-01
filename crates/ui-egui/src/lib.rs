@@ -17574,7 +17574,13 @@ fn show_preview_texture(ui: &mut egui::Ui, texture: &egui::TextureHandle, inline
         if !inline {
             ui.add_space(((available.y - size.y) * 0.5).max(0.0));
         }
-        ui.image((texture.id(), size));
+        let image = egui::Image::new((texture.id(), size));
+        // VoiceOver says “image” for one without a name.
+        ui.add(if cfg!(target_os = "macos") {
+            image.alt_text("Preview")
+        } else {
+            image
+        });
     });
 }
 

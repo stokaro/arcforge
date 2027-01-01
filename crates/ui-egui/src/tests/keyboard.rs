@@ -875,6 +875,32 @@ fn a_tile_is_in_the_tree_once() {
     }
 }
 
+/// In the Outline a folder has a disclosure button. Here VoiceOver has to
+/// hear it.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_folder_is_called_one_in_columns_and_icons() {
+    let fixture = Fixture::new(b"unused.txt");
+    let entries: &[(&[u8], &[u8])] = &[(b"Maps/north.txt", b"one"), (b"Notes.txt", b"two")];
+    fs::write(&fixture.path, stored_zip_entries(entries)).unwrap();
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    for mode in [ViewMode::Columns, ViewMode::Icons] {
+        workspace.set_view(mode, &context);
+        finish_job(&mut workspace);
+        let update = nodes(native_workspace_frame(
+            &context,
+            &mut workspace,
+            SIZE,
+            1,
+            vec![],
+        ));
+        let kinds = ["Maps", "Notes.txt"].map(|name| named(&update, name).1.role_description());
+        assert_eq!(kinds, [Some("folder"), None], "{mode:?}");
+    }
+}
+
 /// VoiceOver says the name of the file that gets selected, and not what its
 /// preview does. A preview that the user asked for is announced.
 #[cfg(target_os = "macos")]
