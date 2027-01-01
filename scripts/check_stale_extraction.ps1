@@ -43,29 +43,28 @@ function Hit-Control([IntPtr]$owner,[string]$name) {
 }
 function Prompt-Field([IntPtr]$dialog) {
     if (!$dialog -or $dialog -eq $window -or [ArcForgeDesktop]::ProcessOf($dialog) -ne $app.Id) { return }
-    $match=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::IsPasswordProperty,$true)
-    (Get-Root $dialog).FindFirst([System.Windows.Automation.TreeScope]::Descendants,$match)
+    if ([ArcForgeDesktop]::Title($dialog) -ne 'ArcForge') { return }
+    if ([ArcForgeDesktop]::ProtectedEdit($dialog,103)) { return $true }
 }
 function Wait-Prompt {
     Wait-For 'owned protected archive prompt' {
         $dialog=Owned-Front
         if ($dialog -and (Prompt-Field $dialog)) { return $dialog }
-    } 90
+    } 25
 }
 function Answer-Example([IntPtr]$dialog,[string]$value,[bool]$remember) {
+    if ((Owned-Front) -ne $dialog -or !(Prompt-Field $dialog)) {throw 'Expected the test application prompt.'}
     if ($remember) {
-        $choice=Find-Named $dialog 'Remember in Credential Manager'
-        if (!$choice) {throw 'The Windows remember choice is unavailable.'}
-        $pattern=$choice.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-        if ($pattern.Current.ToggleState -ne 'On') {Hit-Control $dialog 'Remember in Credential Manager'}
-        $null=Wait-For 'remember checked' {$pattern.Current.ToggleState -eq 'On'}
+        $bounds=[ArcForgeDesktop]::ItemBounds($dialog,109)
+        if (![ArcForgeDesktop]::IsDlgButtonChecked($dialog,109)) {
+            [ArcForgeDesktop]::ClickAt($dialog,($bounds[0]+7),($bounds[1]+$bounds[3])/2,$true)
+        }
+        $null=Wait-For 'remember checked' {[ArcForgeDesktop]::IsDlgButtonChecked($dialog,109) -eq 1}
     }
-    $field=Prompt-Field $dialog
-    $bounds=$field.Current.BoundingRectangle
-    [ArcForgeDesktop]::ClickAt($dialog,($bounds.Left+$bounds.Width/2),($bounds.Top+$bounds.Height/2),$true)
+    $bounds=[ArcForgeDesktop]::ItemBounds($dialog,103)
+    [ArcForgeDesktop]::ClickAt($dialog,($bounds[0]+$bounds[2])/2,($bounds[1]+$bounds[3])/2,$true)
     $null=Wait-For 'test password field focused' {
-        $focus=Get-Focused $app.Id
-        (Owned-Front) -eq $dialog -and $focus -and $focus.Current.IsPassword
+        (Owned-Front) -eq $dialog -and (Prompt-Field $dialog) -and [ArcForgeNativeFocus]::HasItemFocus($dialog,103)
     }
     [ArcForgeDesktop]::TypeText($app.Id,$value)
     Send-Chord $app.Id 'Enter'

@@ -522,6 +522,14 @@ public static class ArcForgeDesktop
     }
 
     [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+    [DllImport("user32.dll")] public static extern uint IsDlgButtonChecked(IntPtr dialog, int id);
+    public static bool ProtectedEdit(IntPtr window, int id)
+    {
+        var control = GetDlgItem(window, id);
+        return control != IntPtr.Zero && IsWindowVisible(control)
+            && (GetWindowLongPtr(control, -16).ToInt64() & 0x20) != 0; // ES_PASSWORD
+    }
+
     public static int[] ItemBounds(IntPtr dialog, int id)
     {
         var item = GetDlgItem(dialog, id);
@@ -889,6 +897,13 @@ public static class ArcForgeNativeFocus
         // A number is one row. Several rows come as an enumerator.
         object row = accessible == null ? null : Read(accessible, "accSelection");
         return row is int && (int)row != 0 ? Read(accessible, "accName", row) as string : null;
+    }
+
+    public static bool HasItemFocus(IntPtr window, int id)
+    {
+        var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
+        return GetGUIThreadInfo(GetWindowThreadProcessId(window, out _), ref info)
+            && info.Focus != IntPtr.Zero && info.Focus == GetDlgItem(window, id);
     }
 
     // The control of this window's thread that has the keyboard focus, and

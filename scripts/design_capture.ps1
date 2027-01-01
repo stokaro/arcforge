@@ -55,6 +55,13 @@ function Press-Label([string]$text) {
 function Shot([string]$id) {
     [ArcForgeDesktop]::MovePointer(3,3)
     Start-Sleep -Milliseconds 780
+    # A runner notification can steal focus between frames. Wait for
+    # the actual client before measuring DWM. Do not send input elsewhere.
+    $null=Wait-For 'document foreground before screenshot' {
+        if ([ArcForgeDesktop]::GetForegroundWindow() -eq $window) {return $true}
+        [void][ArcForgeDesktop]::SetForegroundWindow($window)
+    } 85
+    Start-Sleep -Milliseconds 450
     $dims=[ArcForgeDesktop]::Capture($window,$app.Id,(Join-Path $Output "$id.png"))
     $dpi=[ArcForgeDesktop]::GetDpiForWindow($window)
     $state=[ordered]@{dpi=$dpi;pixels=$dims;selected=@(Get-Rows $window|Where-Object { Test-Selected $window $_.Current.Name }|ForEach-Object {$_.Current.Name})}
