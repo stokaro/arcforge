@@ -206,21 +206,15 @@ jobs:
         if: '!inputs.accessibility'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 0317662768c763f6d11eba1ba5c321b8929292b1
+          ref: 925c115e6fe443748f9cb8be60817ea9de540769
           path: application
           persist-credentials: false
-      - name: Check both document commands on the previous application
-        if: inputs.keyboard_only && !inputs.accessibility && !inputs.live_workspace
-        working-directory: application
-        run: |
-          Get-Content ../scripts/windows-command-test.txt -Raw | Add-Content crates/ui-egui/src/tests/commands.rs
-          cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib --features native-capture --target-dir ../target windows_document_commands_show_about
       - name: Build the PR application separately from the desktop observer
         if: '!inputs.accessibility'
         working-directory: application
         run: |
           $revision = git rev-parse HEAD
-          if ($revision -cne '0317662768c763f6d11eba1ba5c321b8929292b1' -or (git status --porcelain)) { throw 'Unexpected application source.' }
+          if ($revision -cne '925c115e6fe443748f9cb8be60817ea9de540769' -or (git status --porcelain)) { throw 'Unexpected application source.' }
           "ARCFORGE_PRODUCT_COMMIT=$revision" | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_ENV
           cargo build --locked --target $env:TARGET -p arcforge --features native-capture --target-dir ../target
       - name: Prepare the DWM variants
@@ -260,6 +254,8 @@ jobs:
         if: inputs.accessibility && !inputs.native_scenes
         run: ./scripts/check_windows_workspace_scale.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/live-workspace"
       - name: Capture the five comparison states at the original design dimensions
+        env:
+          CHECK_DOCUMENT_COMMANDS: "1"
         if: '!inputs.accessibility && !inputs.keyboard_only'
         run: ./scripts/design_capture.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/desktop"
       - name: Replace a remembered test archive and exercise Inspector, Activity and Stop
@@ -284,7 +280,8 @@ jobs:
         if: always() && !cancelled() && !inputs.accessibility && !inputs.keyboard_only
         working-directory: application
         run: |
-          cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib --features native-capture --target-dir ../target extraction_sheet::stale_passwords
+          cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib --features native-capture --target-dir ../target -- tests::commands:: tests::help:: windows_light_archive extraction_sheet::stale_passwords
+
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --locked --target $env:TARGET -p arcforge-platform-windows --lib --target-dir ../target file_icons::tests
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

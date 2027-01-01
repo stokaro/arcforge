@@ -138,6 +138,10 @@ try{
     $null=Select-ArchiveRow $app.Id 'Alpine lake.png' -BeforeKey {Wait-ArchiveForeground}
     $null=Wait-For 'image ready' {(Test-Selected $window 'Alpine lake.png') -and ((Find-NamesContaining $window '2400') -or (Find-NamesContaining $window 'CRC32 verified'))} 60
     Shot 'B02'
+    if ($env:CHECK_DOCUMENT_COMMANDS -eq '1') {
+        . "$PSScriptRoot/windows-document-commands.ps1"
+        Invoke-DocumentCheck
+    }
     Wait-ArchiveForeground
     $null=Select-ArchiveRow $app.Id 'Notes.txt' -BeforeKey {Wait-ArchiveForeground}
     $null=Wait-For 'text ready' {Find-NamesContaining $window 'Text (UTF-8)'} 30
