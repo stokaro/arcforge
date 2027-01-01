@@ -1,0 +1,636 @@
+{
+  "status": "passed",
+  "product": {
+    "application_sha256": "b93f26630441242daab24d187e7f82469e7e0d5d3db5836855797cda7f6e9c4b",
+    "driver_commit": "a32db1148feae98e60cf6fbd0dc63d8789fe50b8",
+    "product_commit": "3e022194ba3fbabc97e4d874e283b0f29f28301c"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1600,
+      1200
+    ]
+  },
+  "fixture": "Live display scale.zip",
+  "frames": {
+    "01-original-100": {
+      "window": 131480,
+      "dpi": 96,
+      "bounds": [
+        31,
+        24,
+        1561,
+        1125
+      ],
+      "display": [
+        1600,
+        1200
+      ],
+      "client_pixels": [
+        1528,
+        1100
+      ],
+      "controls": [
+        {
+          "name": "Open",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "Extract all",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "View",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        }
+      ],
+      "menus": {
+        "Alt+F": "New archive New window New archive with preset Open archive Open recent Open by path -Open as Open as folder -Archive folders Close archive -Save -Save as -Revert to saved Rename archive Move archive to Direct mode -Collect copied files -New archive from collection -Clear collection Settings -Cancel operation Exit",
+        "Alt+E": "-Undo -Redo -Cut -Copy Paste -Rename -Delete Select all -Select none Select by filter Search archive Search in Files",
+        "Alt+V": "Outline Full paths Flat list Columns Icons -Preview selected -Open preview window -Browse images in full screen Large list icons Folders first Sort by Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity Enter full screen"
+      },
+      "workspace_pixels": [
+        1530,
+        1101
+      ],
+      "file_menu_pixels": [
+        1530,
+        1101
+      ],
+      "maximize": {
+        "hits": [
+          8,
+          9,
+          20
+        ],
+        "bounds": [
+          31,
+          24,
+          1561,
+          1125
+        ]
+      },
+      "restore": {
+        "hits": [
+          8,
+          9,
+          20
+        ],
+        "bounds": [
+          0,
+          0,
+          1600,
+          1152
+        ]
+      }
+    },
+    "02-scaled-150": {
+      "window": 131480,
+      "dpi": 144,
+      "bounds": [
+        10,
+        1,
+        1590,
+        1118
+      ],
+      "display": [
+        1600,
+        1200
+      ],
+      "client_pixels": [
+        1576,
+        1115
+      ],
+      "controls": [
+        {
+          "name": "Open",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "Extract all",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "View",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        }
+      ],
+      "menus": {
+        "Alt+F": "New archive New window New archive with preset Open archive Open recent Open by path -Open as Open as folder -Archive folders Close archive -Save -Save as -Revert to saved Rename archive Move archive to Direct mode -Collect copied files -New archive from collection -Clear collection Settings -Cancel operation Exit",
+        "Alt+E": "-Undo -Redo -Cut -Copy Paste -Rename -Delete Select all -Select none Select by filter Search archive Search in Files",
+        "Alt+V": "Outline Full paths Flat list Columns Icons -Preview selected -Open preview window -Browse images in full screen Large list icons Folders first Sort by Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity Enter full screen"
+      },
+      "workspace_pixels": [
+        1580,
+        1117
+      ],
+      "file_menu_pixels": [
+        1580,
+        1117
+      ],
+      "maximize": {
+        "hits": [
+          8,
+          9,
+          20
+        ],
+        "bounds": [
+          10,
+          1,
+          1590,
+          1118
+        ]
+      },
+      "restore": {
+        "hits": [
+          8,
+          9,
+          20
+        ],
+        "bounds": [
+          0,
+          0,
+          1600,
+          1128
+        ]
+      }
+    },
+    "03-restored-100": {
+      "window": 131480,
+      "dpi": 96,
+      "bounds": [
+        31,
+        24,
+        1561,
+        1125
+      ],
+      "display": [
+        1600,
+        1200
+      ],
+      "client_pixels": [
+        1528,
+        1100
+      ],
+      "controls": [
+        {
+          "name": "Open",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "Extract all",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "View",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        }
+      ],
+      "menus": {
+        "Alt+F": "New archive New window New archive with preset Open archive Open recent Open by path -Open as Open as folder -Archive folders Close archive -Save -Save as -Revert to saved Rename archive Move archive to Direct mode -Collect copied files -New archive from collection -Clear collection Settings -Cancel operation Exit",
+        "Alt+E": "-Undo -Redo -Cut -Copy Paste -Rename -Delete Select all -Select none Select by filter Search archive Search in Files",
+        "Alt+V": "Outline Full paths Flat list Columns Icons -Preview selected -Open preview window -Browse images in full screen Large list icons Folders first Sort by Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity Enter full screen"
+      },
+      "workspace_pixels": [
+        1530,
+        1101
+      ],
+      "file_menu_pixels": [
+        1530,
+        1101
+      ]
+    },
+    "04-scaled-125": {
+      "window": 131480,
+      "dpi": 120,
+      "bounds": [
+        9,
+        1,
+        1591,
+        1131
+      ],
+      "display": [
+        1600,
+        1200
+      ],
+      "client_pixels": [
+        1580,
+        1129
+      ],
+      "controls": [
+        {
+          "name": "Open",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "Extract all",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "View",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        }
+      ],
+      "menus": {
+        "Alt+F": "New archive New window New archive with preset Open archive Open recent Open by path -Open as Open as folder -Archive folders Close archive -Save -Save as -Revert to saved Rename archive Move archive to Direct mode -Collect copied files -New archive from collection -Clear collection Settings -Cancel operation Exit",
+        "Alt+E": "-Undo -Redo -Cut -Copy Paste -Rename -Delete Select all -Select none Select by filter Search archive Search in Files",
+        "Alt+V": "Outline Full paths Flat list Columns Icons -Preview selected -Open preview window -Browse images in full screen Large list icons Folders first Sort by Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity Enter full screen"
+      },
+      "workspace_pixels": [
+        1582,
+        1130
+      ],
+      "file_menu_pixels": [
+        1582,
+        1130
+      ]
+    },
+    "05-restored-100": {
+      "window": 131480,
+      "dpi": 96,
+      "bounds": [
+        31,
+        24,
+        1561,
+        1125
+      ],
+      "display": [
+        1600,
+        1200
+      ],
+      "client_pixels": [
+        1528,
+        1100
+      ],
+      "controls": [
+        {
+          "name": "Open",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "Extract all",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "View",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        }
+      ],
+      "menus": {
+        "Alt+F": "New archive New window New archive with preset Open archive Open recent Open by path -Open as Open as folder -Archive folders Close archive -Save -Save as -Revert to saved Rename archive Move archive to Direct mode -Collect copied files -New archive from collection -Clear collection Settings -Cancel operation Exit",
+        "Alt+E": "-Undo -Redo -Cut -Copy Paste -Rename -Delete Select all -Select none Select by filter Search archive Search in Files",
+        "Alt+V": "Outline Full paths Flat list Columns Icons -Preview selected -Open preview window -Browse images in full screen Large list icons Folders first Sort by Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity Enter full screen"
+      },
+      "workspace_pixels": [
+        1530,
+        1101
+      ],
+      "file_menu_pixels": [
+        1530,
+        1101
+      ]
+    },
+    "06-scaled-200": {
+      "window": 131480,
+      "dpi": 192,
+      "bounds": [
+        12,
+        1,
+        1588,
+        1092
+      ],
+      "display": [
+        1600,
+        1200
+      ],
+      "client_pixels": [
+        1572,
+        1089
+      ],
+      "controls": [
+        {
+          "name": "Open",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "Extract all",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "View",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        }
+      ],
+      "menus": {
+        "Alt+F": "New archive New window New archive with preset Open archive Open recent Open by path -Open as Open as folder -Archive folders Close archive -Save -Save as -Revert to saved Rename archive Move archive to Direct mode -Collect copied files -New archive from collection -Clear collection Settings -Cancel operation Exit",
+        "Alt+E": "-Undo -Redo -Cut -Copy Paste -Rename -Delete Select all -Select none Select by filter Search archive Search in Files",
+        "Alt+V": "Outline Full paths Flat list Columns Icons -Preview selected -Open preview window -Browse images in full screen Large list icons Folders first Sort by Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity Enter full screen"
+      },
+      "workspace_pixels": [
+        1576,
+        1091
+      ],
+      "file_menu_pixels": [
+        1576,
+        1103
+      ],
+      "maximize": {
+        "hits": [
+          8,
+          9,
+          20
+        ],
+        "bounds": [
+          12,
+          1,
+          1588,
+          1092
+        ]
+      },
+      "restore": {
+        "hits": [
+          8,
+          9,
+          20
+        ],
+        "bounds": [
+          0,
+          0,
+          1600,
+          1104
+        ]
+      }
+    },
+    "06-returned-100": {
+      "window": 131480,
+      "dpi": 96,
+      "bounds": [
+        31,
+        24,
+        1561,
+        1125
+      ],
+      "display": [
+        1600,
+        1200
+      ],
+      "client_pixels": [
+        1528,
+        1100
+      ],
+      "controls": [
+        {
+          "name": "Open",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "Extract all",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "View",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        }
+      ],
+      "menus": {
+        "Alt+F": "New archive New window New archive with preset Open archive Open recent Open by path -Open as Open as folder -Archive folders Close archive -Save -Save as -Revert to saved Rename archive Move archive to Direct mode -Collect copied files -New archive from collection -Clear collection Settings -Cancel operation Exit",
+        "Alt+E": "-Undo -Redo -Cut -Copy Paste -Rename -Delete Select all -Select none Select by filter Search archive Search in Files",
+        "Alt+V": "Outline Full paths Flat list Columns Icons -Preview selected -Open preview window -Browse images in full screen Large list icons Folders first Sort by Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity Enter full screen"
+      },
+      "workspace_pixels": [
+        1530,
+        1101
+      ],
+      "file_menu_pixels": [
+        1530,
+        1101
+      ]
+    },
+    "06-narrow": {
+      "window": 131480,
+      "dpi": 96,
+      "bounds": [
+        43,
+        36,
+        749,
+        599
+      ],
+      "display": [
+        1600,
+        1200
+      ],
+      "client_pixels": [
+        704,
+        562
+      ],
+      "controls": [
+        {
+          "name": "Open",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "Extract all",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "View",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        }
+      ],
+      "menus": {
+        "Alt+F": "New archive New window New archive with preset Open archive Open recent Open by path -Open as Open as folder -Archive folders Close archive -Save -Save as -Revert to saved Rename archive Move archive to Direct mode -Collect copied files -New archive from collection -Clear collection Settings -Cancel operation Exit",
+        "Alt+E": "-Undo -Redo -Cut -Copy Paste -Rename -Delete Select all -Select none Select by filter Search archive Search in Files",
+        "Alt+V": "Outline Full paths Flat list Columns Icons -Preview selected -Open preview window -Browse images in full screen Large list icons Folders first Sort by Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity Enter full screen"
+      },
+      "workspace_pixels": [
+        706,
+        563
+      ],
+      "file_menu_pixels": [
+        706,
+        583
+      ]
+    },
+    "07-contrast": {
+      "window": 131480,
+      "dpi": 96,
+      "bounds": [
+        36,
+        36,
+        756,
+        606
+      ],
+      "display": [
+        1600,
+        1200
+      ],
+      "client_pixels": [
+        704,
+        562
+      ],
+      "controls": [
+        {
+          "name": "Open",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "Extract all",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "View",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        }
+      ],
+      "menus": {
+        "Alt+F": "New archive New window New archive with preset Open archive Open recent Open by path -Open as Open as folder -Archive folders Close archive -Save -Save as -Revert to saved Rename archive Move archive to Direct mode -Collect copied files -New archive from collection -Clear collection Settings -Cancel operation Exit",
+        "Alt+E": "-Undo -Redo -Cut -Copy Paste -Rename -Delete Select all -Select none Select by filter Search archive Search in Files",
+        "Alt+V": "Outline Full paths Flat list Columns Icons -Preview selected -Open preview window -Browse images in full screen Large list icons Folders first Sort by Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity Enter full screen"
+      },
+      "workspace_pixels": [
+        720,
+        570
+      ],
+      "file_menu_pixels": [
+        720,
+        570
+      ]
+    }
+  },
+  "target_percent": 150,
+  "scale200": "observed-target-dpi",
+  "edit": {
+    "pending": [
+      706,
+      563
+    ],
+    "undone": [
+      706,
+      563
+    ],
+    "picker": [
+      801,
+      600
+    ],
+    "saved_sha256": "966D2A4A2C0B4B39F83937BB58BE827B354B02AAE275D64FC34187DECCEB5222",
+    "original_sha256": "399F48394C9A8008F4E677AC3E3ECF40F6A98C4CCC732F26E5C5E91998D188E3",
+    "saved": [
+      706,
+      563
+    ]
+  }
+}
