@@ -172,7 +172,7 @@ jobs:
         if: '!inputs.accessibility'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: faad7dcc95af510d8a84d1b97fcef8de3570d34c
+          ref: f678c6033a5273d14299f9d45f4455741017230d
           path: application
           persist-credentials: false
       - name: Build the PR application separately from the desktop observer
@@ -180,7 +180,7 @@ jobs:
         working-directory: application
         run: |
           $revision = git rev-parse HEAD
-          if ($revision -cne 'faad7dcc95af510d8a84d1b97fcef8de3570d34c' -or (git status --porcelain)) { throw 'Unexpected application source.' }
+          if ($revision -cne 'f678c6033a5273d14299f9d45f4455741017230d' -or (git status --porcelain)) { throw 'Unexpected application source.' }
           "ARCFORGE_PRODUCT_COMMIT=$revision" | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_ENV
           cargo build --locked --target $env:TARGET -p arcforge --features native-capture --target-dir ../target
       - name: Prepare the DWM variants
@@ -223,8 +223,11 @@ jobs:
         if: inputs.accessibility && !inputs.native_scenes
         run: ./scripts/check_windows_workspace_scale.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/live-workspace"
       - name: Capture the five comparison states at the original design dimensions
-        if: '!inputs.accessibility'
+        if: '!inputs.accessibility && !inputs.keyboard_only'
         run: ./scripts/design_capture.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/desktop"
+      - name: Replace a remembered test archive and exercise Inspector, Activity and Stop
+        if: inputs.keyboard_only && !inputs.accessibility
+        run: ./scripts/check_stale_extraction.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/stale"
       - name: Restore desktop mode
         if: always() && !cancelled()
         shell: powershell
@@ -232,13 +235,13 @@ jobs:
           $report="$env:RUNNER_TEMP/evidence/display-mode.json"
           if (Test-Path -LiteralPath $report) { ./scripts/probe_p1_parity_display.ps1 -Action Restore -Report $report }
       - name: Capture the native Windows gallery
-        if: inputs.keyboard_only && !inputs.accessibility
+        if: inputs.keyboard_only && !inputs.accessibility && inputs.live_workspace
         env:
           ARCFORGE_CAPTURE_NOTEPAD: "1"
           ARCFORGE_CAPTURE_ALL_WINDOWS: "1"
         run: ./scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/evidence/gallery"
       - name: Check stale 7z passwords and cancel, retry and stop through the workspace
-        if: always() && !cancelled() && !inputs.accessibility
+        if: always() && !cancelled() && !inputs.accessibility && !inputs.keyboard_only
         working-directory: application
         run: |
           cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib --features native-capture --target-dir ../target extraction_sheet::stale_passwords
