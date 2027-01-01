@@ -604,10 +604,22 @@ fn several_selected_items_ask_for_one() {
     workspace.selected = Some(a);
     assert_eq!(workspace.selection_count(), 2);
     let output = draw(&context, &mut workspace);
+    #[cfg(target_os = "macos")]
+    assert!(painted(&output, "2 Items"));
     assert!(painted(
         &output,
         "Select one item to see its macOS metadata."
     ));
+    #[cfg(target_os = "macos")]
+    {
+        workspace.selected = Some(b);
+        let output = draw(&context, &mut workspace);
+        assert!(painted(&output, "2 Items"));
+        assert!(painted(
+            &output,
+            "Select one item to see its macOS metadata."
+        ));
+    }
 }
 
 /// Run capture frames at the default window size until `scene` is ready.

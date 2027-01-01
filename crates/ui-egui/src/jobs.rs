@@ -169,6 +169,10 @@ pub(super) struct PreparedDocument {
     pub source: Arc<ArchiveSnapshot>,
     pub snapshot: Arc<ArchiveSnapshot>,
     pub remember_source: bool,
+    #[cfg(target_os = "macos")]
+    pub hide_progress_names: bool,
+    #[cfg(target_os = "macos")]
+    pub share_file: Option<arcforge_core::archive::SavedArchiveFile>,
     pub recent_archive_bookmark: OnceLock<(PathBuf, arcforge_core::access::RecentArchiveBookmark)>,
     pub edits: EditHistory,
     pub renamed_count: usize,
@@ -267,6 +271,96 @@ fn staged_disk_row(path: &str, size: u64) -> ArchiveEntry {
 }
 
 impl PreparedDocument {
+    /// Count each selected record, including same-name siblings, once.
+    /// Folder totals already include staged inputs and replacements.
+    #[cfg(target_os = "macos")]
+    pub(super) fn selected_bytes(
+        &self,
+        entries: &BTreeSet<EntryId>,
+        folders: &BTreeSet<String>,
+        staged: &BTreeSet<String>,
+    ) -> Option<u64> {
+        self.selected_bytes_in(entries, folders.iter().map(String::as_str), staged)
+    }
+
+    /// The caller orders directory paths so their subtrees cannot overlap
+    /// any later root. Borrow even long paths while the sheet is visible.
+    #[cfg(target_os = "macos")]
+    pub(super) fn selected_bytes_in<'a>(
+        &self,
+        entries: &BTreeSet<EntryId>,
+        folders: impl ExactSizeIterator<Item = &'a str>,
+        staged: &BTreeSet<String>,
+    ) -> Option<u64> {
+        // A selected folder always ends with '/'. In lexical order its
+        // entire subtree follows it, before the next disjoint selection.
+        let mut roots: Vec<&str> = Vec::with_capacity(folders.len());
+        let mut bytes = 0_u64;
+        for path in folders {
+            if roots.last().is_some_and(|root| path.starts_with(root)) {
+                continue;
+            }
+            let index = self.folders.binary_search(path).ok()?;
+            bytes = bytes.checked_add(self.folder_totals[index].known_size()?)?;
+            roots.push(path);
+        }
+        let covered = |path: &str| {
+            let index = roots.partition_point(|root| *root <= path);
+            index != 0 && path.starts_with(roots[index - 1])
+        };
+        for &id in entries {
+            let entry = self.entry(id)?;
+            if !covered(&entry.name.display) {
+                bytes = bytes.checked_add(displayed_sizes(&self.edits, entry).known_size()?)?;
+            }
+        }
+        for path in staged {
+            if !covered(path) {
+                let index = self
+                    .staged
+                    .binary_search_by(|row| row.name.display.cmp(path))
+                    .ok()?;
+                bytes = bytes.checked_add(self.staged[index].recorded_size()?)?;
+            }
+        }
+        Some(bytes)
+    }
+
+    /// The worker has already sorted the outline by the full display path.
+    /// Duplicate records can be far apart in the user's current sort.
+    #[cfg(target_os = "macos")]
+    pub fn path_count(&self, path: &str) -> usize {
+        let start = self
+            .outline
+            .partition_point(|row| super::columns::path(self, *row) < path);
+        self.outline[start..].partition_point(|row| super::columns::path(self, *row) == path)
+    }
+
+    /// Sample only the leading rows of this subtree. A folder with a
+    /// million entries must cost no more to paint than a small one.
+    #[cfg(target_os = "macos")]
+    pub fn folder_images<'a>(
+        &'a self,
+        folder: &'a str,
+        filter: super::columns::RowFilter,
+    ) -> impl Iterator<Item = &'a ArchiveEntry> {
+        let start = self
+            .outline
+            .partition_point(|row| super::columns::path(self, *row) < folder);
+        self.outline[start..]
+            .iter()
+            .take(64)
+            .take_while(move |row| super::columns::path(self, **row).starts_with(folder))
+            .filter_map(|row| self.snapshot.entries.get(row.entry?))
+            .filter(move |entry| {
+                !entry.is_directory
+                    && filter.includes(&entry.name.display)
+                    && !self.edits.files().replaced.contains_key(&entry.id)
+                    && super::preview_image::has_image_name(&entry.name.display)
+                    && !super::password_prompt::locked(self, entry.id)
+            })
+    }
+
     /// Central directory sizes suffice to count a conventionally named
     /// AppleDouble companion. This lookup never opens the companion payload.
     pub fn apple_double_size(&self, path: &str) -> u64 {
@@ -342,9 +436,13 @@ impl PreparedDocument {
         progress: &OpenProgressSink,
     ) -> Result<Self, ArchiveError> {
         let snapshot = project_names(&source, edits.changes(), cancel)?;
-        let remember_source = !source.names_encrypted()
-            && !source.inside_encrypted_layer()
-            && super::preferences::remember_recent_path(source.path());
+        // Header encryption can require walking the entire provider index.
+        // Resolve it once here on the worker, never on a progress frame.
+        let hide_progress_names = source.names_encrypted() || source.inside_encrypted_layer();
+        #[cfg(target_os = "macos")]
+        let share_file = source.saved_file_for_sharing();
+        let remember_source =
+            !hide_progress_names && super::preferences::remember_recent_path(source.path());
         // Index the AppleDouble names here, on the worker: the Kind column
         // and the inspector ask on the interface thread, and the index of
         // a projection with staged names is its own.
@@ -572,9 +670,13 @@ impl PreparedDocument {
             agreed_memory: AtomicU64::new(0),
             grants: OnceLock::new(),
             remember_source,
+            #[cfg(target_os = "macos")]
+            hide_progress_names,
+            #[cfg(target_os = "macos")]
+            share_file,
             recent_archive_bookmark: OnceLock::new(),
         };
-        if !cfg!(target_os = "macos") && document.outline.len() > AUTO_SIZE_SAMPLE_ROWS {
+        if document.outline.len() > AUTO_SIZE_SAMPLE_ROWS {
             document.metadata_samples =
                 MetadataSamples::for_rows(&document, &document.outline, cancel)?;
         }
@@ -644,11 +746,45 @@ impl PreparedDocument {
         files
     }
 
+    /// Lists can select a directory record by ID. Extraction expands
+    /// that record in the same way as a folder selected in the outline.
+    #[cfg(target_os = "macos")]
+    pub(super) fn extraction_folder(&self, id: EntryId) -> Option<&str> {
+        let entry = self.entry(id)?;
+        if !entry.is_directory {
+            return None;
+        }
+        let name = &entry.name.display;
+        let normalized;
+        let path = if name.ends_with('/') && !name.ends_with("//") {
+            name
+        } else {
+            normalized = format!("{}/", name.trim_end_matches('/'));
+            &normalized
+        };
+        let index = self.folders.binary_search(path).ok()?;
+        Some(&self.folders[index])
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn only_folders(&self) -> bool {
+        let totals = &self.properties.archive;
+        totals.records > 0 && totals.records == totals.directories
+    }
+
     pub fn entry(&self, id: EntryId) -> Option<&ArchiveEntry> {
         if self.edits.removed.contains(&id) {
             return None;
         }
         self.snapshot.entry(id)
+    }
+
+    pub fn progress_entry(&self, id: EntryId) -> Option<&ArchiveEntry> {
+        #[cfg(target_os = "macos")]
+        if self.hide_progress_names {
+            return None;
+        }
+        self.entry(id)
     }
 
     pub fn filter(
@@ -737,6 +873,7 @@ impl PreparedDocument {
             .collect()
     }
 
+    #[cfg(test)]
     pub fn view_rows(
         &self,
         query: &str,
@@ -745,7 +882,14 @@ impl PreparedDocument {
         expanded: &BTreeSet<String>,
         cancel: &CancellationToken,
     ) -> Result<Vec<ViewRow>, ArchiveError> {
-        self.view_rows_with(query, folder, mode, expanded, false, cancel)
+        self.view_rows_with(
+            query,
+            folder,
+            mode,
+            expanded,
+            super::columns::Order::default().filter(false),
+            cancel,
+        )
     }
 
     /// Whether any row shows a staged change: a rename, move, copy or new
@@ -774,13 +918,25 @@ impl PreparedDocument {
         folder: Option<&str>,
         mode: ViewMode,
         expanded: &BTreeSet<String>,
-        changed_only: bool,
+        filter: super::columns::RowFilter,
         cancel: &CancellationToken,
     ) -> Result<Vec<ViewRow>, ArchiveError> {
+        #[cfg(target_os = "macos")]
+        let filter = filter.for_document(self);
+        let changed_only = filter.changed_only;
         if mode == ViewMode::Columns && query.is_empty() && !changed_only {
-            return self.column_rows(folder, cancel);
+            return self.column_rows(folder, filter, cancel);
         }
         let mut matches = self.filter(query, folder, cancel)?;
+        // Exclude hidden matches before building the visible ancestor tree.
+        // A search for a hidden file must not return an empty parent.
+        #[cfg(target_os = "macos")]
+        {
+            matches.retain(|&index| {
+                !cancel.is_cancelled() && filter.includes(&self.row_entry(index).name.display)
+            });
+            check_cancel(cancel)?;
+        }
         if changed_only {
             matches.retain(|&index| self.row_changed(index));
         }
@@ -820,7 +976,9 @@ impl PreparedDocument {
             .chain(moved_folders)
         {
             check_cancel(cancel)?;
-            if folder.is_none_or(|prefix| new_folder.starts_with(prefix) && new_folder != prefix)
+            if filter.includes(new_folder)
+                && folder
+                    .is_none_or(|prefix| new_folder.starts_with(prefix) && new_folder != prefix)
                 && new_folder.to_lowercase().contains(&lowered)
                 && let Ok(index) = self.folders.binary_search(new_folder)
                 && seen_folders.insert(index)
@@ -924,6 +1082,7 @@ impl PreparedDocument {
     fn column_rows(
         &self,
         folder: Option<&str>,
+        filter: super::columns::RowFilter,
         cancel: &CancellationToken,
     ) -> Result<Vec<ViewRow>, ArchiveError> {
         let lanes = archive_columns(folder);
@@ -943,7 +1102,9 @@ impl PreparedDocument {
                 .trim_end_matches('/')
                 .rfind('/')
                 .map_or("", |position| &path[..=position]);
-            if let Ok(column) = lanes.binary_search(&parent) {
+            if filter.includes(path)
+                && let Ok(column) = lanes.binary_search(&parent)
+            {
                 rows[column].push(ViewRow {
                     column: Some(column),
                     depth: 0,
@@ -1084,6 +1245,8 @@ pub(super) struct PreparedPreview {
     /// The Rendered view of an HTML or Markdown entry (#330).
     pub formatted: Option<Arc<arcforge_core::formatted::FormattedDocument>>,
     pub image: Option<Arc<egui::ColorImage>>,
+    #[cfg(target_os = "macos")]
+    pub image_dimensions: Option<[u32; 2]>,
     pub pdf: bool,
     #[cfg(target_os = "macos")]
     pub rich_text: bool,
@@ -1113,6 +1276,10 @@ impl PreparedPreview {
         };
         // Some image decoders may finish their bounded work before we discard the result.
         check_cancel(cancel)?;
+        #[cfg(target_os = "macos")]
+        let image_dimensions = image
+            .as_ref()
+            .and_then(|_| super::preview_image::recorded_dimensions(&preview.bytes, name, cancel));
         let text = preview.text();
         let text_rows = text
             .map(|text| PreviewText::new(text, cancel))
@@ -1143,6 +1310,8 @@ impl PreparedPreview {
             syntax_rows,
             formatted,
             image,
+            #[cfg(target_os = "macos")]
+            image_dimensions,
             pdf,
             #[cfg(target_os = "macos")]
             rich_text,
@@ -1219,6 +1388,8 @@ pub(super) enum SaveDestination {
 }
 
 pub(super) enum Task {
+    #[cfg(target_os = "macos")]
+    CheckRecent(PathBuf),
     ReviewConversion(super::conversion::Request),
     ConvertArchive(super::conversion::Request),
     PlanCleanup {
@@ -1446,7 +1617,7 @@ pub(super) enum Task {
         /// instead of the choice in `options` (#1108).
         ask_mac_metadata: bool,
         /// Of the selection only what this takes.
-        filter: Option<arcforge_core::archive::FilterRules>,
+        filter: Option<super::ExtractionFilter>,
         /// What follows once everything is extracted (#64).
         after: Option<FollowUp>,
     },
@@ -1454,6 +1625,11 @@ pub(super) enum Task {
     Integrity {
         document: Arc<PreparedDocument>,
         hash_entry: Option<EntryId>,
+    },
+    #[cfg(target_os = "macos")]
+    CheckTestSelection {
+        document: Arc<PreparedDocument>,
+        entries: Arc<[EntryId]>,
     },
     /// Open and test an archive no window has open: one dropped on Test in
     /// the Drop Bar (#103). Nothing is written, and an archive that needs a
@@ -1473,7 +1649,7 @@ pub(super) enum Task {
         destination: PathBuf,
         options: ExtractionOptions,
         ask_mac_metadata: bool,
-        filter: Option<arcforge_core::archive::FilterRules>,
+        filter: Option<super::ExtractionFilter>,
         after: Option<FollowUp>,
         #[cfg(feature = "native-capture")]
         capture_checkpoint: Option<Arc<super::native_capture::DestinationCheck>>,
@@ -1525,6 +1701,8 @@ impl Task {
                 paths.extend(after.iter().flat_map(FollowUp::paths));
             }
             Self::ExportListing { destination, .. } => paths.push(destination),
+            #[cfg(target_os = "macos")]
+            Self::CheckRecent(path) => paths.push(path),
             Self::ExportMessages { target, .. } => paths.push(target.path()),
             Self::Open { path, sidecars, .. } => {
                 paths.push(path);
@@ -1574,7 +1752,7 @@ impl Task {
             | Self::PrepareTransfer { .. }
             | Self::Integrity { .. } => {}
             #[cfg(target_os = "macos")]
-            Self::PreviewSystemPdf { .. } => {}
+            Self::PreviewSystemPdf { .. } | Self::CheckTestSelection { .. } => {}
         }
         paths
     }
@@ -1630,6 +1808,11 @@ pub(super) enum Completed {
     Unlocked,
     Filenames(super::filename_review::FilenameCompleted),
     DroppedArchive(PathBuf),
+    #[cfg(target_os = "macos")]
+    CheckedRecent {
+        path: PathBuf,
+        missing: bool,
+    },
     InputsPlanned {
         plan: InputPlan,
         summary: PlanSummary,
@@ -1690,6 +1873,8 @@ pub(super) enum Completed {
     Extraction(Box<ExtractionReport>),
     ExtractionPreview(Box<ExtractionPreview>),
     Tested(Box<arcforge_core::archive::TestReport>),
+    #[cfg(target_os = "macos")]
+    TestSelection(Arc<[EntryId]>),
     Recovery(super::recovery::RecoveryCompleted),
     Edited {
         document: Arc<PreparedDocument>,
@@ -2219,6 +2404,8 @@ pub(super) fn complete(
 ) -> Result<Completed, ArchiveError> {
     let _recent = match &request.task {
         Task::Open { path, .. } => access.hold_recent_archive(path),
+        #[cfg(target_os = "macos")]
+        Task::CheckRecent(path) => access.hold_recent_archive(path),
         _ => None,
     };
     let _held = if access.is_sandboxed() {
@@ -2535,6 +2722,7 @@ impl Drop for Worker {
 
 /// What a nested open needs from its task.
 struct NestedOpen<'a> {
+    filter: super::columns::RowFilter,
     level: Level,
     parent: &'a Arc<PreparedDocument>,
     entry: &'a arcforge_core::archive::nesting::NestedEntry,
@@ -2627,10 +2815,19 @@ fn open_nested(
     // its root.
     let folder = open
         .folder
-        .filter(|folder| document.folders.binary_search(folder).is_ok())
+        .filter(|folder| {
+            open.filter.includes(folder) && document.folders.binary_search(folder).is_ok()
+        })
         .map(str::to_owned);
     sink.report_now(finalizing_sample(3, document.snapshot.entries.len()));
-    let rows = document.view_rows("", folder.as_deref(), open.mode, &BTreeSet::new(), cancel)?;
+    let rows = document.view_rows_with(
+        "",
+        folder.as_deref(),
+        open.mode,
+        &BTreeSet::new(),
+        open.filter,
+        cancel,
+    )?;
     Ok(Completed::NestedOpened {
         document,
         rows,
@@ -2648,6 +2845,17 @@ pub(super) fn execute(
     super::edition::check(request.edition, &request.task)?;
     let write_limits = request.zip_write_profile.limits();
     let result = match &request.task {
+        #[cfg(target_os = "macos")]
+        Task::CheckRecent(path) => {
+            // Only a missing path is a moved-file question. A refused
+            // grant must still go through the ordinary access request.
+            let missing = matches!(path.try_exists(), Ok(false));
+            check_cancel(&request.cancel)?;
+            return Ok(Completed::CheckedRecent {
+                path: path.clone(),
+                missing,
+            });
+        }
         Task::ReviewConversion(conversion) => {
             return super::conversion::review(conversion, &write_limits, &request.cancel)
                 .map(|report| Completed::Conversion(Box::new(report)));
@@ -2788,7 +2996,7 @@ pub(super) fn execute(
                         &mut |sample| progress(JobProgress::CreationBatch(sample)),
                     )?;
                     if let Some(after) = after {
-                        after.wrote_each(&created.archives, encryption, &request.cancel);
+                        after.wrote_each(&created, options, encryption, &request.cancel);
                     }
                     return Ok(Completed::CreatedBatch(created));
                 }
@@ -2797,7 +3005,7 @@ pub(super) fn execute(
                 .as_ref()
                 .map(|after| after.before_one(inputs, destination))
                 .transpose()?;
-            let created = arcforge_core::archive::create_and_open_archive(
+            let mut created = arcforge_core::archive::create_and_open_archive(
                 inputs,
                 destination,
                 options,
@@ -2809,12 +3017,12 @@ pub(super) fn execute(
             let path = created.report.file_to_open(destination).to_path_buf();
             // A published archive stays published even if a late cancel
             // arrives while preparing its first view.
-            let view = match &created.snapshot {
-                Ok(snapshot) => {
-                    prepare_clean_view(snapshot.clone(), *mode).map_err(NotOpened::from)
-                }
-                Err(reason) => Err(reason.clone()),
-            };
+            let view = prepare_created_view(
+                &mut created,
+                *mode,
+                request.order.filter(false),
+                &request.cancel,
+            );
             if let Some(after) = after {
                 after.wrote(&created.report, created.snapshot, destination, encryption);
             }
@@ -2827,7 +3035,7 @@ pub(super) fn execute(
         }
         Task::Filenames(task) => {
             return task
-                .execute(&request.cancel, progress)
+                .execute(&request.cancel, progress, request.order)
                 .map(Completed::Filenames);
         }
         Task::TestFile { path } => {
@@ -3027,7 +3235,14 @@ pub(super) fn execute(
             document.agree_memory(*memory);
             let document = Arc::new(document);
             open_progress.report_now(finalizing_sample(3, document.snapshot.entries.len()));
-            let rows = document.view_rows("", None, *mode, &BTreeSet::new(), &request.cancel)?;
+            let rows = document.view_rows_with(
+                "",
+                None,
+                *mode,
+                &BTreeSet::new(),
+                request.order.filter(false),
+                &request.cancel,
+            )?;
             Ok(Completed::Document {
                 document,
                 rows,
@@ -3046,6 +3261,7 @@ pub(super) fn execute(
             copied,
         } => open_nested(
             &NestedOpen {
+                filter: request.order.filter(false),
                 level: request.edition.level,
                 parent,
                 entry,
@@ -3097,6 +3313,7 @@ pub(super) fn execute(
                 document.edits.clone(),
                 query,
                 *mode,
+                request.order.filter(false),
                 &request.cancel,
             )
         }
@@ -3115,7 +3332,7 @@ pub(super) fn execute(
                 folder.as_deref(),
                 *mode,
                 expanded,
-                changed_only,
+                request.order.filter(changed_only),
                 &request.cancel,
             )?;
             Ok(Completed::Filter {
@@ -3264,7 +3481,7 @@ pub(super) fn execute(
         }
         Task::HandOver { copy, handoff } => {
             let mut copy = copy.take().ok_or(ArchiveError::Cancelled)?;
-            let application = handoff.run(copy.path(), &request.cancel)?;
+            let application = handoff.open_copy(&copy, &request.cancel)?;
             copy.mark_handed_off();
             return Ok(Completed::OpenedFile(copy, application));
         }
@@ -3310,6 +3527,8 @@ pub(super) fn execute(
                 error => error,
             })?;
             if let Some(imported) = &imported {
+                #[cfg(target_os = "macos")]
+                imported.bind_plan(&mut plan)?;
                 plan.keep_folder(&imported.folder);
             }
             let sync_source = plan.scope.as_ref().and_then(|_| sources.first()).cloned();
@@ -3361,7 +3580,13 @@ pub(super) fn execute(
                     document.snapshot.check_deletion(&removed)?;
                     let kept = document.new_folders_outside(ids, folders);
                     let files = document.files_outside(ids, folders, staged);
-                    edits.delete(removed, kept, files);
+                    edits.delete(
+                        removed,
+                        kept,
+                        files,
+                        #[cfg(target_os = "macos")]
+                        action,
+                    );
                     None
                 }
                 EditAction::Rename { key, name } => {
@@ -3524,7 +3749,13 @@ pub(super) fn execute(
                     let mut newly_removed = edits.removed.clone();
                     let mut files = edits.files().clone();
                     plan.stage(&mut newly_removed, &mut files);
-                    edits.delete(newly_removed, edits.new_folders().clone(), files);
+                    edits.delete(
+                        newly_removed,
+                        edits.new_folders().clone(),
+                        files,
+                        #[cfg(target_os = "macos")]
+                        action,
+                    );
                     None
                 }
                 EditAction::Comment(comment) => {
@@ -3625,7 +3856,7 @@ pub(super) fn execute(
                 folder.as_deref(),
                 *mode,
                 &expanded,
-                changed_only,
+                request.order.filter(changed_only),
                 &request.cancel,
             )?;
             Ok(Completed::Edited {
@@ -3732,7 +3963,12 @@ pub(super) fn execute(
             // Publication won the race against any late cancel. Always report
             // the committed copy, even if preparing its display should fail.
             let path = saved.snapshot.path().to_path_buf();
-            let view = prepare_clean_view(saved.snapshot, *mode);
+            let view = prepare_clean_view(
+                saved.snapshot,
+                *mode,
+                request.order.filter(false),
+                &CancellationToken::new(),
+            );
             return Ok(Completed::Saved {
                 report: saved.report,
                 nested: false,
@@ -3762,6 +3998,11 @@ pub(super) fn execute(
             };
             // Preserve the actual filesystem outcome if cancellation races completion.
             return job.run(ReviewPoint::OnConflicts, request, progress);
+        }
+        #[cfg(target_os = "macos")]
+        Task::CheckTestSelection { document, entries } => {
+            document.snapshot.check_test_source(&request.cancel)?;
+            Ok(Completed::TestSelection(entries.clone()))
         }
         Task::Integrity {
             document,
@@ -3845,7 +4086,7 @@ struct ExtractionJob<'a> {
     options: &'a ExtractionOptions,
     /// The user chooses what happens to macOS metadata, once some is found.
     ask_mac_metadata: bool,
-    filter: Option<&'a arcforge_core::archive::FilterRules>,
+    filter: Option<&'a super::ExtractionFilter>,
     after: Option<&'a FollowUp>,
 }
 
@@ -3872,6 +4113,8 @@ impl ExtractionJob<'_> {
             ..
         } = *self;
         let options = &ExtractionOptions {
+            #[cfg(target_os = "macos")]
+            require_layout_output: options.flatten || options.skip_empty_folders,
             selected_by_rule: self.takes_by_rule(),
             ..options.clone()
         };
@@ -4149,12 +4392,30 @@ fn written_items(
 fn filtered_selection(
     document: &PreparedDocument,
     selection: ExtractionSelection,
-    rules: Option<&arcforge_core::archive::FilterRules>,
+    filter: Option<&super::ExtractionFilter>,
     request: &Request,
 ) -> Result<(ExtractionSelection, usize), ArchiveError> {
-    let Some(rules) = rules else {
-        return Ok((selection, 0));
+    let rules = match filter {
+        None => return Ok((selection, 0)),
+        #[cfg(target_os = "macos")]
+        Some(super::ExtractionFilter::Reviewed { undecided }) => {
+            return Ok((selection, *undecided));
+        }
+        Some(super::ExtractionFilter::Rules(rules)) => rules,
     };
+    let (entries, undecided) = filter_entries(document, selection, rules, &request.cancel)?;
+    if entries.is_empty() {
+        return Err(ArchiveError::FilterTakesNothing);
+    }
+    Ok((ExtractionSelection::ExactEntries(entries), undecided))
+}
+
+pub(super) fn filter_entries(
+    document: &PreparedDocument,
+    selection: ExtractionSelection,
+    rules: &arcforge_core::archive::FilterRules,
+    cancel: &CancellationToken,
+) -> Result<(Vec<EntryId>, usize), ArchiveError> {
     let program = super::preset_use::compile(rules)?;
     let found = arcforge_core::archive::filter_archive(
         &program,
@@ -4162,7 +4423,7 @@ fn filtered_selection(
         document.edits.changes(),
         &arcforge_core::archive::FilterClock::system(),
         0,
-        &request.cancel,
+        cancel,
     )?;
     let taken = found.entries(&arcforge_core::archive::FilterScope::new(
         &document.source,
@@ -4176,9 +4437,6 @@ fn filtered_selection(
     };
     let is_chosen = |id: &EntryId| chosen.as_ref().is_none_or(|chosen| chosen.contains(id));
     let entries: Vec<EntryId> = taken.into_iter().filter(is_chosen).collect();
-    if entries.is_empty() {
-        return Err(ArchiveError::FilterTakesNothing);
-    }
     let undecided = found
         .undecided()
         .iter()
@@ -4187,7 +4445,7 @@ fn filtered_selection(
             _ => false,
         })
         .count();
-    Ok((ExtractionSelection::ExactEntries(entries), undecided))
+    Ok((entries, undecided))
 }
 
 /// An extraction's limits, with the memory the user agreed `document`'s
@@ -4198,19 +4456,41 @@ fn document_limits(document: &PreparedDocument) -> ExtractionLimits {
     limits
 }
 
+fn prepare_created_view(
+    created: &mut arcforge_core::archive::CreatedFiles,
+    mode: ViewMode,
+    filter: super::columns::RowFilter,
+    cancel: &CancellationToken,
+) -> Result<(Arc<PreparedDocument>, Vec<ViewRow>), NotOpened> {
+    let snapshot = created.snapshot.clone()?;
+    if cfg!(target_os = "macos") && !created.report.volumes.is_empty() {
+        // A set has a separate, cancelable Opening phase. Keep the report
+        // of the committed files, but do not give follow-up actions a
+        // successful snapshot if the user stopped before seeing its rows.
+        let view = prepare_clean_view(snapshot, mode, filter, cancel);
+        if cancel.is_cancelled() || matches!(view, Err(ArchiveError::Cancelled)) {
+            created.snapshot = Err(NotOpened::Canceled);
+            return Err(NotOpened::Canceled);
+        }
+        return view.map_err(NotOpened::from);
+    }
+    prepare_clean_view(snapshot, mode, filter, &CancellationToken::new()).map_err(NotOpened::from)
+}
+
 fn prepare_clean_view(
     snapshot: ArchiveSnapshot,
     mode: ViewMode,
+    filter: super::columns::RowFilter,
+    cancel: &CancellationToken,
 ) -> Result<(Arc<PreparedDocument>, Vec<ViewRow>), ArchiveError> {
-    let cancel = CancellationToken::new();
-    let document = Arc::new(PreparedDocument::new(snapshot, &cancel)?);
-    let rows = document.view_rows("", None, mode, &BTreeSet::new(), &cancel)?;
+    let document = Arc::new(PreparedDocument::new(snapshot, cancel)?);
+    let rows = document.view_rows_with("", None, mode, &BTreeSet::new(), filter, cancel)?;
     Ok((document, rows))
 }
 
 /// The entries an extraction reads: selected folders expanded to their
 /// entries, and entries removed by staged edits left out.
-fn exact_selection(
+pub(super) fn exact_selection(
     document: &PreparedDocument,
     selection: &ExtractionSelection,
     folders: &BTreeSet<String>,
@@ -4244,10 +4524,11 @@ fn prepare(
     edits: EditHistory,
     query: &str,
     mode: ViewMode,
+    filter: super::columns::RowFilter,
     cancel: &CancellationToken,
 ) -> Result<Completed, ArchiveError> {
     let document = Arc::new(PreparedDocument::with_edits(snapshot, edits, cancel)?);
-    let rows = document.view_rows(query, None, mode, &BTreeSet::new(), cancel)?;
+    let rows = document.view_rows_with(query, None, mode, &BTreeSet::new(), filter, cancel)?;
     Ok(Completed::Document {
         document,
         rows,
@@ -4259,6 +4540,54 @@ fn prepare(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn stopping_after_reading_a_set_also_suppresses_its_follow_up_actions() {
+        use arcforge_core::archive::{
+            CreateCompression, VolumeKind, VolumeOptions, create_and_open_archive,
+            plan_new_archive_inputs,
+        };
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("photo.raw");
+        std::fs::write(&file, [42; 100_000]).unwrap();
+        let token = CancellationToken::new();
+        let inputs =
+            plan_new_archive_inputs(std::slice::from_ref(&file), &InputLimits::default(), &token)
+                .unwrap();
+        let options = CreateOptions {
+            compression: CreateCompression::Stored,
+            volumes: Some(VolumeOptions {
+                size: 65_536,
+                kind: VolumeKind::Native,
+            }),
+            ..CreateOptions::default()
+        };
+        let mut created = create_and_open_archive(
+            &inputs,
+            &folder.path().join("Field.zip"),
+            &options,
+            None,
+            &StreamLimits::user_started(),
+            &token,
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(created.report.volumes.len(), 2);
+        assert!(created.snapshot.is_ok());
+        let filter = crate::columns::Order::default().filter(false);
+        let (_, rows) = prepare_created_view(&mut created, ViewMode::List, filter, &token).unwrap();
+        assert_eq!(rows.len(), 1);
+        token.cancel();
+        assert!(matches!(
+            prepare_created_view(&mut created, ViewMode::List, filter, &token),
+            Err(NotOpened::Canceled)
+        ));
+        // FollowUp::wrote receives this value separately from the view.
+        assert!(matches!(created.snapshot, Err(NotOpened::Canceled)));
+        assert!(created.report.volumes.iter().all(|path| path.is_file()));
+        assert_eq!(std::fs::read(file).unwrap(), vec![42; 100_000]);
+    }
 
     fn request(number: u64) -> Request {
         Request {

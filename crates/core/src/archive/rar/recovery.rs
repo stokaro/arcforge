@@ -892,6 +892,48 @@ pub fn check_rar_volume_set(
     Ok(checked.report)
 }
 
+#[cfg(target_os = "macos")]
+fn review(checked: Checked, path: &Path) -> Result<super::VolumeReview, ArchiveError> {
+    checked.found.parts.check_unchanged()?;
+    Ok(super::VolumeReview {
+        source: path.to_owned(),
+        check: checked.report,
+        parts: checked.found.parts,
+    })
+}
+
+/// Retain the checked source identities along with the proposed output names.
+#[cfg(target_os = "macos")]
+pub fn review_rar_volume_set(
+    path: &Path,
+    cancel: &CancellationToken,
+    progress: &WorkProgressSink,
+) -> Result<super::VolumeReview, ArchiveError> {
+    let found = find_set(path, &budget(cancel))?;
+    review(check_found(found, path, cancel, progress)?, path)
+}
+
+/// Recheck the complete proposal. Pass the very same checked inputs to
+/// the writer so another scan cannot expand the approved output set.
+#[cfg(target_os = "macos")]
+pub fn rebuild_reviewed_set(
+    approved: &super::VolumeReview,
+    folder: &Path,
+    cancel: &CancellationToken,
+    progress: &WorkProgressSink,
+) -> Result<super::ReviewedRebuild, ArchiveError> {
+    use super::ReviewedRebuild;
+    cancel.check()?;
+    let path = &approved.source;
+    let found = find_set(path, &budget(cancel))?;
+    let checked = check_found(found, path, cancel, progress)?;
+    if checked.report != approved.check || approved.parts.check_unchanged().is_err() {
+        cancel.check()?;
+        return review(checked, path).map(ReviewedRebuild::Revised);
+    }
+    rebuild_checked(checked, folder, cancel, progress).map(ReviewedRebuild::Rebuilt)
+}
+
 /// Rebuild the missing and damaged volumes of the RAR volume set that
 /// `path` belongs to from its recovery volumes, into `folder` under the
 /// names the volumes have in the set. Nothing in the set is changed: a
@@ -906,7 +948,16 @@ pub fn rebuild_rar_volume_set(
 ) -> Result<RebuildReport, ArchiveError> {
     let budget = budget(cancel);
     let found = find_set(path, &budget)?;
-    let mut checked = check_found(found, path, cancel, progress)?;
+    let checked = check_found(found, path, cancel, progress)?;
+    rebuild_checked(checked, folder, cancel, progress)
+}
+
+fn rebuild_checked(
+    mut checked: Checked,
+    folder: &Path,
+    cancel: &CancellationToken,
+    progress: &WorkProgressSink,
+) -> Result<RebuildReport, ArchiveError> {
     let rebuilt = checked.set.rebuilt();
     if rebuilt.is_empty() {
         checked.found.parts.check_unchanged()?;
@@ -1201,6 +1252,28 @@ fn watched<T: Send>(
     })
 }
 
+/// Bind repair to the open document's checked handle across the save sheet.
+/// A failed open has no document and uses the path-based operation below.
+#[cfg(target_os = "macos")]
+pub fn repair_open_rar(
+    snapshot: &super::super::ArchiveSnapshot,
+    destination: &Path,
+    cancel: &CancellationToken,
+    progress: &WorkProgressSink,
+) -> Result<RepairReport, ArchiveError> {
+    cancel.check()?;
+    snapshot.check_backing()?;
+    let file = snapshot.session.reopen_for_repair()?;
+    repair_file(
+        file,
+        snapshot.path(),
+        destination,
+        snapshot.password_for_reopen().as_ref(),
+        cancel,
+        progress,
+    )
+}
+
 /// Repair the RAR archive at `source` from its recovery record into a new
 /// file at `destination`, as RAR's `r` command does, and check the copy:
 /// repaired again, its recovery record must find nothing left to repair.
@@ -1217,6 +1290,17 @@ pub fn repair_rar(
 ) -> Result<RepairReport, ArchiveError> {
     cancel.check()?;
     let file = super::super::source::open_regular(source)?;
+    repair_file(file, source, destination, password, cancel, progress)
+}
+
+fn repair_file(
+    file: File,
+    source: &Path,
+    destination: &Path,
+    password: Option<&ArchivePassword>,
+    cancel: &CancellationToken,
+    progress: &WorkProgressSink,
+) -> Result<RepairReport, ArchiveError> {
     let stamp = Stamp::of(&file)?;
     let target = DestinationParent::open_file(
         destination,

@@ -63,10 +63,10 @@ use super::{
     ExtractionPhase, ExtractionProgress, ExtractionReport, ExtractionStatus, GuessedName,
     IncompleteExtractionEntry, Marker, NameChoice, NameRules, PathNode, Placement, Quoted, Root,
     SEQUESTERED_FOLDER, SkipReason, SkippedOutput, SpaceGuard, StageHomes, Usual, Volume,
-    below_destination, check_job, check_options, check_reach, checking, create_file_with_read,
-    create_output_directory, directory_identity, flush_failed, folder_metadata, holes,
-    network_flush, open_path, open_search_directory, output_kind, output_path, path_notes,
-    relative_name, require_absent_extraction_target, root_builder, split_path,
+    below_destination, check_job, check_options, check_reach, checking, create_extraction_root,
+    create_file_with_read, create_output_directory, directory_identity, flush_failed,
+    folder_metadata, holes, network_flush, open_path, open_search_directory, output_kind,
+    output_path, path_notes, relative_name, require_absent_extraction_target, split_path,
     validated_apple_double_path, written_below,
 };
 use crate::archive::AppleDoubleResult;
@@ -213,13 +213,8 @@ fn stream_tar(
         request.limits,
         (&limits.stream, cancel, started),
     )?;
-    // A mark that cannot be read stops an extraction that keeps it, not
-    // one that leaves it out.
-    let (mark, left_out) = if options.leave_out_download_mark {
-        (None, !matches!(stream.download_mark(), Ok(None)))
-    } else {
-        (stream.download_mark()?, false)
-    };
+    let (mark, left_out) =
+        super::extraction_mark(stream.download_mark(), options.leave_out_download_mark)?;
     // The first entry is read before the destination is created: an
     // archive damaged before it fails as its open does, with nothing
     // written.
@@ -232,16 +227,7 @@ fn stream_tar(
     check_job(started, limits, cancel)?;
     target.verify_parent()?;
     require_absent_extraction_target(&target)?;
-    target
-        .parent
-        .create_dir_with(&target.leaf, &root_builder(options))
-        .map_err(|error| {
-            if error.kind() == io::ErrorKind::AlreadyExists {
-                target.exists_error()
-            } else {
-                ArchiveError::from(error)
-            }
-        })?;
+    create_extraction_root(&target, options)?;
     // From here on every outcome is a report.
     let root = Root::New(target);
     let display_root = root.path().to_owned();
@@ -262,6 +248,8 @@ fn stream_tar(
         guessed_names: Vec::new(),
         relative_links: 0,
         outputs: Vec::new(),
+        #[cfg(target_os = "macos")]
+        retained: None,
         skipped: Vec::new(),
         damage: None,
         archive_damage: None,

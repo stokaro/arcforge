@@ -5,7 +5,10 @@
 // events and records, for every step, the window's display, frame in points,
 // the backing scale of its capture, and sizes of rows, toolbar and Inspector.
 //
-//     xcrun swift scripts/check_macos_display_moves.swift APP OUTPUT
+//     xcrun swift scripts/check_macos_display_moves.swift APP OUTPUT [--workspace]
+//
+// --workspace also checks M07, M14 and M15 in a fresh disposable guest.
+// Compile set_hosted_macos_reduce_motion.swift as ./motion for that run.
 //
 // Runs only in a virtual Mac with Accessibility, synthetic event and screen
 // capture access, such as a clone of the test VM images.
@@ -40,7 +43,8 @@ func sysctlInt(_ name: String) -> Int32 {
 }
 
 let arguments = CommandLine.arguments
-try require(arguments.count == 3, "usage: check_macos_display_moves.swift APP OUTPUT")
+let workspaceReplay = arguments.count == 4 && arguments[3] == "--workspace"
+try require(arguments.count == 3 || workspaceReplay, "usage: check_macos_display_moves.swift APP OUTPUT [--workspace]")
 try require(sysctlString("hw.model").hasPrefix("VirtualMac") && sysctlInt("kern.hv_vmm_present") == 1,
             "The display replay runs only in a disposable macOS virtual machine")
 try require(AXIsProcessTrusted() && CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess(),
@@ -577,6 +581,211 @@ let archiveTitle = "Monitor test archive with a long name.zip"
 let report1 = "Report number 1 with a long name.txt"
 let report2 = "Report number 2 with a long name.txt"
 
+func workspaceDisplays(_ window: AXUIElement, original: [String: Any]) throws {
+    let helper = URL(fileURLWithPath: "motion").standardizedFileURL.path
+    func setDisplay(_ enabled: Bool) throws {
+        var failures: [String] = []
+        for option in ["--contrast", "--transparency"] {
+            let result = run(helper, [String(enabled), option])
+            if result.status != 0 { failures.append("\(option) failed: \(result.output.prefix(300))") }
+        }
+        raise(window)
+        try require(failures.isEmpty, failures.joined(separator: "\n"))
+        _ = try awaitState("system contrast and transparency \(enabled)") {
+            let system = NSWorkspace.shared
+            return system.accessibilityDisplayShouldIncreaseContrast == enabled
+                && system.accessibilityDisplayShouldReduceTransparency == enabled ? true : nil
+        }
+    }
+
+    func selected(_ name: String, preview: String, pitch: Double) throws -> [String: Any] {
+        try awaitState("\(name), \(preview) and \(pitch) point rows") {
+            let rows = rowState()
+            guard rows["selected"] as? [String] == [name], rows["inspector_preview"] as? [String] == [preview],
+                  let height = rows["row_pitch_points"] as? Double, abs(height - pitch) <= 1 else { return nil }
+            return rows
+        }
+    }
+    stage = "M14 change the display while a report has focus"
+    try require(!NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+                && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency, "Use a fresh clone for M14")
+    var restoreDisplay = true
+    defer {
+        if restoreDisplay {
+            do { try setDisplay(false) } catch { problem("Could not restore the display: \(error)") }
+        }
+    }
+    // AppKit can discard an AXSize assignment when Reduce Transparency
+    // changes the menu bar height. Exercise a user's live resize here,
+    // independently of the fixed-size keyboard replay. Keep the width
+    // for the pane comparisons on both displays in M15.
+    raise(window)
+    guard let startFrame = bounds(window) else { throw Failure("M14: no starting frame") }
+    let bottom = CGPoint(x: startFrame.maxX - 2, y: startFrame.maxY - 2)
+    _ = drag(from: bottom, to: CGPoint(x: bottom.x, y: bottom.y - 72), steps: 24)
+    let resized: CGRect = try awaitState("M14 live resize before changing contrast") {
+        guard let frame = bounds(window), frame.width == startFrame.width,
+              frame.height < startFrame.height - 30 else { return nil }
+        return frame
+    }
+    func preservedFrame() throws -> CGRect {
+        // A one-point change in desktop origin is normal on macOS 27.
+        // Never set the size or move the window to make this comparison.
+        guard let frame = bounds(window), frame.size == resized.size,
+              frame.minX == resized.minX, abs(frame.minY - resized.minY) <= 1 else {
+            throw Failure("M14: the resized frame changed from \(box(resized)) to \(box(bounds(window)))")
+        }
+        return frame
+    }
+    try setDisplay(true)
+    let highContrast = try selected(report1, preview: "Entry 1", pitch: 20)
+    let contrastFrame = try capture(window, "M14-contrast")
+    expect(window, on: standard, "M14", frame: contrastFrame)
+    let during = try preservedFrame()
+    try key(Key.down)
+    _ = try selected(report2, preview: "Entry 2", pitch: 20)
+    try key(Key.up)
+    _ = try selected(report1, preview: "Entry 1", pitch: 20)
+    try setDisplay(false)
+    restoreDisplay = false
+    _ = try selected(report1, preview: "Entry 1", pitch: 20)
+    let restored = try preservedFrame()
+    record("M14 contrast, reduced transparency and keyboard return", [
+        "rows": highContrast, "frame": contrastFrame, "original": box(startFrame),
+        "resized": box(resized), "during": box(during), "restored": box(restored),
+    ])
+
+    func setLargeIcons(_ enabled: Bool) throws {
+        guard let bar = element(appElement(), "AXMenuBar"),
+              let view = children(bar).first(where: { text($0, "AXTitle") == "View" }) else {
+            throw Failure("View menu is unavailable")
+        }
+        // AppKit may hold AXPress until menu tracking ends. In either
+        // case observe the highlighted menu and the resulting row pitch.
+        let opened = AXUIElementPerformAction(view, kAXPressAction as CFString)
+        try require(opened == .success || opened == .cannotComplete, "Could not press View")
+        var menuOpen = true
+        defer { if menuOpen { try? key(Key.escape) } }
+        let item = try awaitState("Large List Icons") { () -> AXUIElement? in
+            guard text(view, "AXSelected") == "true" else { return nil }
+            return children(view).first.flatMap { menu in children(menu).first { text($0, "AXTitle") == "Large List Icons" } }
+        }
+        let marked = text(item, "AXMenuItemMarkChar") != nil
+        guard marked != enabled else { return }
+        try require(AXUIElementPerformAction(item, kAXPressAction as CFString) == .success, "Could not toggle Large List Icons")
+        menuOpen = false
+        pause(0.5)
+    }
+    func checkLarge(_ display: Display) throws {
+        let name = displayName(display)
+        _ = try selected(report1, preview: "Entry 1", pitch: 36)
+        let layout = layoutPoints(window)
+        for key in ["files_width", "inspector_width", "toolbar_height"] {
+            guard let before = original[key] as? Double, let now = layout[key] as? Double,
+                  before > 0, abs(before - now) <= 0.5 else { throw Failure("M15: \(key) changed on \(name)") }
+        }
+        let frame = try capture(window, "M15-large-\(name)")
+        expect(window, on: display, "M15", frame: frame)
+        guard let row = archiveRows().first(where: { label($0) == report2 }).flatMap(bounds),
+              let list = contentsList().flatMap(bounds) else { throw Failure("M15: no visible second report") }
+        // Hit the lower portion that did not belong to this row at the original pitch.
+        let target = CGPoint(x: list.minX + 80, y: row.maxY - 4)
+        try require(row.contains(target) && list.contains(target), "M15: hit target is outside the visible row")
+        mouse(.mouseMoved, target)
+        mouse(.leftMouseDown, target)
+        mouse(.leftMouseUp, target)
+        let afterClick = try selected(report2, preview: "Entry 2", pitch: 36)
+        try key(Key.up)
+        _ = try selected(report1, preview: "Entry 1", pitch: 36)
+        record("M15 large icons on \(name)", ["frame": frame, "layout": layout, "clicked": afterClick])
+    }
+    stage = "M15 preserve panes and large list icons between displays"
+    guard let start = bounds(window)?.origin else { throw Failure("M15: no starting window frame") }
+    var restoreIcons = true
+    defer {
+        if restoreIcons {
+            do { try setLargeIcons(false) } catch { problem("Could not restore the icon size: \(error)") }
+        }
+    }
+    try setLargeIcons(true)
+    try checkLarge(standard)
+    _ = try move(window, to: CGPoint(x: retina.bounds.minX + 80, y: retina.bounds.minY + 60))
+    try checkLarge(retina)
+    _ = try move(window, to: start)
+    try setLargeIcons(false)
+    _ = try selected(report1, preview: "Entry 1", pitch: 20)
+    restoreIcons = false
+
+    stage = "M07 long names in a compact workspace"
+    guard let wide = bounds(window) else { throw Failure("No document bounds before M07") }
+    func resize(_ width: CGFloat) throws {
+        guard let frame = bounds(window) else { throw Failure("No document bounds during M07") }
+        // The real pointer drag in step 6 deliberately tests interactive
+        // resizing. Here a few points of pointer hysteresis change the
+        // elision width, so request the same exact geometry every time.
+        var size = CGSize(width: width, height: frame.height)
+        guard let dimensions = AXValueCreate(.cgSize, &size),
+              AXUIElementSetAttributeValue(window, "AXSize" as CFString, dimensions) == .success else {
+            throw Failure("AppKit rejected the M07 size")
+        }
+        _ = try awaitState("M07 window width \(width)") {
+            guard let actual = bounds(window) else { return nil as CGRect? }
+            return abs(actual.width - width) <= 0.5 ? actual : nil
+        }
+        pause(0.5)
+    }
+    try resize(900)
+    // At 200% UI zoom the native 900-point window has 450 layout points.
+    // The automatic layout can squeeze Files below its ordinary drag stop.
+    for _ in 0..<10 { try key(24, .maskCommand) } // Command-=
+    pause(0.7)
+    let compact = layoutPoints(window)
+    let beforeHover = try capture(window, "M07-compact")
+    _ = try selected(report1, preview: "Entry 1", pitch: 40)
+    guard let width = compact["files_width"] as? Double, width > 0, width / 2 < 100,
+          let list = contentsList().flatMap(bounds),
+          let row = archiveRows().first(where: { label($0) == report1 }),
+          let rect = bounds(row), let help = text(row, "AXHelp"), help.contains(report1) else {
+        throw Failure("M07 missing narrow Files, full selected name or accessible path")
+    }
+    let target = CGPoint(x: list.minX + 130, y: rect.midY)
+    try require(list.contains(target) && rect.contains(target), "M07 missing visible name cell")
+    mouse(.mouseMoved, target)
+    pause(1.2)
+    let hovered = try capture(window, "M07-hover")
+    guard let a = load(output.appendingPathComponent("M07-compact.png")),
+          let b = load(output.appendingPathComponent("M07-hover.png")) else {
+        throw Failure("M07 could not inspect the hover state")
+    }
+    // Measure the strip immediately below the pointer. A change to the
+    // highlighted row or title bar alone must not count as a tooltip.
+    guard let frame = bounds(window), a.width == b.width, a.height == b.height,
+          abs(frame.width - CGFloat(a.width)) < 1 else { throw Failure("M07 expected matching 1× captures") }
+    let x = Int(target.x - frame.minX), y = Int(rect.maxY - frame.minY)
+    let columns = max(0, x - 100)..<min(a.width, x + 550)
+    let lines = max(0, y + 1)..<min(a.height, y + 100)
+    var changed = 0, wideLines = 0
+    for line in lines {
+        let count = columns.filter { col in
+            let i = line * a.width + col
+            return abs(Int(a.luma[i]) - Int(b.luma[i])) > 8
+        }.count
+        changed += count
+        if count >= 160 { wideLines += 1 }
+    }
+    try require(wideLines >= 8, "M07 no visible tooltip below the name (\(changed) changed pixels)")
+    mouse(.mouseMoved, CGPoint(x: wide.minX + 5, y: wide.midY))
+    try key(Key.down)
+    let next = try selected(report2, preview: "Entry 2", pitch: 40)
+    try key(Key.up)
+    _ = try selected(report1, preview: "Entry 1", pitch: 40)
+    try key(29, .maskCommand) // Command-0
+    try resize(wide.width)
+    _ = try selected(report1, preview: "Entry 1", pitch: 20)
+    record(stage, ["layout": compact, "files_layout_points": width / 2, "help": help,
+                   "before": beforeHover, "hovered": hovered, "changed_pixels": changed, "next": next])
+}
+
 do {
     // The fixture exactly as the issue makes it.
     stage = "fixture"
@@ -664,6 +873,8 @@ do {
     if abs(pitch3 - pitch5) > 0.5 { problem("5: the row pitch changed from \(pitch3) to \(pitch5) points") }
     record("5 window on the 1× display", ["frame": frame5, "layout": points5, "idle_cpu": idleCPU(),
         "pair_detail_of_this_capture_enlarged_to_2x": enlarged])
+
+    if workspaceReplay { try workspaceDisplays(window, original: points3) }
 
     // 6. Resize narrower and wider, select another row, scroll the list.
     stage = "6 resize, select, scroll"

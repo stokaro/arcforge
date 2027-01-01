@@ -499,6 +499,16 @@ impl ArchiveWorkspace {
             .find(|entry| entry.name.display == path)
             .ok_or_else(|| format!("{FINDER_ZIP} lacks {path}"))?;
         let mut expanded = false;
+        // The two AppleDouble scenes select records that are hidden by
+        // default. Reveal them in this capture window before looking up
+        // the row, without saving a setting for other windows.
+        #[cfg(target_os = "macos")]
+        if arcforge_core::archive::is_hidden_archive_path(path)
+            && !self.applied_list_order.show_hidden
+        {
+            self.reveal_hidden_rows();
+            expanded = true;
+        }
         for (offset, character) in path.char_indices() {
             if character == '/' {
                 expanded |= self.expanded_folders.insert(path[..=offset].to_owned());

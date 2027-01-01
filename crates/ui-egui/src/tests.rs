@@ -1928,6 +1928,56 @@ fn opened_workspace(fixture: &Fixture, context: &egui::Context) -> ArchiveWorksp
     workspace
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_comment_counter_tracks_utf8_bytes_and_unknown_comments_stay_read_only() {
+    let fixture = Fixture::new(b"notes.txt");
+    let context = egui::Context::default();
+    let size = egui::vec2(1092.0, 666.0);
+    let mut workspace = opened_workspace(&fixture, &context);
+    let bytes = fs::read(&fixture.path).unwrap();
+    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let mut frame = 1;
+    for (value, label) in [
+        ("Å".to_owned(), "2 of 65,535 bytes"),
+        ("a".repeat(65_533) + "Å", "65,535 of 65,535 bytes"),
+        ("a".repeat(65_534) + "Å", "65,536 of 65,535 bytes"),
+    ] {
+        workspace.comment_draft = Some(super::comment::CommentDraft::new(
+            workspace.generation,
+            value,
+        ));
+        native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+        let output = native_workspace_frame(&context, &mut workspace, size, frame + 1, vec![]);
+        let (counter, clip) = painted_text_rect(&output, label).expect(label);
+        assert!(clip.contains_rect(counter), "{label}");
+        let (cancel, clip) = painted_text_rect(&output, "Cancel").expect("visible Cancel");
+        assert!(clip.contains_rect(cancel) && cancel.top() >= counter.bottom());
+        assert!(workspace.has_unsaved_changes() && !workspace.has_staged_edits());
+        frame += 2;
+    }
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+    let mut legacy = bytes;
+    assert!(legacy.ends_with(&[0, 0]));
+    let end = legacy.len() - 2;
+    legacy[end..].copy_from_slice(&1_u16.to_le_bytes());
+    legacy.push(0xff);
+    fs::write(&fixture.path, &legacy).unwrap();
+    let mut other = opened_workspace(&fixture, &context);
+    let document = other.document.as_deref().unwrap();
+    assert!(super::comment::effective_comment(document).is_none());
+    let output = native_workspace_frame(&context, &mut other, size, frame + 2, vec![]);
+    assert!(
+        painted_text_rect(
+            &output,
+            "The comment's encoding is unknown, so it cannot be edited here."
+        )
+        .is_some()
+    );
+    assert!(!other.has_unsaved_changes());
+    assert_eq!(fs::read(&fixture.path).unwrap(), legacy);
+}
+
 #[test]
 fn an_archive_comment_is_one_undo_step_and_is_written_by_save() {
     let fixture = Fixture::new(b"unused.txt");
@@ -2518,14 +2568,20 @@ fn archive_path_follows_the_selected_file_and_opens_its_parent_folder() {
     assert_eq!(file.as_deref(), Some("Guide.txt"));
 
     workspace.open_archive_path_level(3, &context);
+    #[cfg(target_os = "macos")]
+    assert!(!workspace.take_render_view_request());
     assert!(
         workspace.folder.is_none(),
         "a file is not a folder destination"
     );
     workspace.open_archive_path_level(2, &context);
+    #[cfg(target_os = "macos")]
+    assert!(workspace.take_render_view_request());
     assert_eq!(workspace.folder.as_deref(), Some("Documents/Notes/"));
     finish_job(&mut workspace);
     workspace.open_archive_path_level(0, &context);
+    #[cfg(target_os = "macos")]
+    assert!(workspace.take_render_view_request());
     assert!(workspace.folder.is_none());
 }
 
@@ -3113,6 +3169,70 @@ fn clicking_the_open_archive_in_files_clears_the_selection_without_reopening() {
     assert!(workspace.current.is_none());
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_files_path_hint_waits_for_pointer_motion_after_a_context_menu() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    context.all_styles_mut(|style| {
+        style.interaction.tooltip_delay = 0.0;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
+    workspace.set_native_context_menus(true);
+    workspace.show_sidebar = true;
+    workspace.favorites_rows = vec![FavoritesRow {
+        root_id: egui::Id::NULL,
+        path: fixture.path.clone(),
+        label: "Sample Archive".into(),
+        depth: 0,
+        kind: FavoritesRowKind::Archive,
+        status: None,
+    }];
+    let size = egui::vec2(1280.0, 620.0);
+    let frame = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let point = painted_text_rect(&frame, "Sample Archive")
+        .unwrap()
+        .0
+        .center();
+    let path = native_path::display(&fixture.path);
+    let hint = |workspace: &mut ArchiveWorkspace, start: u32, at: egui::Pos2| {
+        let mut visible = false;
+        for i in 0..15 {
+            let frame = native_workspace_frame(
+                &context,
+                workspace,
+                size,
+                start + i,
+                if i == 0 {
+                    vec![egui::Event::PointerMoved(at)]
+                } else {
+                    vec![]
+                },
+            );
+            visible |= painted_text_rect(&frame, &path).is_some();
+        }
+        visible
+    };
+    assert!(hint(&mut workspace, 2, point), "no hint before the menu");
+    click_workspace(
+        &context,
+        &mut workspace,
+        size,
+        point,
+        egui::PointerButton::Secondary,
+        17,
+    );
+    workspace.take_context_menu().expect("native Files menu");
+    assert!(!hint(&mut workspace, 20, point), "path under the menu");
+    workspace.answer_context_menu(None, &context);
+    assert!(
+        !hint(&mut workspace, 35, point),
+        "path returned without motion"
+    );
+    assert!(hint(&mut workspace, 50, point + egui::vec2(5.0, 0.0)));
+}
+
 #[test]
 fn files_secondary_click_opens_a_menu_for_the_clicked_row_without_clearing_archive_selection() {
     let fixture = Fixture::new(b"guide.txt");
@@ -3180,6 +3300,77 @@ fn files_secondary_click_opens_a_menu_for_the_clicked_row_without_clearing_archi
             workspace.answer_context_menu(None, &context);
         }
     }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_information_keeps_the_saved_record_above_sha256_in_a_compact_window() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    context.set_os(egui::os::OperatingSystem::Mac);
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(1), &context);
+    workspace.run_menu_command(
+        MenuCommand::ShowChecksum(ChecksumAlgorithm::Sha256),
+        &context,
+    );
+    let document = workspace.document.clone().unwrap();
+    let entry = &document.snapshot.entries[0];
+    let recorded = format!("{:08x}", entry.recorded_crc32().unwrap());
+    let size = egui::vec2(900.0, 580.0);
+    let _ = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let (_, inspector) = painted_text_rect(&output, "Compute").expect("SHA-256 controls");
+    let left = inspector.left();
+    assert!(left > size.x * 0.5);
+    let visible = |label: &str| {
+        let matches = painted_text_rects(&output, label);
+        let &(rect, clip) = matches
+            .iter()
+            .find(|(rect, _)| rect.left() >= left)
+            .unwrap_or_else(|| panic!("Missing {label} in Information at {left}: {matches:?}"));
+        // The text origin snaps to the nearest pixel while its advance
+        // still includes the fractional width of the final character.
+        assert!(
+            clip.expand(0.5).contains_rect(rect),
+            "{label} clipped at {rect:?} in {clip:?}"
+        );
+        rect
+    };
+    let compute = visible("Compute");
+    for label in [
+        "guide.txt",
+        "Kind",
+        "Size",
+        "Compressed",
+        "Method",
+        "Encryption",
+        "Recorded CRC32",
+        &recorded,
+    ] {
+        let field = visible(label);
+        assert!(
+            field.bottom() < compute.top(),
+            "{label} must precede Compute"
+        );
+    }
+    visible("Reads the complete saved file.");
+    workspace.start_entry_hash(entry.id, &context);
+    finish_job(&mut workspace);
+    let hash = workspace
+        .entry_hash(entry.id)
+        .unwrap()
+        .sha256
+        .clone()
+        .unwrap();
+    let result = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    let (digest, clip) = painted_text_rect(&result, &hash).expect("complete digest");
+    assert!(clip.contains_rect(digest), "{digest:?} outside {clip:?}");
+    assert!(painted_text_rect(&result, &recorded).is_some());
 }
 
 #[cfg(target_os = "macos")]
@@ -4845,12 +5036,18 @@ fn a_large_pdf_keeps_the_same_window_and_verified_file_when_switching_to_hex() {
     workspace.native_toolbar_attached = true;
     let shown = std::rc::Rc::new(std::cell::RefCell::new(None));
     let native_surface = std::rc::Rc::clone(&shown);
+    let releases = std::rc::Rc::new(std::cell::Cell::new(0));
+    let released = std::rc::Rc::clone(&releases);
     workspace.set_embedded_quick_look(
         |_, _| true,
         move |request| {
             let file = match request {
                 EmbeddedQuickLookRequest::Show { file, .. } => Some(Arc::clone(file)),
-                EmbeddedQuickLookRequest::Hide | EmbeddedQuickLookRequest::Release => None,
+                EmbeddedQuickLookRequest::Hide => None,
+                EmbeddedQuickLookRequest::Release => {
+                    released.set(released.get() + 1);
+                    None
+                }
             };
             let visible = file.is_some();
             *native_surface.borrow_mut() = file;
@@ -4918,10 +5115,27 @@ fn a_large_pdf_keeps_the_same_window_and_verified_file_when_switching_to_hex() {
     assert_eq!(fs::read(&path).unwrap(), payload);
     assert!(workspace.native_quick_look().is_none());
 
+    // A verified document does not guarantee that Quick Look painted a page.
+    // An explicit retry should replace only the stuck native surface.
+    let prepared = workspace.request;
+    assert!(workspace.showing_prepared_pdf());
+    let before = releases.get();
+    workspace.open_pdf_in_quick_look(&context);
+    assert!(
+        shown.borrow().is_none(),
+        "the old renderer is still attached"
+    );
+    assert_eq!(releases.get(), before + 1);
+    assert_eq!(workspace.request, prepared);
+    paint(&mut workspace);
+    assert!(Arc::ptr_eq(shown.borrow().as_ref().unwrap(), &file));
+    assert_eq!(workspace.preview_window, window);
+
     workspace.preview_show_image = false;
     workspace.preview_hex = true;
     paint(&mut workspace);
     assert!(shown.borrow().is_none(), "Hex has the full content area");
+    assert!(!workspace.showing_prepared_pdf());
     assert_eq!(workspace.preview_window, window);
 
     let page = workspace.range_preview.as_ref().unwrap();
@@ -4939,6 +5153,7 @@ fn a_large_pdf_keeps_the_same_window_and_verified_file_when_switching_to_hex() {
         "switching back should reuse the verified file"
     );
     paint(&mut workspace);
+    assert_eq!(releases.get(), before + 1);
     assert!(
         shown
             .borrow()
@@ -4997,6 +5212,24 @@ fn the_preview_window_renders_a_jpeg_above_the_whole_entry_budget() {
         workspace.current.is_none(),
         "selection keeps the automatic budget"
     );
+    #[cfg(target_os = "macos")]
+    {
+        workspace.show_inspector = true;
+        workspace.set_native_toolbar_attached(true);
+        workspace.set_native_inspector_in_titlebar(false);
+        let frame = native_workspace_frame(
+            &context,
+            &mut workspace,
+            egui::vec2(1092.0, 666.0),
+            0,
+            vec![],
+        );
+        assert!(painted_text_rect(&frame, "Open Paged Preview").is_some());
+        assert!(painted_text_rect(&frame, "4 KiB per page · Checksum unchecked").is_some());
+        assert!(workspace.current.is_none());
+        workspace.show_inspector = false;
+        workspace.set_native_toolbar_attached(false);
+    }
     workspace.open_preview_window(&context);
     finish_job(&mut workspace);
     assert!(workspace.preview.is_none(), "no whole payload was loaded");
@@ -5042,6 +5275,16 @@ fn the_preview_window_renders_a_jpeg_above_the_whole_entry_budget() {
 
     workspace.worker = real_worker;
     let output = native_workspace_frame(&context, &mut workspace, size, 6, vec![]);
+    #[cfg(target_os = "macos")]
+    let (button, _) = {
+        assert!(workspace.preview_hex && !workspace.preview_show_image);
+        assert!(painted_text_rect(&output, "Copy Page").is_some());
+        assert!(painted_text_rect(&output, "Partial preview · Checksum unchecked").is_some());
+        assert!(painted_text_rect(&output, "Load Image").is_none());
+        assert!(workspace.current.is_none());
+        painted_text_rect(&output, "Image").unwrap()
+    };
+    #[cfg(not(target_os = "macos"))]
     let (button, _) = painted_text_rect(&output, "Load Image").unwrap();
     click_workspace(
         &context,
@@ -5613,7 +5856,8 @@ fn a_view_change_keeps_the_inspector_on_the_selected_entry() {
         assert_eq!(workspace.inspector_tab, 1, "{mode:?}");
     }
 
-    // An entry the new view hides leaves the selection and the Inspector.
+    // Icons on the Mac enters the folder of a selected descendant.
+    // Leaving that folder then takes the row out of view.
     workspace.set_view(ViewMode::Outline, &context);
     finish_job(&mut workspace);
     workspace.toggle_folder("Documents/".into(), &context);
@@ -5627,8 +5871,24 @@ fn a_view_change_keeps_the_inspector_on_the_selected_entry() {
     workspace.preview_selected(&context);
     finish_job(&mut workspace);
     assert!(workspace.selected.is_some());
+    #[cfg(target_os = "macos")]
+    let guide_id = workspace.selected.unwrap();
     workspace.set_view(ViewMode::Icons, &context);
     finish_job(&mut workspace);
+    #[cfg(target_os = "macos")]
+    {
+        assert_eq!(workspace.folder.as_deref(), Some("Documents/"));
+        assert_eq!(workspace.selected_entries, BTreeSet::from([guide_id]));
+        assert_eq!(workspace.selected, Some(guide_id));
+        assert_eq!(workspace.inspector_tab, 1);
+        assert_eq!(
+            workspace.preview.as_ref().unwrap().preview.entry_id,
+            guide_id
+        );
+        workspace.dispatch_command(WorkspaceCommand::GoBack, &context);
+        finish_job(&mut workspace);
+        assert_eq!(workspace.folder, None);
+    }
     assert_eq!(workspace.selection_count(), 0);
     assert_eq!(workspace.selected, None);
     assert!(workspace.preview.is_none());
@@ -5835,6 +6095,248 @@ fn clearing_the_selection_removes_the_preview_from_the_status() {
     workspace.status = "Copied 1 item".into();
     workspace.clear_selection();
     assert_eq!(workspace.status, "Copied 1 item");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_filename_review_requires_a_header_and_reopens_with_the_chosen_one() {
+    use FilenameReviewAction as Action;
+    let fixture = Fixture::name_evidence();
+    let before = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_filename_review_attached(true);
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.dispatch_command(WorkspaceCommand::FilenameEncoding, &context);
+    finish_job(&mut workspace);
+    let review = workspace.native_filename_review().unwrap();
+    assert!(
+        !review.can_apply,
+        "Automatic has no answer to conflicting headers"
+    );
+    assert!(review.summary.contains("header"), "{}", review.summary);
+    workspace.answer_native_filename_review(Action::Apply, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.filename_review.open);
+    workspace.answer_native_filename_review(Action::Scope(2), &context);
+    finish_job(&mut workspace);
+    let form = workspace.native_filename_review().unwrap();
+    let value = "Local header Unicode name: Local name.txt";
+    let choice = form
+        .encodings
+        .iter()
+        .position(|label| label == value)
+        .unwrap();
+    workspace.answer_native_filename_review(Action::Encoding(choice), &context);
+    assert!(!workspace.native_filename_review().unwrap().can_apply);
+    finish_job(&mut workspace);
+    assert!(workspace.native_filename_review().unwrap().can_apply);
+    workspace.answer_native_filename_review(Action::Apply, &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.selected, Some(0));
+    assert!(!workspace.has_staged_edits());
+    workspace.dispatch_command(WorkspaceCommand::FilenameEncoding, &context);
+    finish_job(&mut workspace);
+    workspace.answer_native_filename_review(Action::Scope(2), &context);
+    finish_job(&mut workspace);
+    let form = workspace.native_filename_review().unwrap();
+    assert_eq!(
+        form.encodings[form.encoding], value,
+        "Show the actual entry policy"
+    );
+    workspace.answer_native_filename_review(Action::Reset, &context);
+    finish_job(&mut workspace);
+    let form = workspace.native_filename_review().unwrap();
+    assert_eq!(form.encodings[form.encoding], "Automatic");
+    assert!(
+        form.can_apply,
+        "An explicit reset may restore the original unresolved reading"
+    );
+    workspace.answer_native_filename_review(Action::Cancel, &context);
+    assert_eq!(
+        workspace.policy.choice_for(0).representation,
+        Some(NameCandidateId::LocalUnicode(0))
+    );
+    assert_eq!(fs::read(&fixture.path).unwrap(), before);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_filename_review_switching_scope_does_not_replace_other_entries_decisions() {
+    use super::filename_review::ReviewScope;
+    use FilenameReviewAction as Action;
+    let fixture = Fixture::new(b"A.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"A\x9b.txt", b"first"), (b"B\x9b.txt", b"second")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_filename_review_attached(true);
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    for id in 0..2 {
+        workspace.preview_filename_choice(
+            ReviewScope::Entry(id),
+            FilenameChoice {
+                encoding: Some(FilenameEncoding::Cp850),
+                ..Default::default()
+            },
+            &context,
+        );
+        accept_filename_review(&mut workspace, &context);
+    }
+    let initial = workspace.policy.clone();
+    assert_eq!(initial.entries.len(), 2);
+    workspace.dispatch_command(WorkspaceCommand::FilenameEncoding, &context);
+    finish_job(&mut workspace);
+    for action in [
+        Action::Scope(2),
+        Action::Reset,
+        Action::Scope(0),
+        Action::Scope(2),
+    ] {
+        workspace.answer_native_filename_review(action, &context);
+        finish_job(&mut workspace);
+    }
+    let form = workspace.native_filename_review().unwrap();
+    assert_eq!(form.encodings[form.encoding], "CP850 (DOS Latin-1)");
+    workspace.answer_native_filename_review(Action::Reset, &context);
+    finish_job(&mut workspace);
+    workspace.answer_native_filename_review(Action::Scope(0), &context);
+    accept_filename_review(&mut workspace, &context);
+    assert_eq!(
+        workspace.policy, initial,
+        "Reset on a single entry must not clear the whole archive"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_filename_review_requires_a_separate_comment_codec_before_staging() {
+    use FilenameReviewAction as Action;
+    let fixture = Fixture::new(b"Troms\x9b.txt");
+    // Give the single stored record a legacy Windows-1252 comment.
+    let mut before = fs::read(&fixture.path).unwrap();
+    let end = before.len() - 22;
+    let size = u32::from_le_bytes(before[end + 12..end + 16].try_into().unwrap());
+    let start = end - usize::try_from(size).unwrap();
+    before[start + 32..start + 34].copy_from_slice(&4u16.to_le_bytes());
+    before[end + 12..end + 16].copy_from_slice(&(size + 4).to_le_bytes());
+    before.splice(end..end, *b"Caf\xe9");
+    fs::write(&fixture.path, &before).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_filename_review_attached(true);
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.dispatch_command(WorkspaceCommand::FilenameEncoding, &context);
+    finish_job(&mut workspace);
+    workspace.answer_native_filename_review(Action::Scope(2), &context);
+    finish_job(&mut workspace);
+    let form = workspace.native_filename_review().unwrap();
+    assert_eq!(form.scopes[2], "Only Troms¢.txt");
+    let index = form
+        .encodings
+        .iter()
+        .position(|v| v == "CP850 (DOS Latin-1)")
+        .unwrap();
+    workspace.answer_native_filename_review(Action::Encoding(index), &context);
+    accept_filename_review(&mut workspace, &context);
+    workspace.dispatch_command(WorkspaceCommand::ConvertFilenamesToUtf8, &context);
+    finish_job(&mut workspace);
+    let form = workspace.native_filename_review().unwrap();
+    assert!(!form.can_apply);
+    assert!(
+        form.summary.contains("explicit comment encoding"),
+        "{}",
+        form.summary
+    );
+    let index = form
+        .encodings
+        .iter()
+        .position(|v| v == "Windows-1252 (Western European)")
+        .unwrap();
+    workspace.answer_native_filename_review(Action::Encoding(index), &context);
+    finish_job(&mut workspace);
+    let form = workspace.native_filename_review().unwrap();
+    assert!(form.can_apply, "{}", form.summary);
+    let details = form.preview.unwrap().detail(0).unwrap();
+    assert!(details.contains("Proposed comment: Café"), "{details}");
+    assert!(details.contains("UTF-8 comment bytes: 43 61 66 C3 A9"));
+    assert!(details.contains("UTF-8 name bytes: 54 72 6F 6D 73 C3 B8 2E 74 78 74"));
+    accept_filename_review(&mut workspace, &context);
+    assert!(workspace.has_staged_edits());
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.has_staged_edits());
+    workspace.dispatch_command(WorkspaceCommand::Redo, &context);
+    finish_job(&mut workspace);
+    let output = fixture.directory.join("Routes.zip");
+    workspace.start_save_as(output, &context);
+    wait_for_save_review(&mut workspace);
+    assert_eq!(fs::read(&fixture.path).unwrap(), before);
+    assert!(!fixture.directory.join("Routes.zip").exists());
+    workspace.answer_save_review(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    let converted = workspace.document.as_ref().unwrap().entry(0).unwrap();
+    assert_eq!(converted.name.display, "Tromsø.txt");
+    assert_eq!(converted.raw_comment_hex.to_ascii_lowercase(), "436166c3a9");
+    assert_eq!(fs::read(&fixture.path).unwrap(), before);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_filename_review_compares_the_two_zip_headers_and_converted_bytes() {
+    use FilenameReviewAction as Action;
+    let fixture = Fixture::name_evidence();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.set_native_filename_review_attached(true);
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    workspace.dispatch_command(WorkspaceCommand::FilenameEncoding, &context);
+    finish_job(&mut workspace);
+    let details = workspace
+        .native_filename_review()
+        .unwrap()
+        .preview
+        .unwrap()
+        .detail(0)
+        .unwrap();
+    assert!(
+        details.contains("Central directory bytes: 6C 65 67 61 63 79 2E 74 78 74"),
+        "{details}"
+    );
+    assert!(
+        details.contains("Local header bytes: 6C 65 67 61 63 79 2E 74 78 74"),
+        "{details}"
+    );
+    assert!(details.contains("Central directory Unicode name: Central name.txt"));
+    assert!(details.contains("Local header Unicode name: Local name.txt"));
+    workspace.answer_native_filename_review(Action::Cancel, &context);
+    workspace.choose_name_candidate(0, NameCandidateId::LocalUnicode(0), &context);
+    accept_filename_review(&mut workspace, &context);
+    workspace.dispatch_command(WorkspaceCommand::ConvertFilenamesToUtf8, &context);
+    finish_job(&mut workspace);
+    let form = workspace.native_filename_review().unwrap();
+    assert!(form.can_apply, "{}", form.summary);
+    let details = form.preview.unwrap().detail(0).unwrap();
+    assert!(
+        details.contains("UTF-8 name bytes: 4C 6F 63 61 6C 20 6E 61 6D 65 2E 74 78 74"),
+        "{details}"
+    );
+    assert!(details.contains("Central directory UTF-8 flag: off → on"));
+    assert!(details.contains("Local header UTF-8 flag: off → on"));
+    assert!(details.contains("Central directory fields removed: 0x7075"));
+    assert!(details.contains("Local header fields removed: 0x7075"));
+    assert!(!workspace.has_staged_edits());
 }
 
 #[test]
@@ -6460,6 +6962,8 @@ pub(crate) fn extraction_report(status: ExtractionStatus) -> ExtractionReport {
         relative_paths: 0,
         relative_links: 0,
         outputs: Vec::new(),
+        #[cfg(target_os = "macos")]
+        retained: None,
         skipped: Vec::new(),
         damage: None,
         archive_damage: None,
@@ -6859,7 +7363,7 @@ fn unrelated_outline_disclosure_preserves_primary_selection_and_prepared_preview
                             folder.as_deref(),
                             *mode,
                             expanded,
-                            *changed_only,
+                            request.order.filter(*changed_only),
                             &request.cancel,
                         )
                         .expect("updated outline rows"),
@@ -8098,7 +8602,7 @@ fn macos_inspector_places_preview_between_filename_and_properties() {
     workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
     finish_job(&mut workspace);
     let document = workspace.document.clone().expect("opened test document");
-    let hex_row = workspace.preview.as_ref().unwrap().hex_row(0);
+    let hex_row = "00000000  46 69 78 74 75 72 65 20";
     let size = egui::vec2(1280.0, 800.0);
     let overview = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
     let (filename, _) = painted_text_rect(&overview, "guide.txt").expect("file heading");
@@ -8107,11 +8611,13 @@ fn macos_inspector_places_preview_between_filename_and_properties() {
     let (properties, _) = painted_text_rect(&overview, "Path").expect("file properties");
     assert!(filename.max.y <= preview.min.y && preview.max.y <= properties.min.y);
     assert!(clip.intersects(preview));
-    assert!(painted_text_rect(&overview, &hex_row).is_none());
+    assert!(painted_text_rect(&overview, hex_row).is_none());
 
     workspace.dispatch_command(WorkspaceCommand::SelectInspectorTab(2), &context);
     let hex = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
-    assert!(painted_text_rect(&hex, &hex_row).is_some());
+    let (row, clip) = painted_text_rect(&hex, hex_row).expect("first eight bytes");
+    assert!(clip.contains_rect(row));
+    assert!(painted_text_rect(&hex, "00000008  70 72 65 76 69 65 77 0a").is_some());
     assert!(painted_text_rect(&hex, "Fixture preview").is_none());
     assert!(workspace.current.is_none());
     assert_eq!(
@@ -8158,13 +8664,16 @@ fn macos_binary_preview_opens_hex_from_the_overview() {
     workspace.set_native_inspector_in_titlebar(false);
     workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
     finish_job(&mut workspace);
-    let hex_row = workspace.preview.as_ref().unwrap().hex_row(0);
+    let hex_row = "00000000  ff 00 80";
     let size = egui::vec2(1280.0, 800.0);
     let overview = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
     let (button, clip) = painted_text_rect(&overview, "View in Hex")
         .expect("Hex action for the binary entry on the first tab");
+    let (summary, area) = painted_text_rect(&overview, "Data verified · No visual preview")
+        .expect("a missing renderer is separate from verifying the ZIP entry");
+    assert!(area.contains_rect(summary));
     assert!(clip.contains_rect(button));
-    assert!(painted_text_rect(&overview, &hex_row).is_none());
+    assert!(painted_text_rect(&overview, hex_row).is_none());
     let hex = click_workspace(
         &context,
         &mut workspace,
@@ -8174,7 +8683,7 @@ fn macos_binary_preview_opens_hex_from_the_overview() {
         2,
     );
     assert_eq!(workspace.toolbar_state().inspector_tab, 2);
-    assert!(painted_text_rect(&hex, &hex_row).is_some());
+    assert!(painted_text_rect(&hex, hex_row).is_some());
     assert_eq!(workspace.selected, Some(0));
     assert!(workspace.current.is_none(), "Hex reuses the checked bytes");
 }
@@ -8535,6 +9044,177 @@ fn compact_application_file_menu_reaches_the_last_command_with_mouse_and_keyboar
     render(&mut workspace, tap(Key::Enter));
     assert!(workspace.take_quit_request());
     assert!(!egui::Popup::is_any_open(&context));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_missing_recent_waits_for_the_staged_filter() {
+    let source = Fixture::new(b"first.txt");
+    let context = egui::Context::default();
+    let (mut workspace, _) =
+        workspace_with_native_alerts(&source, &context, NativeAlertAnswer::Cancel);
+    let path = source.directory.join("absent.zip");
+    workspace.recent_archives.push(path.clone());
+    workspace.dispatch_command(WorkspaceCommand::ToggleStagedChanges, &context);
+    assert!(workspace.show_changes && !workspace.applied_show_changes);
+    workspace.open_recent_archive(path, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.native_alert_pending());
+    workspace.service_missing_recent(&NoNativeParent, &context);
+    assert!(workspace.applied_show_changes && workspace.show_changes);
+    assert_eq!(workspace.rows.len(), 1);
+    assert_eq!(workspace.rows[0].entry, Some(0));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_missing_recent_waits_for_the_preview() {
+    let source = Fixture::new(b"first.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&source, &context);
+    let path = source.directory.join("absent.zip");
+    workspace.recent_archives.push(path.clone());
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    assert!(workspace.current.is_some());
+    workspace.open_recent_archive(path, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.native_alert_pending());
+    workspace.answer_missing_recent(NativeAlertAnswer::Cancel, &context);
+    assert!(workspace.preview.is_some());
+    assert_eq!(workspace.selected, Some(0));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_missing_recent_in_another_window_goes_to_its_owner_first() {
+    let source = Fixture::new(b"first.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&source, &context);
+    let path = source.directory.join("absent.zip");
+    workspace.set_managed_windows();
+    workspace.recent_archives.push(path.clone());
+    workspace.open_recent_archive(path.clone(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.take_window_open_request().as_ref(), Some(&path));
+    assert!(workspace.finish_window_open_request(&path));
+    assert!(!workspace.native_alert_pending());
+    assert_eq!(entry_name(&workspace, 0), "first.txt");
+    workspace.open_recent_archive(path.clone(), &context);
+    assert_eq!(workspace.take_window_open_request().as_ref(), Some(&path));
+    workspace.open_window_request(path.clone(), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.native_alert_pending());
+    workspace.answer_missing_recent(NativeAlertAnswer::Cancel, &context);
+    workspace.open_recent_archive(path.clone(), &context);
+    assert_eq!(workspace.take_window_open_request().as_ref(), Some(&path));
+    assert!(workspace.next_generation());
+    workspace.open_window_request(path, &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.native_alert_pending());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_missing_recent_does_not_replace_the_current_document_or_ask_to_discard_edits() {
+    let source = Fixture::new(b"first.txt");
+    let other = Fixture::new(b"second.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&source, &context);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    let bytes = workspace.preview.as_ref().unwrap().preview.bytes.clone();
+    let old = other.directory.join(source.path.file_name().unwrap());
+    assert_ne!(source.path, old);
+    fs::remove_file(&other.path).unwrap();
+    workspace.recent_archives.push(old.clone());
+    let recents = workspace.recent_archives.clone();
+    let original = workspace.document.clone().unwrap();
+    workspace.open_recent_archive(old, &context);
+    finish_job(&mut workspace);
+    assert!(
+        workspace
+            .document
+            .as_ref()
+            .is_some_and(|d| Arc::ptr_eq(d, &original))
+    );
+    assert_eq!(workspace.selected, Some(0));
+    assert!(Arc::ptr_eq(
+        &bytes,
+        &workspace.preview.as_ref().unwrap().preview.bytes
+    ));
+    assert_eq!(workspace.recent_archives, recents);
+    assert!(workspace.native_alert_pending());
+    assert!(workspace.transition.is_none());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_missing_recent_answers_are_scoped_to_the_chosen_path_and_keep_edits() {
+    let source = Fixture::new(b"first.txt");
+    let other = Fixture::new(b"second.txt");
+    fs::remove_file(&other.path).unwrap();
+    let context = egui::Context::default();
+    for answer in [
+        NativeAlertAnswer::Action(0),
+        NativeAlertAnswer::Action(1),
+        NativeAlertAnswer::Cancel,
+    ] {
+        let (mut workspace, alerts) =
+            workspace_with_native_alerts(&source, &context, answer.clone());
+        workspace.recent_archives.push(other.path.clone());
+        let mut expected = workspace.recent_archives.clone();
+        let generation = workspace.generation;
+        workspace.open_recent_archive(other.path.clone(), &context);
+        finish_job(&mut workspace);
+        assert!(workspace.transition.is_none());
+        assert!(workspace.hold_window_close());
+        workspace.service_missing_recent(&NoNativeParent, &context);
+        let asked = alerts.lock().unwrap();
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].actions[0].label, "Locate…");
+        assert_eq!(asked[0].actions[1].label, "Remove from Recents");
+        assert!(asked[0].detail.contains(&native_path::display(&other.path)));
+        if matches!(answer, NativeAlertAnswer::Action(0)) {
+            let purpose = workspace.native_picker_request.take().unwrap();
+            assert!(matches!(purpose, NativePickerPurpose::OpenArchive));
+            let (mut picker, send) = controlled_picker(generation, &context);
+            picker.purpose = purpose;
+            workspace.native_picker = Some(picker);
+            send.send(None).unwrap();
+            workspace.poll_native_picker(&context);
+        } else {
+            assert!(workspace.native_picker_request.is_none());
+        }
+        if matches!(answer, NativeAlertAnswer::Action(1)) {
+            expected.retain(|path| path != &other.path);
+        }
+        assert_eq!(workspace.recent_archives, expected);
+        assert_eq!(workspace.generation, generation);
+        assert_eq!(entry_name(&workspace, 0), "memo.txt");
+        assert!(workspace.has_staged_edits());
+        assert!(workspace.transition.is_none());
+        assert!(!workspace.native_alert_pending());
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_missing_recent_replaced_before_the_check_finishes_is_not_offered() {
+    let source = Fixture::new(b"first.txt");
+    let other = Fixture::new(b"second.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&source, &context);
+    workspace.recent_archives.push(other.path.clone());
+    workspace.open_recent_archive(other.path.clone(), &context);
+    workspace.change_recent_archives(RecentArchiveChange::Removed(other.path.clone()), &context);
+    finish_job(&mut workspace);
+    assert_eq!(entry_name(&workspace, 0), "first.txt");
+    assert!(!workspace.native_alert_pending());
+    workspace.recent_archives.push(other.path.clone());
+    workspace.open_recent_archive(other.path.clone(), &context);
+    finish_job(&mut workspace);
+    assert_eq!(entry_name(&workspace, 0), "second.txt");
+    assert!(!workspace.native_alert_pending());
 }
 
 #[test]
@@ -12166,6 +12846,61 @@ fn complete_listing_picker(
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn listing_mac_resolves_a_staged_folder_once_and_keeps_each_order() {
+    let fixture = Fixture::new(b"unused.txt");
+    let original = stored_zip_entries(&[
+        (b"Cherry.txt", b"one"),
+        (b"Pairs/Grapes.txt", b"two"),
+        (b"Apple.txt", b"three"),
+        (b"Pairs/Berry.txt", b"four"),
+    ]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let folder = workspace
+        .rows
+        .iter()
+        .position(|row| row.folder.is_some())
+        .unwrap();
+    workspace.select_row(folder, egui::Modifiers::NONE);
+    workspace.begin_inline_rename(&context);
+    workspace.inline_rename.as_mut().unwrap().text = "Plums".into();
+    workspace.finish_inline_rename(&context, true);
+    finish_job(&mut workspace);
+    assert!(workspace.selected_folders.contains("Plums/"));
+    // A selected child inside the selected parent still contributes once.
+    workspace.selected_entries.insert(1);
+    for (scope, format, ids) in [
+        (ListingScope::Selection, ListingFormat::Csv, &[1, 3][..]),
+        (ListingScope::CurrentView, ListingFormat::Text, &[2, 0]),
+        (ListingScope::Archive, ListingFormat::Csv, &[0, 1, 2, 3]),
+    ] {
+        workspace.dispatch_command(WorkspaceCommand::ExportListing { scope, format }, &context);
+        finish_job(&mut workspace);
+        let prepared = workspace.listing.prepared.as_ref().unwrap();
+        assert_eq!(prepared.request(scope).entry_ids, ids, "{scope:?}");
+        assert!(workspace.listing_picker_title().contains("staged names"));
+        let path = fixture
+            .directory
+            .join(format!("{}.{}", scope.as_str(), format.extension()));
+        complete_listing_picker(&mut workspace, &context, Some(path.clone()));
+        finish_job(&mut workspace);
+        let written = fs::read_to_string(path).unwrap();
+        assert!(!written.contains("Pairs/"));
+        assert_eq!(
+            written.contains("Plums/Berry.txt"),
+            scope != ListingScope::CurrentView
+        );
+        assert_eq!(
+            workspace.listing.report.as_ref().unwrap().records,
+            ids.len()
+        );
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    }
+}
+
+#[test]
 fn listing_scopes_use_shared_properties_and_preserve_staged_names() {
     let fixture = Fixture::new(b"replaced.txt");
     let original = stored_zip_entries(&[
@@ -12198,6 +12933,13 @@ fn listing_scopes_use_shared_properties_and_preserve_staged_names() {
     assert_eq!(prepared.properties.archive.original_bytes, 10);
     assert_eq!(prepared.properties.selection.records, 2);
     assert_eq!(prepared.properties.selection.original_bytes, 5);
+    #[cfg(target_os = "macos")]
+    {
+        let message = workspace.listing_picker_title();
+        assert!(message.contains("selection (CSV)"), "{message}");
+        assert!(message.contains("2 records"), "{message}");
+        assert!(message.contains("folder contents once"), "{message}");
+    }
     let selected = prepared.request(arcforge_core::archive::ListingScope::Selection);
     assert_eq!(selected.entry_ids, [1, 2]);
     let current = prepared.request(arcforge_core::archive::ListingScope::CurrentView);
@@ -12261,6 +13003,16 @@ fn listing_scopes_use_shared_properties_and_preserve_staged_names() {
         .request(arcforge_core::archive::ListingScope::Archive);
     assert_eq!(request.entry_ids, [0, 1, 2]);
     assert!(request.staged_changes);
+    #[cfg(target_os = "macos")]
+    {
+        let message = workspace.listing_picker_title();
+        assert!(message.contains("full archive (Text)"), "{message}");
+        assert!(message.contains("3 records in archive order"), "{message}");
+        assert!(
+            message.contains("staged names") && message.contains("deletions"),
+            "{message}"
+        );
+    }
     let staged_output = fixture.directory.join("staged.txt");
     complete_listing_picker(&mut workspace, &context, Some(staged_output.clone()));
     finish_job(&mut workspace);
@@ -12369,6 +13121,12 @@ fn native_listing_commands_freeze_scope_format_and_discard_cancelled_or_stale_pi
             finish_job(&mut workspace);
             assert_eq!(workspace.listing.scope, scope);
             assert_eq!(workspace.listing.format, format);
+            #[cfg(target_os = "macos")]
+            if scope == ListingScope::CurrentView {
+                let message = workspace.listing_picker_title();
+                assert!(message.contains("1 record in display order"), "{message}");
+                assert!(!message.contains("staged names"), "{message}");
+            }
             assert_eq!(
                 workspace
                     .listing
@@ -13114,6 +13872,8 @@ mod inline_rename;
 mod keyboard;
 mod large_open;
 mod layout;
+#[cfg(target_os = "macos")]
+mod macos_preview;
 mod message_export;
 mod native_paths;
 mod nested_archives;
@@ -13131,6 +13891,8 @@ mod presets;
 mod rar_capture;
 mod recovery;
 mod relocation;
+#[cfg(target_os = "macos")]
+mod sharing;
 mod staged_changes;
 mod support;
 mod system_clipboard;
@@ -13515,6 +14277,196 @@ fn pane_width_preferences_restore_and_save_at_window_close() {
     );
 }
 
+#[cfg(target_os = "macos")]
+fn settle_settings_reset(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while workspace.reset_settings_dialog.is_some() {
+        assert!(std::time::Instant::now() < deadline, "{}", workspace.status);
+        workspace.poll_settings();
+        workspace.service_reset_settings(&NoNativeParent, context);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_settings_reset_cancel_is_default_and_confirmation_waits_for_the_saved_preferences() {
+    let fixture = Fixture::new(b"untouched.txt");
+    let path = fixture.directory.join("settings.json");
+    let context = egui::Context::default();
+    let mut settings = Settings::default();
+    settings.set_appearance(Appearance::Dark);
+    settings.set_use_system_viewer_for_previews(false);
+    settings.set_pane_sizes(PaneSizes {
+        favorites: 267.0,
+        inspector: 320.0,
+    });
+    settings.save(&path).unwrap();
+    let original = fs::read(&path).unwrap();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(path.clone(), &context);
+    let mut other = ArchiveWorkspace::default();
+    other.load_settings(path.clone(), &context);
+    workspace.set_native_alerts(Box::new(|alert, _| {
+        assert_eq!(alert.dismiss, lifecycle::Dismiss::Cancel);
+        assert_eq!(alert.destructive, Some(0));
+        assert!(alert.detail.contains("remembered passwords will stay"));
+        Box::pin(std::future::ready(NativeAlertAnswer::Cancel))
+    }));
+    workspace.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
+    workspace.service_reset_settings(&NoNativeParent, &context);
+    assert!(workspace.reset_settings_dialog.is_none());
+    assert_eq!(workspace.appearance, Appearance::Dark);
+    assert!(!workspace.use_system_viewer_for_previews());
+    assert_eq!(fs::read(&path).unwrap(), original);
+
+    workspace.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    workspace.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
+    workspace.service_reset_settings(&NoNativeParent, &context);
+    assert_eq!(workspace.appearance, Appearance::Dark);
+    workspace.save_layout(&context);
+    settle_settings_reset(&mut workspace, &context);
+    assert_eq!(workspace.appearance, Appearance::System);
+    assert!(workspace.use_system_viewer_for_previews());
+    assert_eq!(workspace.sidebar_width, 0.0);
+    drop(workspace);
+    // An unchanged window that gained focus cannot restore the old widths on quit.
+    other.refresh_shared_settings(&context);
+    other.save_layout(&context);
+    drop(other);
+    let saved = Settings::load(&path).unwrap();
+    assert!(saved.use_system_viewer_for_previews());
+    assert_eq!(saved.appearance(), Appearance::System);
+    assert_eq!(saved.pane_sizes(), None);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_settings_reset_acknowledgment_keeps_another_windows_later_preview_choice() {
+    let fixture = Fixture::new(b"untouched.txt");
+    let path = fixture.directory.join("settings.json");
+    let context = egui::Context::default();
+    let mut settings = Settings::default();
+    settings.set_appearance(Appearance::Dark);
+    settings.save(&path).unwrap();
+    let mut first = ArchiveWorkspace::default();
+    let mut other = ArchiveWorkspace::default();
+    first.load_settings(path.clone(), &context);
+    other.load_settings(path.clone(), &context);
+    other.share_preview_viewer_with(&first);
+    first.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    first.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
+    first.service_reset_settings(&NoNativeParent, &context);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while Settings::load(&path).unwrap().appearance() != Appearance::System {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    other.save_setting(
+        preferences::Change::UseSystemViewerForPreviews(false),
+        &context,
+    );
+    other.settings_saver = None;
+    settle_settings_reset(&mut first, &context);
+    assert!(!first.use_system_viewer_for_previews());
+    assert!(!other.use_system_viewer_for_previews());
+    assert!(
+        !Settings::load(&path)
+            .unwrap()
+            .use_system_viewer_for_previews()
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_failed_settings_reset_keeps_the_live_choices_and_the_replacement() {
+    // The compact third document loads, but the indented output would exceed 1 MiB.
+    let large = format!(r#"{{"extension":[{}1]}}"#, "1,".repeat(160_000));
+    for changed in [
+        r#"{"appearance":"#,
+        r#"{"schema_version":999,"extension":42}"#,
+        large.as_str(),
+    ] {
+        let fixture = Fixture::new(b"untouched.txt");
+        let path = fixture.directory.join("settings.json");
+        let original = fs::read(&fixture.path).unwrap();
+        let context = egui::Context::default();
+        let mut settings = Settings::default();
+        settings.set_appearance(Appearance::Dark);
+        settings.set_use_system_viewer_for_previews(false);
+        settings.set_show_hidden_files(true);
+        settings.set_pane_sizes(PaneSizes {
+            favorites: 267.0,
+            inspector: 320.0,
+        });
+        settings.save(&path).unwrap();
+        let mut workspace = ArchiveWorkspace::default();
+        workspace.load_settings(path.clone(), &context);
+        let loaded = workspace.stored.clone();
+        fs::write(&path, changed).unwrap();
+        if changed == large {
+            assert!(Settings::load(&path).is_ok());
+        }
+        workspace.set_native_alerts(Box::new(|_, _| {
+            Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+        }));
+        workspace.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
+        workspace.service_reset_settings(&NoNativeParent, &context);
+        assert_eq!(
+            workspace.appearance,
+            Appearance::Dark,
+            "before the worker replies"
+        );
+        settle_settings_reset(&mut workspace, &context);
+        assert_eq!(workspace.appearance, Appearance::Dark);
+        assert_eq!(workspace.stored, loaded);
+        assert_eq!(workspace.sidebar_width, 267.0);
+        assert!(workspace.show_hidden_files);
+        assert!(!workspace.use_system_viewer_for_previews());
+        assert!(
+            workspace
+                .error
+                .as_deref()
+                .is_some_and(|s| s.contains("reset")),
+            "{:?}",
+            workspace.error
+        );
+        assert!(!workspace.status.contains("were reset"));
+        drop(workspace);
+        assert_eq!(fs::read_to_string(path).unwrap(), changed);
+        assert_eq!(fs::read(&fixture.path).unwrap(), original);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_unreadable_settings_reset_does_not_resume_writing_a_restored_profile() {
+    let fixture = Fixture::new(b"untouched.txt");
+    let path = fixture.directory.join("settings.json");
+    fs::write(&path, b"{").unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.load_settings(path.clone(), &context);
+    let restored = r#"{"appearance":"dark","extension":"rescued"}"#;
+    fs::write(&path, restored).unwrap();
+    workspace.set_appearance(Appearance::Light, &context);
+    workspace.set_native_alerts(Box::new(|_, _| {
+        Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
+    }));
+    workspace.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
+    workspace.service_reset_settings(&NoNativeParent, &context);
+    settle_settings_reset(&mut workspace, &context);
+    assert!(workspace.settings_unreadable);
+    assert_eq!(workspace.appearance, Appearance::Light);
+    workspace.save_layout(&context);
+    drop(workspace);
+    assert_eq!(fs::read_to_string(path).unwrap(), restored);
+}
+
 #[test]
 fn reset_confirmation_restores_defaults_and_keeps_unowned_settings() {
     let fixture = Fixture::new(b"unused.txt");
@@ -13536,6 +14488,8 @@ fn reset_confirmation_restores_defaults_and_keeps_unowned_settings() {
     }));
     workspace.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
     workspace.service_reset_settings(&NoNativeParent, &context);
+    #[cfg(target_os = "macos")]
+    settle_settings_reset(&mut workspace, &context);
     assert_eq!(workspace.appearance, Appearance::System);
     assert!(workspace.show_sidebar);
     assert!(workspace.show_inspector);
@@ -13930,23 +14884,7 @@ fn embedded_quick_look_hides_for_hex_and_releases_when_the_selection_changes() {
             latest.get() == "show"
         }
     });
-    let document = workspace.document.clone().unwrap();
-    workspace.open_preview_window(&context);
-    let entry = document.entry(0).unwrap();
-    assert!(workspace.prepare_quick_look(&context, &document, entry));
-    let quick_look::Phase::Preparing(preparation) = &workspace.quick_look_phase else {
-        panic!("system Image mode starts a bounded projection");
-    };
-    let file = preparation
-        .result
-        .recv_timeout(std::time::Duration::from_secs(5))
-        .unwrap()
-        .expect("generated Quick Look PNG");
-    workspace.quick_look_phase = quick_look::Phase::Ready {
-        file: Arc::new(file),
-        focus: false,
-        pdf: false,
-    };
+    macos_preview::prepare_image(&context, &mut workspace);
     let draw = |workspace: &mut ArchiveWorkspace| {
         context
             .run_ui(Default::default(), |ui| {
@@ -14070,9 +15008,7 @@ fn embedded_quick_look_uses_the_verified_rich_text_and_preserves_its_source() {
     workspace.close_preview_window();
     assert!(!showing.get());
 
-    workspace
-        .use_system_viewer
-        .store(false, std::sync::atomic::Ordering::Relaxed);
+    workspace.use_system_viewer.choose(false);
     workspace.open_preview_window(&context);
     assert!(!workspace.prepare_quick_look(&context, &document, entry));
     draw(&mut workspace);
@@ -14081,9 +15017,7 @@ fn embedded_quick_look_uses_the_verified_rich_text_and_preserves_its_source() {
         "the built-in preference keeps the original-byte view"
     );
     workspace.close_preview_window();
-    workspace
-        .use_system_viewer
-        .store(true, std::sync::atomic::Ordering::Relaxed);
+    workspace.use_system_viewer.choose(true);
 
     workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::NONE, &context);
     finish_job(&mut workspace);
@@ -14750,6 +15684,20 @@ fn preview_select_all_and_copy_use_the_payload_without_changing_archive_selectio
         workspace.dispatch_command(WorkspaceCommand::SelectAll, &context);
         workspace.dispatch_command(WorkspaceCommand::Copy, &context);
         let output = native_workspace_frame(&context, &mut workspace, size, frame, vec![]);
+        #[cfg(target_os = "macos")]
+        let output = {
+            let mut output = output;
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while workspace.preview_hex_copy.is_some() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "Hex formatting timed out"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                output = native_workspace_frame(&context, &mut workspace, size, frame + 1, vec![]);
+            }
+            output
+        };
         let expected = if hex {
             jobs::format_preview_hex(
                 &workspace.preview.as_ref().unwrap().preview.bytes,
@@ -15188,7 +16136,17 @@ fn archive_marquee_scrolls_in_both_directions_and_survives_pointer_exit() {
             "whitespace in a row starts selection"
         );
         for _ in 0..70 {
+            // The Inspector and file rows are drawn before the held
+            // rectangle computes the next selection for the following frame.
+            #[cfg(target_os = "macos")]
+            let painted = workspace.selection_count();
             render(&mut workspace, vec![]);
+            #[cfg(target_os = "macos")]
+            assert_eq!(
+                workspace.native_archive_selection().map(|(count, _)| count),
+                (painted != 0).then_some(painted),
+                "the path bar must describe the rows in this frame"
+            );
         }
         let after = workspace.visible_rows.start;
         assert!(
@@ -15212,6 +16170,12 @@ fn archive_marquee_scrolls_in_both_directions_and_survives_pointer_exit() {
         assert!(workspace.selection_count() >= selected);
         render(&mut workspace, vec![press(end, false)]);
         assert!(workspace.marquee.is_none());
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            workspace.native_archive_selection().unwrap().0,
+            workspace.selection_count(),
+            "release must publish the committed selection"
+        );
         assert!(
             workspace.selection_count() >= selected,
             "release outside keeps the marks"
@@ -15232,6 +16196,110 @@ fn archive_marquee_scrolls_in_both_directions_and_survives_pointer_exit() {
         prior,
         "switching apps cancels the gesture"
     );
+}
+
+#[test]
+fn a_released_marquee_covers_every_row_in_view() {
+    use egui::{Event, Modifiers, PointerButton, RawInput, Rect, pos2, vec2};
+
+    let fixture = Fixture::new(b"unused.txt");
+    let names: Vec<_> = (0..200)
+        .map(|index| format!("file-{index:03}.txt"))
+        .collect();
+    let entries: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"text".as_slice()))
+        .collect();
+    fs::write(&fixture.path, stored_zip_entries(&entries)).unwrap();
+    // The slower the frames, the farther the list moves in one of them.
+    for mode in ViewMode::ALL {
+        // With Shift the press may also land on an icon.
+        let modifiers = if mode == ViewMode::Icons {
+            Modifiers::SHIFT
+        } else {
+            Modifiers::NONE
+        };
+        let press = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        for (frame, held) in [(1.0 / 120.0, 20..23), (0.071, 12..15)] {
+            let context = egui::Context::default();
+            let mut workspace = opened_workspace(&fixture, &context);
+            workspace.set_view(mode, &context);
+            finish_job(&mut workspace);
+            let mut time = 0.0;
+            let mut render = |workspace: &mut ArchiveWorkspace, events: Vec<Event>| {
+                time += frame;
+                let mut output = context.run_ui(
+                    RawInput {
+                        screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 540.0))),
+                        time: Some(time),
+                        focused: true,
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| workspace.show(ui),
+                );
+                output.textures_delta.clear();
+            };
+            render(&mut workspace, vec![Event::ModifiersChanged(modifiers)]);
+            render(&mut workspace, vec![]);
+            for held in held {
+                for downward in [true, false] {
+                    let lane = &workspace.marquee_lanes[0];
+                    let (viewport, before) = (lane.viewport, lane.footprint().top());
+                    let (start_y, end_y) = if downward {
+                        (viewport.top() + 38.0, viewport.bottom() + 35.0)
+                    } else {
+                        (viewport.bottom() - 38.0, viewport.top() - 35.0)
+                    };
+                    let start = pos2(viewport.right() - 20.0, start_y);
+                    let end = pos2(viewport.right() - 58.0, end_y);
+                    render(&mut workspace, vec![Event::PointerMoved(start)]);
+                    render(&mut workspace, vec![press(start, true)]);
+                    render(&mut workspace, vec![Event::PointerMoved(end)]);
+                    assert!(workspace.marquee.is_some(), "{mode:?}");
+                    for _ in 0..held {
+                        render(&mut workspace, vec![]);
+                    }
+                    render(&mut workspace, vec![press(end, false)]);
+                    assert!(workspace.marquee.is_none());
+                    let released = workspace.marquee_lanes[0].footprint().top();
+                    assert_ne!(released, before, "the edge scrolls {mode:?}");
+                    for _ in 0..4 {
+                        render(&mut workspace, vec![]);
+                    }
+                    let place = format!("{mode:?}, frame {frame}, held {held}, down {downward}");
+                    let lane = &workspace.marquee_lanes[0];
+                    assert_eq!(
+                        lane.footprint().top(),
+                        released,
+                        "moved after release, {place}"
+                    );
+                    if matches!(
+                        mode,
+                        ViewMode::Outline | ViewMode::List | ViewMode::FlatList
+                    ) {
+                        let row = |y: f32| ((y - released) / METRICS.list_row) as usize;
+                        let anchor = row(start.y + released - before);
+                        let edge = if downward {
+                            row(viewport.bottom() - 0.01)
+                        } else {
+                            row(viewport.top() + 0.01)
+                        };
+                        assert_eq!(
+                            workspace.selection_count(),
+                            anchor.abs_diff(edge) + 1,
+                            "rows {anchor} to {edge}, {place}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -15440,6 +16508,58 @@ fn the_flat_archive_list_reports_row_positions_and_selection() {
     }
     if !cfg!(target_os = "linux") {
         assert_ne!(row_role, Role::Row, "UI Automation selects no Row");
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_selected_rows_speak_selection_without_changing_their_names() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"first.txt", b"one"),
+            (b"second.txt", b"two"),
+            (b"third.txt", b"three"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::Outline, &context);
+    finish_job(&mut workspace);
+    let size = egui::vec2(1100.0, 700.0);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    workspace.select_row_key(&RowKey::Entry(1), egui::Modifiers::SHIFT, &context);
+    for pass in [1, 3] {
+        native_workspace_frame(&context, &mut workspace, size, pass, Vec::new());
+        let output = native_workspace_frame(&context, &mut workspace, size, pass + 1, Vec::new());
+        let update = output.platform_output.accesskit_update.unwrap();
+        for label in ["first.txt", "second.txt", "third.txt"] {
+            let (_, row) = update
+                .nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some(label) && node.is_selected().is_some())
+                .unwrap_or_else(|| panic!("missing row {label}"));
+            let selected = if pass == 1 {
+                label != "third.txt"
+            } else {
+                label == "third.txt"
+            };
+            assert_eq!(row.is_selected(), Some(selected));
+            let detail = row.description().unwrap_or_default();
+            assert_eq!(
+                detail.starts_with("Selected. "),
+                selected,
+                "{label} {detail}"
+            );
+            if selected {
+                assert!(detail.contains(label));
+            }
+        }
+        workspace.select_row_key(&RowKey::Entry(2), egui::Modifiers::NONE, &context);
     }
 }
 
@@ -16556,6 +17676,196 @@ fn archive_menu_offers_conversion_only_with_a_clean_document() {
     assert_eq!(offered(&workspace), Some(false));
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_conversion_checks_dos_times_and_privileged_modes_separately() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut local = stored_zip(b"note.txt", b"Note");
+    let central = local.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+    // A real DOS date, with no UTC timestamp.
+    for offset in [12, central + 14] {
+        local[offset..offset + 2].copy_from_slice(&0x5c21_u16.to_le_bytes());
+    }
+    let private = stored_zip_records(&[(b"run", b"Note", 0)], Some((1_760_000_000, 0o104755)));
+    for (bytes, required) in [
+        (
+            local,
+            "Discard local modification times without a time zone",
+        ),
+        (private, "Remove special permission bits"),
+    ] {
+        fs::write(&fixture.path, &bytes).unwrap();
+        let mut workspace = opened_workspace(&fixture, &context);
+        let output = fixture.directory.join("review.tar");
+        workspace.set_native_alerts(Box::new(|_, _| {
+            panic!("A loss received a generic confirmation")
+        }));
+        workspace.set_native_conversion_review(Box::new(move |alert, _, labels| {
+            assert!(labels.contains(&required), "{labels:?}");
+            assert_eq!(alert.default_action(), None);
+            Box::pin(std::future::ready(lifecycle::NativeAlertAnswer::Cancel))
+        }));
+        workspace.conversion_destination_picked(Some(output.clone()), None, &context);
+        finish_job(&mut workspace);
+        assert!(workspace.conversion.reviewing(), "{:?}", workspace.error);
+        workspace.service_conversion_review(&NoNativeParent, &context);
+        assert!(!workspace.conversion.reviewing());
+        assert!(!output.exists());
+        assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_conversion_lists_the_last_omitted_link_before_writing() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let names: Vec<_> = (0..501).map(|i| format!("link-{i:03}")).collect();
+    let mut rows: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"note".as_slice(), 0))
+        .collect();
+    rows.push((b"note", b"kept", 0));
+    let mut bytes = stored_zip_records(&rows, Some((1_760_000_000, 0o120777)));
+    let last = bytes.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+    bytes[last + 40..last + 42].copy_from_slice(&0o100644_u16.to_le_bytes());
+    fs::write(&fixture.path, &bytes).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let output = fixture.directory.join("kept.7z");
+    let shown = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = Arc::clone(&shown);
+    workspace.set_native_conversion_review(Box::new(move |alert, _, labels| {
+        assert!(labels.contains(&"Leave out the listed links"), "{labels:?}");
+        record.lock().unwrap().push(alert);
+        Box::pin(std::future::pending())
+    }));
+    let record = Arc::clone(&shown);
+    workspace.set_native_input_review(Box::new(move |alert, _| {
+        record.lock().unwrap().push(alert);
+        Box::pin(std::future::pending())
+    }));
+    workspace.conversion_destination_picked(Some(output.clone()), None, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.conversion.reviewing(), "{:?}", workspace.error);
+    workspace.service_conversion_review(&NoNativeParent, &context);
+    let summary = shown.lock().unwrap().pop().unwrap();
+    let omissions = summary
+        .actions
+        .iter()
+        .position(|a| a.label == "Review Omissions…")
+        .expect("All 501 must be inspectable");
+    let mut action = omissions;
+    let mut listed = Vec::new();
+    for _ in 0..10 {
+        workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Action(action), &context);
+        workspace.service_conversion_review(&NoNativeParent, &context);
+        let page = shown.lock().unwrap().pop().unwrap();
+        assert_eq!(page.actions[0].label, "Back to Review");
+        let text = page.details.unwrap();
+        listed.extend(
+            text.lines()
+                .filter_map(|line| line.split_once(": ").map(|(name, _)| name.to_owned())),
+        );
+        if page.actions.len() == 1 {
+            break;
+        }
+        action = 1;
+    }
+    assert_eq!(listed, names);
+    workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Action(0), &context);
+    workspace.service_conversion_review(&NoNativeParent, &context);
+    assert_eq!(
+        shown.lock().unwrap().pop().unwrap().question,
+        summary.question
+    );
+    workspace.answer_conversion_review(lifecycle::NativeAlertAnswer::Cancel, &context);
+    assert!(!output.exists());
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_conversion_does_not_publish_when_decoding_discovers_another_omission() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut bytes = stored_zip_records(
+        &[(b"broken-link", &[0xff], 0), (b"note", b"kept", 0)],
+        Some((1_760_000_000, 0o120777)),
+    );
+    let last = bytes.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+    bytes[last + 40..last + 42].copy_from_slice(&0o100644_u16.to_le_bytes());
+    fs::write(&fixture.path, &bytes).unwrap();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let output = fixture.directory.join("notes.tar");
+    let shown = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = Arc::clone(&shown);
+    workspace.set_native_conversion_review(Box::new(move |alert, _, labels| {
+        record.lock().unwrap().push((
+            alert,
+            labels.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+        ));
+        Box::pin(std::future::ready(lifecycle::NativeAlertAnswer::Action(0)))
+    }));
+    workspace.conversion_destination_picked(Some(output.clone()), None, &context);
+    finish_job(&mut workspace);
+    workspace.service_conversion_review(&NoNativeParent, &context);
+    finish_job(&mut workspace);
+    assert!(
+        !output.exists(),
+        "The initial review promised to keep this link"
+    );
+    assert!(workspace.conversion.reviewing(), "{:?}", workspace.error);
+    workspace.service_conversion_review(&NoNativeParent, &context);
+    let shown = shown.lock().unwrap();
+    assert_eq!(shown.len(), 2);
+    let (review, labels) = &shown[1];
+    assert!(
+        labels
+            .iter()
+            .any(|label| label == "Leave out the listed links")
+    );
+    assert!(
+        review.detail.contains("broken-link") && review.detail.contains("not UTF-8"),
+        "{}",
+        review.detail
+    );
+    assert!(!review.detail.contains("Keep symbolic links as links"));
+    assert!(review.detail.contains("1 entry ·"), "{}", review.detail);
+    finish_job(&mut workspace);
+    assert!(output.exists(), "{:?}", workspace.error);
+    assert_eq!(fs::read(&fixture.path).unwrap(), bytes);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn conversion_cannot_consent_to_plaintext_with_an_ordinary_alert() {
+    let fixture = Fixture::new(b"unused.txt");
+    let original = archive_passwords::corpus::corpus("7zip-aes256.zip");
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.set_native_alerts(Box::new(|_, _| {
+        panic!("A generic OK cannot authorize plaintext")
+    }));
+    let output = fixture.directory.join("exposed.tar");
+    workspace.conversion_destination_picked(Some(output.clone()), None, &context);
+    finish_job(&mut workspace);
+    assert!(workspace.conversion.reviewing());
+    workspace.service_conversion_review(&NoNativeParent, &context);
+    assert!(!workspace.conversion.reviewing());
+    assert!(
+        workspace
+            .error
+            .as_deref()
+            .is_some_and(|s| s.contains("approval"))
+    );
+    assert!(!output.exists());
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
 #[test]
 fn conversion_reviews_entries_and_comment_loss_before_writing_a_new_archive() {
     let fixture = Fixture::new(b"note.txt");
@@ -16578,6 +17888,16 @@ fn conversion_reviews_entries_and_comment_loss_before_writing_a_new_archive() {
     }));
 
     let destination = fixture.directory.join("reviewed.tar");
+    #[cfg(target_os = "macos")]
+    {
+        let record = Arc::clone(&shown);
+        workspace.set_native_conversion_review(Box::new(move |alert, _, approvals| {
+            assert_eq!(approvals, ["Omit archive and file comments"]);
+            assert_eq!(alert.default_action(), None);
+            record.lock().unwrap().push(alert);
+            Box::pin(std::future::pending())
+        }));
+    }
     let choose = |workspace: &mut ArchiveWorkspace| {
         workspace.dispatch_command(WorkspaceCommand::ConvertArchive, &context);
         let (mut picker, answer) = controlled_picker(workspace.generation, &context);

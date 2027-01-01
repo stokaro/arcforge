@@ -361,7 +361,7 @@ fn an_added_empty_disk_folder_has_a_row_in_both_views_and_the_change_filter() {
                     None,
                     mode,
                     &BTreeSet::new(),
-                    changed_only,
+                    workspace.list_order.filter(changed_only),
                     &CancellationToken::new(),
                 )
                 .unwrap();

@@ -35,6 +35,12 @@ const CHAIN: &str = " › ";
 /// again as it was.
 pub(super) struct KeptLevel {
     document: Arc<PreparedDocument>,
+    #[cfg(target_os = "macos")]
+    scroll_generation: u64,
+    #[cfg(target_os = "macos")]
+    positions: super::folder_positions::Positions,
+    #[cfg(target_os = "macos")]
+    visible_rows: std::ops::Range<usize>,
     rows: Vec<ViewRow>,
     selected: Option<EntryId>,
     selected_entries: BTreeSet<EntryId>,
@@ -93,11 +99,12 @@ impl NestedSaveParent {
         let mut parent = PreparedDocument::with_edits(Arc::clone(source), edits, &cancel)?;
         parent.filename_preferences = self.document.filename_preferences.clone();
         parent.agree_memory(self.document.agreed_memory());
-        let mut rows = parent.view_rows(
+        let mut rows = parent.view_rows_with(
             &self.query,
             self.folder.as_deref(),
             self.mode,
             &self.expanded_folders,
+            self.order.filter(false),
             &cancel,
         )?;
         columns::sort_rows(&parent, &mut rows, self.order, &cancel);
@@ -123,6 +130,10 @@ pub(super) fn level_label(snapshot: &ArchiveSnapshot) -> String {
 /// How reports name a snapshot: the file's name, or for an archive inside
 /// another, the whole chain, as "outer.zip › docs/inner.zip".
 pub(super) fn chain_label(snapshot: &ArchiveSnapshot) -> String {
+    #[cfg(target_os = "macos")]
+    if snapshot.inside_encrypted_layer() {
+        return format!("{}{CHAIN}Private archive", archive_label(snapshot.path()));
+    }
     match &snapshot.location {
         Some(location) if location.is_nested() => bounded_display(&location.nesting_path(CHAIN)),
         _ => archive_label(snapshot.path()),
@@ -190,6 +201,12 @@ impl ArchiveWorkspace {
             .first()
             .map(|outer| outer.kept.document.as_ref())
             .or(self.document.as_deref())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn parent_archive_label(&self) -> Option<String> {
+        let parent = self.levels.outer().last()?;
+        Some(level_label(&parent.kept.document.snapshot))
     }
 
     pub(super) fn nested_save_parent(&self) -> Option<NestedSaveParent> {
@@ -542,6 +559,12 @@ impl ArchiveWorkspace {
         self.end_direct_mode();
         let kept = KeptLevel {
             document: parent,
+            #[cfg(target_os = "macos")]
+            scroll_generation: self.contents_view_generation,
+            #[cfg(target_os = "macos")]
+            positions: std::mem::take(&mut self.positions),
+            #[cfg(target_os = "macos")]
+            visible_rows: self.visible_rows.clone(),
             rows: std::mem::take(&mut self.rows),
             selected: self.selected,
             selected_entries: std::mem::take(&mut self.selected_entries),
@@ -676,6 +699,11 @@ impl ArchiveWorkspace {
         let kept = outer.kept;
         self.clear_level_state();
         self.document_token = kept.document_token;
+        #[cfg(target_os = "macos")]
+        {
+            self.contents_view_generation = kept.scroll_generation;
+            self.positions = kept.positions;
+        }
         self.policy = kept.policy;
         self.source_changed = kept.source_changed || changed;
         self.show_search = kept.show_search;
@@ -720,6 +748,16 @@ impl ArchiveWorkspace {
             .rows
             .iter()
             .position(|row| row_key(&document, *row) == RowKey::Entry(entry));
+        #[cfg(target_os = "macos")]
+        if self
+            .reveal_keyboard_row
+            .is_some_and(|index| kept.visible_rows.contains(&index))
+            || (kept.view_mode == ViewMode::Columns && kept.selected == Some(entry))
+        {
+            // The parent already showed this row. Let its own scroll
+            // areas restore their offsets without a second reveal.
+            self.reveal_keyboard_row = None;
+        }
         // Its preview shows again as it was; one never read is read as for
         // a selection.
         let preview = kept
@@ -761,6 +799,7 @@ impl ArchiveWorkspace {
                 return;
             }
             if self.folder != folder {
+                #[cfg(not(target_os = "macos"))]
                 self.clear_selection();
                 self.navigate(folder, context);
             }
@@ -790,6 +829,12 @@ impl ArchiveWorkspace {
 
     /// Whether Back or Forward leads anywhere from here.
     pub(super) fn can_step(&self, back: bool) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.pending_layout.as_ref().is_some_and(|change| {
+            self.current == Some(change.ticket) && change.navigation.is_some()
+        }) {
+            return false;
+        }
         if back {
             self.levels.back(&self.history).is_some()
         } else {
@@ -810,6 +855,19 @@ impl ArchiveWorkspace {
         };
         match step {
             Some(Step::Folder) => {
+                #[cfg(target_os = "macos")]
+                if let Some(folder) = self.history.peek(back) {
+                    self.folder = folder.clone();
+                    self.filter_and_select(
+                        None,
+                        context,
+                        Some(super::folder_positions::Movement::Step {
+                            back,
+                            context: context.clone(),
+                        }),
+                    );
+                }
+                #[cfg(not(target_os = "macos"))]
                 if let Some(folder) = self.history.step(back) {
                     self.folder = folder;
                     self.filter(context);

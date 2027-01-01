@@ -350,16 +350,41 @@ impl ArchiveWorkspace {
             detail.push_str(&format!("\nAnd {} more. Activity lists all of them.", more));
         }
         let written = report.files.len() as u64;
+        // A canceled export can already have an incomplete message
+        // on disk. Keep the end of the job separate from the missing
+        // attachment in that particular message.
+        #[cfg(target_os = "macos")]
+        let stopped = match report.status {
+            ExtractionStatus::Cancelled => Some("Export canceled."),
+            ExtractionStatus::Failed => Some("Export stopped."),
+            ExtractionStatus::Completed => None,
+        };
+        #[cfg(target_os = "macos")]
+        if let Some(reason) = stopped {
+            let total = counted(report.planned, "message", "messages");
+            return self.message_export_warning(
+                format!("{reason} Saved {written} of {total}."),
+                format!("ArcForge could not read these items:\n{detail}"),
+            );
+        }
+        let question = if report.planned == 1 {
+            "The message was exported without the parts that ArcForge could not read.".into()
+        } else {
+            format!(
+                "{written} of {} were exported, without what ArcForge could not read.",
+                counted(report.planned, "message", "messages")
+            )
+        };
+        self.message_export_warning(
+            question,
+            format!("The Outlook file is damaged. Not in the new files:\n{detail}"),
+        )
+    }
+
+    fn message_export_warning(&self, question: String, detail: String) -> NativeAlert {
         NativeAlert {
-            question: if report.planned == 1 {
-                "The message was exported without the parts that ArcForge could not read.".into()
-            } else {
-                format!(
-                    "{written} of {} were exported, without what ArcForge could not read.",
-                    counted(report.planned, "message", "messages")
-                )
-            },
-            detail: format!("The Outlook file is damaged. Not in the new files:\n{detail}"),
+            question,
+            detail,
             details: None,
             actions: Vec::new(),
             close_requested: None,

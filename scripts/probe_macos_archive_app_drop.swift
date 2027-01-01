@@ -534,7 +534,29 @@ func settledDockItem(_ title: String) throws -> CGRect {
         // A change answered with Not Now is asked about again when quitting:
         // Update in Archive stops quitting and stages it.
         try answer(question, "Not Now", frame: "05-update-question")
-        _ = try wait("ArcForge has no Quit menu item") { choose(app) { $0.hasPrefix("Quit ") } ? true : nil }
+        let busy = "“Notes.txt” is still open in another app."
+        func quitWithWriter() throws {
+            _ = arcforge.activate()
+            _ = try wait("ArcForge has no Quit menu item") { choose(app) { $0.hasPrefix("Quit ") } ? true : nil }
+            _ = try wait("N09 did not explain how to leave the editor copy for recovery") {
+                asked(busy) && asked("private temporary folder") && asked("restart") ? true : nil
+            }
+        }
+        if args.last == "--finder-app-icon" {
+            // Hold the real handoff without an advisory lock, as an editor can.
+            let writer = try FileHandle(forWritingTo: copy)
+            try quitWithWriter()
+            try answer(busy, "Cancel", frame: "n09-busy-cancel")
+            try require(application.isRunning && entry(archive, "Notes.txt") == original,
+                        "Cancel ended the app or wrote the archive")
+            try require(try String(contentsOf: copy, encoding: .utf8) == original + suffix,
+                        "Cancel lost the first edit")
+            try quitWithWriter()
+            try writer.close()
+            try answer(busy, "Try Again")
+        } else {
+            _ = try wait("ArcForge has no Quit menu item") { choose(app) { $0.hasPrefix("Quit ") } ? true : nil }
+        }
         let keepChanges = "Do you want to keep the changes made to “Notes.txt”?"
         try answer(keepChanges, "Update in Archive", frame: "06-quit-question")
         RunLoop.main.run(until: Date().addingTimeInterval(1))
@@ -561,7 +583,7 @@ func settledDockItem(_ title: String) throws -> CGRect {
         try require(entry(archive, "Other.txt") == "outside the selection\n", "Save changed another entry")
         print("Update in Archive before closing staged the newer edit, and Save wrote it.")
 
-        if args.last == "--finder-app-icon" {
+        func checkFinderIcon() throws {
             let directory = receiverBundle.deletingLastPathComponent()
             func directoryContents() throws -> Set<String> {
                 try Set(FileManager.default.contentsOfDirectory(atPath: directory.path)).subtracting([".DS_Store"])
@@ -671,12 +693,77 @@ func settledDockItem(_ title: String) throws -> CGRect {
             print("Dropping on an application icon in Finder opened exactly one recorded recovery copy.")
         }
 
-        _ = try wait("ArcForge has no Quit menu item") { choose(app) { $0.hasPrefix("Quit ") } ? true : nil }
+        // Finder can accept the promise as a file in the containing folder
+        // instead of opening the app. Keep that failure, but still exercise
+        // recovery of the independent TextEdit handoff.
+        var finderError: Error?
+        if args.last == "--finder-app-icon" {
+            do {
+                try checkFinderIcon()
+            } catch {
+                finderError = error
+                print("Finder icon check failed: \(error)")
+            }
+        }
+
+        let third = "In progress.\n"
+        let last = "Saved after Quit Anyway.\n"
+        var finalWriter: FileHandle?
+        if args.last == "--finder-app-icon" {
+            try append(third, to: copy)
+            try answer(question, "Not Now")
+            let writer = try FileHandle(forWritingTo: copy)
+            try writer.seekToEnd()
+            finalWriter = writer
+            try quitWithWriter()
+            try answer(busy, "Quit Anyway", frame: "n09-quit-anyway")
+        } else {
+            _ = try wait("ArcForge has no Quit menu item") { choose(app) { $0.hasPrefix("Quit ") } ? true : nil }
+        }
         _ = try wait("ArcForge did not quit") { application.isRunning ? nil : true }
         try require(application.terminationStatus == 0, "ArcForge exited with \(application.terminationStatus)")
         try require(FileManager.default.fileExists(atPath: copy.path), "Quitting removed the copy TextEdit opened")
         try require(FileManager.default.fileExists(atPath: windowCopy.path),
                     "Quitting removed the copy the app's window was given")
         print("Quitting kept the copies that were given to the apps.")
+        if let writer = finalWriter {
+            let saved = original + suffix + second
+            let recovered = saved + third + last
+            for pass in 1...2 {
+                let next = Process()
+                next.executableURL = application.executableURL
+                next.arguments = application.arguments
+                next.environment = application.environment
+                try next.run()
+                defer { if next.isRunning { next.terminate() } }
+                let owner = AXUIElementCreateApplication(next.processIdentifier)
+                _ = try wait("G14 did not offer the changed Notes.txt after Quit Anyway") {
+                    windows(owner).contains {
+                        let text = texts($0).joined(separator: "\n")
+                        return text.contains("Do you want to recover") && text.contains("from a previous session")
+                            && text.contains("Notes.txt") && text.contains(archive.lastPathComponent)
+                    } ? true : nil
+                }
+                try capture(output, pass == 1 ? "g14-after-quit-anyway" : "g14-after-cancel")
+                if pass == 1 {
+                    // The editor finishes after recovery has discovered its file.
+                    try writer.write(contentsOf: Data(last.utf8))
+                    try writer.close()
+                }
+                try require(press(owner, "Cancel"), "G14 could not be canceled")
+                _ = try wait("Cancel left the recovery alert open") {
+                    windows(owner).contains { texts($0).joined().contains("Do you want to recover") } ? nil : true
+                }
+                try require(entry(archive, "Notes.txt") == saved && entry(archive, "Other.txt") == "outside the selection\n",
+                            "Quit Anyway or recovery changed the archive")
+                _ = try wait("No Quit after canceling recovery") { choose(owner) { $0.hasPrefix("Quit ") } ? true : nil }
+                _ = try wait("The recovery process did not quit cleanly") { next.isRunning ? nil : true }
+                try require(next.terminationStatus == 0, "Relaunch exited unsuccessfully")
+                try require(try String(contentsOf: copy, encoding: .utf8) == recovered,
+                            "Cancel lost the last write after Quit Anyway")
+            }
+            print("N09 and G14 preserved the last editor write and left both ZIP entries intact.")
+        }
+        if let finderError { throw finderError }
     }
 }

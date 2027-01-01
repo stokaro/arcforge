@@ -220,10 +220,20 @@ impl Footer {
         footer
     }
 
-    /// True when a button needs another width.
+    fn apply_editor(&self, editor: &arcforge_form::Editor) {
+        self.back.setHidden(true);
+        self.forward.setHidden(true);
+        self.finish.setTitle(&text("Save"));
+        self.finish.setEnabled(editor.can_save);
+        self.finish.setKeyEquivalent(&text("\r"));
+        self.status.setStringValue(&text(&editor.status));
+        self.status.setToolTip(Some(&text(&editor.status)));
+    }
+
     fn apply(&self, form: &Form, assistant: &Assistant) {
         let next = form.next_page();
         let detail = form.detail_button();
+        self.back.setHidden(assistant.question.is_some());
         self.forward.setHidden(form.brief().is_some());
         for (button, title, enabled) in [
             (
@@ -268,8 +278,6 @@ impl Footer {
     fn lay_out(&self, width: f64, height: f64) -> f64 {
         let tall = self.finish.intrinsicContentSize().height;
         let top = height - FOOTER_MARGIN - tall;
-        let edge = top - FOOTER_MARGIN + 4.0;
-        self.line.setFrame(rect(0.0, edge, width, 1.0));
         let mut right = width - FOOTER_MARGIN;
         for button in [&self.finish, &self.forward, &self.back] {
             if button.isHidden() {
@@ -283,16 +291,36 @@ impl Footer {
         place(&self.cancel, rect(FOOTER_MARGIN, top, cancel, tall));
         let left = FOOTER_MARGIN + cancel + BETWEEN_BUTTONS;
         let room = (right - left).max(0.0);
-        let text = text_size(&self.status, room).height.min(30.0);
-        let middle = top + ((tall - text) / 2.0).round();
-        place(&self.status, rect(left, middle, room, text));
+        // A narrow assistant can leave only a few letters between
+        // Cancel and Back. Keep the buttons still and give longer
+        // messages the full width of the page above them.
+        let edge = if self.status.intrinsicContentSize().width > room {
+            let across = (width - 2.0 * FOOTER_MARGIN).max(0.0);
+            let text = text_size(&self.status, across).height;
+            let y = top - BETWEEN_BUTTONS - text;
+            place(&self.status, rect(FOOTER_MARGIN, y, across, text));
+            y - BETWEEN_BUTTONS
+        } else {
+            let text = text_size(&self.status, room).height;
+            let middle = top + ((tall - text) / 2.0).round();
+            place(&self.status, rect(left, middle, room, text));
+            top - FOOTER_MARGIN + 4.0
+        };
+        self.line.setFrame(rect(0.0, edge, width, 1.0));
         edge
     }
 }
 
 impl FormHost {
     /// The title, the search hint and the list of pages.
-    pub(super) fn refresh_frame(&self, root: &Root, form: &Form, page: &Page, searching: bool) {
+    pub(super) fn refresh_frame(
+        &self,
+        root: &Root,
+        form: &Form,
+        page: &Page,
+        place: Option<usize>,
+        subtitle: &str,
+    ) {
         let window = self.window();
         // A window with pages is named after its page, as System Settings is.
         let title = match root.kind {
@@ -302,8 +330,8 @@ impl FormHost {
         if window.title().to_string() != *title {
             window.setTitle(&text(title));
         }
-        if window.subtitle().to_string() != form.subtitle {
-            window.setSubtitle(&text(&form.subtitle));
+        if window.subtitle().to_string() != subtitle {
+            window.setSubtitle(&text(subtitle));
         }
         if let Some(field) = &root.search
             && field
@@ -316,6 +344,10 @@ impl FormHost {
         }
         if let (Some(footer), Some(assistant)) = (&root.footer, &form.assistant) {
             footer.apply(form, assistant);
+            root.content.setNeedsLayout(true);
+        }
+        if let (Some(footer), Some(editor)) = (&root.footer, &form.editor) {
+            footer.apply_editor(editor);
             root.content.setNeedsLayout(true);
         }
         let Some(sidebar) = &root.sidebar else {
@@ -336,13 +368,15 @@ impl FormHost {
         }
         // No page is selected beside the results, so a click on any page
         // goes there.
-        sidebar.table.setAllowsEmptySelection(searching);
-        if searching {
+        sidebar.table.setAllowsEmptySelection(place.is_none());
+        if let Some(index) = place {
+            if sidebar.table.selectedRow() != index as isize {
+                select_row(&sidebar.table, Some(index));
+                sidebar.table.scrollRowToVisible(index as isize);
+            }
+        } else {
             // SAFETY: nil is a valid sender.
             unsafe { sidebar.table.deselectAll(None) };
-        } else if sidebar.table.selectedRow() != form.page as isize {
-            select_row(&sidebar.table, Some(form.page));
-            sidebar.table.scrollRowToVisible(form.page as isize);
         }
     }
 
@@ -414,7 +448,13 @@ impl FormHost {
         let kind = Kind::of(&self.form());
         let (first, least) = kind.sizes();
         let size = if self.root().is_some() {
-            window.contentRectForFrameRect(window.frame()).size
+            // More Options adds a sidebar and another button. AppKit
+            // accepts a programmatic size below the new content minimum.
+            let current = window.contentRectForFrameRect(window.frame()).size;
+            NSSize::new(
+                current.width.max(least.width),
+                current.height.max(least.height),
+            )
         } else {
             first
         };
@@ -432,8 +472,9 @@ impl FormHost {
         content.addSubview(&scroll);
 
         let search = matches!(kind, Kind::Pages | Kind::Table).then(|| self.search_field("search"));
-        let footer =
-            matches!(kind, Kind::Assistant | Kind::Brief).then(|| Footer::new(self, &content));
+        let footer = (matches!(kind, Kind::Assistant | Kind::Brief)
+            || self.form().editor.is_some())
+        .then(|| Footer::new(self, &content));
         let (sidebar, split) = if matches!(kind, Kind::Pages | Kind::Assistant) {
             let sidebar = self.sidebar(search.as_deref(), kind == Kind::Assistant);
             let split = split_controller(mtm, &sidebar.view, &content, size);

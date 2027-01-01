@@ -1150,7 +1150,7 @@ fn read_all(
     mut sink: impl FnMut(&[u8]) -> io::Result<()>,
 ) -> Result<u32, ArchiveError> {
     let mut hasher = Hasher::new();
-    let expected_sha256 = input.saved_child_sha256();
+    let expected_sha256 = input.expected_sha256();
     let mut sha256 = expected_sha256.map(|_| Sha256::new());
     let mut total = 0_u64;
     // One byte more than staged shows a file that grew. A new archive has the

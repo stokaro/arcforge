@@ -2,7 +2,8 @@
 //!
 //! A preset sets only what it names, so every choice starts with "Not set".
 //! The options of a choice are complete presets: the one on screen is the
-//! option that equals the saved preset, and choosing another one saves it.
+//! option that equals the current preset. The Mac editor keeps a draft
+//! until Save. Other hosts save each change.
 //! Nothing here opens an archive or runs a program.
 
 use std::path::{Path, PathBuf};
@@ -37,6 +38,8 @@ use crate::preferences::{self, PresetChange};
 use crate::{ArchiveWorkspace, display, native_path, relocation};
 
 mod arguments;
+#[cfg(target_os = "macos")]
+mod macos;
 
 /// The rows' keys. They are not those of Settings: the rows are in another
 /// window.
@@ -96,6 +99,8 @@ type PlanChange<'a> = dyn Fn(&dyn Fn(&mut PostActionPlan)) -> Act + 'a;
 
 pub(in crate::forms) struct State {
     pub(super) id: String,
+    #[cfg(target_os = "macos")]
+    draft: Option<macos::Draft>,
     page: usize,
     /// The selected program, by its position.
     program: Option<usize>,
@@ -107,6 +112,8 @@ impl State {
     pub(in crate::forms) fn new(id: String) -> Self {
         Self {
             id,
+            #[cfg(target_os = "macos")]
+            draft: None,
             page: 0,
             program: None,
             refused: None,
@@ -122,10 +129,57 @@ impl State {
     }
 
     fn refused(&self, row: u16) -> Option<(&str, &str)> {
+        #[cfg(target_os = "macos")]
+        if let Some(draft) = &self.draft
+            && row != key::DROP_BAR
+        {
+            if row == key::ARGUMENTS {
+                let (text, reason) = draft.arguments.get(self.program?)?.as_ref()?;
+                return Some((text, reason.as_deref()?));
+            }
+            return draft
+                .invalid
+                .get(&row)
+                .map(|(text, reason)| (text.as_str(), reason.as_str()));
+        }
         self.refused
             .as_ref()
             .filter(|(refused, ..)| *refused == row)
             .map(|(_, text, reason)| (text.as_str(), reason.as_str()))
+    }
+
+    fn validate_field(&mut self, row: u16, rejected: Option<(String, String)>) {
+        #[cfg(target_os = "macos")]
+        if let Some(draft) = &mut self.draft {
+            if row == key::ARGUMENTS {
+                if let Some((_, reason)) = self
+                    .program
+                    .and_then(|index| draft.arguments.get_mut(index))
+                    .and_then(Option::as_mut)
+                {
+                    *reason = rejected.map(|(_, reason)| reason);
+                }
+                return;
+            }
+            if let Some(pair) = rejected {
+                draft.invalid.insert(row, pair);
+            } else {
+                draft.invalid.remove(&row);
+            }
+            return;
+        }
+        self.refused = rejected.map(|(text, reason)| (row, text, reason));
+    }
+
+    fn live_validation(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            self.draft.is_some()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
     }
 }
 
@@ -409,14 +463,17 @@ impl ArchiveWorkspace {
     /// removed it, and the window closes.
     fn edited_preset(&self) -> Option<&Saved<Preset>> {
         let state = self.forms.preset.as_ref()?;
+        #[cfg(target_os = "macos")]
+        if let Some(draft) = &state.draft {
+            return Some(&draft.edit.item);
+        }
         self.presets.get(&state.id)
     }
 
     pub(in crate::forms) fn preset_form(&mut self) -> Option<Form> {
         let state = self.forms.preset.as_ref()?;
         let Some((item, sections)) = self
-            .presets
-            .get(&state.id)
+            .edited_preset()
             .and_then(|item| Some((item, self.preset_sections(state, item)?)))
         else {
             self.forms.preset = None;
@@ -424,6 +481,8 @@ impl ArchiveWorkspace {
         };
         Some(Form {
             title: format!("Preset “{}”", escape_display(&item.name)),
+            #[cfg(target_os = "macos")]
+            editor: self.preset_editor(state),
             subtitle: escape_display(&item.name),
             page: state.page.min(sections.len() - 1),
             pages: sections
@@ -524,6 +583,16 @@ impl ArchiveWorkspace {
     ) -> Vec<Line> {
         let default = self.stored.default_preset_id(kind) == Some(item.id.as_str());
         let in_drop_bar = self.stored.in_drop_bar(&item.id);
+        #[cfg(target_os = "macos")]
+        let (default, in_drop_bar) = state
+            .draft
+            .as_ref()
+            .map_or((default, in_drop_bar), |draft| {
+                (
+                    draft.edit.default.unwrap_or(default),
+                    draft.edit.drop_bar.unwrap_or(in_drop_bar),
+                )
+            });
         let drop_bar_detail = state.refused(key::DROP_BAR).map_or_else(
             || match kind {
                 PresetKind::Create => {
@@ -536,6 +605,13 @@ impl ArchiveWorkspace {
             |(_, reason)| reason,
         );
         let refused = state.refused(key::NAME);
+        let name = refused.map_or(&*item.name, |(text, _)| text);
+        #[cfg(target_os = "macos")]
+        let name = state
+            .draft
+            .as_ref()
+            .and_then(|draft| draft.name.as_deref())
+            .unwrap_or(name);
         let (label, detail) = match kind {
             PresetKind::Create => (
                 "Start new archives with this preset",
@@ -555,9 +631,9 @@ impl ArchiveWorkspace {
                 "Name",
                 refused.map_or("", |(_, reason)| reason),
                 Control::Text {
-                    value: refused.map_or(&*item.name, |(text, _)| text).to_owned(),
+                    value: name.to_owned(),
                     hint: String::new(),
-                    live: false,
+                    live: state.live_validation(),
                 },
             )
             .into(),
@@ -685,7 +761,7 @@ impl ArchiveWorkspace {
                 |_| "The remembered password".into(),
             )
             .words(&["encrypt", "keychain", "credential", "secret"]);
-        if store.is_some() && !self.settings_from_newer_version {
+        if store.is_some() && !self.settings_read_only() {
             let remembered = matches!(current, Some(PasswordPolicy::Stored(_)));
             line = line.and(
                 if remembered {
@@ -844,16 +920,27 @@ impl ArchiveWorkspace {
         let program = selected.map(|index| &plan.programs[index]);
         let refused = state.refused(key::ARGUMENTS);
         let mut lines: Vec<Line> = Vec::new();
-        if !self.stored.preset_programs_approved(item) {
-            lines.push(
-                row(
-                    key::ALLOW,
-                    "Programs from another computer",
-                    "ArcForge does not run them until you allow them. Look at each path and its arguments first.",
-                    press("Allow These Programs"),
-                )
-                .into(),
+        let approved = self.stored.preset_programs_approved(item);
+        #[cfg(target_os = "macos")]
+        let approved = state.draft.as_ref().map_or(approved, |draft| {
+            draft.edit.approval.unwrap_or(approved) || plan.programs.is_empty()
+        });
+        if !approved {
+            let allow = row(
+                key::ALLOW,
+                "Programs from another computer",
+                "ArcForge does not run them until you allow them. Look at each path and its arguments first.",
+                press("Allow These Programs"),
             );
+            #[cfg(target_os = "macos")]
+            let allow = Row {
+                enabled: state
+                    .draft
+                    .as_ref()
+                    .is_none_or(|draft| draft.argument_error().is_none()),
+                ..allow
+            };
+            lines.push(allow.into());
         }
         lines.push(
             Line::from(row(
@@ -894,6 +981,13 @@ impl ArchiveWorkspace {
             ))
             .words(&["script", "command", "run", "virus", "upload"]),
         );
+        let typed = refused.map(|(text, _)| text);
+        #[cfg(target_os = "macos")]
+        let typed = state
+            .draft
+            .as_ref()
+            .and_then(|draft| Some(draft.arguments.get(selected?)?.as_ref()?.0.as_str()))
+            .or(typed);
         let mut arguments = row(
             key::ARGUMENTS,
             "Arguments",
@@ -902,13 +996,13 @@ impl ArchiveWorkspace {
                 |(_, reason)| reason,
             ),
             Control::Text {
-                value: match (refused, program) {
-                    (Some((text, _)), _) => text.to_owned(),
+                value: match (typed, program) {
+                    (Some(text), _) => text.to_owned(),
                     (None, Some(program)) => arguments::text(&program.arguments),
                     (None, None) => String::new(),
                 },
                 hint: "{archive}".into(),
-                live: false,
+                live: state.live_validation(),
             },
         );
         arguments.enabled = program.is_some();
@@ -960,6 +1054,13 @@ impl ArchiveWorkspace {
     /// the user changed them here. Those of an imported preset do not become
     /// approved by a change.
     pub(super) fn keep_preset(&mut self, item: Saved<Preset>, context: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        if self.appkit_forms() {
+            if let Some(state) = &mut self.forms.preset {
+                state.stage(item);
+            }
+            return;
+        }
         self.keep_preset_and_password(item, None, context);
     }
 
@@ -1018,10 +1119,17 @@ impl ArchiveWorkspace {
             return;
         };
         match event {
+            #[cfg(target_os = "macos")]
+            FormEvent::Finish => self.save_preset_draft(context),
             FormEvent::Page(page) => state.page = page,
             FormEvent::Choose { row, option } => self.choose_in_preset(row, option, context),
             FormEvent::Toggle { row, on } => match row {
                 key::DEFAULT => {
+                    #[cfg(target_os = "macos")]
+                    if let Some(draft) = &mut state.draft {
+                        draft.edit.default = Some(on);
+                        return;
+                    }
                     let Some((id, kind)) = self
                         .edited_preset()
                         .and_then(|item| Some((item.id.clone(), item.value.as_ref().ok()?.kind())))
@@ -1050,6 +1158,11 @@ impl ArchiveWorkspace {
                     }
                     if let Some(state) = &mut self.forms.preset {
                         state.refused = None;
+                        #[cfg(target_os = "macos")]
+                        if let Some(draft) = &mut state.draft {
+                            draft.edit.drop_bar = Some(on);
+                            return;
+                        }
                     }
                     self.change_presets(PresetChange::DropBar(id, on), context);
                 }
@@ -1064,9 +1177,21 @@ impl ArchiveWorkspace {
                 _ => {}
             },
             FormEvent::Press { row: key::PROGRAMS } => {
+                #[cfg(target_os = "macos")]
+                if let Some(draft) = &mut state.draft {
+                    draft.arguments.clear();
+                    state.program = None;
+                }
                 self.change_plan(|plan| plan.programs.clear(), context);
             }
             FormEvent::Press { row: key::ALLOW } => {
+                #[cfg(target_os = "macos")]
+                if let Some(draft) = &mut state.draft {
+                    if draft.argument_error().is_none() {
+                        draft.edit.approval = Some(BuildVariant::CURRENT.runs_programs());
+                    }
+                    return;
+                }
                 if let Some(item) = self.edited_preset().cloned() {
                     self.change_presets(
                         PresetChange::Put {
@@ -1097,7 +1222,7 @@ impl ArchiveWorkspace {
 
     fn choose_in_preset(&mut self, row: u16, option: usize, context: &egui::Context) {
         let act = self.forms.preset.as_ref().and_then(|state| {
-            let item = self.presets.get(&state.id)?;
+            let item = self.edited_preset()?;
             self.preset_sections(state, item)?
                 .into_iter()
                 .flat_map(|section| section.lines)
@@ -1149,11 +1274,20 @@ impl ArchiveWorkspace {
             return;
         };
         let mut list = self.presets.clone();
+        #[cfg(target_os = "macos")]
+        if self.appkit_forms() && list.put(item.clone(), None).is_err() {
+            return;
+        }
         let renamed = list.rename(&item.id, &text);
         if let Some(state) = &mut self.forms.preset {
-            state.refused = renamed
-                .err()
-                .map(|error| (key::NAME, text, error.to_string()));
+            #[cfg(target_os = "macos")]
+            if let Some(draft) = &mut state.draft {
+                draft.name = Some(text.clone());
+            }
+            state.validate_field(
+                key::NAME,
+                renamed.err().map(|error| (text, error.to_string())),
+            );
         }
         if renamed.is_ok()
             && let Some(renamed) = list.get(&item.id)
@@ -1172,7 +1306,7 @@ impl ArchiveWorkspace {
             .transpose();
         match pattern {
             Ok(pattern) => {
-                state.refused = None;
+                state.validate_field(key::NAME_PATTERN, None);
                 self.change_preset(
                     |preset| {
                         if let Preset::Create(options) = preset {
@@ -1183,7 +1317,10 @@ impl ArchiveWorkspace {
                 );
             }
             Err(reason) => {
-                state.refused = Some((key::NAME_PATTERN, text, format!("Name pattern: {reason}.")))
+                state.validate_field(
+                    key::NAME_PATTERN,
+                    Some((text, format!("Name pattern: {reason}."))),
+                );
             }
         }
     }
@@ -1195,9 +1332,15 @@ impl ArchiveWorkspace {
         let Some(index) = state.program else {
             return;
         };
+        #[cfg(target_os = "macos")]
+        if let Some(draft) = &mut state.draft
+            && let Some(field) = draft.arguments.get_mut(index)
+        {
+            *field = Some((text.clone(), None));
+        }
         match arguments::parse(&text) {
             Ok(arguments) => {
-                state.refused = None;
+                state.validate_field(key::ARGUMENTS, None);
                 self.change_plan(
                     |plan| {
                         if let Some(program) = plan.programs.get_mut(index) {
@@ -1207,7 +1350,7 @@ impl ArchiveWorkspace {
                     context,
                 );
             }
-            Err(reason) => state.refused = Some((key::ARGUMENTS, text, reason)),
+            Err(reason) => state.validate_field(key::ARGUMENTS, Some((text, reason))),
         }
     }
 
@@ -1241,6 +1384,16 @@ impl ArchiveWorkspace {
             context,
         );
         if let Some(state) = &mut self.forms.preset {
+            #[cfg(target_os = "macos")]
+            if let Some(draft) = &mut state.draft
+                && index < draft.arguments.len()
+            {
+                if pressed == button::REMOVE {
+                    draft.arguments.remove(index);
+                } else if let Some(to) = selected {
+                    draft.arguments.swap(index, to);
+                }
+            }
             state.program = selected;
         }
     }
@@ -1253,7 +1406,14 @@ impl ArchiveWorkspace {
         path: PathBuf,
         context: &egui::Context,
     ) {
-        let Some(mut item) = self.presets.get(id).cloned() else {
+        let selected = self.presets.get(id);
+        #[cfg(target_os = "macos")]
+        let selected = if self.appkit_forms() {
+            self.edited_preset().filter(|item| item.id == id)
+        } else {
+            selected
+        };
+        let Some(mut item) = selected.cloned() else {
             return;
         };
         let Ok(preset) = &mut item.value else {
@@ -1278,7 +1438,11 @@ impl ArchiveWorkspace {
                 *preset = with_after(preset, plan);
                 if let Some(state) = &mut self.forms.preset_state() {
                     state.program = Some(last);
-                    state.refused = None;
+                    #[cfg(target_os = "macos")]
+                    if let Some(draft) = &mut state.draft {
+                        draft.arguments.push(None);
+                    }
+                    state.validate_field(key::ARGUMENTS, None);
                 }
             }
             PresetPath::Import | PresetPath::Export => return,
@@ -1294,7 +1458,7 @@ impl ArchiveWorkspace {
         password: arcforge_core::archive::credentials::CredentialId,
         context: &egui::Context,
     ) {
-        if self.settings_from_newer_version {
+        if self.settings_read_only() {
             return self.forget_preset_password(password);
         }
         let mut item = self.presets.get(id).cloned();
@@ -1313,7 +1477,11 @@ impl State {
         let item = item.and_then(|item| usize::try_from(item).ok());
         if self.program != item {
             self.program = item;
-            self.refused = None;
+            #[cfg(target_os = "macos")]
+            if self.draft.is_some() {
+                return;
+            }
+            self.validate_field(key::ARGUMENTS, None);
         }
     }
 }
@@ -1328,6 +1496,24 @@ fn program_name(path: &Path) -> String {
 
 fn creation_lines(values: &Values<'_, CreatePreset>, state: &State) -> Vec<Line> {
     let refused = state.refused(key::NAME_PATTERN);
+    let hint = "Use {name} once. ArcForge adds the extension. Leave blank for the usual name.";
+    #[cfg(target_os = "macos")]
+    let example = state.draft.as_ref().and_then(|_| {
+        let format = values.values.format.unwrap_or(PresetFormat::Zip);
+        Some(
+            match values
+                .values
+                .name_pattern
+                .as_ref()?
+                .example_filename(&format.extension())
+            {
+                Ok(leaf) => format!("For example, Photos becomes {leaf}."),
+                Err(reason) => format!("For Photos, {reason}."),
+            },
+        )
+    });
+    #[cfg(target_os = "macos")]
+    let hint = example.as_deref().unwrap_or(hint);
     let value = values
         .values
         .name_pattern
@@ -1352,14 +1538,11 @@ fn creation_lines(values: &Values<'_, CreatePreset>, state: &State) -> Vec<Line>
         row(
             key::NAME_PATTERN,
             "Name pattern",
-            refused.map_or(
-                "Use {name} once. ArcForge adds the extension. Leave blank for the usual name.",
-                |(_, reason)| reason,
-            ),
+            refused.map_or(hint, |(_, reason)| reason),
             Control::Text {
                 value: refused.map_or(value, |(text, _)| text).to_owned(),
                 hint: "Weekly-{name}".into(),
-                live: false,
+                live: state.live_validation(),
             },
         )
         .into(),

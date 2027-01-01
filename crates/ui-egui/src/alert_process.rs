@@ -312,19 +312,27 @@ mod secret_tests {
 
     #[test]
     fn a_withdrawn_prompt_closes_the_helper_input_and_keeps_its_answer() {
+        let fixture = tempfile::tempdir().unwrap();
+        let ready = fixture.path().join("ready");
         let close_requested = AtomicBool::new(false);
         std::thread::scope(|scope| {
             let close = &close_requested;
-            let answer = scope.spawn(move || {
-                secret_output(
-                    &mut shell("cat >/dev/null; printf 'cancel\\n'"),
-                    Some(close),
-                    Withdraw::CloseInput,
-                )
-            });
-            std::thread::sleep(Duration::from_millis(100));
+            let mut command = shell(": >\"$0\" || exit 1; cat >/dev/null; printf 'cancel\\n'");
+            command.arg(&ready);
+            let answer =
+                scope.spawn(move || secret_output(&mut command, Some(close), Withdraw::CloseInput));
+            // Withdrawal before spawn has a different contract (no answer).
+            // A busy runner may not have scheduled the thread after 100 ms.
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            while !ready.exists() && !answer.is_finished() && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let started = ready.exists();
             close_requested.store(true, Ordering::Release);
-            let output = answer.join().unwrap().unwrap().unwrap();
+            let output = answer.join().unwrap().unwrap();
+            assert!(started, "helper did not start");
+            let output = output.expect("a running helper answers after withdrawal");
+            assert!(output.status.success());
             assert_eq!(output.stdout.as_slice(), b"cancel\n");
         });
     }

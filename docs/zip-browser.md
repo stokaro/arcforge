@@ -6,7 +6,7 @@ ArcForge supports ZIP/ZIP64 browsing, reviewed filename interpretation, opt-in r
 
 Run `cargo run --locked -p arcforge -- archive.zip`, choose a file through native **Open** (`Ctrl+O` / `Cmd+O`), drop one archive into the workspace, or, on macOS, open it from Finder or the Dock ([below](#opening-files-from-the-system)). The normal Open flow is a system file panel parented to the application window. **Open by Path** remains a deliberate advanced fallback. Native panel selections, startup paths and dropped paths retain OS path bytes independently of display text. Cancelling the picker leaves the current document, selection and preview intact; stale results after another open/close are discarded.
 
-Dropping one recognized archive while an editable archive is open asks whether to **Open Archive** in this window or **Add to Archive** as a file in the open folder. Open uses the usual save prompt for staged edits. Add uses the input review before staging anything. **Cancel** or Escape leaves the current document open. Dropping a folder, a regular file, or several items keeps the normal input review.
+Dropping one recognized archive while an editable archive is open asks whether to **Open Archive** in this window or **Add to Archive** as a file in the open folder. Open uses the usual save prompt for staged edits. Add uses the input review before staging anything. **Cancel** or Escape leaves the current document open. On macOS the drop instruction ends with the first question. Canceling the save prompt preserves the edits and any newer status message. Dropping a folder, a regular file, or several items keeps the normal input review.
 
 Filesystem path labels use native separators: Windows shows `C:\Downloads\Projects` and preserves the two leading backslashes of UNC paths. Controls and bidirectional overrides stay escaped; invalid Unix bytes appear as `\xNN` and unpaired Windows UTF-16 units as `\u{NNNN}`. Unix literal backslashes remain escaped. Titles, recents, Favorites, extraction destinations/progress/results and save results share this display policy; archive member names keep their existing escaping. **Copy destination** copies a Unicode path verbatim, or an escaped label when the native path cannot be represented by a text clipboard. These labels never become filesystem-operation inputs. Existing core error payloads store paths as Unicode strings, so those diagnostics retain their current non-Unicode fidelity limit.
 
@@ -55,6 +55,9 @@ the new listing arrives.
 Hover over a folder to see whether its listing is incomplete, or how many
 archives it holds. Any other file opens through **Open**. On macOS, AppKit provides **Search Files**
 and the **Refresh Folder** button. Search Files filters the sidebar.
+As the sidebar narrows, the placeholder shortens to **Search** and then
+leaves just the magnifying glass. The tooltip and VoiceOver still identify
+the field as **Search Files**. Resizing keeps the query and keyboard focus.
 The directory scan starts its time budget after the folder opens and its
 first read returns, so time spent answering a system access prompt does
 not exhaust the budget.
@@ -66,7 +69,9 @@ sidebar as a top-level location, and toggle the archive counts. **Unpin Folder**
 removes the saved location from the sidebar. An archive can be opened from its
 menu. For the archive already open, **Show Archive Info** clears the file
 selection. Its rename and Trash actions follow the same save and cancellation
-flow as the toolbar commands.
+flow as the toolbar commands. On macOS, the path hint in Files stays hidden
+while the menu or a confirmation is open. Move the pointer after dismissal
+to see the hint again.
 
 ### Sort and configure the archive list
 
@@ -87,6 +92,11 @@ the keyboard, choose a column, **Archive Order**, **Ascending** or
 ahead of files in either direction. Outline applies the split among siblings
 at each level, keeping every folder with its children. Columns applies it
 within each folder pane.
+
+On macOS, **View > Sort By** lists all 14 fields, including columns
+hidden in the document. Sorting leaves column visibility unchanged.
+**CRC-32** uses recorded values without starting a checksum job.
+**Archive Order** clears the sort key and disables both directions.
 
 Right-click a heading to choose visible columns or toggle **Auto Size
 Columns**; **View > Columns** offers the same choices from the keyboard.
@@ -130,8 +140,10 @@ closes a folder. Moving onto a folder only selects it: ArcForge reads a
 folder when it is opened, so passing over Desktop or Documents on macOS asks
 for no permission. Notices such as "No archives" are text.
 
-One item in Files is selected at a time, the one with the keyboard, as in File
-Explorer's navigation pane and the Finder sidebar (#727). The archive that is
+Files has at most one selected item (#727). On macOS, entering the tree
+or moving VoiceOver to a row leaves the selection and command target
+unchanged. The next arrow key starts at that row. Return acts on that
+occurrence even if the same path also appears under another pin. The archive that is
 open in the window has a bolder name, also while another item is selected. A
 screen reader reads "Open in this window" for it. **Unpin Folder**, **Rename
 Pinned Folder** and the two Move commands under the tree change the selected
@@ -203,6 +215,14 @@ arrow key. After the keyboard has been elsewhere, Shift-Tab in the list goes to
 the stop before the list, as it does without the **»** button. The order is the
 same in full screen (#781).
 
+On macOS, **Share** beside Inspector opens the system picker for the whole
+saved archive. Selecting a member leaves that choice unchanged. To send
+one member, extract it first. Save pending edits before sharing. A nested
+archive, a set of volumes or a recovery listing needs its own saved copy.
+The app checks the original file again before opening the picker. Escape
+dismisses it without choosing a service or changing the archive selection.
+The separate **Share → ArcForge** extension takes files into a new archive.
+
 On macOS, **View > Large List Icons** changes the archive list's icons and row
 height while retaining the text size and the application's zoom commands.
 The macOS path bar below the list follows a single selected item. It uses
@@ -214,6 +234,14 @@ No archive entry is treated as a path on disk. Click a
 folder once to navigate to it, or click the archive name to go to its root.
 The mouse's Back and Forward buttons follow the same folder history as the
 navigation arrows.
+
+On macOS, use Command-Down to open a selected folder and Command-Up
+to go to its parent. Command-[ and Command-] revisit earlier and later
+locations. Each visit remembers the keyboard row and scroll position
+in the unfiltered view. Returning selects only the lead item if it
+was selected and is still visible. A focus-only row stays unselected.
+If the layout changed, ArcForge brings the surviving item into view.
+Canceling a move leaves the current history step in place.
 
 On macOS, the Inspector's first tab shows the preview below the selected
 file's name. If ArcForge reads the file but cannot render its contents, the tab shows its system icon with a **View in Hex** link. The link
@@ -253,7 +281,7 @@ another entry stops the decoder. Other formats can only be decoded whole;
 above the limit the preview names the picture's size, the memory it needs
 and the limit, and the Hex tab keeps the bytes.
 
-A single click selects a row and loads the built-in preview. Double-click a file in the archive to open it in the app associated with its file type. A plain archive, such as a `.zip` or `.7z` file, opens in the same window instead, and ArcForge asks about a file of another app that is an archive as well (see [Archives inside the archive](#archives-inside-the-archive)), unless a preferred editor is chosen for its extension. An encrypted file asks for the archive's password first. Choose **Preferred Editor** in a file's row menu to use a listed app for that filename extension in ArcForge. **System Default** clears the choice. **Open in Default App** can still open a file once with the system association. Double-click an Outline folder to enter it.
+A single click selects a row and loads the built-in preview. Double-click a file in the archive to open it in the app associated with its file type. A plain archive, such as a `.zip` or `.7z` file, opens in the same window instead, and ArcForge asks about a file of another app that is an archive as well (see [Archives inside the archive](#archives-inside-the-archive)), unless a preferred editor is chosen for its extension. An encrypted file needs the archive's password. On macOS an explicit external open asks for approval before requesting that password. Choose **Preferred Editor** in a file's row menu to use a listed app for that filename extension in ArcForge. **System Default** clears the choice. **Open in Default App** can still open a file once with the system association. Double-click an Outline folder to enter it.
 
 ### Archives inside the archive
 
@@ -274,14 +302,17 @@ disk image belongs to another app, and its contents are an archive that
 ArcForge reads. A double-click on such a file asks "How do you want to open
 “game.xapk”?" in the system's alert:
 
-- **Open as Archive** shows its files in this window. Return chooses it.
+- **Open as Archive** shows its files in this window. Return chooses it
+  except for protected files on macOS, where Return cancels.
 - **Open in** the app, by its name, gives that app a temporary copy. When
   the system does not tell the name, the button is **Open in Default App**.
 - **Cancel**, or Escape, opens nothing and leaves no copy.
 
 ArcForge asks each time and remembers nothing. No app starts before the
-answer. The contents decide, not the name, and a file that is no archive
-opens in its app without a question.
+answer. The contents determine whether the file is an archive. On macOS
+the question omits a protected name and explains how the app could keep
+the decrypted data. A protected file that opens only in its app still
+requires permission to send that app a decrypted copy.
 
 ArcForge looks at the contents where they are when the archive has the file
 in one piece: a file without compression in a ZIP or a plain TAR, and most
@@ -293,7 +324,7 @@ on. When the temporary folder cannot keep the
 [download mark](#downloaded-from-the-internet-mark) of a downloaded archive,
 no app gets the file; an archive in it still opens in the window.
 
-There is no question for
+The choice between opening as an archive and using another app is skipped for
 
 - plain archives: ZIP, 7z, RAR, TAR and its compressed forms, single
   compressed files such as `.gz` and `.xz`, LHA, ARJ, ARC, ACE, StuffIt,
@@ -480,9 +511,43 @@ Releasing compares the copy with its record. An unchanged copy whose archive sti
 
 A file dragged out to another app is never deleted while that app may still use it. Closing the archive leaves the copy in place and watched. Quitting leaves an unchanged copy in place and asks about a changed one. The next start removes an unchanged dragged copy only once it is a day old, and offers a changed one for recovery, with **Update in Archive** when its archive is unchanged on disk. The system may clear its temporary folder sooner, for example at a restart or after a period of disuse, and a copy goes with it. The quit alert offers **Try Again** or **Quit Anyway**. Quit Anyway leaves the copy in the private folder for the next start.
 
+On macOS, a changed drag copy may still be open in an editor when you quit.
+**Try Again** checks the file after you save or close it. **Cancel** stops
+quitting and keeps the copy under observation. **Quit Anyway** leaves the
+private copy available for recovery if macOS keeps the temporary folder.
+The app checks for advisory locks. Direct downloads also ask the system
+which processes hold the file, using the volume and file numbers so the
+command line never names the entry. Store builds skip that process check.
+ArcForge checks again before moving or discarding a copy, including during
+recovery. If a checked file is busy, the check fails, or an editor replaces
+the version you reviewed or saves another file beside it, ArcForge leaves
+the affected files in place. These checks cannot detect an app that has
+closed the file and plans to save later.
+
+On Mac, recovering a dragged file makes an independent copy and reads
+it back before removing the working name. Allow space for both copies.
+If an editor reopens a sibling during recovery, an earlier version can
+already be in the destination. Check the next recovery offer for the
+later edits. A file that fails verification can remain in the destination
+because another app might have changed it. Keep the original until the
+new file has been checked.
+
 At startup ArcForge looks for sessions of the same user that ended without cleaning up, within fixed bounds: 64 sessions, 4096 entries per folder, 256 copies per session, 1 GiB hashed and 10 seconds. It never touches a running session (its lock is held), a folder or marker of another user, a name that is not an ArcForge session, or a link or reparse point, and it deletes only through folder handles opened inside the recovery root. Copies that are unchanged and still in their archive are removed without asking. Changed copies, copies whose contents cannot be verified within the recovery bounds, and the only copy of an archive that is gone are offered: **Do you want to recover 2 files from a session that ended unexpectedly?** lists each archive with its ordinary files by name and its decrypted files by count. **Recover…** moves them to a folder you choose without replacing anything there; **Discard** deletes them; **Cancel** asks again at the next start. Private folders other parts of ArcForge keep in a session, such as the spool copies of archives opened inside other archives, the copy of a large ZIP directory and a large TAR index, are only offered for deletion, and so are spool folders that earlier builds left beside the recovery root once they have been unchanged for a day. A session that holds nothing but such private folders, as a killed CLI run leaves, is also removed without asking by the next ArcForge process, CLI or desktop, that stages an extraction in a session folder of its own; a session with any copy that might be worth keeping is left for this offer. A failure to remove something is reported with the folder where it stays.
 
-A save stages its new archive beside the target, not in the recovery root (see [Staged editing](#staged-editing-save-and-save-as)), and records the stage in its session (#39). If ArcForge stops during a save, the archive on disk is either as it was or the new one, fully written and checked, and the next start looks at the stage. One that was never checked is partial output and is deleted with the session; the leftover names of a save that finished go the same way. A checked archive that is not in place, because the save stopped before giving it its name or could not give it, is offered: **Do you want to recover an archive that ArcForge did not finish saving?** names the archive, its folder, and whether the archive there is unchanged on disk, and offers **Recover…**, which moves the new archive (each volume of a set) to a folder you choose without replacing anything there, **Discard**, which deletes it, and **Cancel**. When the session also left copies, one alert lists both. A save that could not publish its checked archive keeps it for this offer even when ArcForge then quits normally. ArcForge never finishes such a save itself and never deletes the archive a save would have replaced, so no cleanup removes the only good copy of an archive.
+A save stages its new archive beside the target, not in the recovery root (see [Staged editing](#staged-editing-save-and-save-as)), and records the stage in its session (#39). If ArcForge stops during a save, the archive on disk is either as it was or the new one, fully written and checked, and the next start looks at the stage. One that was never checked is partial output and is deleted with the session; the leftover names of a save that finished go the same way. A checked archive that is not in place, because the save stopped before giving it its name or could not give it, is offered: **Do you want to recover an archive that ArcForge did not finish saving?** names the archive, its folder, and whether a file is already there, and offers **Recover…**, which moves the new archive (each volume of a set) to a folder you choose without replacing anything there, **Discard**, which deletes it, and **Cancel**. When the session also left copies, one alert lists both. A save that could not publish its checked archive keeps it for this offer even when ArcForge then quits normally. ArcForge never finishes such a save itself and never deletes the archive a save would have replaced, so no cleanup removes the only good copy of an archive.
+
+On macOS, the alert leaves an existing destination in place. Recover
+uses the first free name, such as `Revised (recovered 2).zip` if both
+earlier names are taken. Cancel postpones the decision until the next
+launch. Discard removes only the offered stage. If a volume changes
+after the alert appears or a drive disconnects, ArcForge keeps the
+recovery record. Reconnect the drive and review the offer again.
+
+If macOS granted access to a file alone, the verified stage can be in
+a separate replacement directory. Recover copies its data into a new
+file with owner-only permissions and carries the download mark where
+supported. Allow enough space for that copy. ArcForge reads the copy
+back and compares it with the original before removing the stage.
 
 ArcForge keeps archives inside the recovery root out of its recent archives, and it keeps no thumbnails on disk. The system and the other app may still record a decrypted copy: macOS Quick Look and the Recent Items list, the app's own recent documents, Windows Recent Items and jump lists, and Linux `recently-used.xbel`. The copy keeps its entry's name inside the private folder so the app can recognize its type. On Linux `/tmp` may be a tmpfs that a restart clears, and recovery then finds nothing. On Windows an elevated ArcForge creates folders owned by the Administrators group; the owner check accepts the user or the process's default owner, so an unelevated session leaves those folders alone. Another process of the same user can still race the path-based steps, as with extraction.
 
@@ -495,6 +560,12 @@ Open, indexing, search, reinterpretation, and preview use one worker with bounde
 The toolbar's **Move** button on macOS, and **File > Move Archive To** on Windows and Linux, move the opened archive file itself; entries inside the archive move by drag and drop or Cut and Paste. The menu has **Move to Trash** (**Move to Recycle Bin** on Windows), the Documents, Desktop and Downloads folders that exist on the computer, the folders you added to Files (with their paths where two have the same name), **Other Folder…**, which opens the platform's folder panel, and **Edit Places…**, which opens Settings at that list of folders. A folder that was not there when Files last looked is off in the menu. Clicking the button itself on macOS opens the same panel. The macOS File menu adds the document commands **Rename…** and **Move To…**; on Windows and Linux File has **Rename Archive…**. Rename opens the save panel in the archive's folder with its current name. On Windows, where Explorer hides file name extensions by default, a name typed without one keeps the archive's.
 
 When the archive has staged edits, ArcForge first asks Save, Don't Save or Cancel, as it does before closing. Save writes the archive in place and moves the saved file. Don't Save keeps the edits until the file has moved, so a failed move loses nothing.
+
+On macOS, when both copies remain after a move, a warning shows the
+verified destination and the original location. **Show in Finder**
+selects the original. **OK** dismisses the warning. Neither choice
+removes a file. The status bar asks you to check the original location.
+Another app may already have renamed or moved the original.
 
 A move on one volume is a rename. Across volumes the file is copied to a hidden name beside the destination, compared with the original by SHA-256, given its modification time, and then put in place; only then is the original removed. If the original changed during the copy, or anything fails or is cancelled (**Stop**) before that point, the copy is removed and the original stays where it was. If the copy is in place but the original cannot be removed, the status bar says so and the archive opens from the new place. A file of the same name in a chosen folder opens the save panel there, which asks before replacing it; a folder is never replaced.
 
@@ -548,7 +619,21 @@ The window says the mode is on: the list fills the window under the title "Colle
 
 ### Recent archives
 
+On macOS, the **Window** menu distinguishes open archives with matching
+names by adding the shortest useful part of the parent path to each title.
+For example, two windows can show **Field notes.zip — Coast** and
+**Field notes.zip — Lake**. Close one and the other returns to **Field notes.zip**.
+The menu follows open documents, including windows in the Dock. An
+unsuccessful open leaves the current document's name in place.
+
 **File > Open Recent** keeps the last 12 successfully opened archive paths across launches. When two archives have the same filename, the menu shows their paths. Use **Remove from Recents** to forget a single archive or **Clear Recent Archives** to forget the whole list. Archives with encrypted names and archives opened from a managed temporary copy, including through a link, stay out of the list.
+
+On macOS, choosing a recent archive first brings forward any window that
+already owns it. If the file is missing, **Locate…** opens the system
+file panel. Canceling either the question or that panel keeps the current
+archive, its edits and both recent paths when two names match. **Remove
+from Recents** forgets just the selected path. An access refusal still
+uses the ordinary permission request.
 
 The sandboxed macOS editions can keep a security-scoped bookmark for each
 recent archive. The bookmark gives read-only access to that file. If Save
@@ -561,6 +646,13 @@ the verified output. If the recent path is a link, ArcForge keeps that entry
 when it still names the published file.
 
 ### When a file does not open
+
+On macOS, when you open a different archive in the same window,
+ArcForge keeps the previous document until the new listing is ready.
+Canceling a password retry, a request for a missing volume, a permission
+request or a scan leaves the original selection, preview and unsaved
+changes in place. A successful **Scan for Entries** replaces the
+document with a read-only listing. The incomplete file stays untouched.
 
 When a file does not open, ArcForge reads its first and last bytes to say why, whatever its extension, and asks in the platform's own alert: an AppKit sheet on macOS, a task dialog on Windows and a GNOME message dialog on Linux. The question names the case:
 
@@ -751,6 +843,14 @@ reads the store in one case, the [preset](presets.md#passwords) of a `create`
 or `extract` that names a password kept there. **Forget All Remembered
 Passwords** deletes those too.
 
+On macOS, opening a protected file in another app requires approval each
+time. **Cancel** is the default. **Open Copy** lets the app read an
+unencrypted working copy. That app can keep its own copy or remember the
+file in its recent items. For a file that can also open as an archive,
+the same question offers **Open as Archive** to stay inside ArcForge.
+Changing the source or replacing the document invalidates a pending
+decision. Canceling starts no editor watch.
+
 Open in Default App and Open With hand another app a decrypted copy. That
 copy is removed when the document closes, when another archive opens in the
 window, and when the password is forgotten after a refused read, and a copy
@@ -889,6 +989,12 @@ Save and Save As keep the encryption of the archive:
   back and forth like any other. The save decrypts each file with the old
   password, encrypts it with the new one, or writes it plain, and verifies
   the result with the new password before it replaces anything.
+  On macOS, **Stage Change** applies to the draft. Choosing **Remove
+  Password…** opens a second confirmation naming the ZIP and explaining who
+  can read it after the save. Return or Escape cancels that confirmation.
+  **Stage Removal** leaves the original protected until Save. In Direct
+  Mode, **Save Change** and **Remove Password** warn that saving starts
+  immediately and cannot be undone. Cancel leaves the archive unchanged.
 - An archive whose files have different passwords is not saved: one
   password must open every encrypted file the saved archive keeps.
 
@@ -957,13 +1063,23 @@ CBR, CB7 and CBT comics are RAR, 7z and TAR archives and open as those.
 ### Copy a file's SHA-256
 
 Select one saved file in the archive and open **Info** in the inspector.
+On Mac, **Information** shows its path, size, compression, attributes and
+recorded CRC32 above the checksum controls. When the image header is
+available, Dimensions shows the original first frame in pixels, even if
+the preview has been reduced. The archive's own metadata
+follows below. A staged replacement keeps the saved member's properties
+until the replacement has been saved.
 In the checksum menu, choose **SHA-256**, then **Compute**. Use **Copy SHA-256**
-to copy the full hexadecimal digest.
+to copy the full hexadecimal digest. On Mac the Inspector confirms a
+SHA-256 or CRC32 copy only after AppKit accepts the text. If writing
+fails, the checksum stays available for another attempt.
 
 The operation reads the selected file's complete uncompressed contents using
 the same streaming check as the CLI. The status shows progress, and **Stop**
 requests cancellation. Damage, cancellation, and a source change leave no
-digest to copy. Save a staged replacement before hashing its new contents.
+digest to copy. On Mac this includes a result still waiting for the
+Inspector when you press Stop. Save a staged replacement before hashing
+its new contents.
 The **CRC32** choice continues to show the checksum recorded in the archive.
 
 ### Test an archive
@@ -984,6 +1100,18 @@ A test that finds nothing wrong uses a native completion report on macOS, where 
 The alert ends with OK, its default. The Windows task dialog lists the entries and their reasons under **See details**, and the Linux dialog under **Details**. The action selects the entries in the list and opens the folders they are in, and the inspector shows each entry's result, such as “Damaged: the CRC32 does not match”. A result belongs to the version of the archive it tested: opening the archive again, Revert to Saved, a staged edit, a save or a change to the file on disk drops it. While the alert is open, Test Archive is unavailable.
 
 Escape and the close button choose OK on Windows and Linux. AppKit gives Escape only to a button named Cancel, so on macOS the alert closes with Return or a click.
+
+On macOS, if a single entry is damaged, the alert shows its name and
+the reason even with Details collapsed. Long paths keep their filename
+visible. Details retains the full path and reason. **Select Damaged
+Entries** reveals the exact record and shows the failed test first in
+the Inspector. If ArcForge detects that the archive has changed on disk,
+it discards the old selection request.
+
+The Mac report counts read errors separately from confirmed damage.
+Test Archive checks the saved file. If all affected records are already
+marked for deletion, the alert explains how to undo the deletion and
+leaves the selection alone.
 
 A listing from Scan for Entries can be tested too. Its entries are checked against their own headers, and even when all of them are intact the result says the archive is still damaged, because its directory is missing.
 
@@ -1082,6 +1210,32 @@ The Activity window lists what ArcForge did with your archives: extract, test, c
 Operations that still run or wait come first, with their progress; **Stop** ends the selected one, and an operation that has not started yet never starts. A row has the start time, the operation, the archive and the result. A canceled or failed operation has a row too. The text under the list is the full report: source and destination, duration, the counts, the warnings and, up to 500 of each kind, the files that were skipped, replaced, kept twice or got a new name. Search and the filters narrow the list. **Copy** copies the report of the selected row and **Copy All** the whole log, for a bug report for example. Read it first: a report has paths. **Show in Finder** (**Open file location**, **Show in Folder**) shows the output, or the archive when there is none.
 
 The log never has a password. For an archive that keeps its file names secret it has the counts only, without the names of its files or the texts of its warnings.
+
+On Mac, **Copy All** includes reports hidden by search or a filter. Use
+**Copy** to share just the selected report. **Clear Log…** also works when
+only damaged copies remain. Cancel keeps the current report selected.
+Clearing the log leaves running operations alone. Their results appear as
+they finish. If ArcForge cannot remove a saved copy, Activity explains
+the problem and lets you try again.
+If ArcForge could not read Settings, clearing affects only this session.
+The confirmation says that saved history will stay on disk.
+
+Mac windows using the same profile share finished reports. If you close
+a window during extraction, open **Window > Activity** in a remaining
+window to see the result and any files left on disk. Stop and questions
+about work in progress stay with the window that started it. If the
+log changes while you are confirming Clear Log, review it again before
+clearing it.
+
+On Mac, **Show in Finder** for an extraction selects the files ArcForge
+wrote, including a partial new file. If you stopped a replacement, the
+original stays out of that selection. Activity reports the bytes written
+to the temporary copy and any problem removing it. If files are missing
+or have been replaced, ArcForge warns you instead of showing the new
+owners of their names. Older reports, private names, folders without
+regular files and large selections fall back to the destination when
+available. Activity keeps up to 500 regular filenames per extraction
+with a combined limit of 64 KiB.
 
 **Advanced > Keep the activity log** chooses how much stays for the next start: nothing, the last 100 operations or the last 1,000. The log is `activity.jsonl` beside `settings.json`. A damaged file is renamed to `activity.damaged-1.jsonl`, and a new log starts with the operations that can still be read. **Clear Log…** asks first and removes the log with the damaged files that were set aside, never archives or output. The choice to keep nothing removes them too. ArcForge keeps no log on disk while it cannot read `settings.json`.
 
@@ -1454,8 +1608,20 @@ file: a gzip file of `Notes.tar` is `Notes.tar.gz`.
 ArcForge never replaces a file with a new archive. When the name is taken,
 Create asks and offers the next free name, such as `Notes (1).zip`. Parts of
 an earlier archive that would be read as parts of the new one are named
-before anything is written. They can be moved to the Trash, or the new
-archive gets another name.
+before anything is written. On macOS, for a split ZIP, **Use Free Name**
+chooses a common name for all parts and checks the set again. If a new
+part appeared in the meantime, ArcForge asks again. Cancel returns to
+the original name with its text selected. The old files stay in place.
+For other multipart formats the question can also offer to move the
+earlier parts to the Trash.
+
+On macOS, the Parts and Save pages for a single split ZIP show the
+estimated count, example part names and the file to open. Keep all the
+parts together. Open the last file (`.zip`) for native ZIP volumes or
+the first file (`.zip.001`) for numbered pieces. After the new archive
+opens, Edit disables Undo and Redo until there is an edit. Text fields
+keep their own undo history. Command-Z with About in front cannot
+change the document behind it.
 
 Files that cannot be packed are listed under **Left Out**, and the button
 says **Create Anyway** then. The ZIP write limits can refuse the files as a
@@ -1467,6 +1633,28 @@ shows the progress with Stop. The document that was open stays until the new
 archive is checked and published. It opens then with a clean edit history.
 One archive for each item leaves the open document as it is and lists the
 archives it saved.
+
+On macOS, **More Options** makes room for the list of steps. A status
+message that cannot fit between buttons appears above them. Canceling a
+name conflict returns to the same choices without writing any files.
+The report makes room for wrapped paths and scrolls through longer lists.
+**Done** closes the list and keeps the original selection. **Show in Finder**
+selects all the saved files together, including parts on other pages.
+If the batch stops, the report
+also names the inputs that still need attention. If ArcForge could no
+longer verify the destination folder when it stopped, the report shows
+the paths used at the time and offers no Finder action.
+
+After ArcForge publishes a set of volumes, Stop cancels opening it, even
+while the Mac prepares the first list of entries. The saved files stay
+where they are. ArcForge skips follow-up actions and keeps the inputs.
+The Mac report lists every part, including RAR recovery volumes, and
+**Show in Finder** selects them together.
+
+On the Mac, Activity shows **Opening the new archive** without a
+percentage because each read can start counting from zero. If you
+close the window as the last part is saved, the Stop Writing warning
+goes away once opening starts. The window waits for the reader to stop.
 
 The format, its settings and the folder are remembered for the next archive.
 A password, the name, the parts, the filter and what happens afterward are
@@ -1739,6 +1927,15 @@ archive whose main header says it has a record, and Rebuild Volumes… only
 for a volume of a set; an archive with neither does not offer Repair as an
 operation, and says why.
 
+On macOS, the save sheet suggests a name ending in “repaired.rar” beside
+the original. **Repair Copy** checks the new archive before publishing it.
+Use a free name. Even if the system asks about replacing a file, ArcForge
+will refuse an occupied destination. Cancel leaves the folder unchanged.
+If the open archive changes during the save sheet, reopen it before trying
+again. If the set changes during **Rebuild Volumes**, review the updated
+list before proceeding. Pressing Return on the revised list cannot start
+a rebuild.
+
 **Rebuild Volumes…** in the Archive menu, in the alert for a set with a missing
 volume when recovery volumes of the set are beside it, and in the alert for
 a recovery volume, first checks the set and shows which volumes are missing
@@ -1869,7 +2066,10 @@ directory, with each (disk, offset) the set records turned into one
 checked offset, and then the directory rewritten with those offsets. A
 rewritten directory larger than a few MiB is written to a private file of
 the process session, removed with the document, so a directory of any
-size opens, as the directory of a ZIP of one file does. The open reports
+size opens, as the directory of a ZIP of one file does. On macOS this
+also applies to the automatic open immediately after writing a split ZIP.
+The new volumes remain in place if opening fails or the user stops it.
+The open reports
 the bytes of the directory as it rewrites them. ZIP64 sets and a
 directory that runs from one file into the next open the same way. Before an entry is listed, the last file's end records
 must say how many files the set has and where the directory starts, the
@@ -2309,6 +2509,18 @@ For spreadsheet imports, set `path`, `raw_name_hex` and `metadata_revision` to t
 
 ## Filename evidence and interpretation
 
+On macOS, select one file and expand **Filename and Archive Metadata** in
+Information. The saved path uses the source record’s current interpretation,
+even when the list shows a staged rename. The Inspector shows the original
+filename bytes when the provider supplies them. Single-file streams show
+a derived path and omit the bytes generated from the compressed file’s
+name. Other provider-supplied names and bytes are labeled as such. A ZIP
+with different local and central names shows the local header bytes
+separately. Long paths and byte lists scroll independently. With Keyboard
+navigation enabled, Tab reveals each button before focusing it. **Filename
+Encoding…** and Shift-Command-E open the same review. Inspecting the
+record leaves pending edits and the archive unchanged.
+
 The provider retains every original central-directory filename, flag word, extra field and comment, together with the complete fixed local header and its original filename and extra fields. It collects and rechecks the bounded local evidence before returning a listing; extraction does not discover new filename authority after destination creation. Hex values are exact bytes. The JSON fields are `raw_name_hex`, `flags`, `raw_extra_hex`, `raw_comment_hex`, `raw_local_name_hex`, `local_flags` and `raw_local_extra_hex`. Display names, candidates and provenance are separate; interpretation never changes original bytes or marks archive contents modified.
 
 The automatic rules below require matching original local/central name bytes, no invalid EFS declaration, and no candidate overflow. Explicit conflict rows take precedence.
@@ -2386,7 +2598,31 @@ HTML (`.html`, `.htm`, `.xhtml`) and Markdown (`.md`, `.markdown` and similar) p
 
 On macOS, Windows, and Linux, press **Space** with one file selected or use the **Open Preview Window** button in its inspector. The resizable window shares the verified preview with the inspector and offers Rendered, Text, Image, PDF, and Hex when available. Use **Command/Ctrl+A** to select all preview text or Hex and **Command/Ctrl+C** to copy it. In the PDF tab, **Page Up** and **Page Down** move to the previous or next page in the continuous view. Press **Escape** or **Space**, or use the window's close control. It closes when the selection or archive changes. An entry above the automatic limit shows its size and offers **Load Full Preview** if it fits the whole-entry budget.
 
-For a larger plain Stored ZIP entry, the Inspector offers **Open Paged Preview**. The window shows Text and Hex in 4 KiB pages and marks the checksum unchecked. Each UTF-8 character appears on the page on which its first byte falls. The Hex view shows the original byte offsets and bytes. Select All and Copy Page apply to the current page and representation. When the bytes identify JPEG, PNG, or TIFF, the Image tab starts an explicit thumbnail decode. Stop keeps the byte page available.
+On macOS, the accessibility tree includes the visible text of rendered
+HTML and Markdown, including link captions. Switching to Text exposes the
+source. In the PDF view, each visible page has its own number and any
+error belongs to that page. A binary file without a visual preview still
+offers **View in Hex**. The Mac preview reports **Data verified** for a
+RAR 5 member only if its data carries a check that the reader validated.
+For a hard link or copy, this is the original member’s check.
+
+On macOS with Keyboard navigation enabled, use Tab to reach **Open Preview
+Window** in Overview. Return or Space opens the preview. Escape closes
+the preview and returns focus to the button. Tab continues through the
+workspace without changing the selection.
+
+On macOS, opening the window from the Inspector’s **Hex** tab keeps the
+byte view even when a selection read is still finishing. Close the window
+and return to Overview to open the original representation. The Inspector
+shows eight bytes per row with offsets from the start of the member.
+**Copy All Hex** and the separate window use sixteen bytes per row with
+an ASCII column. A worker formats the entire nonempty preview up to
+25 MiB. Changing the selected file, leaving Hex or detecting a changed
+archive discards a pending Inspector copy. Both views check for a newer
+pasteboard item before publishing a deferred result. A successful write
+from the Inspector shows **Hex copied**.
+
+For a larger plain Stored ZIP entry, the Inspector offers **Open Paged Preview**. The window shows Text and Hex in 4 KiB pages and marks the checksum unchecked. Each UTF-8 character appears on the page on which its first byte falls. The Hex view shows the original byte offsets and bytes. Select All and Copy Page apply to the current page and representation. When the bytes identify JPEG, PNG, or TIFF, the Image tab starts an explicit thumbnail decode. Stop keeps the byte page available. On macOS the Inspector discloses the page size and unchecked checksum before opening the window. Stopping a thumbnail read returns to the current Text or Hex page. Choose Image again to retry.
 
 On macOS, **Settings > General > Use system viewer for previews** is on by
 default. For eligible entries from unencrypted ZIP and ZIP64 archives, the
@@ -2399,6 +2635,11 @@ in the same window. **Use Built-In Viewer** switches a whole-entry PDF preview
 to ArcForge's renderer. Turn off the setting to use the built-in renderer by
 default. The setting applies the next time a preview opens. The File menu
 offers **Command+Y** on macOS.
+
+When ArcForge detects that the archive has changed on disk, it closes
+the separate Mac preview and clears old thumbnails and checksums from
+the Inspector. The selection stays in place. Choose **Reopen** to read
+the current archive. If you have edits, you can cancel the reopen.
 
 For `.rtf` files, **Formatted** uses the original verified bytes in a private,
 read-only file. The worker checks for an RTF header and a closing group before
@@ -2413,7 +2654,13 @@ the verified original on demand. The window shows progress and **Stop** while
 the archive worker streams the copy. The PDF opens beside the Text and Hex
 tabs in that window. Switching to Text or Hex gives back the current byte page
 and stops unfinished preparation. A finished PDF can be reopened from its tab
-using the same verified file. Closing the preview releases that file.
+using the same verified file. On macOS the system service that draws the page
+sometimes never opens the file, and Quick Look keeps spinning. ArcForge then
+replaces the viewer after 5 seconds and once more after another 15. If it still
+spins, choose **Reload Quick Look** while the PDF tab is active. Each new viewer
+opens in the same window and reuses the read-only file.
+Returning from Text or Hex keeps the current viewer. Closing the preview
+releases the file.
 
 Choose **View > Browse Images in Full Screen** with a single image selected to open ArcForge's image viewer on any desktop. The built-in preview uses **Left Arrow** and **Right Arrow**, or the previous and next buttons, to follow the order of the current list. It skips non-image filenames and entries hidden by search or collapsed folders. A file named as an image still has to pass the same content and integrity checks as any preview. If it cannot be decoded, the window offers the available raw representation and the image navigation remains available. The archive follows the last image you chose. **Zoom In**, **Zoom Out**, **Fit**, and dragging the zoomed image control the bounded raster. Each image starts fitted to the window. **Escape** exits full screen before closing the viewer.
 
@@ -2520,6 +2767,11 @@ Encrypted headers and inconsistent structural metadata are unsupported. Unsuppor
 ## Staged editing, Save and Save As
 
 Select one item and choose **Rename…** from its context menu, Edit on macOS, or Archive on Windows/Linux. **Return** on macOS and **F2** on Windows/Linux start the same inline editor. Enter accepts a basename in the same parent folder. Escape discards the typed name. A click elsewhere in the list keeps the typed name on macOS and Windows, as Finder and Explorer do, and the clicked row is selected once the name is staged; on Linux it discards the name, as GNOME Files does. A right-click on another row while the name is changed only ends the edit, without a menu: the list is busy until the name is staged, and the menu would act on the renamed row. If the archive refuses the name, for example because another item has it, the editor opens again with the typed text and the reason. Switching to another application leaves the editor open. An archive command from the toolbar or menu bar ends the editor the same way and runs once the name is staged. Archive views, lookup, extraction and opening in the default app use staged names.
+
+On macOS a name collision returns focus to the proposed name. The editor
+outlines the field and explains the conflict in the status bar and in its
+accessibility help. Type a different name and press Return to try again.
+Escape keeps the original name without adding an undo step.
 
 **Edit > Undo** and **Edit > Redo** and their shortcuts use the focused Search,
 Rename, or Comment field's text history. Return focus to the archive list to
@@ -2744,6 +2996,13 @@ Copy and Cut in a saved archive also name the rows for other ArcForge windows an
 
 A Cut moves rows only between ArcForge windows. The source keeps its rows until the window that pasted them saves. That window then records which of the items its save wrote, and the source stages the removal of exactly those entries, a folder entry only when everything in it moved, as one Undo step that its next Save writes; the status line says so. A failed or canceled save, or an Add that was not staged, removes nothing. Rows of an archive the window no longer shows, or that changed, are not removed, and neither are rows of an archive with edits staged since the Cut, which the removal of a folder could discard; the status line says so. A file manager gets copies after Cut, and the source keeps its rows; the status line says this at Cut.
 
+On Mac, check both windows after saving a pasted Cut. If the clipboard
+files changed before Paste or ArcForge cannot verify the transfer, the
+originals stay in the source. If the private copy changes after review,
+Save stops before publishing the archive. With **Save As**, the source
+names the new ZIP. Use **Undo** in the source to keep the originals
+without changing the saved copy.
+
 Other apps get all of the copied rows or none: when a device, a pipe or a link that leads out of the copied folder would be missing, nothing is put on the clipboard and the status line names the item. An archive with staged edits keeps Cut and Copy within the archive, because the rows are not on disk yet; the status line asks to save first. Rows that need a password ask for it at Copy, while the user is in that window; without it they stay for Paste within the archive, and another window that asks for them is told to enter the password there, where the prompt opens again; with it the next paste gets them. In an archive whose names are encrypted, or one opened from inside an encrypted archive, the clipboard text says how many items were copied and from which archive, without their names, and by default the rows go only to other ArcForge windows: nothing is extracted when ArcForge loses focus and no file path, which would carry the names, goes on the clipboard. Extract writes them to disk for other apps. Files from an archive that needs a password go on the clipboard marked for clipboard histories and cloud clipboards to leave out: `org.nspasteboard.ConcealedType` on macOS, the Windows clipboard's formats that keep an item out of the clipboard history and the cloud clipboard, and `x-kde-passwordManagerHint` on X11. Prepared files stay until ArcForge quits, because an app may read them after the paste; decrypted ones go when their archive closes or its password is forgotten. Quitting first takes ArcForge's files off the clipboard if they are still there, then removes their folders before the session ends, so the next start does not offer them for deletion as if ArcForge had crashed.
 
 On Linux ArcForge reads and writes the clipboard's files through the X server, Xwayland in a Wayland session, as `text/uri-list`, which file managers that read that list from the clipboard paste. A session without an X server keeps Paste of archive rows between ArcForge windows, through the text, and the status line at Copy and Cut says that other apps cannot get them and why. Where ArcForge reads the clipboard's files, Ctrl+V reaches the archive also when the clipboard holds files and no text, which the window layer would drop; without an X server Ctrl+V pastes the window layer's text, as before.
@@ -2751,6 +3010,39 @@ On Linux ArcForge reads and writes the clipboard's files through the X server, X
 The Free edition has no Cut of rows, as it has no moving of entries. ArcForge Unpacker, which changes no archive, has neither Copy nor Paste of rows: Extract Selected writes them to disk, and Paste only opens an archive in an empty window ([Unpacker](unpacker.md)).
 
 **Staged changes in the list**: until the save, a row the save changes carries a small marker at its icon, ringed in the row color so it stays visible on a selected row. Each kind has its own shape, so the marker does not depend on color: a green plus for a copy or a new folder, an orange text cursor for a renamed item, an orange arrow for a moved one, and a gray dot on a collapsed folder that holds a change, a deleted item included. A folder counts as moved when every item it held now sits under one new path that did not exist before (not a folder the archive had, a staged new folder or a copy); it is marked once, and an item inside it is marked only if it was renamed or moved again within it. The tooltip and accessibility text name the change: "Renamed from guide.txt", "Moved from Docs/", "Moved from the top level", "Copy of Documents/README.txt, written when you save", "Contains staged changes". **View > Only Staged Changes** shows just the changed rows and the folders above them, opened without changing which folders are expanded; a click on a status bar count of renames, moves, new folders or copies does the same. While it is on, the bar above the list says "Only staged changes" with **Show All** next to it, as Mail says what a mailbox is filtered by. Deleted items have no row to show; the status bar counts them. The filter turns itself off when Undo removes the last change, and Close, Save and a new archive reset it. Undo and Redo update markers and the filter with the list.
+
+On macOS, **View > Show Hidden Files** (Shift-Command-Period) applies to
+Files and to all five archive views. It reveals dot files, the folders
+inside hidden paths and the top-level `__MACOSX` tree. Hiding them clears
+any selection and preview that left the list. If the current folder
+disappears, the list returns to its closest visible parent. A request to
+show metadata, selected damage or the results of a saved filter can reveal
+hidden members in that window without saving a new default. Test Archive
+and Extract All keep their whole-archive scope.
+
+Opening a standalone AppleDouble file shows its only record. Its
+`._` name describes the file that extraction writes. The same name
+inside a ZIP follows Show Hidden Files. Opening the standalone file
+leaves this preference unchanged.
+
+Select a folder and open Overview to see a sample of up to four images
+near the start of the folder. The sample follows Show Hidden Files and
+skips password prompts. A file icon takes the place of an unavailable
+thumbnail. The folder size and entry count cover the entire folder.
+
+When files share an exact path, the Mac Inspector shows the number of
+matches and the selected record's Index. Turn on **View > Columns > Index**
+to distinguish the rows. Changing views or sorting keeps the selected
+record. Files with the same destination still need conflict review before
+extraction.
+
+On macOS, **Only Staged Changes** keeps the Inspector on the same selected
+archive entry as long as it remains visible. Undo and Redo keep the
+preview with that entry even when its name changes. A hidden file loses
+its selection and preview. **Show All** restores the original list's
+scroll position and folder expansion. If the source changes on disk,
+the Inspector keeps the staged name and asks you to reopen the archive
+before it shows file contents again.
 
 **Delete Selected** stages removal of the selected files or complete folders. Delete or Backspace works in the archive table. Through the CLI, pass explicit entry IDs for deletion, including each descendant of a removed folder. A folder operation uses one Undo/Redo step. Pending rename or move, deletion and new-folder counts appear in the status bar. On Windows and Linux the window title starts with `*` while edits are staged; on macOS the close button shows the edited dot.
 
@@ -3109,6 +3401,27 @@ In the desktop, Extract All/Selected opens a native folder panel to choose a fol
 
 For Directly in, the sheet offers **If a file exists** (Ask, Replace, Replace if newer, Keep both, Skip) and **If a folder exists** (Merge, Ask, Keep both, Skip). Ask is the core's Stop: when the extraction stops at existing items, the sheet checks the folder again and lists every item that needs a choice, with what is there now, a choice per row and Apply to all buttons. A row offers only choices that can resolve it: a folder in the way of a file, a file in the way of a folder, and the source archive can only be skipped or kept with a new name. An item whose name the folder cannot hold is in the same list, with its new name as the choice that is set, so Extract writes it under that name unless the user picks Skip ([names](#names-the-destination-cannot-use)). This list also opens for a new folder. Extract stays unavailable until every row has a choice, and nothing is written before that. If another item appears in the meantime, the extraction stops again and the list shows only the new items; the earlier choices are kept. Back returns to the options and drops the choices, because changed options can change the outputs. Cancel, Escape and the close button end the list without writing. Extract in the list waits while another task of the window runs, such as a save, and never cancels it; if an edit, Undo or another filename interpretation changed the archive meanwhile, the sheet returns to the options. **Leave out the archive's folders** and **Leave out empty folders** set the layout options. In a new folder, the flat layout adds **If names repeat** (Ask, Keep both, Skip the later file) for two files with the same name. The sheet remembers these options while ArcForge runs, except Replace and Replace if newer: they apply to the extraction they were chosen for, and the next one starts at Ask, so a later extraction into another folder never replaces files without a list.
 
+On macOS, **Settings → Extracting → Open Extract with all options**
+expands the next extraction sheet. The default is the short sheet.
+Changing this preference leaves a sheet already in use as it is, including
+when you return from choosing another destination.
+
+The short sheet on macOS shows **Scope** when the archive has a
+selection. A named extraction preset starts with the entire archive.
+Switch to **Selected** to limit this run to the highlighted items.
+ArcForge suggests the placement again unless the preset or the user
+has chosen one. Editing the suggested folder name counts as choosing
+**In a New Folder**. An invalid name continues to block extraction
+after a scope change. The short sheet shows the effective file policy for
+direct placement and any actions after extraction. Canceling keeps
+the selection and leaves the preset unchanged.
+
+On macOS, if the layout would leave out every selected folder and
+there are no files, the sheet explains which option to change and
+disables extraction and path review. A file with zero bytes still counts.
+When the sheet cannot tell from its summary, the worker checks the final
+plan after resolving metadata and before creating the destination folder.
+
 In the extraction options, **If a file exists**, **If a folder exists**, and
 **If names repeat** open system menus on macOS and Windows. The menu marks the
 current choice, and keyboard focus returns to its control after a selection or
@@ -3123,13 +3436,26 @@ progress sheet so you can use the window again. Activity shows the same job's
 progress, **Stop**, and its final report. If another file needs a choice,
 select the waiting job in Activity and choose **Review…**. ArcForge uses the
 original archive and destination even if the window shows a different archive.
+On the Mac, the progress sheet shows a measured speed after one second
+of writing. An estimate needs a known total and five seconds of steady
+progress outside a solid stream. If the archive hides its filenames,
+progress still shows counts and bytes. For a nested archive opened through
+an encrypted entry, Activity identifies the enclosing file and the sheet
+hides the proposed folder name. Otherwise a waiting extraction in Activity
+shows its destination so you can distinguish jobs with similar names.
 **Back** returns the question to Activity. If the extraction needs a password
 before it writes, open its question the same way. Cancel leaves it waiting.
 A correct password resumes the same operation. The password stays in the
 original archive session. Some formats check a password during decoding. If
 7z asks for a password here, ArcForge checks a member or compression block
-before it resumes writing. That check needs a recorded checksum. If an
-extraction has already created output, its report lists what was retained.
+before it resumes writing. That check needs a recorded checksum.
+On Mac, Review can try the Keychain password for the original 7z file.
+If that password fails, enter another one or cancel to keep the job
+waiting. Remember starts unchecked in Activity. Only checking it and
+verifying the new password can replace the saved one. A locked Keychain
+still allows one-time entry. Nested archives, sets of volumes and formats
+that cannot verify the password at this stage use session passwords only.
+If an extraction has already created output, its report lists what was retained.
 Closing the workspace or quitting stops its running jobs and waits for them
 to finish.
 
@@ -3175,6 +3501,65 @@ Every other way out of an archive uses the same rule: dragging out, Open, Open W
 One product decision (#494, #553) concerns the AppleDouble files that macOS writes into archives: `._name` beside `name`, `__MACOSX/folder/._name` for `folder/name`, and `._.` for the folder it is in. In every format, those that hold only macOS metadata and describe exactly one item follow a setting, **Archive > macOS Metadata in Archives…** in the desktop and `extract --apple-double apply|keep|skip` in the CLI ([macOS metadata in archives](apple-double.md)). **Apply to Files** (`apply`, macOS only and the default there) sets them as the extended attributes, Finder info and resource fork of the file or folder the extraction writes; **Leave Out** (`skip`, the default on Windows and Linux) neither applies nor writes them. With either, they are not outputs, and the trailing dot of `._.` is therefore not refused; its folder part still passes this policy, and a `__MACOSX` folder that held only such files is not created. **Keep as ._ Files** (`keep`, every system) makes each member an ordinary output written with its exact bytes, under this policy, the conflict choices and the placement like any other file; `._.` is then refused on every system, because macOS keeps a folder's own metadata there, and is reported as not written (`trailing_dot`) instead of stopping the extraction. With **Ask**, the desktop asks for one of these [once for each extraction](apple-double.md#ask). Each choice keeps the rule above, because the review and the report name every member and what happened to it: applied, kept as a file or left out, with the reason. Any other name follows the rules above. A member counts as metadata only when it passes the test [portable cleanup](#portable-cleanup) uses, with no data fork, unknown record, overlap or unclaimed bytes; anything else named `._…`, and any member that is ambiguous, has no item or cannot be read, is an ordinary file whatever the setting, so a `._.` that holds more than metadata is written as `.__`.
 
 ### Existing folders and conflicts
+
+On Mac, use **Choose Another Folder…** if the selected folder disappears,
+cannot be opened or has too little space before writing begins. You can
+also return to the panel if ArcForge cannot create the requested folder
+because the parent became read-only. Canceling the panel returns to the
+draft. The selected items, folder name, layout and form choices stay in
+place. Review conflicts again for the new destination. If writing has
+already started, inspect the report for the files that remain.
+
+On macOS, editions with Automation offer **More Options > Filters…**
+for a single extraction.
+Use a saved filter or enter name patterns in Include and Exclude.
+For example, include `*.png` and exclude `First light.png`. The preview
+uses only the chosen scope. Selecting a folder and one of its members
+includes the member once. Apply keeps the matching records for this
+extraction. Cancel returns to the previous rules. Neither changes a
+saved filter, a preset or the selection in the archive window.
+
+The short form also reports the number of matches. **Edit Filters…**
+and **Remove Filter** remain available there. When nothing matches,
+extraction and path review stay disabled. Removing the filter returns to the same
+scope. Changing scope checks the rules again before either action is
+available. A folder that matches includes its descendants. When a rule
+needs a value the archive lacks, both the preview and the final report
+give the number of records left out for that reason.
+
+Choose **After Extraction…** under More Options to show the results in
+Finder or request a notification. Apply keeps the choices in the short
+form. A selection or filter keeps the original archive in place. Review
+[actions after extraction](post-actions.md#in-the-window) for preset
+programs, Finder selection limits and retries.
+
+On macOS, **Show All…** in either extraction form checks the selected
+destination without writing the files. **Review Extraction Paths** lists
+the root, each relative path, the proposed action and the archive entry
+number where there is one. It includes implicit folders, names under a
+renamed folder, skipped entries and macOS metadata. Long lists have 128
+rows per page. **Review Conflicts…** opens the undecided items. After
+choosing their actions, use **Review Outputs…** to see the revised names
+before extracting. When flattening folders or renaming files changes
+the requested path, the review shows the original archive path beside
+the proposed output. A later collision can bring this review back.
+
+For large selections, the Mac sheet shows how many entries it has
+checked so far. Cancel Extraction during this check returns to the
+draft without writing files. During extraction a percentage appears
+only when the app knows the total number of bytes to write.
+
+For an existing file the Mac review shows the size and date on disk and
+the incoming details when available. If another app changes a file after
+you chose **Replace**, the next review asks about that file again. The
+other choices remain in place. A proposed **Create** or **Skip** cannot
+silently become a replacement. If the change is detected while writing
+a temporary copy, extraction stops before replacing the changed file.
+
+**Back** returns to the destination form and discards the preview. In a
+review opened from Activity, **Back** leaves the job waiting there and
+**Cancel** stops it. The extractor checks the destination again when it
+writes. A proposed name does not reserve a place in the folder.
 
 `extract --into DIR` writes into an existing folder (`Placement::ExistingDirectory` in the core). The folder must exist; a link to it is accepted because the user chose it, but nothing below it is followed. `--output` keeps the new-directory contract above.
 
@@ -3329,7 +3714,27 @@ A destination that cannot store the mark (FAT or exFAT, or a share without exten
 
 Opening an entry in the default app uses the same extraction, so the temporary copy of a marked archive's file is marked too. If the temporary directory cannot store the mark, ArcForge does not hand the file over and asks you to extract it instead. An archive in the archive still opens in the window.
 
-**Settings > Extracting > Leave out the download mark** extracts without the mark, for archives you trust, and `afc extract --leave-out-download-mark` does the same for one extraction. The report then has `download_mark: "left_out"`. The setting does not apply to the copies ArcForge opens in another application: they keep the mark.
+On macOS, a completed extraction with `not_stored` opens a warning.
+When ArcForge has kept a record of the individual outputs, **Show in
+Finder** checks those files again before revealing them. If a file
+has been replaced, the action stops without revealing the replacement.
+
+For archives you trust, **Settings > Extracting > Leave out the download
+mark** sets a preference. A preset can choose its own value. The CLI
+option `afc extract --leave-out-download-mark` applies to one extraction.
+
+On macOS, **More Options > Keep the download mark** starts with the
+effective preference. Change it for this extraction only. Both the
+expanded and compact sheets warn when you leave it off. Choosing
+another destination or reviewing the final paths keeps this choice.
+Canceling or finishing the extraction discards it. Even with the option
+off, the Mac must read the source mark before writing. This also applies
+to the CLI, including streaming TAR extraction.
+
+If a known mark was omitted, the report records `download_mark: "left_out"`.
+The Mac report also warns about files left without the mark after a
+cancellation or failure, including a partial new file. Copies opened
+in another application always require the original mark when present.
 
 ### Outcomes and cancellation
 
@@ -3426,7 +3831,9 @@ its data is extracted. A ZIP archive with [anything behind it](#archives-inside-
 A wrong or missing password, a missing volume, an error of the disk, a full
 disk, a limit and Cancel still stop the extraction. 7z, RAR 4 and ZipCrypto
 cannot tell a wrong password from damage, so an encrypted file that fails there
-stops the extraction with the password error. With ZipCrypto and 7z this ends when
+stops the extraction with the password error. For 7z, `afc` and the application
+on macOS and Linux find that out in a short read [before the first
+output](sevenz.md). With ZipCrypto and 7z this ends when
 the password has opened another file. The blocks of a 7z archive can have
 different passwords, so for damage in another block the message says that too. An
 AES file in a ZIP has a value that checks the password. When that value is wrong,
@@ -3445,6 +3852,14 @@ use Extract for it. A file that you chose by itself is.
 `create`, `extract` and the commands that save an archive can run a program, move the sources to the Trash or a folder, show the result and show a notification afterward. Nothing is on by default, and a partial extraction never moves the archive. [Post-actions](post-actions.md) has the options, the conditions and the report.
 
 ### Default extraction limits
+
+On macOS open **More Options** and select **Limits** (or **Show
+Extraction Limits**) to check available space and the reserve for the
+chosen folder. Change the destination or reopen Limits for a fresh
+reading. If the volume cannot answer, the sheet says so. The recorded
+size describes the current scope before resolving conflicts or
+applying metadata. It may be unknown, including for large selections.
+It does not guarantee that the output will fit.
 
 Extraction is started and watched by the user, who can stop it, so it has no size, read or time limit. What keeps a decompression bomb from filling the disk is free space: extraction stops while 256 MiB are still free on the destination volume, or a twentieth of the volume when it is smaller than 5 GiB, so a small USB stick can still be filled almost to the end. When the recorded sizes of the files to write would leave less than that, nothing is written and the error says how much is needed (a whole TAR that `afc extract --output` writes as it reads it has no such estimate, see [TAR](tar.md#extract-all-into-a-new-folder)); otherwise the volume is asked every 32 MiB written and at the start of each file, and the file being written is reported as incomplete when the reserve is reached. The query uses the output file's own handle (`fstatvfs` on macOS and Linux, `NtQueryVolumeInformationFile` on Windows), so a mount point inside the destination is measured correctly. Where the system does not report free space, or reports a volume of size zero as ramfs and many FUSE file systems do, the write goes on until the system refuses it. The Midnight Commander copy-out writes the file twice in MC's temporary folder, a stage and then MC's own file, so it needs twice the recorded size up front and checks both writes.
 
@@ -3470,6 +3885,10 @@ The dependency remains pinned to `zip = 9.10.1`. The adapter isolates `zip::unst
 
 The CP437 table in `crates/core/src/archive/names.rs` is adapted from [`src/cp437.rs`](https://github.com/zip-rs/zip2/blob/37a9a8156893c7bce8ac3bf5c3c7cf264f7242ba/src/cp437.rs), zip-rs/zip2 commit `37a9a8156893c7bce8ac3bf5c3c7cf264f7242ba`, recorded in the published 9.8.2 crate. High-byte match arms become a 128-character lookup table; ASCII bytes retain direct values. Copyright (c) 2014 Mathijs van de Nes, MIT. The complete unchanged notice is in [licenses/zip-rs-MIT.txt](../licenses/zip-rs-MIT.txt). No BetterZip/OpenZip application source or artwork is imported.
 # Metadata properties and listing export
+
+On macOS, in **Archive → Export Listing**, press Left in the format menu
+to return to the list of scopes. Escape closes the entire menu and returns
+to the document with the current selection and staged edits intact.
 
 `info` now exposes the shared current-document/selection property projection,
 including actual provider capabilities and explicit unknown fields. The desktop

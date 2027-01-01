@@ -143,6 +143,8 @@ you followed its steps, see [repair](#repair-the-quick-look-extension).
 
 ## Find files inside archives with Spotlight
 
+The ArcForge menu shows **Install Spotlight Importer…** until it recognizes
+an installed copy. It then offers **Remove Spotlight Importer…**.
 Choose **ArcForge → Install Spotlight Importer…** to let Spotlight find an
 archive by the names of the files in it: a search for `invoice.pdf` then
 also lists the 7z or RAR archive that holds a file of that name. ArcForge
@@ -244,6 +246,12 @@ link to the tool.
 - **All Users…** puts the link in `/usr/local/bin`. The app must be in
   `/Applications`. Approve the change in the macOS prompt or cancel to
   leave the link alone.
+
+When a current link or an older managed command is present, the ArcForge
+menu offers **Remove Command-Line Tool…**. To add the tool at the other
+location, choose **Install or Repair…** in the location dialog. From the
+installation dialog, **Remove a Link…** lets you remove a stale link.
+Switching between those questions does not change any files.
 
 Open a fresh Terminal window and run `afc --version`. ArcForge
 warns if it cannot find the folder on its own `PATH`. Your shell may use

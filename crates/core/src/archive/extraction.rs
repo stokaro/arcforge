@@ -38,6 +38,8 @@ use super::inventory::verify_view_revision;
 use super::names::Quoted;
 use super::native_names::{native, native_length, planned_name};
 use super::network_flush::{self, Volume};
+#[cfg(target_os = "macos")]
+pub use super::placement::ObservedTarget;
 use super::placement::{
     BlockReason, ConflictChoice, Decision, ExistingKind, MAX_KEEP_BOTH, SkipReason, decide,
     keep_both_candidate, keep_both_name, probe,
@@ -182,6 +184,11 @@ pub struct ExtractionPlan {
     pub metadata_revision: String,
     pub entries: Vec<PlannedExtractionEntry>,
     pub total_bytes: u64,
+    /// Keep counting known bytes for the budget even when they cannot
+    /// serve as a denominator for the Mac progress sheet.
+    #[cfg(target_os = "macos")]
+    #[serde(skip)]
+    incomplete_byte_total: bool,
     pub total_files: u64,
     pub output_paths: u64,
     /// Selected entries the layout leaves out: folders in a flat extraction,
@@ -338,6 +345,10 @@ pub struct ExtractionReport {
     /// outputs that differ from the archive.
     #[serde(skip)]
     pub outputs: Vec<String>,
+    /// Optional Finder selection observed by the Mac worker before it returns.
+    #[cfg(target_os = "macos")]
+    #[serde(skip)]
+    pub retained: Option<super::RetainedOutputs>,
     /// Outputs that were not written, and why.
     pub skipped: Vec<SkippedOutput>,
     /// What is wrong with the first entry that was left out while it was
@@ -501,6 +512,22 @@ pub enum OutputAccess {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExtractionOptions {
     pub placement: Placement,
+    /// Retain the individual new paths for a detailed preview. This has no
+    /// effect on extraction, or on the machine-readable preview format.
+    pub list_outputs: bool,
+    /// Bind the first 500 file names to their open handles for Activity.
+    /// A larger result falls back to the destination folder as a whole.
+    #[cfg(target_os = "macos")]
+    pub remember_files: bool,
+    /// The Mac extraction sheet refuses a layout that would omit every
+    /// requested folder. Check the effective plan after resolving metadata.
+    #[cfg(target_os = "macos")]
+    pub require_layout_output: bool,
+    /// Refuse a password that the archive cannot have before the first
+    /// output, with `WrongPassword` in place of a report, so that the caller
+    /// can ask for another one. Without it a format with no check value
+    /// shows a wrong password in what is already written.
+    pub check_password: bool,
     /// Restore the exact permissions, whatever the umask is, and check and
     /// count them and the times on every output. Incompatible with
     /// [`OutputAccess::Private`] and [`Self::new_times`].
@@ -530,6 +557,14 @@ pub struct ExtractionOptions {
     /// Choices for single output paths, as the preview lists them. They
     /// override `files` and `folders`.
     pub choices: BTreeMap<String, ConflictChoice>,
+    /// Once the user confirms the full Mac output list, only a reviewed
+    /// target can be replaced, even under a blanket replacement policy.
+    #[cfg(target_os = "macos")]
+    pub reviewed_outputs: bool,
+    /// Per-path decisions for a particular archive entry and observed
+    /// target. A later check must ask again if that target changes.
+    #[cfg(target_os = "macos")]
+    pub reviewed_targets: std::sync::Arc<BTreeMap<String, (Option<EntryId>, ObservedTarget)>>,
     /// What to do with AppleDouble members, the macOS metadata in a TAR
     /// from macOS tar. The default comes from the system; Apply is refused
     /// where macOS metadata cannot be stored.
@@ -554,6 +589,12 @@ impl Default for ExtractionOptions {
     fn default() -> Self {
         Self {
             placement: Placement::NewDirectory,
+            list_outputs: false,
+            #[cfg(target_os = "macos")]
+            remember_files: false,
+            #[cfg(target_os = "macos")]
+            require_layout_output: false,
+            check_password: false,
             preserve_metadata: false,
             access: OutputAccess::Usual,
             new_times: false,
@@ -563,6 +604,10 @@ impl Default for ExtractionOptions {
             folders: ConflictChoice::Merge,
             names: NameChoice::Change,
             choices: BTreeMap::new(),
+            #[cfg(target_os = "macos")]
+            reviewed_outputs: false,
+            #[cfg(target_os = "macos")]
+            reviewed_targets: Default::default(),
             apple_double: AppleDoubleChoice::default(),
             leave_out_download_mark: false,
             whole_files: false,
@@ -597,6 +642,30 @@ impl ExtractionOptions {
             } else {
                 MetadataOperation::Extract
             })
+    }
+
+    /// Reconsider a decision whenever we encounter its target, including
+    /// after writing a private stage and before publishing a link. A policy
+    /// that proposed Create or Skip cannot authorize a new replacement.
+    fn decide_at(
+        &self,
+        _planned: &str,
+        choice: ConflictChoice,
+        directory: bool,
+        existing: &super::placement::Existing,
+        time: ModifiedTime,
+    ) -> Decision {
+        let decision = decide(choice, directory, existing, time);
+        #[cfg(target_os = "macos")]
+        {
+            let approved = self.reviewed_targets.get(_planned);
+            if approved.is_some_and(|(_, target)| !target.matches(existing.observed))
+                || (self.reviewed_outputs && decision == Decision::Replace && approved.is_none())
+            {
+                return decide(ConflictChoice::Stop, directory, existing, time);
+            }
+        }
+        decision
     }
 
     /// The choice for what exists at an output's path.
@@ -656,6 +725,9 @@ pub enum OutputAction {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct PreviewItem {
+    #[cfg(target_os = "macos")]
+    #[serde(skip)]
+    pub observed: Option<ObservedTarget>,
     /// The archive entry, or `None` for a folder that is only a parent.
     pub entry_id: Option<EntryId>,
     /// The output path, the key for a choice in `ExtractionOptions`.
@@ -668,6 +740,15 @@ pub struct PreviewItem {
     pub action: OutputAction,
 }
 
+/// A new output under the selected root, including implicit parent folders.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PlannedCreation {
+    pub entry_id: Option<EntryId>,
+    /// The proposed path with any Keep Both choice on an ancestor applied.
+    pub path: String,
+    pub directory: bool,
+}
+
 /// What an extraction would do, checked against the destination as it is now.
 /// The extraction checks every path again as it writes.
 #[derive(Clone, Debug, Serialize)]
@@ -678,6 +759,10 @@ pub struct ExtractionPreview {
     pub placement: Placement,
     /// Files and folders that do not exist yet and will be created.
     pub created: u64,
+    /// Individual paths counted by `created` when requested by
+    /// [`ExtractionOptions::list_outputs`]. Other actions stay in `items`.
+    #[serde(skip)]
+    pub creations: Vec<PlannedCreation>,
     /// Every other output: existing paths, outputs under a skipped folder,
     /// and outputs the layout leaves out.
     pub items: Vec<PreviewItem>,
@@ -708,6 +793,42 @@ pub struct ExtractionPreview {
     /// checked against the destination as it is now.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub apple_double: Vec<AppleDoubleItem>,
+}
+
+/// Preflight visits parents first. After the layout skips, every action in
+/// the walk consumes one output in that same order. Move the remaining
+/// names into the preview on the worker, without a second filesystem walk.
+fn proposed_creations(
+    outputs: Vec<OutputNode>,
+    actions: &[PreviewItem],
+    mut check: impl FnMut() -> Result<(), ArchiveError>,
+) -> Result<Vec<PlannedCreation>, ArchiveError> {
+    let mut renamed = HashMap::new();
+    let mut actions = actions.iter().peekable();
+    let mut creations = Vec::with_capacity(outputs.len().saturating_sub(actions.len()));
+    for node in outputs {
+        check()?;
+        if let Some(item) = actions.next_if(|item| item.path == node.path) {
+            if item.directory
+                && let OutputAction::KeepBoth { written } = &item.action
+            {
+                renamed.insert(item.path.as_str(), written.as_str());
+            }
+            continue;
+        }
+        let path = if renamed.is_empty() {
+            node.path
+        } else {
+            written_path(&node.path, &renamed)
+        };
+        creations.push(PlannedCreation {
+            entry_id: node.entry,
+            path,
+            directory: node.directory,
+        });
+    }
+    debug_assert!(actions.next().is_none());
+    Ok(creations)
 }
 
 impl ExtractionPreview {
@@ -1413,6 +1534,9 @@ struct PathNode {
 /// The layout options that change the planned paths.
 #[derive(Clone, Copy, Default)]
 struct Layout<'a> {
+    // The Mac sheet counts the paths examined before the totals are known.
+    #[cfg(target_os = "macos")]
+    checked: Option<&'a dyn Fn(usize, bool)>,
     flatten: bool,
     skip_empty_folders: bool,
     /// Resolves two entries with the same flat name: Skip keeps the first.
@@ -1456,6 +1580,8 @@ impl<'a> Layout<'a> {
 impl From<&ExtractionOptions> for Layout<'_> {
     fn from(options: &ExtractionOptions) -> Self {
         Self {
+            #[cfg(target_os = "macos")]
+            checked: None,
             flatten: options.flatten,
             skip_empty_folders: options.skip_empty_folders,
             duplicates: options.files,
@@ -1854,6 +1980,8 @@ fn build_plan(
         metadata_revision: snapshot.metadata_revision.clone(),
         entries: Vec::new(),
         total_bytes: 0,
+        #[cfg(target_os = "macos")]
+        incomplete_byte_total: false,
         total_files: 0,
         output_paths: 0,
         skipped: Vec::new(),
@@ -1913,6 +2041,22 @@ fn build_plan(
     let mut unwritten = HashSet::new();
     // The flat names of the entries so far.
     let mut flat = HashSet::new();
+    #[cfg(target_os = "macos")]
+    const CHECK_BATCH: usize = 256;
+    #[cfg(target_os = "macos")]
+    let selected_count = order.len();
+    #[cfg(target_os = "macos")]
+    let order = order.into_iter().enumerate().map(|(index, id)| {
+        // Report only the entries already considered. The check at the
+        // start of the loop honors a cancellation from the callback.
+        if index != 0
+            && index.is_multiple_of(CHECK_BATCH)
+            && let Some(checked) = layout.checked
+        {
+            checked(index, false);
+        }
+        id
+    });
     for id in order {
         check_job(started, limits, cancel)?;
         let entry = entry_by_id(snapshot, id)?;
@@ -2141,6 +2285,10 @@ fn build_plan(
         }
         if entry.kind == EntryKind::File {
             plan.total_files += 1;
+            #[cfg(target_os = "macos")]
+            if entry.recorded_size().is_none() {
+                plan.incomplete_byte_total = true;
+            }
         }
         plan.entries.push(PlannedExtractionEntry {
             entry_id: id,
@@ -2148,6 +2296,13 @@ fn build_plan(
             kind: entry.kind,
             size: entry.size,
         });
+    }
+    #[cfg(target_os = "macos")]
+    if selected_count >= CHECK_BATCH
+        && let Some(checked) = layout.checked
+    {
+        checked(selected_count, true);
+        check_job(started, limits, cancel)?;
     }
     match names {
         Names::Archive => {}
@@ -2558,6 +2713,20 @@ fn settle_names<'o>(
     (options, promised): (&'o ExtractionOptions, bool),
     check: impl Fn() -> Result<(), ArchiveError>,
 ) -> Result<Cow<'o, ExtractionOptions>, ArchiveError> {
+    #[cfg(target_os = "macos")]
+    if options.require_layout_output
+        && plan.outputs.is_empty()
+        && !plan.skipped.is_empty()
+        && plan
+            .skipped
+            .iter()
+            .all(|skip| skip.reason == SkipReason::Layout)
+    {
+        return Err(ArchiveError::Unsupported(
+            "the layout leaves out every selected folder. Keep empty folders to extract them"
+                .into(),
+        ));
+    }
     let mut settled = Cow::Borrowed(options);
     let mut unknown = unknown_choices(plan, options.choices.iter().collect())?;
     if options.placement == Placement::ExistingDirectory {
@@ -3666,6 +3835,8 @@ pub fn extract_archive_reviewed(
                 cancel,
                 started,
                 warnings,
+                #[cfg(target_os = "macos")]
+                progress,
             )
             .map(Box::new)
             .map(Reviewed::Preview),
@@ -3695,6 +3866,8 @@ pub fn extract_archive_reviewed(
             cancel,
             started,
             warnings.clone(),
+            #[cfg(target_os = "macos")]
+            progress,
         )?;
         if !ask && preview.blocked == 0 {
             break;
@@ -3742,6 +3915,14 @@ pub fn extract_archive_reviewed(
         options = next;
         ask = again;
     }
+    // The last preview counted this exact selection with these options.
+    // Validate it again before writing without restarting the counter.
+    #[cfg(target_os = "macos")]
+    let progress = &mut |sample: ExtractionProgress| {
+        if sample.phase != ExtractionPhase::Checking {
+            progress(sample);
+        }
+    };
     extract_selected(
         snapshot,
         &selected,
@@ -3809,6 +3990,8 @@ pub fn preview_extraction_with_progress(
         cancel,
         started,
         warnings,
+        #[cfg(target_os = "macos")]
+        progress,
     )
 }
 
@@ -3881,9 +4064,15 @@ fn preview_selected(
     cancel: &CancellationToken,
     started: Instant,
     unread_metadata: Vec<String>,
+    #[cfg(target_os = "macos")] progress: &mut dyn FnMut(ExtractionProgress),
 ) -> Result<ExtractionPreview, ArchiveError> {
     let snapshot = &*below.snapshot;
     let layout = Layout::at(destination, options);
+    #[cfg(target_os = "macos")]
+    let mut plan = counted_plan(
+        snapshot, selection, limits, cancel, started, layout, progress,
+    )?;
+    #[cfg(not(target_os = "macos"))]
     let mut plan = prepare_plan(snapshot, selection, limits, cancel, started, layout)?;
     let settled = settle_names(&mut plan, snapshot, destination, (options, false), || {
         check_job(started, limits, cancel)
@@ -3902,7 +4091,7 @@ fn preview_selected(
             .chain(apple_double::AppleDoubles::reads(&plan)),
     )?;
     // Review must refuse a mark that execution would fail to read or carry.
-    if !options.leave_out_download_mark {
+    if cfg!(target_os = "macos") || !options.leave_out_download_mark {
         let _ = stream.download_mark()?;
     }
     stream.finish()?;
@@ -3936,6 +4125,13 @@ fn preview_selected(
         (limits, cancel, started),
         &homes,
     )?;
+    // Ask for a password before the questions of the review. While items
+    // still need a choice nobody knows which files are read, and the
+    // extraction checks it after the answers.
+    if walk.blocked == 0 {
+        let skipped = skipped_entries(&walk.items);
+        check_password(snapshot, &plan, &skipped, options, &stream_limits, cancel)?;
+    }
     let metadata = if options.preserve_metadata {
         // A folder made without a stage keeps the file system's metadata;
         // the warning about its folder says why.
@@ -3985,6 +4181,13 @@ fn preview_selected(
         destination: destination_path.to_string_lossy().into_owned(),
         placement: options.placement,
         created: walk.created,
+        creations: if options.list_outputs {
+            proposed_creations(plan.outputs, &walk.items[plan.skipped.len()..], || {
+                check_job(started, limits, cancel)
+            })?
+        } else {
+            Vec::new()
+        },
         items: walk.items,
         blocked: walk.blocked,
         changed_names: plan.changed_names,
@@ -4090,7 +4293,7 @@ impl ExistingRoot {
             .kind()
         {
             io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => invalid(),
-            _ => error.into(),
+            _ => super::destination::extraction_folder_error(error),
         })?;
         let identity = directory_identity(&dir)?;
         Ok(Self {
@@ -4423,6 +4626,8 @@ fn preflight(
             .skipped
             .iter()
             .map(|skipped| PreviewItem {
+                #[cfg(target_os = "macos")]
+                observed: None,
                 entry_id: skipped.entry_id,
                 path: skipped.path.clone(),
                 directory: skipped.entry_id.is_none_or(|id| {
@@ -4469,11 +4674,13 @@ fn preflight(
                 .copied()
                 .expect("outputs list parents before children")
         };
-        let item = |existing, action| PreviewItem {
+        let item = |existing: Option<super::placement::Existing>, action| PreviewItem {
             entry_id: node.entry,
             path: node.path.clone(),
             directory: node.directory,
-            existing,
+            existing: existing.map(|item| item.kind),
+            #[cfg(target_os = "macos")]
+            observed: existing.map(|item| item.observed),
             action,
         };
         #[cfg(unix)]
@@ -4522,8 +4729,19 @@ fn preflight(
                             .and_then(|id| snapshot.entry(id))
                             .map(|entry| entry.modified_time)
                             .unwrap_or_default();
-                        let found = Some(existing.kind);
-                        let decision = decide(choice, node.directory, &existing, time);
+                        let found = Some(existing);
+                        #[cfg(target_os = "macos")]
+                        let choice = if options
+                            .reviewed_targets
+                            .get(&node.path)
+                            .is_some_and(|(entry, _)| *entry != node.entry)
+                        {
+                            ConflictChoice::Stop
+                        } else {
+                            choice
+                        };
+                        let decision =
+                            options.decide_at(&node.path, choice, node.directory, &existing, time);
                         match guard_source(decision, directory, name, source)? {
                             Decision::Merge => {
                                 walk.items.push(item(found, OutputAction::Merge));
@@ -4735,6 +4953,50 @@ fn extract_impl(
     .map(|report| below.counted(report))
 }
 
+// Folder rules and duplicate names can require another pass. A repeated
+// prefix adds no work to the count shown to the user. No names, byte
+// totals or output counts are known to be final during this phase.
+#[cfg(target_os = "macos")]
+fn counted_plan(
+    snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    started: Instant,
+    layout: Layout<'_>,
+    progress: &mut dyn FnMut(ExtractionProgress),
+) -> Result<ExtractionPlan, ArchiveError> {
+    use std::cell::{Cell, RefCell};
+    use std::time::Duration;
+
+    let last = Cell::new(None::<(usize, Instant)>);
+    let publish = RefCell::new(progress);
+    let checked = |count, finished: bool| {
+        let now = Instant::now();
+        if last.get().is_some_and(|(previous, at)| {
+            count <= previous || (!finished && now.duration_since(at) < Duration::from_millis(100))
+        }) {
+            return;
+        }
+        last.set(Some((count, now)));
+        publish.borrow_mut()(ExtractionProgress {
+            completed_entries: count as u64,
+            ..checking()
+        });
+    };
+    prepare_plan(
+        snapshot,
+        selection,
+        limits,
+        cancel,
+        started,
+        Layout {
+            checked: Some(&checked),
+            ..layout
+        },
+    )
+}
+
 fn checking() -> ExtractionProgress {
     ExtractionProgress {
         phase: ExtractionPhase::Checking,
@@ -4755,6 +5017,37 @@ fn spool_target<'a>(destination: &'a Path, options: &ExtractionOptions) -> spool
     }
 }
 
+/// The entries that the destination's existing items leave out.
+fn skipped_entries(items: &[PreviewItem]) -> HashSet<EntryId> {
+    items
+        .iter()
+        .filter(|item| matches!(item.action, OutputAction::Skip { .. }))
+        .filter_map(|item| item.entry_id)
+        .collect()
+}
+
+/// Whether the held password can open what `plan` reads first. A skipped
+/// file is not read, so its data and its password do not matter.
+fn check_password(
+    snapshot: &ArchiveSnapshot,
+    plan: &ExtractionPlan,
+    skipped: &HashSet<EntryId>,
+    options: &ExtractionOptions,
+    limits: &StreamLimits,
+    cancel: &CancellationToken,
+) -> Result<(), ArchiveError> {
+    if !options.check_password {
+        return Ok(());
+    }
+    let read: Vec<EntryId> = plan
+        .entries
+        .iter()
+        .map(|entry| entry.entry_id)
+        .filter(|id| !skipped.contains(id))
+        .collect();
+    snapshot.check_held_password(&read, limits, cancel)
+}
+
 /// Extract `selection`, whose members are read. `spool` is the read when
 /// it kept its work; `unread_metadata` warns about members that could not
 /// be read.
@@ -4771,6 +5064,11 @@ fn extract_selected<'s>(
     #[cfg(test)] hook: Option<TestHook<'_>>,
 ) -> Result<ExtractionReport, ArchiveError> {
     let layout = Layout::at(destination, options);
+    #[cfg(target_os = "macos")]
+    let mut plan = counted_plan(
+        snapshot, selection, limits, cancel, started, layout, progress,
+    )?;
+    #[cfg(not(target_os = "macos"))]
     let mut plan = prepare_plan(snapshot, selection, limits, cancel, started, layout)?;
     #[cfg(target_os = "macos")]
     let mut reviewed_replacement = None;
@@ -4876,13 +5174,8 @@ fn extract_selected<'s>(
             )
         })
     };
-    // A mark that cannot be read or carried stops an extraction that keeps
-    // it, not one that leaves it out.
-    let (mark, left_out) = if options.leave_out_download_mark {
-        (None, !matches!(stream.download_mark(), Ok(None)))
-    } else {
-        (stream.download_mark()?, false)
-    };
+    let (mark, left_out) =
+        extraction_mark(stream.download_mark(), options.leave_out_download_mark)?;
     let mut marker = Marker {
         mark: mark.as_ref(),
         not_stored: false,
@@ -4903,16 +5196,15 @@ fn extract_selected<'s>(
             free_space::volume_space(&target.parent),
             needed.saturating_sub(staged_bytes(&HashSet::new())),
         )?;
-        target
-            .parent
-            .create_dir_with(&target.leaf, &root_builder(options))
-            .map_err(|error| {
-                if error.kind() == io::ErrorKind::AlreadyExists {
-                    target.exists_error()
-                } else {
-                    ArchiveError::from(error)
-                }
-            })?;
+        check_password(
+            snapshot,
+            &plan,
+            &HashSet::new(),
+            options,
+            &stream_limits,
+            cancel,
+        )?;
+        create_extraction_root(&target, options)?;
         Root::New(target)
     } else {
         let existing = existing.expect("an existing destination for this placement");
@@ -4938,12 +5230,7 @@ fn extract_selected<'s>(
         }
         // Skipped files are not written; replaced ones need their full size
         // until the old copy is renamed away.
-        let skipped: HashSet<EntryId> = walk
-            .items
-            .iter()
-            .filter(|item| matches!(item.action, OutputAction::Skip { .. }))
-            .filter_map(|item| item.entry_id)
-            .collect();
+        let skipped = skipped_entries(&walk.items);
         let holes = holes::kept_in(&existing.dir);
         let needed = plan
             .entries
@@ -4960,6 +5247,7 @@ fn extract_selected<'s>(
             free_space::volume_space(&existing.dir),
             needed.saturating_sub(staged_bytes(&skipped)),
         )?;
+        check_password(snapshot, &plan, &skipped, options, &stream_limits, cancel)?;
         existing.verify()?;
         Root::Existing(existing)
     };
@@ -4983,6 +5271,8 @@ fn extract_selected<'s>(
         guessed_names: Vec::new(),
         relative_links: 0,
         outputs: Vec::new(),
+        #[cfg(target_os = "macos")]
+        retained: options.remember_files.then(super::RetainedOutputs::default),
         skipped: plan.skipped.clone(),
         damage: None,
         archive_damage: None,
@@ -5199,12 +5489,28 @@ fn extract_selected<'s>(
         };
         report.error = Some(error);
     }
+    #[cfg(target_os = "macos")]
+    report.finish_selection();
     Ok(report)
 }
 
-/// Makes the new folder that an extraction writes into.
-fn root_builder(options: &ExtractionOptions) -> cap_std::fs::DirBuilder {
-    directory_builder(Usual::of(None, true, options).to_create())
+/// The parent may still be readable after losing write access. Only
+/// this first creation failure can safely offer a fresh destination.
+fn create_extraction_root(
+    target: &DestinationParent,
+    options: &ExtractionOptions,
+) -> Result<(), ArchiveError> {
+    let builder = directory_builder(Usual::of(None, true, options).to_create());
+    target
+        .parent
+        .create_dir_with(&target.leaf, &builder)
+        .map_err(|error| {
+            if error.kind() == io::ErrorKind::AlreadyExists {
+                target.exists_error()
+            } else {
+                super::destination::extraction_folder_error(error)
+            }
+        })
 }
 
 /// The paths where the outputs of an extraction went that did not get those
@@ -5463,6 +5769,10 @@ impl<'p> Output<'_, 'p> {
         let on_disk = how.marked_path(&parent_actual, &written);
         #[cfg_attr(not(any(unix, windows)), allow(unused_mut))]
         let mut output_path = join(&parent_actual, &written);
+        #[cfg(target_os = "macos")]
+        let direct = matches!(how, WriteKind::New | WriteKind::KeepBoth);
+        #[cfg(target_os = "macos")]
+        let remembered = direct && self.report.remember_file(&output_path, &file);
         self.report.incomplete = Some(IncompleteExtractionEntry {
             entry_id: entry.entry_id,
             path: output_path.clone(),
@@ -5599,6 +5909,10 @@ impl<'p> Output<'_, 'p> {
             Err(error) if self.goes_on_after(stream, &error) => {
                 let place = (&*directory, &*written, output_path);
                 self.leave_out_file(stream, entry, place, (file, how), before, error)?;
+                #[cfg(target_os = "macos")]
+                if remembered {
+                    self.report.forget_unfinished_file();
+                }
                 return Ok(false);
             }
             copied => copied,
@@ -5644,11 +5958,11 @@ impl<'p> Output<'_, 'p> {
                     let finished = finish_replace(
                         &directory,
                         (&stage, &file),
-                        name,
-                        &entry.path,
+                        (name, &entry.path),
                         choice,
                         time,
                         self.placer.source.as_ref(),
+                        self.placer.options,
                     )?;
                     Ok((verified, finished))
                 });
@@ -5727,6 +6041,10 @@ impl<'p> Output<'_, 'p> {
             }
             WriteKind::New => copied?,
         };
+        #[cfg(target_os = "macos")]
+        if !direct {
+            self.report.remember_file(&output_path, &file);
+        }
         self.crc32_verified &= verified;
         if let Some(applied) = applied_metadata {
             restored = applied.restored();
@@ -5867,6 +6185,8 @@ impl Output<'_, '_> {
         // The stream does not count a file that is moved.
         self.local_bytes = self.local_bytes.saturating_add(staged.size);
         self.report.bytes_written = self.report.bytes_written.saturating_add(staged.size);
+        #[cfg(target_os = "macos")]
+        self.report.remember_file(&output_path, &staged.file);
         self.report.files_written += 1;
         self.report.outputs.push(output_path);
         self.report.completed_entries.push(entry.entry_id);
@@ -6491,7 +6811,13 @@ impl<'a> Placer<'a> {
             };
             self.meets_another(directory, (parent_actual, name, planned), true);
             let choice = self.choice(planned, true);
-            return match decide(choice, true, &existing, ModifiedTime::default()) {
+            return match self.options.decide_at(
+                planned,
+                choice,
+                true,
+                &existing,
+                ModifiedTime::default(),
+            ) {
                 Decision::Merge => {
                     // Opening without following proves it is still a folder.
                     open_search_directory(directory, name)
@@ -6690,7 +7016,9 @@ impl<'a> Placer<'a> {
             };
             self.meets_another(directory, (parent_actual, name, planned), false);
             let choice = self.choice(planned, false);
-            let mut decision = decide(choice, false, &existing, time);
+            let mut decision = self
+                .options
+                .decide_at(planned, choice, false, &existing, time);
             if let Some(source) = &self.source {
                 decision = guard_source(decision, directory, name, source)?;
             }
@@ -6807,7 +7135,9 @@ impl<'a> Placer<'a> {
             };
             self.meets_another(directory, (parent_actual, name, planned), false);
             let choice = self.choice(planned, false);
-            let mut decision = decide(choice, false, &existing, time);
+            let mut decision = self
+                .options
+                .decide_at(planned, choice, false, &existing, time);
             if let Some(source) = &self.source {
                 decision = guard_source(decision, directory, name, source)?;
             }
@@ -7932,14 +8262,14 @@ enum ReplacementOutcome {
 fn finish_replace(
     directory: &Dir,
     staged: (&ReplacementStage, &File),
-    name: &str,
-    planned: &str,
+    (name, planned): (&str, &str),
     choice: ConflictChoice,
     time: ModifiedTime,
     source: Option<&ProtectedInputs>,
+    options: &ExtractionOptions,
 ) -> Result<ReplacementOutcome, ArchiveError> {
     if let Some(existing) = probe(directory, name)? {
-        let mut decision = decide(choice, false, &existing, time);
+        let mut decision = options.decide_at(planned, choice, false, &existing, time);
         if let Some(source) = source {
             decision = guard_source(decision, directory, name, source)?;
         }
@@ -8057,9 +8387,32 @@ fn publish_progress(
         completed_entries: report.completed_entries.len() as u64,
         total_entries: plan.entries.len() as u64,
         bytes_written: report.bytes_written,
+        #[cfg(target_os = "macos")]
+        total_bytes: if plan.incomplete_byte_total {
+            0
+        } else {
+            plan.total_bytes
+        },
+        #[cfg(not(target_os = "macos"))]
         total_bytes: plan.total_bytes,
         current_entry,
     });
+}
+
+/// Both extraction paths read the mark before creating the destination.
+/// On macOS an unreadable mark always stops the job, including when a
+/// preference would otherwise omit a known mark.
+fn extraction_mark(
+    source: Result<Option<DownloadMark>, ArchiveError>,
+    omit: bool,
+) -> Result<(Option<DownloadMark>, bool), ArchiveError> {
+    match source {
+        Ok(mark) if omit => Ok((None, mark.is_some())),
+        Ok(mark) => Ok((mark, false)),
+        #[cfg(not(target_os = "macos"))]
+        Err(_) if omit => Ok((None, true)),
+        Err(error) => Err(error),
+    }
 }
 
 /// Sets the source's download mark on what extraction creates and records

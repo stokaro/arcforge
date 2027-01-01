@@ -42,10 +42,10 @@ impl PostActionHost for Host {
         }
     }
 
-    /// The first volume of a set stands for all of them.
+    /// Finder can select all volumes in one request.
     fn reveal(&self, paths: &[PathBuf]) -> Result<(), String> {
         #[cfg(target_os = "macos")]
-        return arcforge_platform_macos::reveal(&paths[0]);
+        return arcforge_platform_macos::reveal_files(paths);
         #[cfg(windows)]
         return arcforge_platform_windows::reveal(&paths[0]);
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]

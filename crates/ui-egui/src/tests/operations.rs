@@ -1057,6 +1057,61 @@ mod extractions {
         assert!(workspace.operations.is_idle());
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_an_unknown_total_shows_only_written_bytes_until_the_job_knows_its_size() {
+        let fixture = three_entries();
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        workspace.set_native_extraction_progress_attached(true);
+        let held = hold_jobs(&mut workspace);
+        let out = fixture.directory.join("out");
+        extract_into(&mut workspace, &out, true, &context);
+        let request = held.try_recv().unwrap();
+        let job = held.job(request.ticket);
+        for (written, total, fraction) in [(7, 0, None), (8, 32, Some(250)), (9, 0, None)] {
+            workspace.operations.queue.as_ref().unwrap().report(
+                job,
+                jobs::JobProgress::Extraction(ExtractionProgress {
+                    phase: ExtractionPhase::Extracting,
+                    completed_entries: 0,
+                    total_entries: 0,
+                    bytes_written: written,
+                    total_bytes: total,
+                    current_entry: Some(0),
+                }),
+            );
+            workspace.poll();
+            let sheet = workspace.native_extraction_progress().unwrap();
+            assert_eq!(sheet.fraction, fraction);
+            assert!(sheet.can_background && sheet.can_cancel);
+            let meter = workspace
+                .operations
+                .queue
+                .as_ref()
+                .unwrap()
+                .running_progress(job, request.ticket)
+                .unwrap();
+            let line = crate::operations::progress_text(meter);
+            assert_eq!(line.contains('%'), fraction.is_some(), "{line}");
+            assert!(line.contains(&format!("{written} B")), "{line}");
+            if total == 0 {
+                assert_eq!(sheet.counts, Some(format!("{written} B")));
+                assert!(meter.remaining.is_none() && meter.total.is_none());
+                assert!(!line.contains("left") && !sheet.phase.contains("left"));
+            }
+        }
+        let sheet = workspace.native_extraction_progress().unwrap();
+        workspace.background_native_extraction_progress(sheet.serial, &context);
+        assert!(workspace.native_extraction_progress().is_none());
+        assert_eq!(workspace.operations.rows()[0].id, job);
+        assert!(!request.cancel.is_cancelled());
+        held.run(&request, &context);
+        workspace.poll();
+        assert_eq!(logged_extractions(&workspace), [ActivityOutcome::Completed]);
+        assert_eq!(fs::read(out.join("c.txt")).unwrap(), b"third file\n");
+    }
+
     #[test]
     fn the_native_progress_action_releases_the_archive_window_and_keeps_the_job() {
         let fixture = three_entries();
@@ -1153,6 +1208,37 @@ mod extractions {
         });
         workspace.poll();
         assert!(workspace.operations.is_idle());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_close_keeps_an_already_finished_extraction_and_the_other_window_running() {
+        let context = egui::Context::default();
+        let first = three_entries();
+        let second = three_entries();
+        let mut closing = opened_workspace(&first, &context);
+        let mut other = opened_workspace(&second, &context);
+        let jobs = hold_jobs(&mut closing);
+        let others = hold_jobs(&mut other);
+        let out = first.directory.join("out");
+        extract_into(&mut closing, &out, true, &context);
+        extract_into(&mut other, &second.directory.join("out"), true, &context);
+        let request = jobs.try_recv().unwrap();
+        let independent = others.try_recv().unwrap();
+
+        // The worker has published the files, but the window has not polled yet.
+        jobs.run(&request, &context);
+        assert_eq!(fs::read(out.join("c.txt")).unwrap(), b"third file\n");
+        assert!(closing.hold_window_close());
+        assert!(closing.hold_window_close());
+        assert!(!independent.cancel.is_cancelled());
+        closing.poll();
+        assert!(!closing.hold_window_close());
+        assert_eq!(logged_extractions(&closing), [ActivityOutcome::Completed]);
+        assert_eq!(fs::read(out.join("c.txt")).unwrap(), b"third file\n");
+        others.run(&independent, &context);
+        other.poll();
+        assert_eq!(logged_extractions(&other), [ActivityOutcome::Completed]);
     }
 
     #[test]

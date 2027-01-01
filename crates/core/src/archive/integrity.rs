@@ -19,6 +19,23 @@ pub enum IntegrityMode {
     Sha256,
 }
 
+#[cfg(target_os = "macos")]
+impl ArchiveSnapshot {
+    /// Recheck a delayed test answer against the session that produced it.
+    /// The empty pass runs the test's source checks without reading the
+    /// individual payloads again or requiring extraction permission.
+    pub fn check_test_source(&self, cancel: &CancellationToken) -> Result<(), ArchiveError> {
+        cancel.check()?;
+        self.check_backing()?;
+        self.require(ArchiveCapability::Test)?;
+        self.session
+            .begin_stream(&self.policy, &StreamLimits::user_started(), cancel)?
+            .finish()?;
+        self.check_backing()?;
+        cancel.check()
+    }
+}
+
 /// What a test found for one entry.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(tag = "result", rename_all = "snake_case")]

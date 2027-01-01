@@ -26,12 +26,23 @@ use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Waker};
 
 use arcforge_core::archive::rar::{
-    RebuildReport, RepairReport, VolumeCondition, VolumeSetCheck, check_rar_volume_set,
-    rebuild_rar_volume_set, repair_rar,
+    RebuildReport, RepairReport, VolumeCondition, VolumeSetCheck, repair_rar,
 };
 use arcforge_core::archive::{
-    ArchiveCapability, ArchiveError, ArchivePassword, CancellationToken, RecoveryData, WorkPhase,
-    WorkProgress, WorkProgressSink, escape_display,
+    ArchiveCapability, ArchiveError, CancellationToken, RecoveryData, WorkPhase, WorkProgress,
+    WorkProgressSink, escape_display,
+};
+#[cfg(not(target_os = "macos"))]
+use arcforge_core::archive::{
+    ArchivePassword,
+    rar::{check_rar_volume_set, rebuild_rar_volume_set},
+};
+#[cfg(target_os = "macos")]
+use arcforge_core::archive::{
+    ArchiveSnapshot,
+    rar::{
+        ReviewedRebuild, VolumeReview, rebuild_reviewed_set, repair_open_rar, review_rar_volume_set,
+    },
 };
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
@@ -85,18 +96,29 @@ pub(super) enum RecoveryTask {
     /// to. Writes nothing.
     Check { path: PathBuf },
     /// Rebuild the set's missing and damaged volumes into `folder`.
-    Rebuild { path: PathBuf, folder: PathBuf },
+    Rebuild {
+        path: PathBuf,
+        folder: PathBuf,
+        #[cfg(target_os = "macos")]
+        review: Arc<VolumeReview>,
+    },
     /// Write a repaired copy of `source` as `destination`.
     Repair {
         source: PathBuf,
         destination: PathBuf,
+        #[cfg(not(target_os = "macos"))]
         password: Option<ArchivePassword>,
+        #[cfg(target_os = "macos")]
+        snapshot: Option<Arc<ArchiveSnapshot>>,
     },
 }
 
 /// What a recovery task found or wrote.
 pub(super) enum RecoveryCompleted {
+    #[cfg(not(target_os = "macos"))]
     Checked(Box<VolumeSetCheck>),
+    #[cfg(target_os = "macos")]
+    Checked(Arc<VolumeReview>),
     Rebuilt(Box<RebuildReport>),
     Repaired(Box<RepairReport>),
 }
@@ -106,7 +128,7 @@ impl RecoveryTask {
     pub(super) fn paths(&self) -> Vec<&Path> {
         match self {
             Self::Check { path } => vec![path],
-            Self::Rebuild { path, folder } => vec![path, folder],
+            Self::Rebuild { path, folder, .. } => vec![path, folder],
             Self::Repair {
                 source,
                 destination,
@@ -126,10 +148,39 @@ impl RecoveryTask {
             WorkProgressSink::new(move |sample| progress(JobProgress::Recovery(sample)))
         };
         match self {
+            #[cfg(target_os = "macos")]
+            Self::Check { path } => review_rar_volume_set(path, cancel, &sink)
+                .map(|review| RecoveryCompleted::Checked(Arc::new(review))),
+            #[cfg(target_os = "macos")]
+            Self::Rebuild { review, folder, .. } => {
+                Ok(match rebuild_reviewed_set(review, folder, cancel, &sink)? {
+                    ReviewedRebuild::Revised(review) => {
+                        RecoveryCompleted::Checked(Arc::new(review))
+                    }
+                    ReviewedRebuild::Rebuilt(report) => {
+                        RecoveryCompleted::Rebuilt(Box::new(report))
+                    }
+                })
+            }
+            #[cfg(target_os = "macos")]
+            Self::Repair {
+                source,
+                destination,
+                snapshot,
+            } => {
+                let report = match snapshot {
+                    Some(snapshot) => repair_open_rar(snapshot, destination, cancel, &sink)?,
+                    None => repair_rar(source, destination, None, cancel, &sink)?,
+                };
+                Ok(RecoveryCompleted::Repaired(Box::new(report)))
+            }
+            #[cfg(not(target_os = "macos"))]
             Self::Check { path } => check_rar_volume_set(path, cancel, &sink)
                 .map(|check| RecoveryCompleted::Checked(Box::new(check))),
+            #[cfg(not(target_os = "macos"))]
             Self::Rebuild { path, folder } => rebuild_rar_volume_set(path, folder, cancel, &sink)
                 .map(|report| RecoveryCompleted::Rebuilt(Box::new(report))),
+            #[cfg(not(target_os = "macos"))]
             Self::Repair {
                 source,
                 destination,
@@ -260,6 +311,11 @@ pub(super) struct RecoveryState {
     pub(super) rebuild_into: Option<PathBuf>,
     /// The archive the save panel chooses a repaired copy's name for.
     pub(super) repair_source: Option<PathBuf>,
+    #[cfg(target_os = "macos")]
+    repair_snapshot: Option<Arc<ArchiveSnapshot>>,
+    /// Keep a review through the folder panel and an occupied-name retry.
+    #[cfg(target_os = "macos")]
+    review: Option<Arc<VolumeReview>>,
     alert: Option<AlertStage>,
     /// The capture scenes that started their step, and whether scene 92
     /// asked to open its archive.
@@ -270,6 +326,21 @@ pub(super) struct RecoveryState {
 }
 
 impl RecoveryState {
+    #[cfg(target_os = "macos")]
+    pub(super) fn dismiss_picker(&mut self, purpose: &NativePickerPurpose) {
+        match purpose {
+            NativePickerPurpose::RebuildFolder => {
+                self.review = None;
+                self.rebuild_into = None;
+            }
+            NativePickerPurpose::RepairDestination => {
+                self.repair_snapshot = None;
+                self.repair_source = None;
+            }
+            _ => {}
+        }
+    }
+
     /// A check, rebuild or repair runs on the worker.
     pub(super) fn running(&self) -> bool {
         self.running.is_some()
@@ -727,6 +798,22 @@ pub(super) fn repaired_name(source: &Path) -> String {
     format!("{stem} repaired.rar")
 }
 
+pub(super) fn repair_destination_mode(source: &Path) -> super::FilePickerMode {
+    let name = repaired_name(source);
+    #[cfg(target_os = "macos")]
+    {
+        super::FilePickerMode::SaveCopy {
+            name,
+            prompt: "Repair Copy",
+            message: "Choose a new file. ArcForge will verify the repaired copy before saving it. The original will stay unchanged.",
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        super::FilePickerMode::Save { name }
+    }
+}
+
 impl ArchiveWorkspace {
     /// Archive > Repair Archive and Archive > Rebuild Volumes: the open archive's
     /// provider repairs its format, as RAR does, the archive has the
@@ -798,6 +885,14 @@ impl ArchiveWorkspace {
             "Choose a name for the repaired copy of “{}”.",
             archive_label(&source)
         );
+        #[cfg(target_os = "macos")]
+        {
+            self.recovery.repair_snapshot = self
+                .document
+                .as_ref()
+                .filter(|document| document.snapshot.path() == source)
+                .map(|document| Arc::clone(&document.snapshot));
+        }
         self.recovery.repair_source = Some(source);
         self.native_picker_request = Some(NativePickerPurpose::RepairDestination);
     }
@@ -811,6 +906,8 @@ impl ArchiveWorkspace {
         let Some(source) = self.recovery.repair_source.take() else {
             return;
         };
+        #[cfg(target_os = "macos")]
+        let snapshot = self.recovery.repair_snapshot.take();
         let name = archive_label(&source);
         let Some(destination) = destination else {
             self.status = format!("“{name}” was not repaired: no name was chosen for the copy.");
@@ -818,6 +915,7 @@ impl ArchiveWorkspace {
         };
         // The session's password reads an archive whose list of entries is
         // encrypted; another file has none.
+        #[cfg(not(target_os = "macos"))]
         let password = self
             .document
             .as_ref()
@@ -831,7 +929,10 @@ impl ArchiveWorkspace {
             RecoveryTask::Repair {
                 source,
                 destination,
+                #[cfg(not(target_os = "macos"))]
                 password,
+                #[cfg(target_os = "macos")]
+                snapshot,
             },
             running,
             &status,
@@ -849,6 +950,8 @@ impl ArchiveWorkspace {
             return;
         };
         let Some(folder) = folder else {
+            #[cfg(target_os = "macos")]
+            self.recovery.review.take();
             self.status = format!(
                 "The volumes of “{}” were not rebuilt: no folder was chosen.",
                 archive_label(&path)
@@ -863,6 +966,9 @@ impl ArchiveWorkspace {
         self.with_access([need], context, |workspace, allowed, context| {
             if allowed {
                 workspace.rebuild_into_allowed(path, folder, context);
+            } else {
+                #[cfg(target_os = "macos")]
+                workspace.recovery.review.take();
             }
         });
     }
@@ -872,13 +978,29 @@ impl ArchiveWorkspace {
             self.status = reason.into();
             return;
         }
+        #[cfg(target_os = "macos")]
+        let Some(review) = self
+            .recovery
+            .review
+            .as_ref()
+            .filter(|review| review.source() == path)
+            .cloned()
+        else {
+            self.start_rebuild(path, context);
+            return;
+        };
         let running = Running::Rebuild {
             path: path.clone(),
             folder: folder.clone(),
         };
         let status = format!("{}…", running.action());
         self.submit_recovery(
-            RecoveryTask::Rebuild { path, folder },
+            RecoveryTask::Rebuild {
+                path,
+                folder,
+                #[cfg(target_os = "macos")]
+                review,
+            },
             running,
             &status,
             context,
@@ -931,6 +1053,25 @@ impl ArchiveWorkspace {
         };
         self.error = None;
         let finding = match (&running, result) {
+            #[cfg(target_os = "macos")]
+            (
+                Running::Check { path } | Running::Rebuild { path, .. },
+                Ok(RecoveryCompleted::Checked(review)),
+            ) => {
+                let check = review.check();
+                self.status = check.summary();
+                let mut finding = check_finding(check, path, self.appearance);
+                if matches!(running, Running::Rebuild { .. }) {
+                    finding.alert.detail.insert_str(
+                        0,
+                        "The volume set changed. Nothing was written. Review the current set. ",
+                    );
+                    finding.alert.loses_data = true;
+                }
+                self.recovery.review = (!finding.actions.is_empty()).then_some(review);
+                finding
+            }
+            #[cfg(not(target_os = "macos"))]
             (Running::Check { path }, Ok(RecoveryCompleted::Checked(check))) => {
                 self.status = check.summary();
                 check_finding(&check, path, self.appearance)
@@ -961,6 +1102,8 @@ impl ArchiveWorkspace {
             }
             (_, Ok(_)) => return,
             (running, Err(ArchiveError::Cancelled)) => {
+                #[cfg(target_os = "macos")]
+                self.recovery.review.take();
                 self.status = match running {
                     Running::Check { .. } => "The check of the volumes was canceled.".into(),
                     Running::Rebuild { .. } => {
@@ -978,6 +1121,14 @@ impl ArchiveWorkspace {
                 finding
             }
         };
+        #[cfg(target_os = "macos")]
+        if !finding
+            .actions
+            .iter()
+            .any(|action| matches!(action, RecoveryAction::RebuildIntoFolder { .. }))
+        {
+            self.recovery.review = None;
+        }
         self.recovery.alert = Some(AlertStage::Ask(Box::new(finding)));
     }
 
@@ -1073,6 +1224,8 @@ impl ArchiveWorkspace {
         };
         match action {
             None if finding.alert.dismiss == Dismiss::Cancel => {
+                #[cfg(target_os = "macos")]
+                self.recovery.review.take();
                 self.status = "No volumes were rebuilt.".into();
             }
             None => {}
@@ -1093,7 +1246,7 @@ impl ArchiveWorkspace {
             }
             Some(RecoveryAction::Open { path, sidecars }) => {
                 if !sidecars.is_empty() {
-                    self.sidecar_files = Some((path.clone(), sidecars));
+                    *self.sidecars_for_open(&path) = Some((path.clone(), sidecars));
                 }
                 // Open asks about unsaved changes first, as any open does.
                 self.open(path, context);

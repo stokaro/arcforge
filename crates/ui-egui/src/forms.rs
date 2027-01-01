@@ -225,6 +225,11 @@ impl ArchiveWorkspace {
         self.forms.host = host;
     }
 
+    #[cfg(target_os = "macos")]
+    pub(super) fn appkit_forms(&self) -> bool {
+        self.forms.host == FormHost::Modeless
+    }
+
     pub fn form_window_open(&self, window: FormWindow) -> bool {
         self.forms.is_open(window)
     }
@@ -263,6 +268,8 @@ impl ArchiveWorkspace {
             || self.forget_all_dialog.is_some()
             || self.preset_work.asking()
             || self.native_picker_pending();
+        #[cfg(target_os = "macos")]
+        let asks = asks || self.preset_work.reviewing_import();
         self.forms
             .asked_from
             .filter(|window| asks && self.forms.is_open(*window))
@@ -329,6 +336,8 @@ impl ArchiveWorkspace {
 
     /// Open the activity log, at `entry` when one is named.
     pub(super) fn open_activity(&mut self, entry: Option<u32>) {
+        #[cfg(target_os = "macos")]
+        self.activity.refresh_rows();
         if self.forms.activity.is_some() {
             self.forms.activate[FormWindow::Activity as usize] = true;
         }

@@ -32,12 +32,18 @@ mod edition;
 mod edits;
 mod entry_views;
 mod extract_into;
+#[cfg(target_os = "macos")]
+mod extraction_after;
 mod extraction_conflicts;
+#[cfg(target_os = "macos")]
+mod extraction_filter;
 mod extraction_form;
 mod extraction_job;
 mod extraction_metadata;
 mod extraction_progress;
 mod extraction_report;
+#[cfg(target_os = "macos")]
+mod extraction_space;
 mod file_access;
 mod file_icons;
 mod file_picker;
@@ -48,6 +54,8 @@ mod filter_preview;
 mod filter_rules;
 mod filter_selection;
 mod folder_list;
+#[cfg(target_os = "macos")]
+mod folder_positions;
 mod forms;
 pub mod gtk_alert;
 mod held_extraction;
@@ -62,6 +70,8 @@ mod listing;
 mod marquee;
 mod memory_prompt;
 mod message_export;
+#[cfg(target_os = "macos")]
+mod missing_recent;
 mod moving;
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub use moving::outbound::{AppCopies, ArchiveDragWork, PlannedAppCopies};
@@ -73,6 +83,14 @@ pub use moving::outbound::{DropFeedback, LinuxArchiveDragRequest};
 pub use moving::outbound::{
     DropOutcome, WindowsArchiveDragRequest, WindowsArchiveDrop, WindowsVirtualFile,
 };
+#[cfg(target_os = "macos")]
+mod macos_external_copy;
+#[cfg(target_os = "macos")]
+mod macos_hex;
+#[cfg(target_os = "macos")]
+mod macos_move;
+#[cfg(target_os = "macos")]
+mod macos_name_evidence;
 mod native_path;
 mod native_stops;
 mod nested;
@@ -151,6 +169,12 @@ mod rename;
 mod row_menu;
 mod save_review;
 mod search_composition;
+#[cfg(target_os = "macos")]
+mod selection_overview;
+#[cfg(target_os = "macos")]
+mod sharing;
+#[cfg(target_os = "macos")]
+pub use sharing::ArchiveShare;
 mod shell_failure;
 mod side_pane;
 mod status_announcement;
@@ -304,6 +328,8 @@ pub enum WorkspaceCommand {
     /// What Pro and Ultimate have, in the window of the store (#1162).
     ShowLevels,
     OpenArchive,
+    #[cfg(target_os = "macos")]
+    OpenRecentArchive(PathBuf),
     OpenByPath,
     /// File > Open As: ask which other interpretation of the open file to
     /// open (#53).
@@ -382,6 +408,10 @@ pub enum WorkspaceCommand {
     RebuildVolumes,
     PreviewSelected,
     OpenPreviewWindow,
+    #[cfg(target_os = "macos")]
+    CopyInspectorHex,
+    #[cfg(target_os = "macos")]
+    ToggleInspectorMetadata,
     BrowseImagesFullScreen,
     SelectAllPreview,
     CopyPreview,
@@ -450,8 +480,7 @@ pub enum WorkspaceCommand {
     NewFolder,
     /// View > Appearance: follow the system, or stay light or dark.
     Appearance(Appearance),
-    /// View > Show Hidden Files: list in Favorites the entries the
-    /// platform's file manager hides, or leave them out again.
+    /// View > Show Hidden Files updates Files and, on Mac, the archive.
     ToggleHiddenFiles,
     /// An item of the Help menu.
     Help(HelpItem),
@@ -669,6 +698,19 @@ struct ExtractionDialog {
     /// The short form uses the destination's metadata defaults. Keep the
     /// intent across an asynchronous permission or password prompt.
     use_defaults: bool,
+    /// Keep the request to inspect all paths through permission and password prompts.
+    #[cfg(target_os = "macos")]
+    show_all: bool,
+    /// One draft can override a saved policy without changing the preset
+    /// or the mark carried by a copy opened in an external application.
+    #[cfg(target_os = "macos")]
+    keep_download_mark: Option<bool>,
+    #[cfg(target_os = "macos")]
+    space: extraction_space::Disclosure,
+    #[cfg(target_os = "macos")]
+    filters: extraction_filter::Filters,
+    #[cfg(target_os = "macos")]
+    after: extraction_after::After,
     open: bool,
     /// Activity is showing a question from the pinned background request.
     background_review: bool,
@@ -728,8 +770,22 @@ impl ExtractionDialog {
     }
 }
 
+/// A reviewed filter still requires Automation and carries its warning
+/// through every review and retry. The selection already holds its IDs.
+#[derive(Clone)]
+enum ExtractionFilter {
+    Rules(arcforge_core::archive::FilterRules),
+    #[cfg(target_os = "macos")]
+    Reviewed {
+        undecided: usize,
+    },
+}
+
 #[derive(Clone)]
 struct ExtractionRequest {
+    /// Ask only once, even if this job is resumed from Activity or a late conflict.
+    #[cfg(target_os = "macos")]
+    choose_metadata: bool,
     /// The document the selection belongs to. An edit, Undo or another
     /// interpretation replaces it, and the outputs may then differ.
     document: Arc<PreparedDocument>,
@@ -740,7 +796,7 @@ struct ExtractionRequest {
     /// Who made the choice for the macOS metadata in `options`.
     mac_metadata: MacMetadataAnswer,
     /// Of these only what the preset's filter takes (#48).
-    filter: Option<arcforge_core::archive::FilterRules>,
+    filter: Option<ExtractionFilter>,
     /// What follows once everything is extracted (#64).
     after: Option<preset_use::FollowUp>,
 }
@@ -836,6 +892,17 @@ struct PendingPreview {
     show_hex_after_refresh: Option<bool>,
 }
 
+/// A view filter shares the worker with automatic previews. Keep the
+/// selection's identity across that interruption, never the old result.
+#[cfg(target_os = "macos")]
+struct PendingLayout {
+    ticket: Ticket,
+    visit: bool,
+    navigation: Option<folder_positions::Movement>,
+    preview: Option<(EntryId, egui::Context)>,
+    search: Option<egui::Context>,
+}
+
 pub struct NativeWorkspaceColors {
     pub list_text: egui::Color32,
     pub selected_background: egui::Color32,
@@ -864,6 +931,8 @@ enum WindowOpenRequest {
     Routing(PathBuf),
 }
 
+type SidecarFiles = (PathBuf, Vec<(OsString, PathBuf)>);
+
 /// Navigation distinguishes a nested archive from a folder, even when
 /// the folder has an archive extension.
 #[derive(Debug, Eq, PartialEq)]
@@ -884,6 +953,8 @@ pub struct ArchiveWorkspace {
     seen_level: u64,
     initial_path: Option<PathBuf>,
     managed_windows: bool,
+    #[cfg(target_os = "macos")]
+    macos_title_depth: usize,
     new_window_requested: bool,
     quit_requested: bool,
     window_open_request: Option<WindowOpenRequest>,
@@ -963,6 +1034,8 @@ pub struct ArchiveWorkspace {
     saved_filters: arcforge_core::settings::saved::SavedList<arcforge_core::archive::FilterRules>,
     /// What Select by Filter chose, until the list shows it.
     selecting: Option<filter_selection::Selecting>,
+    #[cfg(target_os = "macos")]
+    clear_filter_search: bool,
     /// A folder New Folder just added; the next frame selects it and opens
     /// its name editor.
     created_folder: Option<String>,
@@ -1045,6 +1118,8 @@ pub struct ArchiveWorkspace {
     applied_expanded_folders: BTreeSet<String>,
     /// The folders the current level has shown (#54 keeps one per level).
     history: FolderHistory,
+    #[cfg(target_os = "macos")]
+    positions: folder_positions::Positions,
     /// The levels behind the current one when it is an archive inside
     /// another, and the child Forward opens again (#54).
     levels: Levels<KeptLevel>,
@@ -1081,15 +1156,19 @@ pub struct ArchiveWorkspace {
     expanded_places: BTreeSet<PathBuf>,
     selected_place: Option<PathBuf>,
     favorites_rows: Vec<FavoritesRow>,
-    /// The keyboard's item in the Files tree, and whether the next frame
-    /// scrolls it into view.
+    /// The selected Files row. A screen reader may visit a different row.
     files_cursor: Option<FilesCursor>,
+    #[cfg(target_os = "macos")]
+    files_reader: Option<FilesCursor>,
     files_scroll_to_cursor: bool,
     /// Whether the Files tree had the focus in the last frame.
     files_had_focus: bool,
     /// A click gave the Files tree its focus and no key was pressed since, so
     /// the item has no focus ring, as in File Explorer and Finder.
     files_focused_by_pointer: bool,
+    /// AppKit can keep reporting the same position while tracking a menu.
+    #[cfg(target_os = "macos")]
+    files_hint_suppressed_at: Option<egui::Pos2>,
     /// The pane of the drawn search field that had the keyboard in the last
     /// frame.
     focused_search: Option<pane_focus::Pane>,
@@ -1123,6 +1202,8 @@ pub struct ArchiveWorkspace {
     saved_folders_first: bool,
     sidebar_width: f32,
     inspector_width: f32,
+    #[cfg(target_os = "macos")]
+    loaded_pane_sizes: Option<PaneSizes>,
     show_search: bool,
     forms: forms::Forms,
     clear_log: Option<forms::ClearLog>,
@@ -1145,6 +1226,10 @@ pub struct ArchiveWorkspace {
     native_archive_path_bounds: Option<egui::Rect>,
     native_files_controls: Option<egui::Rect>,
     native_preview_control: Option<egui::Rect>,
+    #[cfg(target_os = "macos")]
+    inspector_hex: macos_hex::InspectorHex,
+    #[cfg(target_os = "macos")]
+    name_evidence: macos_name_evidence::Disclosure,
     #[cfg(target_os = "macos")]
     quick_look_phase: quick_look::Phase,
     #[cfg(target_os = "macos")]
@@ -1172,6 +1257,8 @@ pub struct ArchiveWorkspace {
     capture_earlier_forms: native_capture::EarlierForms,
     extraction_conflict_serial: u64,
     extraction_form_serial: u64,
+    #[cfg(target_os = "macos")]
+    extraction_space_workers: Vec<std::thread::JoinHandle<()>>,
     native_workspace_colors: Option<NativeWorkspaceColors>,
     increased_contrast: bool,
     system_contrast: Option<SystemContrast>,
@@ -1193,6 +1280,14 @@ pub struct ArchiveWorkspace {
     drop_choice: Option<disk_drop::DropChoice>,
     /// How to open a file that is an archive of another program (#1057).
     open_choice: Option<open_choice::OpenChoice>,
+    #[cfg(target_os = "macos")]
+    external_copy: Option<macos_external_copy::Review>,
+    #[cfg(target_os = "macos")]
+    missing_recent: Option<missing_recent::MissingRecent>,
+    #[cfg(target_os = "macos")]
+    recent_route: Option<u64>,
+    #[cfg(target_os = "macos")]
+    recent_after_job: Option<(Ticket, PathBuf)>,
     document_choice: Option<system_open::DocumentChoice>,
     /// The platform shell could not attach (#664).
     native_shell_failure: Option<shell_failure::ShellFailure>,
@@ -1217,7 +1312,9 @@ pub struct ArchiveWorkspace {
     /// The files chosen so far for the parts of the archive at the path,
     /// kept for its next open, such as after a password prompt.
     /// Each name is as the file system has it, which need not be UTF-8.
-    sidecar_files: Option<(PathBuf, Vec<(std::ffi::OsString, PathBuf)>)>,
+    sidecar_files: Option<SidecarFiles>,
+    #[cfg(target_os = "macos")]
+    incoming_sidecars: Option<SidecarFiles>,
     /// The platform's password prompt, installed by the desktop shell.
     native_passwords: Option<password_prompt::PasswordPresenter>,
     password_prompt: Option<password_prompt::Pending>,
@@ -1281,6 +1378,8 @@ pub struct ArchiveWorkspace {
     /// prompt is canceled.
     #[cfg(feature = "native-capture")]
     capture_password_scene: Option<native_capture::Scene>,
+    #[cfg(all(feature = "native-capture", target_os = "macos"))]
+    capture_password_owner: Option<String>,
     #[cfg(feature = "native-capture")]
     capture_unlock_prompt_request: Option<password_prompt::PasswordRequest>,
     /// Scene 83 or 84 has asked its alert about temporary copies; the next
@@ -1375,7 +1474,7 @@ pub struct ArchiveWorkspace {
     /// since.
     stored: arcforge_core::settings::Settings,
     #[cfg(target_os = "macos")]
-    use_system_viewer: Arc<std::sync::atomic::AtomicBool>,
+    use_system_viewer: Arc<preferences::PreviewChoice>,
     /// The saved presets (#48), as `stored` has them.
     presets: arcforge_core::settings::saved::SavedList<arcforge_core::archive::preset::Preset>,
     preset_work: forms::PresetWork,
@@ -1434,7 +1533,10 @@ pub struct ArchiveWorkspace {
     /// The folder the Rename and Move save panel opens in.
     move_panel_folder: Option<PathBuf>,
     /// What the status bar says once the moved archive is open again.
+    #[cfg(not(target_os = "macos"))]
     relocated_status: Option<String>,
+    #[cfg(target_os = "macos")]
+    relocated_status: Option<(Ticket, String)>,
     /// The archive file to move to the Trash once the window is at hand.
     trash_request: Option<PathBuf>,
     edit_pending: bool,
@@ -1452,6 +1554,14 @@ pub struct ArchiveWorkspace {
     preview: Option<PreparedPreview>,
     range_preview: Option<range_preview::Page>,
     preview_request: Option<PendingPreview>,
+    #[cfg(target_os = "macos")]
+    pending_layout: Option<PendingLayout>,
+    #[cfg(target_os = "macos")]
+    after_delete: Option<(Ticket, RowKey, egui::Context)>,
+    #[cfg(target_os = "macos")]
+    moving_to: Option<(Ticket, String)>,
+    #[cfg(target_os = "macos")]
+    move_notice: Option<macos_move::Notice>,
     /// The last preview started with a selection and not because the user
     /// asked for it.
     preview_automatic: bool,
@@ -1523,6 +1633,8 @@ impl ArchiveWorkspace {
         Self {
             initial_path,
             managed_windows: false,
+            #[cfg(target_os = "macos")]
+            macos_title_depth: 0,
             new_window_requested: false,
             quit_requested: false,
             window_open_request: None,
@@ -1573,6 +1685,8 @@ impl ArchiveWorkspace {
             command_after_rename: None,
             saved_filters: Settings::default().saved(),
             selecting: None,
+            #[cfg(target_os = "macos")]
+            clear_filter_search: false,
             created_folder: None,
             comment_draft: None,
             clipboard: None,
@@ -1630,6 +1744,8 @@ impl ArchiveWorkspace {
             applied_show_changes: false,
             applied_expanded_folders: BTreeSet::new(),
             history: FolderHistory::default(),
+            #[cfg(target_os = "macos")]
+            positions: folder_positions::Positions::default(),
             levels: Levels::default(),
             nested_opening: None,
             last_document_token: 0,
@@ -1658,9 +1774,13 @@ impl ArchiveWorkspace {
             selected_place: None,
             favorites_rows: Vec::new(),
             files_cursor: None,
+            #[cfg(target_os = "macos")]
+            files_reader: None,
             files_scroll_to_cursor: false,
             files_had_focus: false,
             files_focused_by_pointer: false,
+            #[cfg(target_os = "macos")]
+            files_hint_suppressed_at: None,
             focused_search: None,
             render_view_requested: false,
             show_file_archive_counts: true,
@@ -1686,6 +1806,8 @@ impl ArchiveWorkspace {
             saved_folders_first: false,
             sidebar_width: 0.0,
             inspector_width: 0.0,
+            #[cfg(target_os = "macos")]
+            loaded_pane_sizes: None,
             show_search: false,
             forms: forms::Forms::default(),
             clear_log: None,
@@ -1706,6 +1828,10 @@ impl ArchiveWorkspace {
             native_archive_path_bounds: None,
             native_files_controls: None,
             native_preview_control: None,
+            #[cfg(target_os = "macos")]
+            inspector_hex: Default::default(),
+            #[cfg(target_os = "macos")]
+            name_evidence: Default::default(),
             #[cfg(target_os = "macos")]
             quick_look_phase: quick_look::Phase::default(),
             #[cfg(target_os = "macos")]
@@ -1733,6 +1859,8 @@ impl ArchiveWorkspace {
             capture_earlier_forms: Default::default(),
             extraction_conflict_serial: 0,
             extraction_form_serial: 0,
+            #[cfg(target_os = "macos")]
+            extraction_space_workers: Vec::new(),
             native_workspace_colors: None,
             increased_contrast: false,
             system_contrast: None,
@@ -1750,6 +1878,14 @@ impl ArchiveWorkspace {
             native_alerts: None,
             drop_choice: None,
             open_choice: None,
+            #[cfg(target_os = "macos")]
+            external_copy: None,
+            #[cfg(target_os = "macos")]
+            missing_recent: None,
+            #[cfg(target_os = "macos")]
+            recent_route: None,
+            #[cfg(target_os = "macos")]
+            recent_after_job: None,
             document_choice: None,
             native_shell_failure: None,
             memory_prompt: None,
@@ -1765,6 +1901,8 @@ impl ArchiveWorkspace {
             store: None,
             sidecar_choice: None,
             sidecar_files: None,
+            #[cfg(target_os = "macos")]
+            incoming_sidecars: None,
             native_passwords: None,
             password_prompt: None,
             credentials: None,
@@ -1796,6 +1934,8 @@ impl ArchiveWorkspace {
             capture_rar_open_requested: false,
             #[cfg(feature = "native-capture")]
             capture_password_scene: None,
+            #[cfg(all(feature = "native-capture", target_os = "macos"))]
+            capture_password_owner: None,
             #[cfg(feature = "native-capture")]
             capture_unlock_prompt_request: None,
             #[cfg(feature = "native-capture")]
@@ -1865,7 +2005,7 @@ impl ArchiveWorkspace {
             settings_saver: None,
             stored: arcforge_core::settings::Settings::default(),
             #[cfg(target_os = "macos")]
-            use_system_viewer: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            use_system_viewer: Arc::new(preferences::PreviewChoice::new()),
             presets: Settings::default().presets(),
             preset_work: forms::PresetWork::default(),
             next_preset: None,
@@ -1903,6 +2043,14 @@ impl ArchiveWorkspace {
             transition: None,
             preview: None,
             preview_request: None,
+            #[cfg(target_os = "macos")]
+            pending_layout: None,
+            #[cfg(target_os = "macos")]
+            after_delete: None,
+            #[cfg(target_os = "macos")]
+            moving_to: None,
+            #[cfg(target_os = "macos")]
+            move_notice: None,
             range_preview: None,
             preview_automatic: false,
             save_request: None,
@@ -1962,6 +2110,14 @@ impl ArchiveWorkspace {
         self.keep_level();
         self.follow_level(context);
         self.poll();
+        #[cfg(target_os = "macos")]
+        self.refresh_archive_visibility(context);
+        #[cfg(target_os = "macos")]
+        self.poll_extraction_filter(context);
+        #[cfg(target_os = "macos")]
+        self.poll_extraction_space(context);
+        #[cfg(target_os = "macos")]
+        self.poll_inspector_hex_copy(context);
         // A minimized window gets only this pass, and the user who hid it
         // waits for the notification of the actions (#785).
         for actions in std::mem::take(&mut self.actions_ready) {
@@ -1972,6 +2128,19 @@ impl ArchiveWorkspace {
         self.poll_transfers(context);
         self.poll_post_actions(context);
         self.poll_closed_icon_change(context);
+        // The native viewer may outlive the last frame of a minimized
+        // document. Retire its bytes as soon as a worker detects a change.
+        #[cfg(target_os = "macos")]
+        if self.source_changed {
+            self.thumbnails = None;
+            if self.preview_window.is_some()
+                || self.preview.is_some()
+                || self.range_preview.is_some()
+                || self.preview_request.is_some()
+            {
+                self.clear_preview();
+            }
+        }
     }
 
     /// The window title for Windows and Linux, where the title bar is the
@@ -2020,7 +2189,22 @@ impl ArchiveWorkspace {
         ToolbarState {
             title: self.document.as_ref().map_or_else(
                 || "Untitled".into(),
-                |document| level_label(&document.snapshot),
+                |document| {
+                    let name = level_label(&document.snapshot);
+                    #[cfg(target_os = "macos")]
+                    if self.macos_title_depth != 0
+                        && let Some(parent) = self.macos_title_source().and_then(Path::parent)
+                        && !parent.as_os_str().is_empty()
+                    {
+                        let context = parent
+                            .ancestors()
+                            .nth(self.macos_title_depth)
+                            .and_then(|prefix| parent.strip_prefix(prefix).ok())
+                            .unwrap_or(parent);
+                        return format!("{name} — {}", native_path::display(context));
+                    }
+                    name
+                },
             ),
             subtitle: if self.direct_mode {
                 direct_mode::ACTIVE.into()
@@ -2375,8 +2559,8 @@ impl ArchiveWorkspace {
         self.favorites_rows.iter().position(|row| row.is_at(cursor))
     }
 
-    /// The one selected item of the Files tree, which is the keyboard's item
-    /// (#727). Without one that is shown, it is the selected folder.
+    /// The one selected item of the Files tree (#727). Without one that
+    /// is shown, it is the selected folder.
     fn files_selected_index(&self) -> Option<usize> {
         self.files_cursor_index().or_else(|| {
             let place = self.selected_place.as_ref()?;
@@ -2391,8 +2575,22 @@ impl ArchiveWorkspace {
         })
     }
 
-    /// Where the keyboard is in the Files tree: the selected item, else the
-    /// open archive or the first item.
+    /// A reader's focus is the starting point for the next key, without
+    /// changing the folder that commands act on (#1203, M16).
+    fn files_focus(&self) -> Option<&FilesCursor> {
+        #[cfg(target_os = "macos")]
+        if let Some(reader) = &self.files_reader {
+            return Some(reader);
+        }
+        self.files_cursor.as_ref()
+    }
+
+    fn files_focus_index(&self) -> Option<usize> {
+        let cursor = self.files_focus()?;
+        self.favorites_rows.iter().position(|row| row.is_at(cursor))
+    }
+
+    /// Where the keyboard enters the Files tree without a focused row.
     fn files_keyboard_index(&self) -> Option<usize> {
         let rows = &self.favorites_rows;
         self.files_selected_index()
@@ -2405,11 +2603,26 @@ impl ArchiveWorkspace {
             .or_else(|| rows.iter().position(FavoritesRow::is_item))
     }
 
+    /// AppKit can move focus without a click. This includes entering the
+    /// tree or finding a new focus location after a rescan removes a row.
+    fn focus_files_item(&mut self, index: usize) {
+        #[cfg(target_os = "macos")]
+        {
+            self.files_reader = Some(FilesCursor::of(&self.favorites_rows[index]));
+        }
+        #[cfg(not(target_os = "macos"))]
+        self.select_files_item(index);
+    }
+
     /// Selects a Files item and gives it the keyboard, as in File Explorer's
     /// navigation pane. That lists nothing, so no protected folder is read
     /// until the user opens it (#671). Commands that need a folder work on the
     /// one that holds a selected archive.
     fn select_files_item(&mut self, index: usize) {
+        #[cfg(target_os = "macos")]
+        {
+            self.files_reader = None;
+        }
         let row = &self.favorites_rows[index];
         self.selected_place = match row.kind {
             FavoritesRowKind::Archive => row.path.parent().map(Path::to_path_buf),
@@ -2455,13 +2668,30 @@ impl ArchiveWorkspace {
         {
             return;
         }
-        let Some(current) = self.files_keyboard_index() else {
-            return;
+        let current = if let Some(index) = self.files_focus_index() {
+            index
+        } else {
+            let Some(index) = self.files_keyboard_index() else {
+                return;
+            };
+            self.focus_files_item(index);
+            index
         };
-        if self.files_cursor_index() != Some(current) {
-            self.select_files_item(current);
-        }
-        let pressed = |key| context.input_mut(|input| keys::consume(input, Modifiers::NONE, key));
+        let pressed = |key| {
+            let handled = context.input_mut(|input| keys::consume(input, Modifiers::NONE, key));
+            // egui queues spatial navigation before the first frame in
+            // which the tree can lock the arrows after an AX focus change.
+            #[cfg(target_os = "macos")]
+            if handled
+                && matches!(
+                    key,
+                    Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight
+                )
+            {
+                context.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+            }
+            handled
+        };
         let row = &self.favorites_rows[current];
         let (kind, path, depth, root_id) = (row.kind, row.path.clone(), row.depth, row.root_id);
         let rows = &self.favorites_rows;
@@ -2478,6 +2708,8 @@ impl ArchiveWorkspace {
                 FavoritesRowKind::Directory {
                     expanded: false, ..
                 } => {
+                    #[cfg(target_os = "macos")]
+                    self.select_files_item(current);
                     self.toggle_place(path);
                     None
                 }
@@ -2489,6 +2721,8 @@ impl ArchiveWorkspace {
             }
         } else if pressed(Key::ArrowLeft) {
             if let FavoritesRowKind::Directory { expanded: true, .. } = kind {
+                #[cfg(target_os = "macos")]
+                self.select_files_item(current);
                 self.toggle_place(path);
                 None
             } else {
@@ -2499,6 +2733,8 @@ impl ArchiveWorkspace {
                 })
             }
         } else if pressed(Key::Enter) {
+            #[cfg(target_os = "macos")]
+            self.select_files_item(current);
             match kind {
                 FavoritesRowKind::Directory { .. } => self.toggle_place(path),
                 FavoritesRowKind::Archive if self.workspace_idle() => {
@@ -2691,9 +2927,27 @@ impl ArchiveWorkspace {
         self.native_input_review = Some(presenter);
     }
 
-    /// Hide the portable header only after the host has installed its native one.
+    /// Change the table's row and icon size without changing text size.
     pub fn set_large_list_icons(&mut self, large: bool, context: &egui::Context) {
         if self.large_list_icons != large {
+            #[cfg(target_os = "macos")]
+            if self.applied_view_mode != ViewMode::Icons
+                && (self.applied_view_mode != ViewMode::Columns
+                    || !self.applied_query.is_empty()
+                    || self.applied_show_changes)
+                && let Some(document) = &self.document
+                && let Some(key) = self.keyboard_row_key()
+                && let Some(index) = self.visible_rows.clone().find(|&index| {
+                    self.rows
+                        .get(index)
+                        .is_some_and(|&row| row_is(document, row, &key))
+                })
+            {
+                // The old visible range used the previous row height. Let
+                // the table reveal the lead again, even at the last row.
+                self.visible_rows = 0..0;
+                self.reveal_keyboard_row = Some(index);
+            }
             self.large_list_icons = large;
             self.save_setting(preferences::Change::LargeListIcons(large), context);
             context.request_repaint();
@@ -2939,6 +3193,22 @@ impl ArchiveWorkspace {
         self.managed_windows = true;
     }
 
+    /// Only the committed file can name a document window. A pending
+    /// replacement may fail and a nested level has a private working path.
+    #[cfg(target_os = "macos")]
+    pub fn macos_title_source(&self) -> Option<&Path> {
+        if self.levels.is_nested() {
+            return None;
+        }
+        Some(self.document.as_ref()?.source.path())
+    }
+
+    /// AppKit derives the Window menu item from the document title.
+    #[cfg(target_os = "macos")]
+    pub fn set_macos_title_depth(&mut self, depth: usize) -> bool {
+        std::mem::replace(&mut self.macos_title_depth, depth) != depth
+    }
+
     pub fn take_new_window_request(&mut self) -> bool {
         std::mem::take(&mut self.new_window_requested)
     }
@@ -2956,11 +3226,32 @@ impl ArchiveWorkspace {
 
     /// Finish the exact request before opening its archive or focusing another owner.
     pub fn finish_window_open_request(&mut self, path: &Path) -> bool {
-        self.window_open_request
-            .take_if(
-                |request| matches!(request, WindowOpenRequest::Routing(source) if source == path),
-            )
-            .is_some()
+        if !self.is_routing_window_open(path) {
+            return false;
+        }
+        self.window_open_request = None;
+        #[cfg(target_os = "macos")]
+        {
+            self.recent_route = None;
+        }
+        true
+    }
+
+    /// No other window owns this source. Only now can a recent path be missing.
+    pub fn open_window_request(&mut self, path: PathBuf, context: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        let recent = self.recent_route;
+        if !self.finish_window_open_request(&path) {
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(generation) = recent {
+            if self.generation == generation {
+                self.check_recent(path, context);
+            }
+            return;
+        }
+        self.open_routed_archive(path, context);
     }
 
     pub fn is_routing_window_open(&self, path: &Path) -> bool {
@@ -3055,6 +3346,19 @@ impl ArchiveWorkspace {
                 self.open_settings(Some(SettingsPage::Presets));
             }
             WorkspaceCommand::OpenArchive => self.request_open_archive(),
+            #[cfg(target_os = "macos")]
+            WorkspaceCommand::OpenRecentArchive(path)
+                if self.can_open_archive()
+                    && self.recent_archives.contains(&path)
+                    && self.inline_rename.is_none() =>
+            {
+                if self.managed_windows {
+                    self.open(path, context);
+                    self.recent_route = Some(self.generation);
+                } else {
+                    self.check_recent(path, context);
+                }
+            }
             WorkspaceCommand::OpenByPath if self.can_open_by_path() => {
                 self.context_menu = None;
                 self.drawn_menu = None;
@@ -3204,10 +3508,15 @@ impl ArchiveWorkspace {
                 self.preview_requested(context);
             }
             WorkspaceCommand::OpenPreviewWindow => self.open_preview_window(context),
+            #[cfg(target_os = "macos")]
+            WorkspaceCommand::CopyInspectorHex => self.copy_inspector_hex(context),
+            #[cfg(target_os = "macos")]
+            WorkspaceCommand::ToggleInspectorMetadata => self.toggle_name_evidence(context),
             WorkspaceCommand::BrowseImagesFullScreen if self.toolbar_state().can_browse_images => {
                 self.open_preview_window(context);
                 #[cfg(target_os = "macos")]
                 {
+                    self.restore_before_hex();
                     self.preview_system_requested = false;
                     self.quick_look_phase = quick_look::Phase::ArcForge;
                 }
@@ -3299,6 +3608,7 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::OpenSelectedFolder => {
                 if let Some(folder) = self.selected_folder_to_open().map(str::to_owned) {
+                    #[cfg(not(target_os = "macos"))]
                     self.clear_selection();
                     self.navigate(Some(folder), context);
                 } else if self.can_browse_folders()
@@ -3309,6 +3619,7 @@ impl ArchiveWorkspace {
             }
             WorkspaceCommand::GoToEnclosingFolder => {
                 if let Some(parent) = self.folder.as_deref().map(enclosing_archive_folder) {
+                    #[cfg(not(target_os = "macos"))]
                     self.clear_selection();
                     self.navigate(parent, context);
                 } else if self.can_browse_folders() {
@@ -3493,6 +3804,12 @@ impl ArchiveWorkspace {
         self.service_shell_failure(parent, context);
         self.service_drop_choice(parent, context);
         self.service_open_choice(parent, context);
+        #[cfg(target_os = "macos")]
+        self.service_external_copy(parent, context);
+        #[cfg(target_os = "macos")]
+        self.service_move_notice(parent, context);
+        #[cfg(target_os = "macos")]
+        self.service_missing_recent(parent, context);
         self.service_drop_test_report(parent, context);
         #[cfg(target_os = "macos")]
         self.service_finder_drop_conflict(parent, context);
@@ -3511,6 +3828,8 @@ impl ArchiveWorkspace {
         #[cfg(target_os = "macos")]
         self.service_folder_eject(parent, context);
         self.service_preset_password(parent, context);
+        #[cfg(target_os = "macos")]
+        self.service_preset_import(parent, context);
         self.service_test_alert(parent, context);
         self.service_desktop_setup(parent, context);
         self.service_post_action_alert(parent, context);
@@ -3709,9 +4028,7 @@ impl ArchiveWorkspace {
                         return;
                     };
                     filter = Some(("RAR archive".into(), "rar".into()));
-                    Save {
-                        name: recovery::repaired_name(source),
-                    }
+                    recovery::repair_destination_mode(source)
                 }
                 NativePickerPurpose::Add(target) if target.folder_picker => {
                     Folders { multiple: false }
@@ -3871,6 +4188,8 @@ impl ArchiveWorkspace {
                         None => (None, None),
                     },
                     Err(error) => {
+                        #[cfg(target_os = "macos")]
+                        self.recovery.dismiss_picker(&purpose);
                         if purpose == NativePickerPurpose::ExportListing {
                             self.listing = listing::ListingExportState::default();
                         }
@@ -3940,6 +4259,9 @@ impl ArchiveWorkspace {
                         Some(_),
                     ) => {}
                 }
+            } else {
+                #[cfg(target_os = "macos")]
+                self.recovery.dismiss_picker(&purpose);
             }
         }
     }
@@ -3960,6 +4282,11 @@ impl ArchiveWorkspace {
         self.native_archive_path_bounds = None;
         self.native_files_controls = None;
         self.native_preview_control = None;
+        #[cfg(target_os = "macos")]
+        {
+            self.inspector_hex.control = None;
+            self.name_evidence.clear_controls();
+        }
         #[cfg(target_os = "macos")]
         {
             self.quick_look_anchor = None;
@@ -4151,6 +4478,32 @@ impl ArchiveWorkspace {
             self.desktop_pane_focus_shortcut(ui);
         }
         let archive_receives_navigation = self.archive_receives_navigation(ui.ctx());
+        #[cfg(target_os = "macos")]
+        if self.managed_windows
+            && self.rows.len() == 1
+            && ui.input(|input| input.key_pressed(egui::Key::ArrowDown))
+            && std::env::var_os("ARCFORGE_TRACE_WORKSPACE_KEYS").is_some()
+        {
+            eprintln!(
+                "Single-row Down, focused {}, archive {}, idle {}, native editor {}, editor {}, blocked {}, modifiers {:?}, event {:?}",
+                ui.input(|input| input.focused),
+                archive_receives_navigation,
+                self.workspace_idle(),
+                self.native_text_editing,
+                ui.ctx().text_edit_focused(),
+                self.blocks_selection,
+                ui.input(|input| input.modifiers),
+                ui.input(|input| input.events.iter().find_map(|event| match event {
+                    egui::Event::Key {
+                        key: egui::Key::ArrowDown,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } => Some(*modifiers),
+                    _ => None,
+                })),
+            );
+        }
         if ui.input(|input| input.pointer.button_released(egui::PointerButton::Extra1)) {
             self.navigate_with_pointer_history(true, ui.ctx());
         } else if ui.input(|input| input.pointer.button_released(egui::PointerButton::Extra2)) {
@@ -4346,9 +4699,18 @@ impl ArchiveWorkspace {
             .is_none_or(PendingTransition::saving)
             && !self.native_picker_pending()
             && !self.modal_archive_alert_pending()
-            && ui.input_mut(|input| keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape))
+            && ui.input_mut(|input| {
+                keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)
+                    || (cfg!(target_os = "macos")
+                        && self.pending_drop.is_some()
+                        && keys::consume(input, egui::Modifiers::ALT, egui::Key::Escape))
+            })
         {
-            if self.marquee.is_some() {
+            if cfg!(target_os = "macos") && self.pending_drop.take().is_some() {
+                // The spring-loaded folder can finish listing. Escape
+                // withdraws the edit even if its rows just arrived.
+                self.status = "Drop canceled.".into();
+            } else if self.marquee.is_some() {
                 self.cancel_marquee();
             } else if self.column_move.take().is_some() {
             } else if let Some(menu) = self.drawn_menu.take() {
@@ -4400,6 +4762,8 @@ impl ArchiveWorkspace {
         }
         self.apply_pending_text_history(ui.ctx());
         let workspace_width = ui.available_width();
+        #[cfg(target_os = "macos")]
+        let automatic_panes = self.sidebar_width == 0.0 && self.inspector_width == 0.0;
         let [files_limits, inspector_limits] =
             side_pane::pane_limits(ui, self.sidebar_width, self.inspector_width);
         let files = side_pane::SidePane::Favorites;
@@ -4438,6 +4802,16 @@ impl ArchiveWorkspace {
         let after_favorites = ui.available_width();
         let inspector = self.inspector(ui, inspector_limits, inspector);
         let archive = ui.available_width();
+        // A fresh profile has no pane preferences. Keep the two widths
+        // automatic until a divider is resized, then save them together.
+        #[cfg(target_os = "macos")]
+        if automatic_panes
+            && files_limits.is_default(self.sidebar_width, ui)
+            && inspector_limits.is_default(self.inspector_width, ui)
+        {
+            self.sidebar_width = 0.0;
+            self.inspector_width = 0.0;
+        }
         // A held collapse is provisional until the pointer is released.
         if !(side_pane::SidePane::Favorites.holds_collapsed_drag(ui)
             || side_pane::SidePane::Inspector.holds_collapsed_drag(ui))
@@ -4661,11 +5035,23 @@ impl ArchiveWorkspace {
     }
 
     fn apply(&mut self, reply: Reply) {
+        #[cfg(target_os = "macos")]
+        let recent = self
+            .recent_after_job
+            .take_if(|(ticket, _)| *ticket == reply.ticket);
         let finished = self.activity.job_finished(&reply);
         if self.apply_result(reply)
             && let Some(finished) = finished
         {
             self.record_activity(finished);
+        }
+        #[cfg(target_os = "macos")]
+        if let Some((ticket, path)) = recent
+            && ticket.generation == self.generation
+            && ticket.request == self.request
+            && let Some(context) = self.repaint.clone()
+        {
+            self.check_recent(path, &context);
         }
     }
 
@@ -4676,6 +5062,29 @@ impl ArchiveWorkspace {
         if self.current != Some(reply.ticket) {
             return false;
         }
+        #[cfg(target_os = "macos")]
+        let replacing = self.reading_replacement();
+        #[cfg(target_os = "macos")]
+        let layout = self
+            .pending_layout
+            .take()
+            .filter(|change| change.ticket == reply.ticket);
+        #[cfg(target_os = "macos")]
+        let after_delete = self
+            .after_delete
+            .take()
+            .filter(|(ticket, _, _)| *ticket == reply.ticket);
+        #[cfg(target_os = "macos")]
+        let moving_to = self
+            .moving_to
+            .take()
+            .filter(|(ticket, _)| *ticket == reply.ticket);
+        #[cfg(target_os = "macos")]
+        let move_status = self
+            .relocated_status
+            .take()
+            .filter(|(ticket, _)| *ticket == reply.ticket)
+            .map(|(_, status)| status);
         let conversion = self.conversion.running.take();
         let saving = self.saving.take().is_some();
         if saving {
@@ -4686,6 +5095,8 @@ impl ArchiveWorkspace {
         let opening_file = opened_file.is_some();
         let opening_nested = self.end_nested_open(reply.ticket);
         let exporting_listing = self.exporting_listing.take().is_some();
+        #[cfg(target_os = "macos")]
+        let stopped_hash = self.testing.running == Some(true) && self.testing.hash_entry.is_some();
         let testing = self.testing.running.take().is_some();
         let recovering = self.recovery.running();
         let hash_entry = self.testing.hash_entry.take();
@@ -4780,6 +5191,8 @@ impl ArchiveWorkspace {
             Ok(Completed::Filenames(completed)) => self.apply_filename_completion(completed),
             Ok(Completed::CleanupPlanned(plan)) => self.cleanup_ready(plan),
             Ok(Completed::DroppedArchive(path)) => self.ask_disk_drop(path),
+            #[cfg(target_os = "macos")]
+            Ok(Completed::CheckedRecent { path, missing }) => self.recent_checked(path, missing),
             Ok(Completed::InputsPlanned {
                 plan,
                 summary,
@@ -4828,8 +5241,35 @@ impl ArchiveWorkspace {
                     self.install_with_source(document, rows, picked)
                 }
                 None => {
+                    #[cfg(target_os = "macos")]
+                    if replacing {
+                        if !self.advance_generation() {
+                            return false;
+                        }
+                        if let Some(attempt) = &mut self.password_open {
+                            attempt.generation = self.generation;
+                        }
+                        self.end_document();
+                        self.reset_document_view();
+                        self.sidecar_files = self.incoming_sidecars.take();
+                        self.path_input = document.snapshot.path().as_os_str().to_owned();
+                    }
+                    #[cfg(target_os = "macos")]
+                    if self.managed_windows
+                        && self.native_toolbar_attached
+                        && !replacing
+                        && !self.native_text_editing
+                        && self.last_workspace_pane.is_none()
+                    {
+                        // The Open panel can return the first responder to a
+                        // startup control that disappears with the empty page.
+                        // Ask the owning shell for the renderer exactly once.
+                        self.render_view_requested = true;
+                    }
                     self.install_document(document, rows, query, mode);
-                    if let Some(status) = self.relocated_status.take() {
+                    #[cfg(not(target_os = "macos"))]
+                    let move_status = self.relocated_status.take();
+                    if let Some(status) = move_status {
                         self.status = status;
                     }
                     if let Some(document) = self.document.clone() {
@@ -4889,6 +5329,24 @@ impl ArchiveWorkspace {
                 self.created_folder = created;
                 self.select_copies(copies);
                 self.keep_visible_selection();
+                #[cfg(target_os = "macos")]
+                if let Some((_, key, context)) = after_delete
+                    && let Some(index) = self.document.as_ref().and_then(|document| {
+                        self.rows
+                            .iter()
+                            .position(|row| row_is(document, *row, &key))
+                    })
+                {
+                    self.keyboard_row = None;
+                    // A second Delete must never reach an entire folder
+                    // through a focus change, including hidden descendants.
+                    if matches!(key, RowKey::Folder(_)) {
+                        self.keyboard_row = Some(key);
+                    } else {
+                        self.select_row_for_browsing(index, egui::Modifiers::NONE, &context);
+                    }
+                    self.reveal_keyboard_row = Some(index);
+                }
                 // Direct Mode saves the change once its new name, if any,
                 // is typed (#102).
                 self.direct_save_due = self.direct_mode && !revalidating;
@@ -4926,7 +5384,10 @@ impl ArchiveWorkspace {
                 view,
                 nested: false,
             }) => {
-                let moved = self.report_saved_transfers();
+                let moved = self.report_saved_transfers(
+                    #[cfg(target_os = "macos")]
+                    &path,
+                );
                 let before = self.document.clone();
                 self.apply_save(report, &path, view);
                 self.reselect_after_direct_save();
@@ -4952,6 +5413,8 @@ impl ArchiveWorkspace {
                 if let Some(selecting) = &mut self.selecting {
                     selecting.marked = marked;
                 }
+                #[cfg(target_os = "macos")]
+                let entering_changes = changed_only && !self.applied_show_changes;
                 self.show_changes = changed_only;
                 self.applied_show_changes = changed_only;
                 self.status = view_status(
@@ -4961,9 +5424,33 @@ impl ArchiveWorkspace {
                         .map_or(0, |document| document.totals.entries as usize),
                     !query.is_empty(),
                 );
+                #[cfg(target_os = "macos")]
+                if let Some(movement) = layout
+                    .as_ref()
+                    .and_then(|change| change.navigation.as_ref())
+                {
+                    self.record_departure(movement, &folder);
+                }
                 self.replace_rows(rows, mode);
+                #[cfg(target_os = "macos")]
+                if (self.testing.reveal.take() == Some(reply.ticket)
+                    || entering_changes
+                    || mode != self.applied_view_mode)
+                    && let Some(document) = &self.document
+                {
+                    if entering_changes {
+                        // The old visible range belongs to the full list.
+                        self.visible_rows = 0..0;
+                    }
+                    self.reveal_keyboard_row = self.keyboard_row_index(document);
+                }
                 self.applied_query = query.clone();
                 self.query = query;
+                #[cfg(target_os = "macos")]
+                if !self.list_order.show_hidden && self.applied_list_order.show_hidden {
+                    self.history.hide_private_folders();
+                    self.positions = folder_positions::Positions::default();
+                }
                 self.applied_folder = folder.clone();
                 self.folder = folder;
                 self.view_mode = mode;
@@ -4971,6 +5458,28 @@ impl ArchiveWorkspace {
                 self.applied_list_order = self.list_order;
                 self.applied_expanded_folders = expanded.clone();
                 self.expanded_folders = expanded;
+                #[cfg(target_os = "macos")]
+                if let Some(change) = layout {
+                    let navigating = change.navigation.is_some();
+                    if let Some(movement) = change.navigation {
+                        self.restore_visit(movement);
+                    }
+                    if change.visit {
+                        self.positions = folder_positions::Positions::default();
+                        self.history.visit(self.folder.clone());
+                        self.levels.visited();
+                    }
+                    if let Some(context) = change.search {
+                        self.follow_search_selection(&context);
+                    }
+                    if !navigating
+                        && let Some((entry, context)) = change.preview
+                        && self.selected == Some(entry)
+                        && self.selected_entries.contains(&entry)
+                    {
+                        self.preview_selected(&context);
+                    }
+                }
             }
             Ok(Completed::Preview(preview)) => {
                 if self.selected == Some(preview.preview.entry_id) {
@@ -4986,7 +5495,7 @@ impl ArchiveWorkspace {
                     self.preview = Some(preview);
                     #[cfg(target_os = "macos")]
                     if raw_refresh.is_none() {
-                        self.select_formatted_document_preview();
+                        self.select_initial_preview_mode();
                     }
                 }
             }
@@ -5054,11 +5563,27 @@ impl ArchiveWorkspace {
                 self.status = "File open canceled.".into();
                 self.error = None;
             }
+            #[cfg(target_os = "macos")]
+            Ok(Completed::LookedAt {
+                entry,
+                found: open_choice::Found::Program,
+                ..
+            }) => {
+                self.ask_external_copy(entry, open_file::Handoff::DefaultApp);
+            }
             Ok(Completed::LookedAt { entry, copy, found }) => {
                 self.file_looked_at(entry, copy, found);
             }
             Ok(Completed::OpenedFile(copy, application)) => {
                 let label = archive_label(copy.path());
+                #[cfg(target_os = "macos")]
+                let label = if copy.sensitivity()
+                    == arcforge_core::archive::temporary::Sensitivity::Sensitive
+                {
+                    "a decrypted copy".into()
+                } else {
+                    label
+                };
                 self.error = None;
                 self.status = match application {
                     open_file::OpenedIn::Named(name) => {
@@ -5101,6 +5626,21 @@ impl ArchiveWorkspace {
                 };
                 self.error =
                     (error != ArchiveError::Cancelled).then(|| native_path::archive_error(&error));
+            }
+            #[cfg(target_os = "macos")]
+            Ok(Completed::TestSelection(entries)) => {
+                if reply.ticket.generation == self.generation
+                    && !self.source_changed
+                    && let Some(context) = self.repaint.clone()
+                {
+                    self.reveal_tested(&entries, &context);
+                }
+            }
+            // Stop can arrive after a successful read was queued but before
+            // the Inspector showed its digest. Discard only that read.
+            #[cfg(target_os = "macos")]
+            Ok(Completed::Tested(_)) if stopped_hash => {
+                self.entry_hash_failed(&ArchiveError::Cancelled);
             }
             Ok(Completed::Tested(report)) => {
                 if let Some(entry) = hash_entry {
@@ -5206,6 +5746,13 @@ impl ArchiveWorkspace {
             {
                 self.creation_planning_failed(&error);
             }
+            #[cfg(target_os = "macos")]
+            Err(error) if replacing => {
+                // A scan can detect changes to the incoming file. This
+                // says nothing about the document still in this window.
+                self.status = "The archive could not be opened.".into();
+                self.error = Some(native_path::archive_error(&error));
+            }
             Err(error) => {
                 if matches!(error, ArchiveError::SourceChanged) {
                     self.source_changed = true;
@@ -5228,15 +5775,49 @@ impl ArchiveWorkspace {
                     self.policy = document.snapshot.policy.clone();
                 }
                 self.restore_filter();
-                self.status = self
-                    .relocated_status
-                    .take()
-                    .unwrap_or_else(|| "Operation did not complete.".into());
+                #[cfg(not(target_os = "macos"))]
+                let move_status = self.relocated_status.take();
+                self.status = move_status.unwrap_or_else(|| "Operation did not complete.".into());
                 self.error = Some(native_path::archive_error(&error));
                 self.select_after_rename = None;
                 self.command_after_rename = None;
+                #[cfg(target_os = "macos")]
+                if let Some((ticket, destination)) = moving_to
+                    && let ArchiveError::PathCollision { path, .. } = &error
+                {
+                    let conflict = macos_move::Notice::conflict(ticket, &destination, path);
+                    self.status = "Nothing was moved.".into();
+                    self.error = Some(conflict.detail.clone());
+                    self.move_notice = Some(conflict);
+                }
                 if let Some(rename) = renamed {
                     self.reopen_rename(rename);
+                    #[cfg(target_os = "macos")]
+                    if let Some(editor) = &mut self.inline_rename {
+                        let help = match &error {
+                            ArchiveError::PathCollision { path, .. } => {
+                                let name = native_path::bounded_label(&escape_display(path));
+                                Some(format!(
+                                    "\"{name}\" is already in use. Choose a different name."
+                                ))
+                            }
+                            // A new folder has no pair of physical entry IDs.
+                            // Keep the planner's reason with the rejected text.
+                            ArchiveError::Unsupported(reason) if editor.first_name => {
+                                let mut message =
+                                    native_path::bounded_label(&escape_display(reason));
+                                if let Some(first) = message.get_mut(..1) {
+                                    first.make_ascii_uppercase();
+                                }
+                                Some(message)
+                            }
+                            _ => None,
+                        };
+                        if let Some(message) = help {
+                            editor.collision = Some(message.clone());
+                            self.error = Some(message);
+                        }
+                    }
                 }
             }
         }
@@ -5289,6 +5870,10 @@ impl ArchiveWorkspace {
         self.expanded_folders.clear();
         self.applied_expanded_folders.clear();
         self.history = FolderHistory::default();
+        #[cfg(target_os = "macos")]
+        {
+            self.positions = folder_positions::Positions::default();
+        }
         self.error = None;
         self.source_changed = false;
     }
@@ -5299,6 +5884,10 @@ impl ArchiveWorkspace {
         }
         self.cancel_worker();
         let _ = self.take_inline_rename();
+        self.advance_generation()
+    }
+
+    fn advance_generation(&mut self) -> bool {
         let Some(next) = self.generation.checked_add(1) else {
             self.error = Some("Document generation limit reached; restart the application.".into());
             return false;
@@ -5347,9 +5936,24 @@ impl ArchiveWorkspace {
             }
         }
         let running = activity_log::Running::new(ticket, &task);
+        // A retained document keeps the level it earned. A different
+        // source can only be opened with today's entitlement.
+        let edition = if cfg!(target_os = "macos")
+            && self.document.is_some()
+            && matches!(
+                &task,
+                Task::Open {
+                    how: jobs::OpenAs::Document | jobs::OpenAs::Scan,
+                    ..
+                }
+            ) {
+            self.edition_now()
+        } else {
+            self.edition()
+        };
         let request = Request {
             ticket,
-            edition: self.edition(),
+            edition,
             cancel: CancellationToken::new(),
             order: self.list_order,
             zip_write_profile: self.new_archive.as_ref().map_or(
@@ -5387,6 +5991,10 @@ impl ArchiveWorkspace {
 
     fn open(&mut self, path: PathBuf, context: &egui::Context) {
         if self.managed_windows {
+            #[cfg(target_os = "macos")]
+            {
+                self.recent_route = None;
+            }
             self.window_open_request = Some(WindowOpenRequest::Queued(path));
             context.request_repaint();
         } else {
@@ -5415,6 +6023,39 @@ impl ArchiveWorkspace {
 
     fn open_document(&mut self, path: PathBuf, context: &egui::Context) {
         self.open_document_with(path, None, None, context);
+    }
+
+    // A replacement read has its own request number. The current document
+    // keeps its generation, including test and checksum reports, until
+    // the worker returns a usable replacement.
+    fn begin_open(&mut self, replacing: bool) -> bool {
+        if !replacing {
+            return self.next_generation();
+        }
+        if self.reject_during_file_job() {
+            return false;
+        }
+        self.cancel_and_restore_view();
+        true
+    }
+
+    #[cfg(target_os = "macos")]
+    fn reading_replacement(&self) -> bool {
+        self.document.is_some()
+            && self
+                .opening_document
+                .as_ref()
+                .is_some_and(|(ticket, _)| self.current == Some(*ticket))
+    }
+
+    #[cfg(target_os = "macos")]
+    fn stop_replacement(&mut self) {
+        if self.reading_replacement() {
+            self.cancel_worker();
+            self.opening_document = None;
+            self.incoming_sidecars = None;
+            self.status = "Open canceled.".into();
+        }
     }
 
     /// Open `path`, with the password for a file whose list of entries is
@@ -5458,36 +6099,40 @@ impl ArchiveWorkspace {
         memory: Option<u64>,
         context: &egui::Context,
     ) {
-        if !self.next_generation() {
+        let replacing = cfg!(target_os = "macos") && !again && self.document.is_some();
+        if !self.begin_open(replacing) {
             return;
         }
-        let kept_level = self.kept_level;
-        self.end_document();
-        if again {
-            self.kept_level = kept_level;
+        if !replacing {
+            let kept_level = self.kept_level;
+            self.end_document();
+            if again {
+                self.kept_level = kept_level;
+            }
+            self.document = None;
+            self.rows.clear();
+            self.reset_document_view();
+            self.path_input = path.as_os_str().to_owned();
         }
         self.forget_open_failure();
         self.forget_password_prompt();
         self.native_picker_request = None;
-        self.document = None;
-        self.rows.clear();
-        self.reset_document_view();
-        self.path_input = path.as_os_str().to_owned();
         // Files chosen for another archive's parts do not carry over.
-        let sidecars = match &self.sidecar_files {
+        let chosen = self.sidecars_for_open(&path);
+        let sidecars = match chosen {
             Some((chosen_for, files)) if *chosen_for == path => files.clone(),
             _ => {
-                self.sidecar_files = None;
+                *chosen = None;
                 Vec::new()
             }
         };
         self.submit(
             Task::Open {
                 path: path.clone(),
-                policy: self.policy.clone(),
+                policy: FilenamePolicy::default(),
                 preferences: self.filename_preferences_path.clone(),
                 how: jobs::OpenAs::Document,
-                mode: self.view_mode,
+                mode: self.preferred_view,
                 password,
                 open_as,
                 sidecars,
@@ -5498,6 +6143,40 @@ impl ArchiveWorkspace {
             context,
         );
         self.opening_document = self.current.map(|ticket| (ticket, path));
+    }
+
+    fn sidecars_for_open(&mut self, path: &Path) -> &mut Option<SidecarFiles> {
+        #[cfg(target_os = "macos")]
+        if self
+            .document
+            .as_ref()
+            .is_some_and(|doc| doc.snapshot.path() != path)
+        {
+            return &mut self.incoming_sidecars;
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = path;
+        &mut self.sidecar_files
+    }
+
+    /// Retry a password or a recovery choice in exactly the window
+    /// where this open failed. A newer job supersedes the attempt.
+    fn can_resume_open(&self, generation: u64, path: &Path) -> bool {
+        generation == self.generation
+            && (self.document.is_none()
+                || cfg!(target_os = "macos")
+                    && self
+                        .opening_document
+                        .as_ref()
+                        .is_some_and(|(ticket, incoming)| {
+                            ticket.generation == generation
+                                && ticket.request == self.request
+                                && incoming == path
+                                && self
+                                    .document
+                                    .as_ref()
+                                    .is_some_and(|doc| doc.snapshot.path() != path)
+                        }))
     }
 
     /// Reset selection, navigation, scrolling, filters and per-document dialogs for a
@@ -5514,6 +6193,10 @@ impl ArchiveWorkspace {
         self.expanded_folders.clear();
         self.applied_expanded_folders.clear();
         self.history = FolderHistory::default();
+        #[cfg(target_os = "macos")]
+        {
+            self.positions = folder_positions::Positions::default();
+        }
         self.forget_extraction_preset();
         if !self.extraction.background_review {
             self.extraction = ExtractionDialog::default();
@@ -5539,6 +6222,11 @@ impl ArchiveWorkspace {
         scroll: egui::ScrollArea,
         widget_key: &'static str,
     ) -> egui::ScrollArea {
+        // A short review or a child ZIP can clamp both offsets to zero.
+        // Keep separate positions for each open level and its review.
+        // Reusing a depth for a new child still resets its generation.
+        #[cfg(target_os = "macos")]
+        let widget_key = (widget_key, self.applied_show_changes, self.levels.depth());
         // Use the same ID as ScrollArea to reset this widget's state.
         let id = ui.make_persistent_id(egui::IdSalt::new(widget_key));
         let generation_id = id.with("document_generation");
@@ -5550,7 +6238,13 @@ impl ArchiveWorkspace {
                 data.insert_temp(generation_id, self.contents_view_generation);
             }
         });
-        scroll.id_salt(widget_key).auto_shrink([false, false])
+        // egui places the content before it applies an animated scroll, so the
+        // last step of a selection rectangle would arrive after the button is
+        // up and bring in a row that the rectangle never marked.
+        scroll
+            .id_salt(widget_key)
+            .auto_shrink([false, false])
+            .animated(self.marquee.is_none())
     }
 
     fn close(&mut self, context: &egui::Context) {
@@ -5599,6 +6293,10 @@ impl ArchiveWorkspace {
         self.applied_show_changes = false;
         self.applied_folder = None;
         self.history = FolderHistory::default();
+        #[cfg(target_os = "macos")]
+        {
+            self.positions = folder_positions::Positions::default();
+        }
         self.expanded_folders.clear();
         self.applied_expanded_folders.clear();
         self.policy = FilenamePolicy::default();
@@ -5622,6 +6320,14 @@ impl ArchiveWorkspace {
     }
 
     fn cancel_worker(&mut self) {
+        #[cfg(target_os = "macos")]
+        {
+            self.recent_after_job = None;
+            self.after_delete = None;
+            self.moving_to = None;
+            self.relocated_status = None;
+            self.pending_drop = None;
+        }
         self.opening_rows = None;
         if self.file_job_active() {
             self.cancel();
@@ -5667,6 +6373,11 @@ impl ArchiveWorkspace {
     }
 
     fn cancel(&mut self) {
+        #[cfg(target_os = "macos")]
+        if self.reading_replacement() {
+            self.stop_replacement();
+            return;
+        }
         #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         if self.archive_folders.cancel() {
             return;
@@ -5732,16 +6443,49 @@ impl ArchiveWorkspace {
         if self.cancel_nested_open() {
             return;
         }
+        #[cfg(target_os = "macos")]
+        let resume = self
+            .pending_layout
+            .as_mut()
+            .filter(|change| self.current == Some(change.ticket) && change.navigation.is_some())
+            .and_then(|change| change.preview.take());
+        self.cancel_and_restore_view();
+        self.status = "Operation canceled; the archive was not changed.".into();
+        #[cfg(target_os = "macos")]
+        if let Some((entry, context)) = resume
+            && !self.source_changed
+            && self.selected == Some(entry)
+            && self.selected_entries.contains(&entry)
+        {
+            self.preview_selected(&context);
+        }
+    }
+
+    // The superseded worker may have been filtering the visible archive.
+    // Keep the controls consistent with the rows it actually installed.
+    fn cancel_and_restore_view(&mut self) {
         self.cancel_worker();
         if let Some(document) = &self.document {
             self.policy = document.snapshot.policy.clone();
         }
         self.restore_filter();
-        self.status = "Operation canceled; the archive was not changed.".into();
     }
 
     fn filter(&mut self, context: &egui::Context) {
-        self.filter_and_select(None, context);
+        #[cfg(target_os = "macos")]
+        let navigation = self
+            .pending_layout
+            .as_ref()
+            .filter(|change| {
+                self.current == Some(change.ticket) && self.folder != self.applied_folder
+            })
+            .and_then(|change| change.navigation.clone());
+        self.filter_and_select(
+            None,
+            context,
+            #[cfg(target_os = "macos")]
+            navigation,
+        );
     }
 
     /// Make the list again, and find the rows in it of what a filter takes.
@@ -5749,6 +6493,7 @@ impl ArchiveWorkspace {
         &mut self,
         select: Option<Arc<filter_preview::Preview>>,
         context: &egui::Context,
+        #[cfg(target_os = "macos")] navigation: Option<folder_positions::Movement>,
     ) {
         if self.edit_pending
             || self.transition.is_some()
@@ -5760,21 +6505,94 @@ impl ArchiveWorkspace {
         let Some(document) = self.document.clone() else {
             return;
         };
+        #[cfg(target_os = "macos")]
+        if !self.list_order.show_hidden
+            && let Some(path) = self.folder.as_deref()
+            && let visible = arcforge_core::archive::visible_archive_prefix(path)
+            && visible.len() != path.len()
+        {
+            // Return to the visible parent instead of leaving an empty
+            // hidden folder as the destination of Add or Paste.
+            self.folder = (!visible.is_empty()).then(|| visible.to_owned());
+        }
         // Expanding or collapsing an outline branch, or a view change, changes the
         // visible rows, not the selected archive entry or its already checked
         // preview. The selection stays, so the Inspector stays with it (#701); an
-        // entry the new rows hide leaves both when the rows arrive. Search,
-        // navigation and reinterpretation still reset the Inspector. An input
+        // entry the new rows hide leaves both when the rows arrive. Navigation
+        // and reinterpretation still reset the Inspector. An input
         // method's uncommitted candidate is not part of the query.
         let query = self.search_composition.committed(&self.query).to_owned();
-        let same_entries = self.show_changes == self.applied_show_changes
-            && query == self.applied_query
-            && self.folder == self.applied_folder
-            && self.policy == document.snapshot.policy;
-        let layout_only = same_entries
-            && (self.view_mode != self.applied_view_mode
-                || self.view_mode == ViewMode::Outline
-                || self.list_order != self.applied_list_order);
+        let same_folder =
+            self.folder == self.applied_folder && self.policy == document.snapshot.policy;
+        let same_location = query == self.applied_query && same_folder;
+        #[cfg(target_os = "macos")]
+        let searching = same_folder
+            && select.is_none()
+            && (query != self.applied_query
+                || self.pending_layout.as_ref().is_some_and(|change| {
+                    self.current == Some(change.ticket) && change.search.is_some()
+                }));
+        // Only Staged Changes narrows this location. On the Mac keep
+        // the inspector until the worker tells us which rows survived.
+        let layout_only = same_location
+            && if self.show_changes != self.applied_show_changes {
+                cfg!(target_os = "macos")
+            } else {
+                self.view_mode != self.applied_view_mode
+                    || self.view_mode == ViewMode::Outline
+                    || self.list_order != self.applied_list_order
+            };
+        // A flat listing can select a record deep inside a closed branch.
+        // Reveal that record only when changing views. A deliberate collapse
+        // in the current outline must still clear the hidden selection.
+        #[cfg(target_os = "macos")]
+        let selected_parent = if layout_only
+            && matches!(
+                self.view_mode,
+                ViewMode::Outline | ViewMode::Columns | ViewMode::Icons
+            )
+            && self.applied_view_mode != self.view_mode
+            && query.is_empty()
+            && !self.show_changes
+            && let (Some(parent), Some(_)) = self.archive_path_focus()
+        {
+            let folder = format!("{parent}/");
+            let current = self.folder.as_deref().unwrap_or_default();
+            (folder != current
+                && self.list_order.filter(false).includes(&folder)
+                && folder.starts_with(current)
+                && document.folders.binary_search(&folder).is_ok())
+            .then_some(folder)
+        } else {
+            None
+        };
+        #[cfg(target_os = "macos")]
+        let interrupted = self
+            .preview_request
+            .filter(|read| {
+                self.current == Some(read.ticket) && read.origin == PreviewOrigin::Selection
+            })
+            .map(|read| (read.entry, context.clone()))
+            .or_else(|| {
+                self.pending_layout
+                    .take()
+                    .filter(|change| self.current == Some(change.ticket))
+                    .and_then(|change| change.preview)
+            });
+        let folder = self.folder.clone();
+        #[cfg(target_os = "macos")]
+        let (folder, visit) = match selected_parent {
+            Some(parent) if self.view_mode == ViewMode::Outline => {
+                for (offset, _) in parent.match_indices('/') {
+                    self.expanded_folders.insert(parent[..=offset].to_owned());
+                }
+                (folder, false)
+            }
+            Some(parent) => (Some(parent), true),
+            None => (folder, false),
+        };
+        #[cfg(target_os = "macos")]
+        let layout_only = layout_only || searching || navigation.is_some();
         let keep_column_folder = self.view_mode == ViewMode::Columns
             && self.applied_view_mode == ViewMode::Columns
             && query.is_empty()
@@ -5801,7 +6619,7 @@ impl ArchiveWorkspace {
             Task::Filter {
                 document,
                 query,
-                folder: self.folder.clone(),
+                folder,
                 mode: self.view_mode,
                 expanded: self.expanded_folders.clone(),
                 changed_only: self.show_changes,
@@ -5809,16 +6627,33 @@ impl ArchiveWorkspace {
             }
         };
         self.submit(task, true, "Filtering entries…", context);
+        #[cfg(target_os = "macos")]
+        if layout_only && let Some(ticket) = self.current {
+            self.pending_layout = Some(PendingLayout {
+                ticket,
+                visit,
+                preview: interrupted,
+                navigation,
+                search: searching.then(|| context.clone()),
+            });
+        }
     }
 
     fn restore_filter(&mut self) {
+        #[cfg(target_os = "macos")]
+        {
+            self.pending_layout = None;
+            self.pending_drop = None;
+        }
         self.query = self.applied_query.clone();
         self.folder = self.applied_folder.clone();
         self.view_mode = self.applied_view_mode;
         self.list_order = self.applied_list_order;
         self.show_changes = self.applied_show_changes;
         self.expanded_folders = self.applied_expanded_folders.clone();
-        self.history.seek(&self.folder);
+        if !cfg!(target_os = "macos") || self.history.current() != self.folder.as_deref() {
+            self.history.seek(&self.folder);
+        }
     }
 
     #[cfg(test)]
@@ -5887,7 +6722,16 @@ impl ArchiveWorkspace {
     fn clear_preview(&mut self) {
         #[cfg(target_os = "macos")]
         {
-            self.release_embedded_quick_look();
+            self.inspector_hex.clear_payload();
+            if let Some(change) = &mut self.pending_layout {
+                change.preview = None;
+            }
+            if self.source_changed && self.preview_window.is_some() {
+                self.cancel_preview_request();
+                self.close_preview_window();
+            } else {
+                self.release_embedded_quick_look();
+            }
             self.quick_look_phase = if self.preview_system_requested {
                 quick_look::Phase::Deciding
             } else {
@@ -6108,12 +6952,16 @@ impl ArchiveWorkspace {
             return false;
         }
         #[cfg(target_os = "macos")]
-        let canceled_pdf = self.preparing_system_pdf();
+        let return_to_page = self.preparing_system_pdf()
+            || self.range_preview.as_ref().is_some_and(|page| {
+                self.preview_show_image && page.raster.is_some() && page.image.is_none()
+            });
         if !self.cancel_preview_request() {
             return false;
         }
         #[cfg(target_os = "macos")]
-        if canceled_pdf {
+        if return_to_page {
+            // The page and the last Text or Hex choice are still available.
             self.preview_show_image = false;
         }
         self.status = "Preview canceled.".into();
@@ -6203,7 +7051,8 @@ impl ArchiveWorkspace {
             } else {
                 quick_look::Phase::ArcForge
             };
-            self.select_formatted_document_preview();
+            self.begin_inspector_preview();
+            self.select_initial_preview_mode();
         }
         self.preview_all_text_selected = false;
         self.preview_select_all_requested = false;
@@ -6236,6 +7085,7 @@ impl ArchiveWorkspace {
         #[cfg(target_os = "macos")]
         {
             self.release_embedded_quick_look();
+            self.restore_before_hex();
             self.preview_system_requested = false;
             self.quick_look_phase = quick_look::Phase::default();
         }
@@ -6685,6 +7535,15 @@ impl ArchiveWorkspace {
     }
 
     #[cfg(target_os = "macos")]
+    pub fn showing_prepared_pdf(&self) -> bool {
+        self.preview_show_image
+            && matches!(
+                self.quick_look_phase,
+                quick_look::Phase::Ready { pdf: true, .. }
+            )
+    }
+
+    #[cfg(target_os = "macos")]
     pub fn open_pdf_in_quick_look(&mut self, context: &egui::Context) {
         if let Some((_, entry)) = self.preview_window
             && let Some(document) = self.document.clone()
@@ -6715,6 +7574,11 @@ impl ArchiveWorkspace {
             self.quick_look_phase,
             quick_look::Phase::Ready { pdf: true, .. }
         ) {
+            // Quick Look can stall after the worker verified the entire PDF.
+            // Reload starts a fresh view. Returning from a byte tab reuses it.
+            if self.preview_show_image {
+                self.release_embedded_quick_look();
+            }
             self.preview_show_image = true;
             context.request_repaint();
             return;
@@ -6743,7 +7607,10 @@ impl ArchiveWorkspace {
     }
 
     #[cfg(target_os = "macos")]
-    fn select_formatted_document_preview(&mut self) {
+    fn select_initial_preview_mode(&mut self) {
+        if self.apply_inspector_hex() {
+            return;
+        }
         if self.preview_system_requested
             && self.embedded_quick_look.is_some()
             && let Some((_, entry)) = self.preview_window
@@ -7176,6 +8043,24 @@ impl ArchiveWorkspace {
                 return;
             }
         };
+        #[cfg(target_os = "macos")]
+        if macos_external_copy::protected(&document, entry) {
+            if matches!(handoff, open_file::Handoff::Look(_)) {
+                // First decide whether this opens inside ArcForge. The worker
+                // returns here for consent before a default application runs.
+                self.submit_open_file(
+                    document,
+                    entry,
+                    Arc::new(handoff),
+                    "Inspecting the protected file…",
+                    context,
+                );
+            } else {
+                self.ask_external_copy(entry, handoff);
+                context.request_repaint();
+            }
+            return;
+        }
         self.submit_open_file(document, entry, Arc::new(handoff), &status, context);
     }
 
@@ -7299,12 +8184,20 @@ impl ArchiveWorkspace {
     /// file opened from outside withdraws, it keeps the document and the
     /// window as they are.
     fn native_alert_pending(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.preset_work.reviewing_import() {
+            return true;
+        }
         #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         if self.archive_folders.asking() {
             return true;
         }
         #[cfg(target_os = "macos")]
-        if self.finder_drop_alert_open() {
+        if self.finder_drop_alert_open()
+            || self.missing_recent.is_some()
+            || self.external_copy.is_some()
+            || self.move_notice.is_some()
+        {
             return true;
         }
         #[cfg(feature = "native-capture")]
@@ -7349,6 +8242,10 @@ impl ArchiveWorkspace {
     }
 
     fn workspace_idle(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.reading_replacement() {
+            return false;
+        }
         !self.file_job_active()
             && !self.modal_archive_alert_pending()
             && !self.edit_pending
@@ -7534,9 +8431,42 @@ impl ArchiveWorkspace {
         };
         self.dismiss_extraction_options_menu();
         self.extraction_form_serial = self.extraction_form_serial.wrapping_add(1);
+        #[cfg(target_os = "macos")]
+        let mut preset = preset;
+        let expanded = keep_name && self.extraction.expanded;
+        #[cfg(target_os = "macos")]
+        let expanded = expanded
+            || (!keep_name
+                && self.native_extraction_form_attached
+                && self.stored.extraction_options());
         self.extraction = ExtractionDialog {
-            expanded: keep_name && self.extraction.expanded,
+            expanded,
             open: true,
+            #[cfg(target_os = "macos")]
+            space: extraction_space::Disclosure::new(keep_name && self.extraction.space.visible()),
+            #[cfg(target_os = "macos")]
+            keep_download_mark: keep_name
+                .then_some(self.extraction.keep_download_mark)
+                .flatten(),
+            #[cfg(target_os = "macos")]
+            after: if keep_name {
+                std::mem::take(&mut self.extraction.after)
+            } else {
+                Default::default()
+            },
+            #[cfg(target_os = "macos")]
+            filters: if keep_name {
+                std::mem::take(&mut self.extraction.filters)
+            } else if self.native_extraction_form_attached {
+                extraction_filter::Filters::from_preset(
+                    preset
+                        .as_mut()
+                        .and_then(|preset| preset.take_filter())
+                        .as_ref(),
+                )
+            } else {
+                Default::default()
+            },
             preset,
             scope,
             name_input: name.to_string_lossy().into_owned(),
@@ -7587,6 +8517,21 @@ impl ArchiveWorkspace {
 
     /// Whether an extraction or its check can start now.
     fn can_run_extraction(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if matches!(self.extraction.state, ExtractionState::Editing)
+            && (self.extraction.after.draft.is_some()
+                || self.extraction.filters.editing()
+                || self.empty_extraction_layout().is_some()
+                || (self.extraction.filters.active()
+                    && (!self.has(EditionFeature::Automation)
+                        || self
+                            .extraction
+                            .filters
+                            .ids(self)
+                            .is_none_or(|ids| ids.is_empty()))))
+        {
+            return false;
+        }
         if self.extraction.background_review {
             return self.extraction.job.is_some_and(|(id, _)| {
                 self.operations.state(id) == Some(arcforge_core::jobs::JobState::WaitingForInput)
@@ -7612,6 +8557,11 @@ impl ArchiveWorkspace {
             return;
         }
         self.extraction.open = false;
+        #[cfg(target_os = "macos")]
+        {
+            self.extraction.filters = Default::default();
+            self.extraction.space = Default::default();
+        }
         self.extraction.report_presentation = extraction_report::Presentation::default();
         if matches!(self.extraction.state, ExtractionState::Conflicts(_)) {
             self.release_held_extraction();
@@ -7658,9 +8608,16 @@ impl ArchiveWorkspace {
             &self.extraction.parent(),
             "extract the files there",
         )];
-        if let Some(preset) = &self.extraction.preset
-            && let SourceAction::Move { folder } = &preset.plan().sources
-        {
+        #[cfg(target_os = "macos")]
+        let move_source = self.extraction_plan().sources;
+        #[cfg(not(target_os = "macos"))]
+        let move_source = self
+            .extraction
+            .preset
+            .as_ref()
+            .map(|preset| preset.plan().sources)
+            .unwrap_or_default();
+        if let SourceAction::Move { folder } = &move_source {
             needs.push(Need::change_folder(folder, "move the archive there"));
         }
         self.with_access(needs, context, |workspace, allowed, context| {
@@ -7687,10 +8644,36 @@ impl ArchiveWorkspace {
                 ExtractionSelection::Entries(self.selected_entries.iter().copied().collect())
             }
         };
+        let filter = self
+            .extraction
+            .preset
+            .as_ref()
+            .and_then(|preset| preset.used.values.filter.clone())
+            .map(ExtractionFilter::Rules);
+        #[cfg(target_os = "macos")]
+        let (selection, filter) = if self.extraction.filters.active() {
+            let Some((ids, undecided)) = self
+                .extraction
+                .filters
+                .reviewed(self)
+                .filter(|(ids, _)| !ids.is_empty())
+            else {
+                return;
+            };
+            (
+                ExtractionSelection::ExactEntries(ids.to_vec()),
+                Some(ExtractionFilter::Reviewed { undecided }),
+            )
+        } else {
+            (selection, filter)
+        };
         self.dismiss_extraction_options_menu();
         // A selected folder holds entries the selection does not list, so
         // any encrypted entry then asks, as extracting everything does.
         let encrypted = match &selection {
+            ExtractionSelection::ExactEntries(ids) => {
+                password_prompt::needed(&document, ids.iter().filter_map(|id| document.entry(*id)))
+            }
             ExtractionSelection::Entries(ids)
                 if self.selected_folders.is_empty()
                     && ids
@@ -7703,7 +8686,9 @@ impl ArchiveWorkspace {
         };
         if encrypted {
             let entry = match &selection {
-                ExtractionSelection::Entries(ids) => ids.first().copied(),
+                ExtractionSelection::Entries(ids) | ExtractionSelection::ExactEntries(ids) => {
+                    ids.first().copied()
+                }
                 _ => None,
             };
             self.ask_password(
@@ -7722,6 +8707,17 @@ impl ArchiveWorkspace {
         let choices = preset.map(|preset| &preset.used.values);
         let preserve = choices.and_then(|values| values.preserve_metadata);
         let options = ExtractionOptions {
+            #[cfg(target_os = "macos")]
+            list_outputs: self.extraction.show_all,
+            // A held decoder resumes with these same options after the
+            // review, including when another document is in front.
+            #[cfg(target_os = "macos")]
+            remember_files: !document.hide_progress_names,
+            // The workspace asks again, or the job waits in Activity.
+            check_password: password_prompt::CHECKED_BEFORE_EXTRACTION,
+            #[cfg(target_os = "macos")]
+            leave_out_download_mark: !self.keep_extraction_download_mark(),
+            #[cfg(not(target_os = "macos"))]
             leave_out_download_mark: choices
                 .and_then(|values| values.leave_out_download_mark)
                 .unwrap_or(self.leave_out_download_mark),
@@ -7730,13 +8726,16 @@ impl ArchiveWorkspace {
                 .extraction_defaults
                 .options(self.extraction.placement, apple_double.without_asking())
         };
-        let filter = choices.and_then(|values| values.filter.clone());
-        let after = match preset.map(|preset| self.follow_up(&preset.plan(), &[])) {
-            Some(Err(reason)) => {
+        #[cfg(target_os = "macos")]
+        let plan = self.extraction_plan();
+        #[cfg(not(target_os = "macos"))]
+        let plan = preset.map(|preset| preset.plan()).unwrap_or_default();
+        let after = match self.follow_up(&plan, &[]) {
+            Err(reason) => {
                 self.error = Some(reason);
                 return;
             }
-            after => after.and_then(Result::ok).flatten(),
+            Ok(after) => after,
         };
         let policy = options.metadata_policy(&document.snapshot);
         let mac_metadata = if apple_double == AppleDoublePolicy::Ask {
@@ -7751,6 +8750,11 @@ impl ArchiveWorkspace {
             .has_apple_double()
             .then(|| preferences::mac_metadata_line(apple_double));
         self.extraction.request = Some(ExtractionRequest {
+            #[cfg(target_os = "macos")]
+            choose_metadata: self.extraction.show_all
+                && !self.extraction.use_defaults
+                && !self.extraction.metadata_review_unavailable
+                && preserve.is_none(),
             document,
             selection,
             folders: self.selected_folders.clone(),
@@ -7760,6 +8764,11 @@ impl ArchiveWorkspace {
             filter,
             after,
         });
+        #[cfg(target_os = "macos")]
+        if self.extraction.show_all {
+            self.run_extraction(true, context);
+            return;
+        }
         if self.extraction.metadata_review_unavailable {
             self.run_extraction(false, context);
         } else if let Some(preserve) = preserve {
@@ -7845,6 +8854,8 @@ impl ArchiveWorkspace {
         };
         let label = nested::chain_label(&document.snapshot);
         let operation = operations::Operation::Extract {
+            #[cfg(target_os = "macos")]
+            keychain: operations::ExtractionKeychain::new(self),
             label: label.clone(),
             request: Box::new(request),
             check,
@@ -7943,8 +8954,22 @@ impl ArchiveWorkspace {
             return;
         };
         let kept = request.options.choices.clone();
+        #[cfg(target_os = "macos")]
+        let previous_targets = {
+            let kept = Arc::clone(&request.options.reviewed_targets);
+            let targets = Arc::make_mut(&mut request.options.reviewed_targets);
+            for &index in conflicts.rows.iter() {
+                let item = &conflicts.preview.items[index];
+                if let Some(observed) = item.observed
+                    && choices.contains_key(&item.path)
+                {
+                    targets.insert(item.path.clone(), (item.entry_id, observed));
+                }
+            }
+            kept
+        };
         request.options.choices.extend(choices);
-        let check = request.options.preserve_metadata;
+        let check = request.options.preserve_metadata || request.options.list_outputs;
         let state = std::mem::take(&mut self.extraction.state);
         if self.run_extraction(check, context) {
             return;
@@ -7953,6 +8978,10 @@ impl ArchiveWorkspace {
         // request was dropped because the archive changed.
         if let Some(request) = &mut self.extraction.request {
             request.options.choices = kept;
+            #[cfg(target_os = "macos")]
+            {
+                request.options.reviewed_targets = previous_targets;
+            }
             self.extraction.state = state;
         }
     }
@@ -8107,6 +9136,38 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// A search can remove either end of a range. The Inspector and
+    /// Shift selection follow the same remaining row, never a new match.
+    #[cfg(target_os = "macos")]
+    fn follow_search_selection(&mut self, context: &egui::Context) {
+        if self.selection_count() != 1 {
+            return;
+        }
+        self.keyboard_row = None;
+        if let Some(&id) = self.selected_entries.first() {
+            self.selection_anchor = Some(RowKey::Entry(id));
+            if self.selected != Some(id) {
+                self.selected = Some(id);
+                self.preview_selected(context);
+            }
+        } else if let Some(folder) = self.selected_folders.first() {
+            let key = RowKey::Folder(folder.clone());
+            if let Some(document) = &self.document {
+                self.selected = self
+                    .rows
+                    .iter()
+                    .find(|row| row_is(document, **row, &key))
+                    .and_then(|row| row.entry)
+                    .and_then(|index| document.snapshot.entries.get(index))
+                    .map(|entry| entry.id);
+            }
+            self.selected_folder = Some(folder.clone());
+            self.selection_anchor = Some(key);
+        } else {
+            self.selection_anchor = self.selected_staged.first().cloned().map(RowKey::Staged);
+        }
+    }
+
     /// The row the arrow keys start from and the folder rows around it, the
     /// nearest first.
     fn keyboard_row_and_parents(&self, document: &PreparedDocument) -> Vec<RowKey> {
@@ -8132,6 +9193,8 @@ impl ArchiveWorkspace {
     /// from, they go on from the folder, which is not selected: Delete would
     /// otherwise act on everything in it.
     fn replace_rows(&mut self, rows: Vec<ViewRow>, mode: ViewMode) {
+        #[cfg(target_os = "macos")]
+        self.positions.reset_table();
         let document = self
             .document
             .clone()
@@ -8410,12 +9473,18 @@ impl ArchiveWorkspace {
         if self.folder == folder || !self.workspace_idle() {
             return;
         }
-        // Session navigation remains bounded, independent of archive size.
-        self.history.visit(folder.clone());
-        // The child this level left is no longer ahead.
-        self.levels.visited();
-        self.folder = folder;
-        self.filter(context);
+        #[cfg(target_os = "macos")]
+        {
+            self.folder = folder;
+            self.filter_and_select(None, context, Some(folder_positions::Movement::Visit));
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.history.visit(folder.clone());
+            self.levels.visited();
+            self.folder = folder;
+            self.filter(context);
+        }
     }
 
     /// Go > Open has a folder to show or a file to open.
@@ -9124,6 +10193,9 @@ impl ArchiveWorkspace {
     /// Run a recent documents menu action from the native shell.
     pub fn open_recent_archive(&mut self, path: PathBuf, context: &egui::Context) {
         if self.can_open_archive() && self.recent_archives.contains(&path) {
+            #[cfg(target_os = "macos")]
+            self.dispatch_command(WorkspaceCommand::OpenRecentArchive(path), context);
+            #[cfg(not(target_os = "macos"))]
             self.open_files_archive(path, context);
         }
     }
@@ -9693,7 +10765,7 @@ impl ArchiveWorkspace {
             self.dispatch_command(WorkspaceCommand::ToggleStagedChanges, ui.ctx());
         }
         let selection = self.selection_count();
-        if selection > 0 {
+        if selection > 0 && !self.shows_native_archive_path() {
             separate(ui);
             ui.small(format!("{selection} selected"));
         }
@@ -9726,7 +10798,9 @@ impl ArchiveWorkspace {
 
     fn status_bar_visible(&self) -> bool {
         #[cfg(target_os = "macos")]
-        if self.has_folder_rows() {
+        if self.has_folder_rows()
+            || (self.copy_notice().is_some() && self.native_copy_notice().is_none())
+        {
             return true;
         }
         self.archive_drag_writing()
@@ -10077,13 +11151,17 @@ impl ArchiveWorkspace {
                 if files_focused {
                     self.files_tree_keys(ui.ctx());
                 }
+                #[cfg(target_os = "macos")]
+                if !files_focused {
+                    self.files_reader = None;
+                }
                 // The item the keyboard comes back to may be scrolled out of
                 // view, where it has neither a ring nor an accessible row.
                 if files_focused && !self.files_had_focus && !self.files_focused_by_pointer {
                     self.files_scroll_to_cursor = true;
                 }
                 self.files_had_focus = files_focused;
-                let keyboard_item = files_focused.then(|| self.files_cursor.clone()).flatten();
+                let keyboard_item = files_focused.then(|| self.files_focus().cloned()).flatten();
                 let item_count = self
                     .favorites_rows
                     .iter()
@@ -10127,6 +11205,22 @@ impl ArchiveWorkspace {
                 }
                 let heading_end = native_titlebar.then(|| side_pane::next_paint_shape(ui));
                 let mut row_menu = None;
+                #[cfg(target_os = "macos")]
+                {
+                    let pointer = ui.input(|input| input.pointer.hover_pos());
+                    if self.menu_open()
+                        || self.native_alert_pending()
+                        || self.native_picker_pending()
+                        || ui.input(|input| {
+                            input.key_pressed(egui::Key::Menu)
+                                || (input.modifiers.shift && input.key_pressed(egui::Key::F10))
+                        })
+                    {
+                        self.files_hint_suppressed_at = pointer;
+                    } else if pointer != self.files_hint_suppressed_at {
+                        self.files_hint_suppressed_at = None;
+                    }
+                }
                 let mut toggle = None;
                 let mut open = None;
                 let mut refresh = None;
@@ -10205,7 +11299,7 @@ impl ArchiveWorkspace {
                         let selected_item = self.files_selected_index();
                         let content_width = self.favorites_content_width.max(ui.available_width());
                         if std::mem::take(&mut self.files_scroll_to_cursor)
-                            && let Some(cursor) = self.files_cursor_index()
+                            && let Some(cursor) = self.files_focus_index()
                         {
                             // Rows are virtualized, so the keyboard's item may
                             // not be laid out; its place follows from its index.
@@ -10633,7 +11727,7 @@ impl ArchiveWorkspace {
                                     )
                                 });
                                 if focus {
-                                    focus_item = Some(index);
+                                    focus_item = Some((index, true));
                                 }
                                 if disclose && enabled {
                                     toggle = Some(index);
@@ -10705,7 +11799,21 @@ impl ArchiveWorkspace {
                                     ));
                                 }
                             }
-                            let response = if row.is_item() {
+                            // A menu starts on the press. Suppress the hint on
+                            // that frame too, before handing tracking to AppKit.
+                            #[cfg(target_os = "macos")]
+                            let hide_hint = {
+                                if row_menu.is_some() {
+                                    self.files_hint_suppressed_at =
+                                        ui.input(|input| input.pointer.hover_pos());
+                                }
+                                self.files_hint_suppressed_at.is_some()
+                            };
+                            #[cfg(not(target_os = "macos"))]
+                            let hide_hint = false;
+                            let response = if hide_hint {
+                                response
+                            } else if row.is_item() {
                                 response.on_hover_text(tip)
                             } else {
                                 // The hint is for the pointer. A reader finds no
@@ -10723,7 +11831,7 @@ impl ArchiveWorkspace {
                                 && row_menu.is_none()
                             {
                                 if row.is_item() {
-                                    focus_item = Some(index);
+                                    focus_item = Some((index, false));
                                 }
                                 match row.kind {
                                     FavoritesRowKind::Directory { .. } => toggle = Some(index),
@@ -10741,9 +11849,13 @@ impl ArchiveWorkspace {
                 }
                 // A click or a screen reader's focus moves the keyboard to
                 // the item, and the pane takes the focus, as a tree does.
-                if let Some(index) = focus_item {
+                if let Some((index, reader)) = focus_item {
                     self.files_focused_by_pointer = ui.input(|input| input.pointer.any_click());
-                    self.select_files_item(index);
+                    if reader {
+                        self.focus_files_item(index);
+                    } else {
+                        self.select_files_item(index);
+                    }
                     self.focus_pane_from_row(pane_focus::Pane::Files, ui.ctx());
                 }
                 if let Some((row, anchor, focus)) = row_menu {
@@ -10842,7 +11954,10 @@ impl ArchiveWorkspace {
         const ROW_HEIGHT: f32 = 27.0;
         // Two history buttons, the root and folder ellipses, and their gaps.
         const MINIMUM_BREADCRUMB_WIDTH: f32 = 122.0;
+        #[cfg(not(target_os = "macos"))]
         let view = entry_views::caption(self.view_mode);
+        #[cfg(target_os = "macos")]
+        let view = entry_views::caption(self.applied_view_mode);
         let gap = ui.spacing().item_spacing.x;
         let mut trailing_width = navigation_text_width(ui, view);
         let mut show_filter_caption = false;
@@ -11019,6 +12134,38 @@ impl ArchiveWorkspace {
         Some((bounds, parts, leaf))
     }
 
+    /// Selection next to the Mac path control. Never scan an unbounded
+    /// selection during layout. Large ranges and rows without a trustworthy
+    /// recorded size still get their exact count.
+    #[cfg(target_os = "macos")]
+    pub fn native_archive_selection(&self) -> Option<(usize, Option<String>)> {
+        if let Some(drag) = &self.marquee {
+            return drag.painted_selection.clone();
+        }
+        self.current_selection_summary()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn current_selection_summary(&self) -> Option<(usize, Option<String>)> {
+        let document = self.document.as_ref()?;
+        let count = self.selection_count();
+        if count == 0 {
+            return None;
+        }
+        let size = if count <= Self::MAX_SELECTION_SUMMARY {
+            document
+                .selected_bytes(
+                    &self.selected_entries,
+                    &self.selected_folders,
+                    &self.selected_staged,
+                )
+                .map(format_bytes)
+        } else {
+            None
+        };
+        Some((count, size))
+    }
+
     /// The same premultiplied RGBA icon as in the file list, when ready.
     /// No name means a folder. A supplied name contributes only its suffix.
     #[cfg(target_os = "macos")]
@@ -11037,7 +12184,14 @@ impl ArchiveWorkspace {
         else {
             return;
         };
+        #[cfg(target_os = "macos")]
+        let before = (self.levels.depth(), self.folder.clone());
         self.go_to_path(item.depth, item.folder, context);
+        #[cfg(target_os = "macos")]
+        if self.levels.depth() != before.0 || self.folder != before.1 {
+            // Return keyboard navigation to the archive after using NSPathControl.
+            self.focus_pane_from_row(pane_focus::Pane::Archive, context);
+        }
     }
 
     fn portable_archive_path(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
@@ -11159,13 +12313,17 @@ impl ArchiveWorkspace {
             });
     }
 
-    fn entries(&mut self, ui: &mut egui::Ui) {
-        self.marquee_lanes.clear();
-        if cfg!(target_os = "macos")
+    fn shows_native_archive_path(&self) -> bool {
+        cfg!(target_os = "macos")
             && self.native_toolbar_attached
             && self.document.is_some()
             && !self.extraction.open
-        {
+            && !self.inline_filename_review()
+    }
+
+    fn entries(&mut self, ui: &mut egui::Ui) {
+        self.marquee_lanes.clear();
+        if self.shows_native_archive_path() {
             let height = 27.0 / ui.ctx().zoom_factor().max(0.01);
             egui::Panel::bottom("native_archive_path")
                 .exact_size(height)
@@ -11439,6 +12597,10 @@ impl ArchiveWorkspace {
                             egui::ScrollArea::vertical(),
                             "contents_rows",
                         );
+                        #[cfg(target_os = "macos")]
+                        if let Some(offset) = self.table_offset(ui.available_height(), row_height) {
+                            scrolling = scrolling.vertical_scroll_offset(offset);
+                        }
                         if let Some(index) = self
                             .inline_rename
                             .as_mut()
@@ -11517,6 +12679,11 @@ impl ArchiveWorkspace {
                                     let key = row_key(&document, row);
                                     let selected = self.row_selected(&key);
                                     let name = row_display_name(&document, row, display_mode);
+                                    #[cfg(target_os = "macos")]
+                                    let hidden = self.applied_list_order.show_hidden
+                                        && arcforge_core::archive::is_hidden_archive_path(
+                                            columns::path(&document, row),
+                                        );
                                     let mark = row_mark(
                                         &document,
                                         row,
@@ -11535,6 +12702,22 @@ impl ArchiveWorkspace {
                                             || name.clone(),
                                             |mark| format!("{name}, {}", mark.text),
                                         );
+                                        #[cfg(target_os = "macos")]
+                                        let label = {
+                                            let mut description = label;
+                                            if hidden {
+                                                description.push_str(", Hidden");
+                                            }
+                                            if self.column_mask & Column::Index.bit() != 0
+                                                && let Some(index) = row.entry
+                                                && let Some(entry) =
+                                                    document.snapshot.entries.get(index)
+                                            {
+                                                description
+                                                    .push_str(&format!(", Index {}", entry.id));
+                                            }
+                                            description
+                                        };
                                         egui::WidgetInfo::labeled(row_role, ui.is_enabled(), label)
                                     });
                                     ui.ctx().accesskit_node_builder(response.id, |node| {
@@ -11601,6 +12784,36 @@ impl ArchiveWorkspace {
                                             .map_or(foreground, |colors| colors.selected_text)
                                     } else {
                                         self.list_text_color(ui)
+                                    };
+                                    // M14. The lead of a range has the same fill as every
+                                    // other selected row. Outline just the keyboard target
+                                    // in the system foreground for that fill.
+                                    #[cfg(target_os = "macos")]
+                                    if self.increased_contrast
+                                        && active_row
+                                            .as_ref()
+                                            .is_some_and(|(_, active)| *active == key)
+                                        && ui.input(|input| input.focused)
+                                        && fill_rect.height() > 4.0
+                                        && fill_rect.width() > 4.0
+                                    {
+                                        // Leave a strip of fill around the stroke so a
+                                        // white focus ring also reads on a white page.
+                                        ui.painter().rect_stroke(
+                                            fill_rect.shrink(1.0),
+                                            3,
+                                            egui::Stroke::new(1.0, color),
+                                            egui::StrokeKind::Inside,
+                                        );
+                                    }
+                                    #[cfg(target_os = "macos")]
+                                    let color = if hidden
+                                        && !selected
+                                        && appearance::system_contrast(ui.ctx()).is_none()
+                                    {
+                                        quiet_color(ui)
+                                    } else {
+                                        color
                                     };
                                     let indent = outline_indent(
                                         row.depth,
@@ -11831,6 +13044,20 @@ impl ArchiveWorkspace {
                                             None => row_full_path(&document, row),
                                         })
                                     };
+                                    // VoiceOver can read a row under the cursor
+                                    // without announcing AXSelected. Keep its
+                                    // name stable and include selection in AXHelp
+                                    // alongside the existing path and edit detail.
+                                    #[cfg(target_os = "macos")]
+                                    if selected {
+                                        ui.ctx().accesskit_node_builder(response.id, |node| {
+                                            let detail = node.description().map_or_else(
+                                                || row_full_path(&document, row),
+                                                str::to_owned,
+                                            );
+                                            node.set_description(format!("Selected. {detail}"));
+                                        });
+                                    }
                                     #[cfg(feature = "native-capture")]
                                     self.capture_rows
                                         .push((row_full_path(&document, row), response.rect));
@@ -11937,6 +13164,14 @@ impl ArchiveWorkspace {
                             background,
                             table_stripes(ui, scrolling.inner_rect, content_origin_y, row_height),
                         );
+                        #[cfg(target_os = "macos")]
+                        {
+                            self.positions.observe_table(
+                                scrolling.inner_rect.height(),
+                                scrolling.content_size.y,
+                                scrolling.state.clamped_offset().y,
+                            );
+                        }
                         let list = scrolling.inner_rect;
                         self.set_marquee_lane_viewport(list.intersect(ui.clip_rect()));
                         // The empty space below the rows takes a drop into the
@@ -12296,6 +13531,11 @@ impl ArchiveWorkspace {
             egui::Frame::NONE
                 .inner_margin(egui::Margin::symmetric(12, 12))
                 .show(ui, |ui| {
+                    #[cfg(target_os = "macos")]
+                    if self.uses_native_inspector_tabs() {
+                        self.show_inspector_hex(ui, document);
+                        return;
+                    }
                     ui.label(
                         egui::RichText::new("Hex")
                             .font(typography::semibold(typography::INSPECTOR_SECTION)),
@@ -12321,6 +13561,12 @@ impl ArchiveWorkspace {
                     .show(ui, |ui| match self.inspector_tab {
                         0 => self.inspector_overview(ui, document),
                         _ => {
+                            #[cfg(target_os = "macos")]
+                            if self.selection_count() == 1
+                                && let Some(entry) = self.selected_preview_entry(document)
+                            {
+                                self.checksum_record(ui, document, entry);
+                            }
                             inspector_section_heading(ui, "Archive metadata");
                             ui.add_space(18.0);
                             let mut rows: Vec<(&str, String)> =
@@ -12403,6 +13649,7 @@ impl ArchiveWorkspace {
                             // Why the archive is read only is given once,
                             // with the other unavailable operations below.
                             ui.add_space(12.0);
+                            #[cfg(not(target_os = "macos"))]
                             if self.selected_preview_entry(document).is_some() {
                                 ui.add_space(12.0);
                                 horizontal_hairline(ui);
@@ -12444,6 +13691,11 @@ impl ArchiveWorkspace {
         document: &PreparedDocument,
         display: PreviewDisplay,
     ) {
+        #[cfg(target_os = "macos")]
+        if self.source_changed {
+            ui.weak("Reopen the archive to preview this file.");
+            return;
+        }
         let Some(entry) = self.selected_preview_entry(document) else {
             ui.weak("Select a file.");
             return;
@@ -12478,7 +13730,11 @@ impl ArchiveWorkspace {
                         false,
                         ui.visuals().text_color(),
                     );
-                    let notice = ui.weak("Preview unavailable for this file.");
+                    let notice = if cfg!(target_os = "macos") && preview.preview.crc32_verified {
+                        ui.weak("Data verified · No visual preview")
+                    } else {
+                        ui.weak("Preview unavailable for this file.")
+                    };
                     if let Some(error) = image_error {
                         notice.on_hover_text(error);
                     }
@@ -12510,6 +13766,11 @@ impl ArchiveWorkspace {
     }
 
     fn inspector_overview(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
+        #[cfg(target_os = "macos")]
+        if self.selection_count() > 1 {
+            self.selection_overview(ui, document);
+            return;
+        }
         // The richer filename and staged-entry controls remain available for
         // a selection. The archive overview uses Preview's quiet property-card
         // grammar instead of a centered form made of loose label/value pairs.
@@ -12533,6 +13794,35 @@ impl ArchiveWorkspace {
         ];
         macos_inspector_card(ui, &rows);
         ui.add_space(18.0);
+        #[cfg(target_os = "macos")]
+        if document.snapshot.inside_encrypted_layer()
+            && let Some(parent) = self.parent_archive_label()
+        {
+            ui.strong("Read-only archive");
+            let capabilities = document.snapshot.capabilities();
+            let message = if capabilities.supports(ArchiveCapability::Preview)
+                && capabilities.supports(ArchiveCapability::Extract)
+            {
+                "This copy came from an encrypted entry. You can preview and extract its files."
+            } else {
+                "This copy came from an encrypted entry. You can’t save changes to it."
+            };
+            ui.label(message);
+            ui.add_space(6.0);
+            if ui
+                .add_enabled_ui(self.workspace_idle(), |ui| {
+                    ui.link(format!("Back to {parent}"))
+                })
+                .inner
+                .clicked()
+            {
+                self.leave_levels(1, ui.ctx());
+                return;
+            }
+        } else {
+            ui.label("Select an item to see its properties and preview.");
+        }
+        #[cfg(not(target_os = "macos"))]
         ui.label("Select an item to see its properties and preview.");
         ui.add_space(18.0);
         self.archive_comment_editor(ui, document);
@@ -12580,6 +13870,20 @@ impl ArchiveWorkspace {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn inspector_record(ui: &mut egui::Ui, document: &PreparedDocument, entry: &ArchiveEntry) {
+        if arcforge_core::archive::is_hidden_archive_path(&entry.name.display) {
+            inspector_property(ui, "Visibility", "Hidden");
+        }
+        let count = document.path_count(&entry.name.display);
+        if count > 1 {
+            ui.label(format!(
+                "Index {} · {count} entries have this path",
+                entry.id
+            ));
+        }
+    }
+
     fn inspector_info(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
         if let Some(entry) = self.selected.and_then(|id| document.entry(id)) {
             let totals = self
@@ -12589,6 +13893,14 @@ impl ArchiveWorkspace {
                 .map(|folder| document.folder_totals[folder]);
             let has_preview = self.uses_inspector_tabs() && !entry.is_directory && totals.is_none();
             self.inspector_file_heading(ui, entry, has_preview);
+            #[cfg(target_os = "macos")]
+            if totals.is_some() {
+                self.folder_pictures(ui, document);
+            }
+            #[cfg(target_os = "macos")]
+            if totals.is_none() && !entry.is_directory {
+                Self::inspector_record(ui, document, entry);
+            }
             if let Some(input) = document.edits.files().replaced.get(&entry.id) {
                 ui.small(format!(
                     "Staged replacement · {}",
@@ -12636,7 +13948,12 @@ impl ArchiveWorkspace {
             if totals.is_none()
                 && let Some(verdict) = self.test_verdict(entry.id)
             {
-                rows.push(("Test", testing::verdict_text(verdict)));
+                let result = testing::verdict_text(verdict);
+                if cfg!(target_os = "macos") {
+                    rows.insert(0, ("Test", bounded_display(&result)));
+                } else {
+                    rows.push(("Test", result));
+                }
             }
             let tabbed_overview = self.uses_inspector_tabs();
             let card = tabbed_overview.then(|| InspectorCardLayout::measure(ui, &rows));
@@ -12857,6 +14174,12 @@ impl ArchiveWorkspace {
                 ),
             );
             ui.add_space(22.0);
+            #[cfg(target_os = "macos")]
+            let owned = folder.clone();
+            #[cfg(target_os = "macos")]
+            self.folder_pictures(ui, document);
+            #[cfg(target_os = "macos")]
+            let folder = &owned;
             let parent = folder
                 .trim_end_matches('/')
                 .rsplit_once('/')
@@ -12966,7 +14289,82 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Keep the recorded properties beside the checksum even after choosing
+    /// SHA-256. A digest belongs to one saved member of this document.
+    #[cfg(target_os = "macos")]
+    fn checksum_record(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &PreparedDocument,
+        entry: &ArchiveEntry,
+    ) {
+        self.inspector_file_heading(ui, entry, true);
+        Self::inspector_record(ui, document, entry);
+        if self.source_changed {
+            ui.weak("The archive changed on disk.");
+            ui.add_space(12.0);
+            return;
+        }
+        let parent = entry
+            .name
+            .display
+            .rsplit_once('/')
+            .map_or("Archive root", |(path, _)| path);
+        let totals = jobs::FolderTotals::of(entry);
+        let mut rows = vec![
+            ("Path", bounded_display(parent)),
+            (
+                "Kind",
+                apple_double_view::kind(document, entry)
+                    .map_or_else(|| entry_kind(entry), str::to_owned),
+            ),
+            ("Size", total_size(totals.size, totals.size_unknown)),
+            ("Compressed", compressed_total(totals)),
+            (
+                "Ratio",
+                known_ratio(totals.known_size(), totals.known_packed()),
+            ),
+            ("Modified", columns::modified(entry)),
+            ("Method", method_label(entry).into_owned()),
+            (
+                "Encryption",
+                if entry.encrypted { "Encrypted" } else { "None" }.to_owned(),
+            ),
+            ("Attributes", unix_permissions(entry)),
+            (
+                "Recorded CRC32",
+                entry
+                    .recorded_crc32()
+                    .map_or_else(|| "Not recorded".into(), |crc| format!("{crc:08x}")),
+            ),
+        ];
+        if let Some(preview) = &self.preview
+            && preview.preview.entry_id == entry.id
+            && let Some([width, height]) = preview.image_dimensions
+        {
+            rows.insert(2, ("Dimensions", format!("{width} × {height}")));
+        }
+        ui.add_space(8.0);
+        self.inspector_properties(ui, &rows, MACOS_COMPACT_PROPERTY_ROW_HEIGHT);
+        ui.add_space(8.0);
+        if document.edits.files().replaced.contains_key(&entry.id) {
+            ui.weak("These properties describe the saved file. Save the replacement to compute its SHA-256.");
+        }
+        self.checksum_bar(ui, document);
+        ui.add_space(12.0);
+        horizontal_hairline(ui);
+        ui.add_space(12.0);
+        if self.uses_native_inspector_tabs() {
+            self.show_name_evidence(ui, document, entry);
+        }
+    }
+
     fn checksum_bar(&mut self, ui: &mut egui::Ui, document: &PreparedDocument) {
+        #[cfg(target_os = "macos")]
+        if self.source_changed {
+            ui.weak("The archive changed on disk.");
+            return;
+        }
         let compact = ui.available_width() < 190.0;
         let entry = self.selected_preview_entry(document);
         let hash_entry = self.hashable_selection();
@@ -13044,6 +14442,20 @@ impl ArchiveWorkspace {
                 if copy.clicked()
                     && let Some(value) = value
                 {
+                    #[cfg(target_os = "macos")]
+                    self.copy_with_notice(
+                        ui.ctx(),
+                        &value,
+                        match algorithm {
+                            ChecksumAlgorithm::Crc32 => ("CRC32 copied.", "CRC32 copied"),
+                            ChecksumAlgorithm::Sha256 => ("SHA-256 copied.", "SHA-256 copied"),
+                        },
+                        (
+                            "The clipboard did not accept the checksum. Try again.",
+                            "Copy failed",
+                        ),
+                    );
+                    #[cfg(not(target_os = "macos"))]
                     ui.ctx().copy_text(value);
                 }
             };
@@ -13104,6 +14516,8 @@ impl ArchiveWorkspace {
             ui.weak(&self.status);
         } else if entry.is_none() {
             ui.weak("Select one saved file to compute its SHA-256.");
+        } else if cfg!(target_os = "macos") {
+            ui.weak("Reads the complete saved file.");
         }
     }
 
@@ -13211,6 +14625,9 @@ impl ArchiveWorkspace {
             "Load this large file on demand."
         } else {
             match paged {
+                #[cfg(target_os = "macos")]
+                Some(PagedPreview::Direct) => "4 KiB per page · Checksum unchecked",
+                #[cfg(not(target_os = "macos"))]
                 Some(PagedPreview::Direct) => "Jump to any part of this file.",
                 Some(PagedPreview::Prepare) => "Preparing this preview uses temporary disk space.",
                 None => "This file is too large to preview.",
@@ -13381,15 +14798,23 @@ impl ArchiveWorkspace {
                             self.preview_all_text_selected = false;
                             self.status =
                                 "Select a smaller range to copy large Hex previews.".into();
-                        } else if bytes.len() <= 256 * 1024 {
+                        } else if !cfg!(target_os = "macos") && bytes.len() <= 256 * 1024 {
                             if let Ok(text) =
                                 jobs::format_preview_hex(bytes, &CancellationToken::new())
                             {
                                 ui.ctx().copy_text(text);
                             }
                         } else {
-                            self.preview_hex_copy =
-                                PendingHexCopy::start(Arc::clone(bytes), ui.ctx());
+                            #[cfg(target_os = "macos")]
+                            {
+                                self.inspector_hex.copy = None;
+                            }
+                            self.preview_hex_copy = PendingHexCopy::start(
+                                Arc::clone(bytes),
+                                ui.ctx(),
+                                #[cfg(target_os = "macos")]
+                                self.help.desktop.as_deref(),
+                            );
                         }
                     } else if rendered && let Some(document) = &preview.formatted {
                         ui.ctx().copy_text(document.plain_text());
@@ -13404,6 +14829,15 @@ impl ArchiveWorkspace {
             if let Some(pending) = &self.preview_hex_copy {
                 match pending.text.try_recv() {
                     Ok(text) => {
+                        #[cfg(target_os = "macos")]
+                        if let Some(desktop) = self.help.desktop.as_deref() {
+                            if pending.publish(desktop, &text) == Some(false) {
+                                self.status = "Could not copy Hex.".into();
+                            }
+                        } else {
+                            ui.ctx().copy_text(text);
+                        }
+                        #[cfg(not(target_os = "macos"))]
                         ui.ctx().copy_text(text);
                         self.preview_hex_copy = None;
                     }
@@ -13486,6 +14920,19 @@ impl ArchiveWorkspace {
                     ui.colored_label(ui.visuals().warn_fg_color, error.as_str());
                 }
                 None => preview_pdf::loading(ui),
+            }
+            #[cfg(target_os = "macos")]
+            if display == PreviewDisplay::ImageOrText
+                && self
+                    .pdf_preview
+                    .as_ref()
+                    .is_some_and(|result| match result {
+                        Ok(pdf) => pdf.failed_to_open(),
+                        Err(_) => true,
+                    })
+                && ui.link("View in Hex").clicked()
+            {
+                self.inspector_tab = 2;
             }
             return;
         }
@@ -15092,7 +16539,7 @@ fn table_columns(
     );
     let key = ui.scope_id().with("archive-column-widths");
     let signature = (order, mask, auto_size, view_revision, list_icon_size);
-    let auto_basename_table = auto_size && list_icon_size.is_none() && !cfg!(target_os = "macos");
+    let auto_basename_table = auto_size && list_icon_size.is_none();
     let fit_metadata = auto_basename_table && mask & !Column::DEFAULT_MASK == 0;
     let body_font = typography::regular(METRICS.body);
     let measure = |text: String, font: egui::FontId| {
@@ -15338,8 +16785,15 @@ fn elide<'a>(ui: &egui::Ui, text: &'a str, width: f32, elision: Elision) -> Cow<
     if measure(text.to_owned()) <= width {
         return Cow::Borrowed(text);
     }
-    let bounds: Vec<usize> = text
-        .char_indices()
+    // Keep both sides of the Mac filename ellipsis on visible character boundaries.
+    #[cfg(target_os = "macos")]
+    let positions = {
+        use unicode_segmentation::UnicodeSegmentation as _;
+        text.grapheme_indices(true)
+    };
+    #[cfg(not(target_os = "macos"))]
+    let positions = text.char_indices();
+    let bounds: Vec<usize> = positions
         .map(|(index, _)| index)
         .chain([text.len()])
         .collect();
@@ -15739,12 +17193,13 @@ impl InspectorCardLayout {
                             list_heights,
                         };
                     }
-                    // Exact sizes and the provider's short description wrap.
+                    // Wrap sizes, provider descriptions and Mac test results.
                     // Other metadata, such as a path, can elide on one line.
                     if matches!(
                         name.as_ref(),
                         "Size" | "Compressed" | "Size of all volumes" | "Implementation"
-                    ) {
+                    ) || (cfg!(target_os = "macos") && name.as_ref() == "Test")
+                    {
                         let wrapped = wrap(value, value_width);
                         if wrapped.rows.len() > 1 {
                             return InspectorInlineRow {
@@ -15964,10 +17419,14 @@ fn inspector_property(ui: &mut egui::Ui, name: &str, value: &str) {
         egui::Layout::left_to_right(egui::Align::Min),
         |ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
-            let (label, _) =
+            let label =
                 ui.allocate_exact_size(egui::vec2(label_width, height), egui::Sense::hover());
+            #[cfg(target_os = "macos")]
+            label.1.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), name)
+            });
             ui.painter().text(
-                label.right_top(),
+                label.0.right_top(),
                 egui::Align2::RIGHT_TOP,
                 name,
                 typography::regular(METRICS.body),
@@ -16834,10 +18293,26 @@ fn bounded_display(value: &str) -> String {
 struct PendingHexCopy {
     text: mpsc::Receiver<String>,
     cancel: CancellationToken,
+    #[cfg(target_os = "macos")]
+    revision: Option<isize>,
 }
 
 impl PendingHexCopy {
-    fn start(bytes: Arc<Vec<u8>>, context: &egui::Context) -> Option<Self> {
+    #[cfg(target_os = "macos")]
+    fn publish(&self, desktop: &dyn Desktop, text: &str) -> Option<bool> {
+        desktop.copy_hex_if_current(text, self.revision?)
+    }
+
+    fn start(
+        bytes: Arc<Vec<u8>>,
+        context: &egui::Context,
+        #[cfg(target_os = "macos")] desktop: Option<&dyn Desktop>,
+    ) -> Option<Self> {
+        #[cfg(target_os = "macos")]
+        let revision = match desktop {
+            Some(desktop) => Some(desktop.pasteboard_revision()?),
+            None => None,
+        };
         let (send, text) = mpsc::channel();
         let cancel = CancellationToken::new();
         let worker_cancel = cancel.clone();
@@ -16854,7 +18329,12 @@ impl PendingHexCopy {
                 }
             })
             .ok()?;
-        Some(Self { text, cancel })
+        Some(Self {
+            text,
+            cancel,
+            #[cfg(target_os = "macos")]
+            revision,
+        })
     }
 }
 

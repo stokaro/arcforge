@@ -21,7 +21,7 @@ use arcforge_core::archive::{
     extract_archive_with,
 };
 
-use crate::create::{count, destination, folder};
+use crate::create::{count, destination, display_folder, folder};
 
 /// Move `from` to `to`, failing with `AlreadyExists` when `to` is taken.
 #[cfg(unix)]
@@ -230,12 +230,12 @@ pub(crate) fn run(request: &ExtractRequest, job: &Job) -> Result<Outcome, Failur
                     format!("{} Nothing was kept.", failure.message)
                 } else {
                     format!(
-                        "{} Nothing was kept; {} of the archive were not extracted.",
+                        "{} Nothing was kept. {} not extracted.",
                         failure.message,
                         count(
                             usize::try_from(missing_count).unwrap_or(usize::MAX),
-                            "item",
-                            "items"
+                            "item was",
+                            "items were"
                         )
                     )
                 };
@@ -352,7 +352,7 @@ impl Stage {
                 "io",
                 format!(
                     "ArcForge cannot write in “{}”: {error}.",
-                    escape_display(&folder.to_string_lossy())
+                    display_folder(folder)
                 ),
             )
         })?;
@@ -399,7 +399,7 @@ impl Stage {
             format!(
                 "“{}” keeps appearing in “{}” while ArcForge puts the extracted folder there.",
                 escape_display(&name.to_string_lossy()),
-                escape_display(&folder.to_string_lossy())
+                display_folder(folder)
             ),
         )))
     }

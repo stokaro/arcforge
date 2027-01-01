@@ -125,6 +125,12 @@ impl Link {
         std::env::split_paths(path).any(|folder| folder == self.folder)
     }
 
+    /// A link to a moved or different app needs the Install and Repair path.
+    /// A legacy receipt can be retired even when there is no afc yet.
+    pub fn installed(&self) -> bool {
+        matches!(self.inspect(), Ok(State::Current(_) | State::Old(_)))
+    }
+
     pub fn inspect(&self) -> Result<State, Problem> {
         let output = self.run("inspect", "")?;
         if output == "missing" {

@@ -68,10 +68,14 @@ pub use options::{
 pub use recovery::{
     check_rar_volume_set, rebuild_rar_volume_set, recovery_volumes_beside, repair_rar,
 };
+#[cfg(target_os = "macos")]
+pub use recovery::{rebuild_reviewed_set, repair_open_rar, review_rar_volume_set};
 pub use reports::{
     CheckedRecoveryVolume, CheckedVolume, RebuildReport, RepairReport, VolumeCondition,
     VolumeSetCheck,
 };
+#[cfg(target_os = "macos")]
+pub use reports::{ReviewedRebuild, VolumeReview};
 pub use volumes::first_volume_of;
 
 use std::borrow::Cow;
@@ -2809,6 +2813,11 @@ impl ArchiveSession for RarSession {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn reopen_for_repair(&self) -> Result<File, ArchiveError> {
+        self.reopen()
+    }
+
     fn password_status(&self) -> PasswordStatus {
         if !self.facts.needs_password() {
             return PasswordStatus::NotNeeded;
@@ -2888,6 +2897,23 @@ impl ArchiveSession for RarSession {
         self.password_proven(index, password.as_ref());
         cancel.check()?;
         Ok(bytes)
+    }
+
+    // The Mac Inspector distinguishes an intact read from verified data.
+    // Both checks are optional in RAR 5. A copy takes its data and its
+    // verification from the original member, not the reference header.
+    #[cfg(target_os = "macos")]
+    fn preview_with_integrity(
+        &self,
+        entry: EntryId,
+        policy: &FilenamePolicy,
+        limits: &ArchiveLimits,
+        cancel: &CancellationToken,
+        _progress: &OpenProgressSink,
+    ) -> Result<(Vec<u8>, bool), ArchiveError> {
+        let bytes = self.preview(entry, policy, limits, cancel)?;
+        let (_, member) = self.data_member(entry)?;
+        Ok((bytes, data_is_checked(member)))
     }
 
     fn begin_stream<'a>(

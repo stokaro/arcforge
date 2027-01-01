@@ -770,6 +770,7 @@ jobs:
           jq -e --arg sha "$GITHUB_SHA" '
             .package_source_commit == $sha and .result == "passed" and .failures == [] and .killed == []
             and (.steps | length == 5 and all(.result == "passed"))
+            and .steps[1].independent_after_quit == true
             and .steps[3].verified_unchanged_member == "kept.txt"
             and (if .variant == "free" then
               .steps[0].paste_refused and .steps[2].cut_refused and .steps[2].paste_refused
@@ -1198,7 +1199,7 @@ jobs:
         run: |
           cargo clippy --locked -p arcforge-core -p arcforge-ui-egui -p arcforge-quicklook-macos --all-targets --all-features -- -D warnings
           cargo test --locked -p arcforge-core --lib -- build_variant access:: file_grants a_sandboxed_edition
-          cargo test --locked -p arcforge-ui-egui --lib -- help:: file_access:: a_sandboxed_edition
+          cargo test --locked -p arcforge-ui-egui --lib -- help:: file_access:: a_sandboxed_edition tests::presets::mac_sandbox_removes_imported_programs_only_after_save
           cargo test --locked -p arcforge-quicklook-macos --all-features
           cargo test --locked -p arcforge-store-macos
       - name: Upload the App Store bundle
@@ -1300,6 +1301,7 @@ jobs:
           xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-extraction
           jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
             and .cancel_preserved_archive_and_destination and .confirmation_preceded_writes
+            and .folder_command_disabled and .folder_list_absent
             and .extracted_expected_files == ["Documents/Readme.txt", "Notes.txt"]
             and .default_mode == "755" and .reviewed_mode == "777"
             and .source_and_other_locations_unchanged and .failures == []' "$output/report.json"
@@ -1345,7 +1347,8 @@ jobs:
           output="$RUNNER_TEMP/arcforge-mas-association"
           xcrun swift scripts/capture_macos_settings_activity.swift "$ARCFORGE_MAS_CI_APP" "$output" app-store-association
           jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
-            and .zip_handler_unchanged and .finder_guidance_visible and .failures == []' "$output/report.json"
+            and .zip_handler_unchanged == true and .zip_filter_preserved == true
+            and .finder_guidance_visible == true and .failures == []' "$output/report.json"
       - name: Verify the split ZIP folder grant, cancellation, and relaunch
         if: matrix.scene == 'split-zip'
         run: |
@@ -1386,6 +1389,8 @@ jobs:
           jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha
             and .cancel_wrote_nothing_and_kept_the_answers and (.parts | length >= 4)
             and .parts_joined_by_another_program and .folder_stays_allowed_after_restart
+            and .import_preserved_restricted_action == true
+            and .remove_programs_kept_notification_after_save == true
             and .inputs_unchanged and .failures == []' "$output/report.json"
       - name: Open one archive of every format, and ask for the folder of a set
         if: startsWith(matrix.scene, 'formats') || matrix.scene == 'file-sets'
@@ -1462,6 +1467,7 @@ jobs:
           jq -e --arg sha "$PACKAGE_COMMIT" '.package_source_commit == $sha and .variant == "app-store"
             and .result == "passed" and .failures == [] and .killed == []
             and (.steps | length == 5 and all(.result == "passed"))
+            and .steps[1].independent_after_quit == true
             and .steps[2].source == [] and .steps[2].target == ["Outside.txt","notes.txt","target.txt"]
             and .steps[2].verified_saved_payloads == true
             and .steps[3].verified_unchanged_member == "kept.txt"' "$output/report.json"
@@ -1488,9 +1494,10 @@ jobs:
           output="$RUNNER_TEMP/arcforge-mas-purchases"
           python3 -B scripts/check_macos_store_purchases.py --app "$ARCFORGE_MAS_CI_APP" --output "$output"
           jq -e --arg sha "$PACKAGE_COMMIT" --arg os "${{ matrix.os }}" '.package_source_commit == $sha
+            and .free_menu_opened_comparison == true and .comparison_before_trial == true and .pro_after_trial == true
             and .return_after_try_free_starts_the_trial and .trial_ended_while_running and .refund_arrived_while_running and .pro_kept_without_network
             and .purchase_and_approval_from_elsewhere and .pro_refund_kept_upgrade
-            and .declined_upgrade_kept_pro
+            and .declined_upgrade_kept_pro and .duplicate_request_blocked and .same_window_retry_bought_pro
             and ((.canceled_purchase_kept_free and .cancellation_control == "userCancelled")
               or ($os == "xcode-27" and .store_failure_kept_free and (.cancellation_control | endswith(" Unable to Complete Request"))))
             and .direct_ultimate_finished_before_restore and .restored_direct_ultimate
@@ -1871,8 +1878,9 @@ jobs:
     if: ${{ !inputs.macos_signing_smoke && !inputs.sign_macos && (github.ref == 'refs/heads/main' || contains(github.event.pull_request.labels.*.name, 'ci-screenshots')) }}
     name: Full edition macOS ARM64
     runs-on: macos-15
-    # Include the full Quick Look corpus and the editing workflows.
-    timeout-minutes: 100
+    # A cold package, the Quick Look corpus and the expanded desktop
+    # replay took 87 minutes before the variant tests even started.
+    timeout-minutes: 140
     defaults:
       run:
         shell: bash
@@ -1923,7 +1931,7 @@ jobs:
             ${{ runner.temp }}/full-quicklook-evidence/*.png
           if-no-files-found: error
           retention-days: 7
-      - name: Exercise direct path entry, TextEdit, and the Midnight Commander helper
+      - name: Exercise direct path entry, TextEdit, the Midnight Commander helper and archive workflows
         if: ${{ !cancelled() && steps.full-quicklook.outcome != 'skipped' }}
         run: bash scripts/check_macos_full_integration.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1933,6 +1941,13 @@ jobs:
           path: |
             ${{ runner.temp }}/arcforge-direct-replay/*.json
             ${{ runner.temp }}/arcforge-direct-replay/*.png
+            ${{ runner.temp }}/arcforge-direct-replay/workspace-*/replay.json
+            ${{ runner.temp }}/arcforge-direct-replay/workspace-*/preview-pixels.json
+            ${{ runner.temp }}/arcforge-direct-replay/workspace-*/*.png
+            ${{ runner.temp }}/arcforge-direct-replay/pointer-*/marquee.json
+            ${{ runner.temp }}/arcforge-direct-replay/pointer-*/*.png
+            ${{ runner.temp }}/arcforge-direct-replay/dividers-*/sidebar.json
+            ${{ runner.temp }}/arcforge-direct-replay/dividers-*/*.png
           if-no-files-found: warn
           retention-days: 7
       - name: Compare both Full toolbar groups with the overflow menu
@@ -1957,6 +1972,7 @@ jobs:
           jq -e --arg sha "$GITHUB_SHA" '
             .package_source_commit == $sha and .variant == "full" and .failures == [] and .killed == []
             and (.steps | length == 5 and all(.result == "passed"))
+            and .steps[1].independent_after_quit == true
             and .steps[2].source == [] and .steps[2].target == ["Outside.txt","notes.txt","target.txt"]
             and .steps[2].verified_saved_payloads == true
             and .steps[3].verified_unchanged_member == "kept.txt"' "$RUNNER_TEMP/full-controls/transfer/report.json"

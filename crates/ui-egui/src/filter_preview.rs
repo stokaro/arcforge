@@ -143,6 +143,8 @@ pub(super) struct Preview {
     /// The taken entries of the opened archive. Staged files are not in it
     /// before the next save.
     archive_entries: usize,
+    #[cfg(target_os = "macos")]
+    pub(super) includes_hidden: bool,
 }
 
 /// The rows of the list that stand for what a filter takes.
@@ -220,9 +222,15 @@ impl Preview {
         )?;
         let mut folders = BTreeSet::new();
         let mut archive_entries = 0;
+        #[cfg(target_os = "macos")]
+        let mut includes_hidden = false;
         for item in selection.items() {
             check_cancel(cancel)?;
             let (path, is_folder) = item_path(&document, &item.item);
+            #[cfg(target_os = "macos")]
+            {
+                includes_hidden |= arcforge_core::archive::is_hidden_archive_path(path);
+            }
             if is_folder {
                 folders.insert(folder(path));
             }
@@ -258,6 +266,8 @@ impl Preview {
             folders,
             open,
             archive_entries,
+            #[cfg(target_os = "macos")]
+            includes_hidden,
         })
     }
 

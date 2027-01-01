@@ -126,6 +126,106 @@ pub(super) fn add_buttons(
     }
 }
 
+pub(super) struct ApprovalControls {
+    apply: Retained<NSButton>,
+    checks: Vec<Retained<NSButton>>,
+}
+
+define_class!(
+    // SAFETY: NSObject has no subclass invariants. The controls and their
+    // callbacks stay on AppKit's main thread.
+    #[unsafe(super = NSObject)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = ApprovalControls]
+    pub(super) struct ApprovalTarget;
+
+    // SAFETY: NSObjectProtocol has no additional requirements.
+    unsafe impl NSObjectProtocol for ApprovalTarget {}
+
+    impl ApprovalTarget {
+        // SAFETY: Only the checkboxes below send this one-argument action.
+        #[unsafe(method(approvalChanged:))]
+        fn approval_changed(&self, _sender: &NSButton) {
+            self.ivars().apply.setEnabled(self.approved());
+        }
+    }
+);
+
+impl ApprovalTarget {
+    pub(super) fn approved(&self) -> bool {
+        self.ivars()
+            .checks
+            .iter()
+            .all(|check| check.state() == NSControlStateValueOn)
+    }
+
+    pub(super) fn install(
+        alert: &NSAlert,
+        buttons: &[AlertButton],
+        labels: &[&str],
+    ) -> Option<Retained<Self>> {
+        if labels.is_empty() {
+            return None;
+        }
+        let index = buttons
+            .iter()
+            .position(|button| *button == AlertButton::Action(0))?;
+        let apply = alert.buttons().objectAtIndex(index);
+        apply.setEnabled(false);
+        let mtm = alert.mtm();
+        let list = alert.accessoryView();
+        let size = list
+            .as_ref()
+            .map_or(NSSize::new(460.0, 0.0), |view| view.frame().size);
+        let extra = labels.len() as f64 * 24.0 + 8.0;
+        let container = NSView::initWithFrame(
+            NSView::alloc(mtm),
+            NSRect::new(
+                NSPoint::new(0.0, 0.0),
+                NSSize::new(size.width, size.height + extra),
+            ),
+        );
+        if let Some(view) = list {
+            alert.setAccessoryView(None);
+            view.setFrameOrigin(NSPoint::new(0.0, extra));
+            container.addSubview(&view);
+        }
+        let mut checks = Vec::with_capacity(labels.len());
+        for (index, label) in labels.iter().enumerate() {
+            // SAFETY: No target or action until the target is initialized.
+            let button = unsafe {
+                NSButton::checkboxWithTitle_target_action(
+                    &NSString::from_str(label),
+                    None,
+                    None,
+                    mtm,
+                )
+            };
+            button.setState(NSControlStateValueOff);
+            let y = (labels.len() - index - 1) as f64 * 24.0;
+            button.setFrame(NSRect::new(
+                NSPoint::new(0.0, y),
+                NSSize::new(size.width, 22.0),
+            ));
+            container.addSubview(&button);
+            checks.push(button);
+        }
+        let target = Self::alloc(mtm).set_ivars(ApprovalControls { apply, checks });
+        // SAFETY: NSObject's designated initializer.
+        let target: Retained<Self> = unsafe { msg_send![super(target), init] };
+        for check in &target.ivars().checks {
+            // SAFETY: The sheet callback retains the target through dismissal.
+            // The selector takes a single NSButton sender.
+            unsafe {
+                check.setTarget(Some(target.as_ref()));
+                check.setAction(Some(sel!(approvalChanged:)));
+            }
+        }
+        alert.setAccessoryView(Some(&container));
+        Some(target)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ReviewKey {
     DefaultButton,

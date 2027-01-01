@@ -70,6 +70,8 @@ pub(super) struct Job {
     /// Whether the meter has a sample of this run.
     measured: bool,
     view: Option<ProgressView>,
+    #[cfg(target_os = "macos")]
+    opening_created: bool,
     /// The latest report that the window has not taken: a sample, or a
     /// question the job waits on.
     report: Option<JobProgress>,
@@ -78,6 +80,17 @@ pub(super) struct Job {
 impl Job {
     pub fn view(&self) -> Option<&ProgressView> {
         self.view.as_ref()
+    }
+
+    // Each read during Opening can reset both counts. Show only the
+    // current phase, including its batch position, until it finishes.
+    #[cfg(target_os = "macos")]
+    pub fn opening_phase(&self, state: JobState) -> Option<&str> {
+        if self.opening_created && state == JobState::Running {
+            Some(&self.view()?.phase)
+        } else {
+            None
+        }
     }
 
     pub fn queued(&self) -> SystemTime {
@@ -152,6 +165,8 @@ impl JobQueue {
                 meter: ProgressMeter::new(Instant::now()),
                 measured: false,
                 view: None,
+                #[cfg(target_os = "macos")]
+                opening_created: false,
                 report: None,
             },
         );
@@ -254,6 +269,16 @@ impl JobQueue {
                 .and_then(|mut latest| latest.take());
             if let Some(reply) = latest {
                 if let Some(sample) = sample(&reply.progress, job) {
+                    #[cfg(target_os = "macos")]
+                    {
+                        job.opening_created = match &reply.progress {
+                            JobProgress::Creation(at) => at.phase == CreatePhase::Opening,
+                            JobProgress::CreationBatch(at) => {
+                                at.current.phase == CreatePhase::Opening
+                            }
+                            _ => false,
+                        };
+                    }
                     job.meter.record(now, sample);
                     job.measured = true;
                 }
@@ -419,6 +444,22 @@ impl JobQueue {
         self.scheduler.get(id).map(|job| job.state)
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn opening_created(&self, id: JobId) -> bool {
+        self.jobs
+            .get(&id)
+            .is_some_and(|job| job.opening_created && job.view.is_some())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn running_progress(&self, id: JobId, ticket: super::Ticket) -> Option<&ProgressView> {
+        let job = self.jobs.get(&id)?;
+        if job.ticket != ticket || self.state(id) != Some(JobState::Running) {
+            return None;
+        }
+        job.view()
+    }
+
     /// The jobs that have not ended, in the order they were queued.
     pub fn active(&self) -> impl Iterator<Item = (&ScheduledJob, &Job)> {
         self.scheduler
@@ -488,7 +529,7 @@ fn sample(progress: &JobProgress, job: &Job) -> Option<ProgressSample> {
             };
             let entry = sample.current_entry.and_then(|entry| {
                 let document = job.document.as_ref()?;
-                Some(document.entry(entry)?.name.shown())
+                Some(document.progress_entry(entry)?.name.shown())
             });
             Some(ProgressSample {
                 phase: phase.into(),

@@ -50,7 +50,7 @@ mod macos;
 pub use macos::{
     InheritedAcl, case_sensitive, clear_staging_acl, data_write_count,
     directory_has_mutating_grants, directory_inherits_mutating_grants, has_extended_acl,
-    inherited_acl, is_locked, unlock, volume_uuid,
+    inherited_acl, is_locked, stores_extended_attributes, unlock, volume_uuid,
 };
 
 #[cfg(target_os = "macos")]

@@ -793,6 +793,115 @@ fn cancellation_during_streaming_reports_actual_partial_bytes() {
     assert!(!fixture.output().join("later").exists());
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_checking_a_large_extraction_can_stop_on_a_measured_count_before_writing() {
+    let names = (0..1025)
+        .map(|i| format!("Survey/{i}.txt"))
+        .collect::<Vec<_>>();
+    let entries = names
+        .iter()
+        .map(|name| Entry::file(name, b"data"))
+        .collect::<Vec<_>>();
+    let fixture = Fixture::new(&entries);
+    let bytes = fs::read(fixture.archive()).unwrap();
+    let snapshot = fixture.snapshot();
+    let options = ExtractionOptions {
+        list_outputs: true,
+        ..ExtractionOptions::default()
+    };
+    for point in [ReviewPoint::Always, ReviewPoint::OnConflicts] {
+        let cancel = CancellationToken::new();
+        let mut measured = false;
+        let result = extract_archive_reviewed(
+            &snapshot,
+            &ExtractionSelection::All,
+            &fixture.output(),
+            &options,
+            &ExtractionLimits::default(),
+            &cancel,
+            &mut |sample| {
+                assert_eq!(sample.phase, ExtractionPhase::Checking);
+                assert_eq!(sample.total_entries, 0);
+                assert_eq!((sample.bytes_written, sample.total_bytes), (0, 0));
+                assert!(sample.current_entry.is_none());
+                if sample.completed_entries > 0 {
+                    assert!(sample.completed_entries < entries.len() as u64);
+                    measured = true;
+                    cancel.cancel();
+                }
+            },
+            point,
+            &mut |_| panic!("a canceled check cannot offer an output review"),
+            None,
+        );
+        assert!(measured, "no count before the full plan");
+        assert!(matches!(result, Err(ArchiveError::Cancelled)));
+        assert!(!fixture.output().exists());
+        assert_eq!(fs::read(fixture.archive()).unwrap(), bytes);
+    }
+    let mut counts = Vec::new();
+    let preview = preview_extraction_with_progress(
+        &snapshot,
+        &ExtractionSelection::All,
+        &fixture.output(),
+        &options,
+        &ExtractionLimits::default(),
+        &CancellationToken::new(),
+        &mut |sample| counts.push(sample.completed_entries),
+    )
+    .unwrap();
+    assert_eq!(counts.last(), Some(&1025));
+    assert!(counts.windows(2).all(|pair| pair[0] < pair[1]));
+    assert_eq!(preview.creations.len(), entries.len() + 1);
+    assert!(!fixture.output().exists());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_checking_mixed_sizes_keeps_the_budget_but_hides_the_partial_total() {
+    let fixture = Fixture::new(&[
+        Entry::file("attachment", b"four"),
+        Entry::file("body", b"long text"),
+    ]);
+    let report = fixture.extract(ExtractionSelection::All).unwrap();
+    let mut snapshot = fixture.snapshot();
+    let mut limits = ExtractionLimits::default();
+    let plan = |source: &ArchiveSnapshot, limits: &ExtractionLimits| {
+        plan_extraction(
+            source,
+            &ExtractionSelection::All,
+            limits,
+            &CancellationToken::new(),
+        )
+    };
+    let published = |plan: &ExtractionPlan| {
+        let mut sample = None;
+        publish_progress(
+            &mut |value| sample = Some(value),
+            plan,
+            &report,
+            ExtractionPhase::Extracting,
+            None,
+        );
+        let sample = sample.unwrap();
+        assert_eq!(sample.bytes_written, 13);
+        sample.total_bytes
+    };
+    assert_eq!(published(&plan(&snapshot, &limits).unwrap()), 13);
+    // Like a generated Outlook body, this file has no recorded length.
+    snapshot.entries[1].container.size = None;
+    snapshot.entries[1].size = 0;
+    let mixed = plan(&snapshot, &limits).unwrap();
+    assert_eq!(mixed.total_bytes, 4);
+    assert_eq!(published(&mixed), 0);
+    limits.stream.max_total_bytes = 3;
+    assert!(matches!(
+        plan(&snapshot, &limits),
+        Err(ArchiveError::LimitExceeded(_))
+    ));
+}
+
 #[test]
 fn extraction_deadline_includes_time_spent_before_streaming() {
     use std::time::{Duration, Instant};
@@ -1623,6 +1732,78 @@ fn oversized_darwin_download_mark_stops_review_and_extraction_before_writing() {
     );
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn a_mac_extraction_must_read_the_mark_even_when_the_policy_omits_it() {
+    use crate::archive::{OpenRequest, TraversalBudget, TraversalLimits};
+
+    let cancel = CancellationToken::new();
+    let limits = ExtractionLimits::default();
+    let options = ExtractionOptions {
+        leave_out_download_mark: true,
+        ..Default::default()
+    };
+    let oversized = vec![b' '; 64 * 1024 + 1];
+    let refused = |error: ArchiveError| {
+        assert!(
+            matches!(error, ArchiveError::Io(detail) if detail.contains("download mark exceeds"))
+        );
+    };
+    for fixture in [
+        Fixture::new(&[Entry::file("notes.txt", b"content")]),
+        Fixture::tar(&[("notes.txt", b"content")]),
+    ] {
+        let path = fixture.archive();
+        rustix::fs::setxattr(
+            &path,
+            "com.apple.quarantine",
+            &oversized,
+            rustix::fs::XattrFlags::empty(),
+        )
+        .unwrap();
+        let snapshot = fixture.snapshot();
+        let target = fixture.output();
+        let selection = ExtractionSelection::All;
+        refused(
+            preview_extraction(&snapshot, &selection, &target, &options, &limits, &cancel)
+                .unwrap_err(),
+        );
+        assert!(!target.exists());
+        refused(
+            extract_archive_with(
+                &snapshot,
+                &selection,
+                &target,
+                &options,
+                &limits,
+                &cancel,
+                &mut |_| {},
+            )
+            .unwrap_err(),
+        );
+        assert!(!target.exists());
+        if path.ends_with("source.tar") {
+            let budget = TraversalBudget::new(TraversalLimits::default(), &cancel);
+            let policy = FilenamePolicy::default();
+            let archive_limits = ArchiveLimits::default();
+            let request = OpenRequest::new(&policy, &archive_limits, &budget);
+            refused(
+                extract_archive_streaming(
+                    &path,
+                    &request,
+                    &target,
+                    &options,
+                    &limits,
+                    &cancel,
+                    &mut |_| {},
+                )
+                .unwrap_err(),
+            );
+            assert!(!target.exists());
+        }
+    }
+}
+
 #[path = "extraction_tests/interrupted.rs"]
 mod interrupted;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -1637,6 +1818,9 @@ mod second_names;
 #[cfg(unix)]
 #[path = "extraction_tests/stage_homes.rs"]
 mod stage_homes;
+#[cfg(target_os = "macos")]
+#[path = "extraction_tests/unmarked_volume.rs"]
+mod unmarked_volume;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[path = "extraction_tests/without_owners.rs"]
 pub(super) mod without_owners;
@@ -1951,8 +2135,27 @@ fn a_reviewed_finder_replacement_stage_can_hold_the_original_after_interruption(
         rustix::fs::RenameFlags::EXCHANGE,
     )
     .unwrap();
+    // A child started by another test can inherit the open descriptions
+    // until exec (#782). Model that interval even when running alone.
+    let inherit = |stage: &ReplacementStage| {
+        let ReplacementStage::Private { scratch, .. } = stage else {
+            panic!("expected a private stage");
+        };
+        scratch.lock.as_ref().unwrap().try_clone().unwrap()
+    };
+    let inherited = [inherit(&review), inherit(&normal)];
+    let disposable = normal.path();
     drop((file, normal_file, review, normal));
+    assert_eq!(stage::sweep(&folder.dir), 0);
+    assert!(Path::new(&disposable).is_file());
+    assert_eq!(fs::read(&recovery).unwrap(), b"original");
+    // Release both locks explicitly so that no concurrent child can
+    // extend either lifetime past the simulated interruption.
+    for lock in inherited {
+        lock.unlock().unwrap();
+    }
     assert_eq!(stage::sweep(&folder.dir), 1);
+    assert!(!Path::new(&disposable).try_exists().unwrap());
     assert_eq!(fs::read(recovery).unwrap(), b"original");
 }
 

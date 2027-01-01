@@ -19,11 +19,39 @@ pub enum ExtractionFormAction {
     FolderName(String),
     Flatten(bool),
     SkipEmptyFolders(bool),
+    #[cfg(target_os = "macos")]
+    KeepDownloadMark(bool),
+    #[cfg(target_os = "macos")]
+    ShowLimits(bool),
     ConflictChoice {
         policy: ExtractionPolicy,
         choice: usize,
     },
     ChooseParent,
+    #[cfg(target_os = "macos")]
+    ShowAll,
+    #[cfg(target_os = "macos")]
+    EditFilter,
+    #[cfg(target_os = "macos")]
+    RemoveFilter,
+    #[cfg(target_os = "macos")]
+    FilterChoice(usize),
+    #[cfg(target_os = "macos")]
+    Include(String),
+    #[cfg(target_os = "macos")]
+    Exclude(String),
+    #[cfg(target_os = "macos")]
+    ApplyFilter,
+    #[cfg(target_os = "macos")]
+    EditAfter,
+    #[cfg(target_os = "macos")]
+    RevealAfter(bool),
+    #[cfg(target_os = "macos")]
+    NotifyAfter(bool),
+    #[cfg(target_os = "macos")]
+    ProgramsAfter(bool),
+    #[cfg(target_os = "macos")]
+    ApplyAfter,
     Continue,
     Cancel,
 }
@@ -36,6 +64,16 @@ pub struct ExtractionFormPolicy {
 }
 
 pub struct ExtractionFormView {
+    #[cfg(target_os = "macos")]
+    pub filter_active: bool,
+    #[cfg(target_os = "macos")]
+    pub can_filter: bool,
+    #[cfg(target_os = "macos")]
+    pub can_choose_after: bool,
+    #[cfg(target_os = "macos")]
+    pub after: Option<super::extraction_after::Choices>,
+    #[cfg(target_os = "macos")]
+    pub filter: Option<super::extraction_filter::FilterFields>,
     pub expanded: bool,
     pub serial: u64,
     pub title: String,
@@ -48,6 +86,10 @@ pub struct ExtractionFormView {
     pub folder_name: String,
     pub flatten: bool,
     pub skip_empty_folders: bool,
+    #[cfg(target_os = "macos")]
+    pub keep_download_mark: bool,
+    #[cfg(target_os = "macos")]
+    pub show_limits: bool,
     pub policies: Vec<ExtractionFormPolicy>,
     pub note: String,
     pub folder_error: Option<&'static str>,
@@ -94,6 +136,54 @@ impl ExtractionDialog {
 }
 
 impl ArchiveWorkspace {
+    #[cfg(target_os = "macos")]
+    pub(super) fn keep_extraction_download_mark(&self) -> bool {
+        self.extraction.keep_download_mark.unwrap_or_else(|| {
+            !self
+                .extraction
+                .preset
+                .as_ref()
+                .and_then(|preset| preset.used.values.leave_out_download_mark)
+                .unwrap_or(self.leave_out_download_mark)
+        })
+    }
+
+    /// An empty folder is a valid selection. The layout may remove
+    /// that folder without removing a single zero-byte file.
+    #[cfg(target_os = "macos")]
+    pub(super) fn empty_extraction_layout(&self) -> Option<&'static str> {
+        let options = &self.extraction_defaults;
+        let reason = if options.flatten {
+            "Nothing to extract. Keep the archive’s folders to include empty folders."
+        } else if options.skip_empty_folders {
+            "Nothing to extract. Turn off “Leave out empty folders” to include them."
+        } else {
+            return None;
+        };
+        let document = self.document.as_ref()?;
+        let form = &self.extraction;
+        let only_folders = if form.filters.active() {
+            form.filters.only_folders(self)
+        } else if form.scope == ExtractionScope::All {
+            document.only_folders()
+        } else {
+            let empty = |path: &str| {
+                document
+                    .folders
+                    .binary_search(path)
+                    .is_ok_and(|index| document.folder_totals[index].entries == 0)
+            };
+            let count = self.archive_selection_count();
+            (1..=Self::MAX_SELECTION_SUMMARY).contains(&count)
+                && self
+                    .selected_entries
+                    .iter()
+                    .all(|id| document.extraction_folder(*id).is_some_and(empty))
+                && self.selected_folders.iter().all(|path| empty(path))
+        };
+        only_folders.then_some(reason)
+    }
+
     pub fn set_native_extraction_form_attached(&mut self, attached: bool) {
         self.native_extraction_form_attached = attached;
     }
@@ -126,6 +216,12 @@ impl ArchiveWorkspace {
         if !form.expanded && !hidden.is_empty() {
             notes.push(hidden.as_str());
         }
+        #[cfg(target_os = "macos")]
+        let keep_download_mark = self.keep_extraction_download_mark();
+        #[cfg(target_os = "macos")]
+        if !keep_download_mark {
+            notes.push("This extraction leaves out the download mark. Continue only if you trust these files.");
+        }
         if !self.selected_staged.is_empty() {
             notes.push("Save to include newly staged items in extraction.");
         }
@@ -151,13 +247,76 @@ impl ArchiveWorkspace {
         if let Some(preset) = &preset {
             notes.insert(0, preset);
         }
-        notes.push(if new_folder {
-            "The new folder must not exist yet. If extraction is interrupted, completed files and partial output stay in the new folder."
-        } else {
-            "Ask reviews existing items before writing. If extraction is interrupted, files written before it stay in the destination."
+        notes.push(match form.placement {
+            Placement::NewDirectory => {
+                "The new folder must not exist yet. If extraction is interrupted, completed files and partial output stay in the new folder."
+            }
+            #[cfg(target_os = "macos")]
+            Placement::ExistingDirectory
+                if defaults.files != arcforge_core::archive::ConflictChoice::Stop =>
+            {
+                "If extraction is interrupted, files written before it stay in the destination."
+            }
+            Placement::ExistingDirectory => {
+                "Ask reviews existing items before writing. If extraction is interrupted, files written before it stay in the destination."
+            }
         });
         let limits = ExtractionLimits::default();
+        #[cfg(target_os = "macos")]
+        let after_note = self.after_note();
+        #[cfg(target_os = "macos")]
+        if let Some(note) = &after_note {
+            if form.after.draft.is_some() {
+                notes.clear();
+            }
+            notes.insert(0, note);
+        }
+        #[cfg(target_os = "macos")]
+        let filter_note = if form.after.draft.is_none() {
+            form.filters.note(self)
+        } else {
+            None
+        };
+        #[cfg(target_os = "macos")]
+        if let Some(note) = &filter_note {
+            if form.filters.editing() {
+                notes.clear();
+            }
+            notes.insert(0, note);
+        }
+        #[cfg(target_os = "macos")]
+        if !form.filters.editing()
+            && form.after.draft.is_none()
+            && let Some(reason) = self.empty_extraction_layout()
+        {
+            notes.clear();
+            notes.push(reason);
+            if !keep_download_mark {
+                notes.push("This extraction leaves out the download mark.");
+            }
+        }
+        let can_continue = self.can_run_extraction() && form.input_error(selected).is_none();
+        #[cfg(target_os = "macos")]
+        let can_continue = if form.after.draft.is_some() {
+            self.offers_after() && !self.source_changed
+        } else if form.filters.editing() {
+            self.has(super::EditionFeature::Automation)
+                && form.filters.ids(self).is_some()
+                && !self.source_changed
+        } else {
+            can_continue
+        };
         Some(ExtractionFormView {
+            #[cfg(target_os = "macos")]
+            filter_active: form.filters.active(),
+            #[cfg(target_os = "macos")]
+            can_filter: self.has(super::EditionFeature::Automation),
+            #[cfg(target_os = "macos")]
+            can_choose_after: self.offers_after(),
+            #[cfg(target_os = "macos")]
+            after: form.after.draft,
+            #[cfg(target_os = "macos")]
+            filter: form.filters.fields(),
             expanded: form.expanded,
             serial: self.extraction_form_serial,
             title: if all {
@@ -180,6 +339,8 @@ impl ArchiveWorkspace {
             folder_name: form.name_input.clone(),
             flatten: defaults.flatten,
             skip_empty_folders: defaults.skip_empty_folders,
+            #[cfg(target_os = "macos")]
+            keep_download_mark,
             policies: [
                 ExtractionPolicy::ExistingFile,
                 ExtractionPolicy::ExistingFolder,
@@ -203,6 +364,11 @@ impl ArchiveWorkspace {
             note: notes.join(" "),
             folder_error: (new_folder && !valid_new_folder_name(&form.name_input))
                 .then_some("Enter one folder name without / or \\, other than . or .."),
+            #[cfg(target_os = "macos")]
+            show_limits: form.space.visible(),
+            #[cfg(target_os = "macos")]
+            limits: self.extraction_limit_text(&limits),
+            #[cfg(not(target_os = "macos"))]
             limits: format!(
                 "Entries, file size, and time: No limit\nKept free on disk: Up to {}\nPath depth: {}   Path bytes: {}",
                 format_bytes(arcforge_core::archive::FREE_SPACE_RESERVE),
@@ -214,7 +380,7 @@ impl ArchiveWorkspace {
             } else {
                 "Continue…"
             },
-            can_continue: self.can_run_extraction() && form.input_error(selected).is_none(),
+            can_continue,
         })
     }
 
@@ -228,8 +394,23 @@ impl ArchiveWorkspace {
             return;
         }
         use ExtractionFormAction as Action;
+        #[cfg(target_os = "macos")]
+        if self.change_after(&action) || self.change_extraction_filter(&action) {
+            context.request_repaint();
+            return;
+        }
         match action {
-            Action::Options(expanded) => self.extraction.expanded = expanded,
+            Action::Options(expanded) => {
+                self.extraction.expanded = expanded;
+                #[cfg(target_os = "macos")]
+                if !expanded {
+                    self.extraction.space = Default::default();
+                }
+            }
+            #[cfg(target_os = "macos")]
+            Action::ShowLimits(show) if self.extraction.expanded => {
+                self.extraction.space = super::extraction_space::Disclosure::new(show);
+            }
             Action::ScopeAll(all) if all || self.archive_selection_count() > 0 => {
                 self.extraction.scope = if all {
                     ExtractionScope::All
@@ -249,12 +430,23 @@ impl ArchiveWorkspace {
                 if self.extraction.placement == Placement::NewDirectory
                     && self.extraction.name_input != name =>
             {
+                #[cfg(target_os = "macos")]
+                {
+                    // Typing in the proposed name chooses that folder just
+                    // as explicitly as selecting In a New Folder. A scope
+                    // change must not bypass the name or its validation.
+                    self.extraction.placement_chosen = true;
+                }
                 self.extraction.name_input = name;
                 if valid_new_folder_name(&self.extraction.name_input) {
                     self.extraction.update_destination_name();
                 }
             }
             Action::Flatten(flatten) => self.extraction_defaults.flatten = flatten,
+            #[cfg(target_os = "macos")]
+            Action::KeepDownloadMark(keep) if self.extraction.expanded => {
+                self.extraction.keep_download_mark = Some(keep);
+            }
             Action::SkipEmptyFolders(skip) if !self.extraction_defaults.flatten => {
                 self.extraction_defaults.skip_empty_folders = skip;
             }
@@ -267,6 +459,12 @@ impl ArchiveWorkspace {
                 policy.set(&mut self.extraction_defaults, choice);
             }
             Action::ChooseParent => self.request_extraction_parent(self.extraction.scope, true),
+            #[cfg(target_os = "macos")]
+            Action::ShowAll => {
+                self.extraction.show_all = true;
+                self.extraction.use_defaults = !self.extraction.expanded;
+                self.start_extraction(context);
+            }
             Action::Continue => self.submit_extraction_form(context),
             Action::Cancel => self.close_extraction_sheet(),
             _ => return,
@@ -276,6 +474,10 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn submit_extraction_form(&mut self, context: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        {
+            self.extraction.show_all = false;
+        }
         self.extraction.use_defaults = !self.extraction.expanded;
         self.start_extraction(context);
     }
@@ -306,7 +508,12 @@ impl ArchiveWorkspace {
                 ));
             }
         }
-        parts.join(" · ")
+        let summary = parts.join(" · ");
+        #[cfg(target_os = "macos")]
+        if !summary.is_empty() {
+            return format!("{summary}.");
+        }
+        summary
     }
 
     pub(super) fn show_extraction_form(

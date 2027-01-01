@@ -98,6 +98,7 @@ pub(crate) fn settings() -> Form {
         search_hint: "Search settings".into(),
         page: 0,
         accept: None,
+        editor: None,
         assistant: None,
         edits: 0,
         pages: vec![
@@ -386,6 +387,7 @@ pub(crate) fn activity(count: u32) -> Form {
         search_hint: "Search activity".into(),
         page: 0,
         accept: None,
+        editor: None,
         assistant: None,
         edits: 0,
         pages: vec![Page {
@@ -669,6 +671,7 @@ pub(crate) fn assistant() -> Form {
             can_finish: true,
             locked: false,
             enter: None,
+            question: None,
             brief: None,
         }),
         ..Form::default()

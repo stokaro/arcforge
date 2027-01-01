@@ -306,6 +306,56 @@ fn contrast_theme_recolors_the_workspace_and_restores_the_chosen_appearance() {
     assert_eq!(workspace.appearance(), Appearance::Light);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_appearance_preserves_uncommitted_input_expansion_and_the_last_edit() {
+    let fixture = Fixture::new(b"unused.txt");
+    let original = stored_zip_entries(&[(b"Reports/Notes.txt", b"first")]);
+    fs::write(&fixture.path, &original).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_view(ViewMode::Outline, &context);
+    finish_job(&mut workspace);
+    workspace.toggle_folder("Reports/".into(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.begin_inline_rename(&context);
+    workspace.inline_rename.as_mut().unwrap().text = "Draft.txt".into();
+    workspace.finish_inline_rename(&context, true);
+    finish_job(&mut workspace);
+    workspace.select_row_key(&RowKey::Entry(0), egui::Modifiers::NONE, &context);
+    finish_job(&mut workspace);
+    workspace.begin_inline_rename(&context);
+    frame(&context, &mut workspace, Some(egui::Theme::Dark));
+    workspace.inline_rename.as_mut().unwrap().text = "In progress".into();
+    for (appearance, system, dark) in [
+        (Appearance::Light, egui::Theme::Dark, false),
+        (Appearance::Dark, egui::Theme::Light, true),
+        (Appearance::System, egui::Theme::Dark, true),
+        (Appearance::System, egui::Theme::Light, false),
+    ] {
+        workspace.dispatch_command(WorkspaceCommand::Appearance(appearance), &context);
+        frame(&context, &mut workspace, Some(system));
+        assert_eq!(context.global_style().visuals.dark_mode, dark);
+        assert!(context.memory(|memory| memory.has_focus(rename::editor_id())));
+        assert_eq!(
+            workspace.inline_rename.as_ref().unwrap().text,
+            "In progress"
+        );
+        assert!(workspace.toolbar_state().dirty);
+        assert!(workspace.expanded_folders.contains("Reports/"));
+        assert_eq!(workspace.selected_entries, BTreeSet::from([0]));
+        assert_eq!(entry_name(&workspace, 0), "Reports/Draft.txt");
+    }
+    workspace.finish_inline_rename(&context, false);
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert_eq!(entry_name(&workspace, 0), "Reports/Notes.txt");
+    assert!(!workspace.toolbar_state().dirty);
+    assert_eq!(fs::read(&fixture.path).unwrap(), original);
+}
+
 #[test]
 fn a_chosen_appearance_reaches_the_window_and_survives_a_restart() {
     let folder = Folder::new();

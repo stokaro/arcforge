@@ -38,6 +38,9 @@ use crate::preferences::{PresetChange, write_profile_summary};
 use crate::recovery::{rebuild_menu_path, repair_menu_path};
 use crate::{ArchiveWorkspace, NativePickerPurpose, native_path, relocation};
 
+#[cfg(target_os = "macos")]
+mod macos_preset;
+
 /// The steps, in the order of the list at the side.
 #[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Step {
@@ -112,6 +115,8 @@ pub(super) struct View {
     pub own_size: Option<(String, Option<String>)>,
     /// The name of the preset that Save as Preset makes, while it is asked.
     preset_name: Option<String>,
+    #[cfg(target_os = "macos")]
+    include_folder: bool,
     /// What became of it.
     preset_saved: Option<String>,
 }
@@ -179,6 +184,12 @@ pub(crate) mod key {
     pub const ROOM: u16 = 71;
     pub const NO_FOLDER: u16 = 72;
     pub const NO_PATTERN: u16 = 73;
+    #[cfg(target_os = "macos")]
+    pub const INCLUDE_FOLDER: u16 = 74;
+    #[cfg(target_os = "macos")]
+    pub const CONFIRM_PRESET: u16 = 75;
+    #[cfg(target_os = "macos")]
+    pub const CANCEL_PRESET: u16 = 76;
 }
 
 /// The buttons under the list of files.
@@ -329,6 +340,8 @@ impl NewArchive {
     /// The line beside the buttons.
     fn footer(&self) -> String {
         match self.stage {
+            // The attached Mac alert now asks about the checked names.
+            Stage::Taken if cfg!(target_os = "macos") => return String::new(),
             Stage::Checking | Stage::Taken | Stage::Checked | Stage::Starting => {
                 return "Checking the new archive…".into();
             }
@@ -367,6 +380,8 @@ impl NewArchive {
             finish: if problems { "Create Anyway" } else { "Create" }.into(),
             can_finish: !self.locked() && self.obstacle().is_none(),
             locked: self.locked(),
+            #[cfg(target_os = "macos")]
+            question: None,
             enter: self
                 .view
                 .preset_name
@@ -445,6 +460,9 @@ impl NewArchive {
                 rows.extend(self.protection_rows(workspace).into_iter().filter(
                     |row| match row.key {
                         key::STORED | key::PASSWORD => true,
+                        key::NO_PASSWORD if cfg!(target_os = "macos") => {
+                            matches!(row.control, Control::Note { warning: true, .. })
+                        }
                         key::NO_PASSWORD => self.password_obstacle().is_some(),
                         _ => false,
                     },
@@ -1219,6 +1237,13 @@ impl NewArchive {
             return String::new();
         };
         if estimate.volumes == 1 {
+            #[cfg(target_os = "macos")]
+            if matches!(options.format, CreateFormat::Zip)
+                && let Some(path) = options.volume_name(Path::new(&self.name()), 1, 1)
+            {
+                let opening = native_path::bounded(&path);
+                return format!("All files fit into one part. Open “{opening}”.");
+            }
             return "All files fit into one part.".into();
         }
         let name = self.name();
@@ -1233,6 +1258,21 @@ impl NewArchive {
             (Some(first), Some(second), _) => format!(": {first} and {second}"),
             _ => String::new(),
         };
+        #[cfg(target_os = "macos")]
+        if matches!(options.format, CreateFormat::Zip)
+            && let Some(volumes) = options.volumes()
+        {
+            let index = match volumes.kind {
+                VolumeKind::Native => estimate.volumes,
+                VolumeKind::Numbered => 1,
+            };
+            if let Some(opening) = part(index) {
+                return format!(
+                    "{}{names}. Open “{opening}”. Keep all parts together.",
+                    estimate.label()
+                );
+            }
+        }
         format!(
             "{}{names}. All of them are needed to open the archive.",
             estimate.label()
@@ -1491,8 +1531,19 @@ impl NewArchive {
             (true, false) => " Protected with a password.",
             (true, true) => " Protected with a password, names hidden.",
         });
-        if let Some(size) = draft.part_size() {
+        let part_size = draft.part_size();
+        #[cfg(target_os = "macos")]
+        let part_size = part_size.filter(|_| !matches!(self.view.own_size, Some((_, Some(_)))));
+        if let Some(size) = part_size {
             text.push_str(&format!(" In parts of {}.", size_name(draft, size)));
+            #[cfg(target_os = "macos")]
+            if draft.kind == ArchiveKind::Zip && !draft.each() && !self.needs_plan() {
+                let parts = self.parts_sentence();
+                if !parts.is_empty() {
+                    text.push(' ');
+                    text.push_str(&parts);
+                }
+            }
         }
         if let Some(share) = draft.recovery() {
             text.push_str(&format!(" {share}% recovery data."));
@@ -1683,6 +1734,12 @@ impl ArchiveWorkspace {
             .as_ref()
             .filter(|creation| creation.window_open())?;
         let locked = creation.locked();
+        #[cfg(target_os = "macos")]
+        if self.appkit_forms()
+            && let Some(name) = &creation.view.preset_name
+        {
+            return Some(creation.preset_question(name));
+        }
         let mut assistant = creation.assistant();
         if !creation.view.steps {
             let mut rows = creation.short_rows(self, &mut assistant);
@@ -1758,6 +1815,12 @@ impl ArchiveWorkspace {
 
     /// Apply what the user did in the window.
     pub(crate) fn apply_new_archive_event(&mut self, event: FormEvent, context: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        let native = self.appkit_forms();
+        #[cfg(target_os = "macos")]
+        if native && self.handle_preset_question(&event, context) {
+            return;
+        }
         let Some(creation) = &mut self.new_archive else {
             return;
         };
@@ -1792,6 +1855,12 @@ impl ArchiveWorkspace {
                 }
         );
         if !looks {
+            // After a change, the last saved preset may no longer describe
+            // the draft. Merely switching pages keeps the confirmation.
+            #[cfg(target_os = "macos")]
+            if native {
+                creation.view.preset_saved = None;
+            }
             creation.touched = true;
             // Create waited for the files, and this is another answer than
             // the one that it was pressed for.
@@ -1957,20 +2026,48 @@ impl ArchiveWorkspace {
 
     /// Ask for the name of the preset first, then save it.
     fn save_creation_preset(&mut self, context: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        let native_question = self.appkit_forms();
+        #[cfg(target_os = "macos")]
+        let read_only = native_question && self.settings_read_only();
         let mut list = self.presets.clone();
         let Some(creation) = &mut self.new_archive else {
             return;
         };
         creation.view.preset_saved = None;
         let Some(name) = creation.view.preset_name.take() else {
+            #[cfg(target_os = "macos")]
+            if native_question {
+                creation.view.include_folder = false;
+            }
             creation.view.preset_name = Some(list.free_name(&creation.draft.kind.name()));
             return;
         };
+        #[cfg(target_os = "macos")]
+        if read_only {
+            creation.view.preset_name = Some(name);
+            creation.view.preset_saved =
+                Some("The preset could not be saved because settings are read-only.".into());
+            return;
+        }
         let approved = creation
             .preset
             .as_ref()
             .is_none_or(|used| used.approved || creation.draft.after.programs.is_empty());
-        match list.add(name.trim(), Preset::Create(creation.draft.preset())) {
+        let preset = creation.draft.preset();
+        #[cfg(target_os = "macos")]
+        let preset = if native_question {
+            arcforge_core::archive::preset::CreatePreset {
+                destination: creation
+                    .folder()
+                    .filter(|_| creation.view.include_folder)
+                    .map(arcforge_core::archive::preset::DestinationPolicy::Folder),
+                ..preset
+            }
+        } else {
+            preset
+        };
+        match list.add(name.trim(), Preset::Create(preset)) {
             Ok(id) => {
                 creation.view.preset_saved =
                     Some(format!("Saved as “{}”.", escape_display(name.trim())));

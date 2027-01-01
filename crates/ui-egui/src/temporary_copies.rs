@@ -147,6 +147,8 @@ enum Job {
     },
     Recover(Recovery, PathBuf),
     Discard(Recovery),
+    #[cfg(target_os = "macos")]
+    LeaveForRecovery(Vec<(TemporaryCopy, RemoveFailure)>),
     /// Quitting released every copy: end the session.
     End(Arc<Session>),
     /// Quitting: remove the folders of files cut or copied for other apps
@@ -196,6 +198,8 @@ enum Reply {
         failed: Vec<String>,
     },
     Ended,
+    #[cfg(target_os = "macos")]
+    LeftForRecovery,
     TransfersReleased,
     /// A defect ended the job.
     Stopped,
@@ -203,6 +207,9 @@ enum Reply {
 
 fn run(job: Job) -> Reply {
     let mut handled = Handled::default();
+    // The editor can reopen a copy while the question or Save panel is up.
+    #[cfg(target_os = "macos")]
+    let started = std::time::Instant::now();
     let (why, operation) = match job {
         Job::ObserveEditor(probe) => return Reply::EditorObserved(probe.observe()),
         Job::CheckEditorSource(offer, generation) => {
@@ -233,6 +240,11 @@ fn run(job: Job) -> Reply {
         }
         Job::Remove(why, copies) => {
             for copy in copies {
+                #[cfg(target_os = "macos")]
+                if let Err(reason) = copy.check_drag_edit(started) {
+                    handled.failed.push((copy, reason));
+                    continue;
+                }
                 match copy.remove() {
                     Ok(()) => handled.removed += 1,
                     Err(unremoved) => handled.failed.push((unremoved.copy, unremoved.reason)),
@@ -241,6 +253,11 @@ fn run(job: Job) -> Reply {
             (why, Operation::Remove)
         }
         Job::KeepAt(why, (copy, concern), path) => {
+            #[cfg(target_os = "macos")]
+            if let Err(reason) = copy.check_drag_edit(started) {
+                handled.failed.push((copy, reason));
+                return Reply::Handled(why, Operation::Keep, handled);
+            }
             match copy.keep_at(&path) {
                 Ok(path) => handled.kept.push(path),
                 Err(unkept) => handled.unkept.push((unkept.copy, concern, unkept.reason)),
@@ -249,6 +266,11 @@ fn run(job: Job) -> Reply {
         }
         Job::KeepIn(why, copies, folder) => {
             for (copy, concern) in copies {
+                #[cfg(target_os = "macos")]
+                if let Err(reason) = copy.check_drag_edit(started) {
+                    handled.failed.push((copy, reason));
+                    continue;
+                }
                 match copy.keep_in(&folder) {
                     Ok(path) => handled.kept.push(path),
                     Err(unkept) => handled.unkept.push((unkept.copy, concern, unkept.reason)),
@@ -306,6 +328,13 @@ fn run(job: Job) -> Reply {
                 failed.extend(spools.discard());
             }
             return Reply::Discarded { failed };
+        }
+        #[cfg(target_os = "macos")]
+        Job::LeaveForRecovery(copies) => {
+            // Drop writes the recovery records. Wait for this worker before
+            // ending the session so the next launch sees the latest edits.
+            drop(copies);
+            return Reply::LeftForRecovery;
         }
         Job::End(session) => {
             session.end();
@@ -375,6 +404,8 @@ pub(super) struct TemporaryWork {
     running: usize,
     questions: VecDeque<Question>,
     recovery: Option<Recovery>,
+    #[cfg(target_os = "macos")]
+    open_routing_pending: bool,
     opening_for_update: Option<RecoveryUpdate>,
     opening_for_editor: Option<EditorReopen>,
     applying_recovery_update: Option<(Ticket, RecoveryUpdate)>,
@@ -404,6 +435,8 @@ impl Default for TemporaryWork {
             running: 0,
             questions: VecDeque::new(),
             recovery: None,
+            #[cfg(target_os = "macos")]
+            open_routing_pending: false,
             opening_for_update: None,
             opening_for_editor: None,
             applying_recovery_update: None,
@@ -490,6 +523,23 @@ impl TemporaryWork {
     /// An alert about a copy is open, or waits for its turn.
     pub(super) fn asks(&self) -> bool {
         self.on_screen() || !self.questions.is_empty() || !self.blocked.is_empty()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn resume_blocked(&mut self) {
+        self.copies
+            .extend(self.blocked.drain(..).map(|(copy, _)| copy));
+        self.editors.retain_owned(&self.copies);
+    }
+
+    fn leave_blocked(&mut self) {
+        #[cfg(target_os = "macos")]
+        {
+            let copies = std::mem::take(&mut self.blocked);
+            self.spawn(Job::LeaveForRecovery(copies));
+        }
+        #[cfg(not(target_os = "macos"))]
+        self.blocked.clear();
     }
 
     fn spawn(&mut self, job: Job) {
@@ -811,6 +861,11 @@ fn blocked_alert(
         )
     };
     let them = if blocked.len() == 1 { "it" } else { "them" };
+    #[cfg(target_os = "macos")]
+    let keeps = format!(
+        "Quit Anyway leaves {them} in ArcForge’s private temporary folder for recovery. macOS can remove temporary files, including at restart."
+    );
+    #[cfg(not(target_os = "macos"))]
     let keeps = format!(
         "If you quit now, ArcForge keeps {them} in its private temporary folder and offers {them} the next time it opens.",
     );
@@ -907,6 +962,11 @@ fn recovery_alert(
         );
     }
     detail.push_str(if count == 0 && saves.len() == 1 {
+        #[cfg(target_os = "macos")]
+        {
+            "Recover saves the archive under a free name in a folder you choose. Discard deletes only the offered copy. Cancel asks again the next time ArcForge starts."
+        }
+        #[cfg(not(target_os = "macos"))]
         "Recover moves it to a folder you choose. Discard deletes it."
     } else {
         "Recover moves them to a folder you choose. Discard deletes them."
@@ -979,8 +1039,7 @@ fn recovery_alert(
     }
 }
 
-/// One line per save: the archive it was writing, its folder, and whether
-/// the archive there is as it was.
+/// One line per save, including its intended destination.
 fn save_lines(saves: &[&FoundSave]) -> String {
     const SAVES: usize = 6;
     let mut lines = String::new();
@@ -1009,6 +1068,11 @@ fn save_lines(saves: &[&FoundSave]) -> String {
             let _ = write!(lines, " in “{}”", archive_label(folder));
         }
         lines.push_str(if save.target_present {
+            #[cfg(target_os = "macos")]
+            {
+                ". The existing file stays in place.\n"
+            }
+            #[cfg(not(target_os = "macos"))]
             ", which is unchanged on disk\n"
         } else {
             ", which was not saved under that name\n"
@@ -1049,6 +1113,13 @@ impl ArchiveWorkspace {
         if recover {
             self.begin_temporary_session(context);
         }
+    }
+
+    /// Keep scanning while the desktop decides which document window owns
+    /// a Finder request. Only the startup recovery sheet waits for routing.
+    #[cfg(target_os = "macos")]
+    pub fn set_open_routing_pending(&mut self, pending: bool) {
+        self.temporary.open_routing_pending = pending;
     }
 
     pub(super) fn resume_after_closed_window(&mut self) {
@@ -1274,6 +1345,8 @@ impl ArchiveWorkspace {
                     ));
                 }
             }
+            #[cfg(target_os = "macos")]
+            Reply::LeftForRecovery => {}
             Reply::Ended | Reply::TransfersReleased => {}
             Reply::Discarded { failed } => {
                 if let Some(first) = failed.first() {
@@ -1389,6 +1462,15 @@ impl ArchiveWorkspace {
         if work.opening_for_editor.is_some() {
             return;
         }
+        #[cfg(target_os = "macos")]
+        let wait_for_open = work.open_routing_pending
+            || self.system_open.is_some()
+            || self
+                .opening_document
+                .as_ref()
+                .is_some_and(|(ticket, _)| Some(*ticket) == self.current);
+        #[cfg(not(target_os = "macos"))]
+        let wait_for_open = false;
         let prompt = if work.exit == Exit::Idle
             && let Some(before) = work.before_close.take()
         {
@@ -1398,6 +1480,7 @@ impl ArchiveWorkspace {
         } else if work.exit == Exit::Releasing && work.running == 0 && !work.blocked.is_empty() {
             Prompt::Blocked
         } else if work.exit == Exit::Idle
+            && !wait_for_open
             && let Some(recovery) = work.recovery.take()
         {
             Prompt::Recovery(recovery)
@@ -1547,11 +1630,13 @@ impl ArchiveWorkspace {
                 // Dropped copies stay in the private folder: a changed one
                 // is marked for recovery, an unchanged one is tried once
                 // more as the session ends.
-                self.temporary.blocked.clear();
+                self.temporary.leave_blocked();
             }
             (Prompt::Blocked, _) => {
                 self.window_close_canceled = true;
                 self.temporary.exit = Exit::Idle;
+                #[cfg(target_os = "macos")]
+                self.temporary.resume_blocked();
                 self.status = "Quitting was canceled. The temporary copies are kept.".into();
             }
             (Prompt::Recovery(recovery), NativeAlertAnswer::Action(1)) => {
@@ -1933,11 +2018,15 @@ impl ArchiveWorkspace {
             }
             // Canceling the panel goes back to the question.
             (Prompt::Question(question), None) => self.temporary.questions.push_front(question),
+            #[cfg(target_os = "macos")]
+            (Prompt::Editor(offer), None) => self.temporary.editors.defer(*offer),
+            #[cfg(not(target_os = "macos"))]
+            (Prompt::Editor(_), None) => {}
             (Prompt::Recovery(recovery), Some(folder)) => {
                 self.temporary.spawn(Job::Recover(recovery, folder));
             }
             (Prompt::Recovery(recovery), None) => self.temporary.recovery = Some(recovery),
-            (Prompt::Blocked | Prompt::Editor(_) | Prompt::BeforeClose(_), _) => {}
+            (Prompt::Blocked | Prompt::BeforeClose(_), _) => {}
         }
         context.request_repaint();
     }
@@ -2114,6 +2203,9 @@ impl ArchiveWorkspace {
             .copies
             .extend(question.copies.into_iter().map(|(copy, _)| copy));
         if question.why == Why::Exit {
+            #[cfg(target_os = "macos")]
+            self.temporary.resume_blocked();
+            #[cfg(not(target_os = "macos"))]
             self.temporary.editors.retain_owned(&self.temporary.copies);
         }
     }
@@ -2159,7 +2251,7 @@ impl ArchiveWorkspace {
                     before.transition.kept()
                 ));
             }
-            Prompt::Blocked => self.temporary.blocked.clear(),
+            Prompt::Blocked => self.temporary.leave_blocked(),
             Prompt::Recovery(recovery) => {
                 drop(recovery);
                 self.error = Some(

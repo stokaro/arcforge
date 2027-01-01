@@ -202,8 +202,9 @@ ArcForge offers **Open New Version**. You can rename or move the archive.
 
 **Requirements.** The direct download and the free edition can do this on
 macOS 13 and later. The App Sandbox does not let the App Store edition attach
-a volume, so its command is disabled and says so. ArcForge Unpacker does
-not have it.
+a volume. In this edition, **Open as Folder in Finder** is disabled. Its
+tooltip explains how to browse and extract files instead. The **Archive
+Folders** submenu is hidden. ArcForge Unpacker omits both commands.
 
 **Limits.** Encrypted files are left out, because every program on the Mac
 could read them. An archive with hidden names, with changes that are not saved
@@ -509,6 +510,15 @@ filename in the system save panel, review the effects and resolved entry
 paths, then confirm. Cancel is the default when comments or encryption
 would be removed. The conversion runs as a cancellable background job
 and leaves the source open. ZIP output uses Deflate.
+
+On macOS, the review asks separately about comments, unencrypted output,
+omitted entries and metadata the conversion cannot preserve. Convert
+stays disabled until all the applicable boxes are checked. Returning
+from an entry list starts with unchecked boxes. Review Omissions lists
+long sets in pages. If decoding a link changes the list of omissions,
+the worker discards its temporary files before asking again. The new
+confirmation covers the entire plan and reuses the original destination
+directory identity. Cancel leaves the source and destination unchanged.
 
 The desktop worker retains the identity of the chosen directory
 through confirmation, password retries, and memory approval. If that

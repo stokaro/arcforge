@@ -1098,9 +1098,13 @@ impl Session {
     }
 
     /// Note that a decoded encrypted block matched its CRC, which proves the
-    /// password.
-    fn password_proven(&self) {
-        self.password_checked.store(true, Ordering::Relaxed);
+    /// password `used` for it. One that the session no longer holds says
+    /// nothing about the one it holds now.
+    fn password_proven(&self, used: &ArchivePassword) {
+        let kept = self.password.lock().unwrap_or_else(PoisonError::into_inner);
+        if kept.as_ref().is_some_and(|kept| kept.same(used)) {
+            self.password_checked.store(true, Ordering::Relaxed);
+        }
     }
 
     /// Whether the password is right: an encrypted block matched its CRC

@@ -680,10 +680,20 @@ def main(argv=None):
         command.add_argument("--summary", type=Path, help="add a Markdown summary without secrets to this file")
     args = parser.parse_args(argv)
 
-    def terminate(_signal, _frame):
+    stopping = False
+
+    def terminate(number, _frame):
+        # A runner can deliver SIGTERM as the first interrupt unwinds
+        # the stack, before SigningKeychain.__exit__ can protect cleanup.
+        nonlocal stopping
+        if stopping:
+            return
+        stopping = True
+        if number == signal.SIGINT:
+            raise KeyboardInterrupt
         raise SystemExit(143)
 
-    signal.signal(signal.SIGTERM, terminate)
+    handlers = {name: signal.signal(name, terminate) for name in (signal.SIGINT, signal.SIGTERM)}
     try:
         if args.command == "sign":
             sign(args.edition, args.store_version, args.store_build, args.directory, args.output)
@@ -708,6 +718,9 @@ def main(argv=None):
             with args.summary.open("a", encoding="utf-8") as target:
                 target.write(f"## Stopped\n\n{message}\n")
         return 1
+    finally:
+        for name, handler in handlers.items():
+            signal.signal(name, handler)
     return 0
 
 

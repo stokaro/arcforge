@@ -9,6 +9,9 @@ use arcforge_core::activity::{
 use super::*;
 use crate::{PasswordAnswer, Zeroizing};
 
+#[cfg(target_os = "macos")]
+mod macos_history;
+
 /// Typed as a wrong password; the log never has it.
 const SENTINEL: &str = "sentinel-147-Пароль";
 
@@ -120,7 +123,11 @@ fn a_save_a_test_and_an_export_add_one_entry_each_with_the_sentence_shown() {
     assert_eq!(entries[2].destination.as_deref(), Some(listing.as_path()));
     assert_eq!(entries[2].summary, workspace.status);
     // The status bar leads to the entry of the sentence it shows.
-    assert_eq!(workspace.activity.linked(&workspace.status), Some(2));
+    let linked = workspace.activity.linked(&workspace.status).unwrap();
+    assert!(Arc::ptr_eq(
+        workspace.activity.entry(linked).unwrap(),
+        &entries[2]
+    ));
     assert_eq!(workspace.activity.linked("Something else"), None);
 }
 
@@ -138,6 +145,8 @@ fn the_log_names_the_operations_as_the_menus_of_the_platform_do() {
         let entry = ActivityEntry {
             kind,
             outcome: ActivityOutcome::Completed,
+            #[cfg(target_os = "macos")]
+            retained: None,
             source: None,
             destination: None,
             started: 1,
@@ -379,6 +388,8 @@ fn the_log_has_no_password_and_no_secret_file_name() {
     finish_job(&mut workspace);
     let entries = logged(&workspace);
     assert_eq!(entries.len(), 2);
+    #[cfg(target_os = "macos")]
+    assert!(entries.iter().all(|entry| entry.retained.is_none()));
     let mut text: Vec<String> = entries
         .iter()
         .map(|entry| entry.text("now", native_path::display))
@@ -421,18 +432,44 @@ fn the_log_does_not_name_an_archive_from_inside_an_encrypted_one() {
     settle(&mut workspace, &context);
     assert_eq!(workspace.levels.depth(), 1, "{}", workspace.status);
 
+    #[cfg(target_os = "macos")]
+    let held = hold_jobs(&mut workspace);
     workspace.review_extraction_parent(ExtractionScope::All, fixture.directory.clone(), false);
     workspace.extraction.placement = Placement::NewDirectory;
     start_default_extraction(&mut workspace, &context);
+    #[cfg(target_os = "macos")]
+    {
+        let request = held.try_recv().unwrap();
+        let active = &workspace.operations.rows()[0];
+        assert!(!active.archive.contains("inner"));
+        assert!(!active.title.contains("inner"));
+        assert_eq!(active.archive, archive_label(&fixture.path));
+        let progress = workspace.extraction_progress_view().unwrap();
+        assert!(
+            !progress.destination.contains("inner"),
+            "{}",
+            progress.destination
+        );
+        assert!(workspace.detach_extraction());
+        workspace.review_extraction_parent(ExtractionScope::All, fixture.directory.clone(), false);
+        workspace.extraction.placement = Placement::NewDirectory;
+        start_default_extraction(&mut workspace, &context);
+        assert!(workspace.status.contains("waits"), "{}", workspace.status);
+        assert!(!workspace.status.contains("inner"), "{}", workspace.status);
+        workspace.cancel_extraction_job();
+        held.run(&request, &context);
+    }
     finish_job(&mut workspace);
     let output = fixture.directory.join("inner-extracted");
     assert!(output.is_dir(), "{}", workspace.status);
     let entries = logged(&workspace);
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].source.as_deref(), Some(fixture.path.as_path()));
-    assert_eq!(entries[0].destination, None);
-    let text = entries[0].text("now", native_path::display);
-    assert!(!text.contains("inner"), "{text}");
+    assert_eq!(entries.len(), if cfg!(target_os = "macos") { 2 } else { 1 });
+    for entry in entries {
+        assert_eq!(entry.source.as_deref(), Some(fixture.path.as_path()));
+        assert_eq!(entry.destination, None);
+        let text = entry.text("now", native_path::display);
+        assert!(!text.contains("inner"), "{text}");
+    }
 }
 
 /// The names that a new archive will hide are the names of its inputs.
@@ -497,6 +534,8 @@ fn a_log_for_the_session_only_is_not_read_and_a_kept_one_gets_its_entries() {
         started: 1,
         finished: 2,
         summary: "From another window".into(),
+        #[cfg(target_os = "macos")]
+        retained: None,
         warnings: Vec::new(),
         report: String::new(),
     };
@@ -557,6 +596,8 @@ fn the_log_keeps_only_as_much_as_settings_say_and_clearing_keeps_the_files() {
         started: number,
         finished: number,
         summary: format!("Extraction {number}"),
+        #[cfg(target_os = "macos")]
+        retained: None,
         warnings: Vec::new(),
         report: String::new(),
     };

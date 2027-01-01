@@ -20,7 +20,7 @@ const WINDOW: Duration = Duration::from_secs(5);
 const MIN_SPAN: Duration = Duration::from_secs(1);
 /// How long a job runs before it gets a time left.
 const SETTLE: Duration = Duration::from_secs(5);
-/// Most samples the window keeps; reports come at most every 100 ms.
+/// Most samples the window keeps.
 const MAX_SAMPLES: usize = 128;
 /// How far the speeds of the parts of the window may lie apart, as a share
 /// of their mean, for an estimate.
@@ -84,6 +84,17 @@ impl ProgressMeter {
         {
             entry.truncate(end);
             entry.push('…');
+        }
+        // While Activity is visible on the Mac we can poll faster than
+        // 128 times a second. Keep the first point and the newest one per
+        // tenth of a second so a burst cannot evict the measured interval.
+        #[cfg(target_os = "macos")]
+        if self.window.len() > 1
+            && let Some(&(last, _)) = self.window.back()
+            && last.duration_since(self.phase_started).as_millis() / 100
+                == now.duration_since(self.phase_started).as_millis() / 100
+        {
+            self.window.pop_back();
         }
         self.window.push_back((now, sample.done));
         while self.window.len() > MAX_SAMPLES

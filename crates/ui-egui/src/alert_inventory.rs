@@ -43,32 +43,34 @@ pub(super) fn record_offered(alert: &NativeAlert, scroll: bool) {
 /// The rules of `NativeAlert` that keep the user's work: Return never loses
 /// it, and each button is told apart by its label and access key.
 fn check(alert: &NativeAlert) {
-    assert!(!alert.question.trim().is_empty(), "{alert:?}");
+    // Alert text and button captions can include user input.
+    assert!(!alert.question.trim().is_empty(), "empty alert question");
     assert!(
         alert.destructive.is_none() || alert.default_action() != alert.destructive,
-        "Return loses data: {alert:?}"
+        "Return selects the destructive action"
     );
     assert!(
         !alert.loses_data || alert.default_action().is_none(),
-        "{alert:?}"
+        "Return must dismiss a data loss warning"
     );
     assert!(
         alert
             .destructive
             .is_none_or(|index| index < alert.actions.len()),
-        "{alert:?}"
+        "destructive action index is out of range"
     );
     let mut labels = BTreeSet::from([alert.dismiss.label()]);
-    for action in &alert.actions {
-        assert!(labels.insert(&action.label), "two {:?}", action.label);
+    for (index, action) in alert.actions.iter().enumerate() {
+        assert!(
+            labels.insert(&action.label),
+            "duplicate label at action {index}"
+        );
         assert!(
             action
                 .label
                 .to_lowercase()
                 .contains(&action.access_key.to_lowercase().to_string()),
-            "{:?} lacks {:?}",
-            action.label,
-            action.access_key
+            "action {index} is missing its access key"
         );
     }
 }

@@ -805,20 +805,36 @@ private func texts(_ window: AXUIElement) -> [String] {
     }
 }
 
-private func button(_ window: AXUIElement, _ title: String) -> AXUIElement? {
-    nodes(window).first {
-        attribute($0, "AXRole") as? String == "AXButton" && attribute($0, "AXTitle") as? String == title
-    }
+/// "Extracting dropped items · N of M" as (N, M).
+private func dropProgress(_ text: String) -> (Int, Int)? {
+    let prefix = "Extracting dropped items · "
+    guard text.hasPrefix(prefix) else { return nil }
+    let counts = text.dropFirst(prefix.count).split(separator: " ")
+    guard counts.count == 3, counts[1] == "of", let done = Int(counts[0]), let total = Int(counts[2]),
+          total > 0, (0...total).contains(done) else { return nil }
+    return (done, total)
 }
 
-/// "Extracting dropped items · N of M" as (N, M).
-private func dropProgress(_ window: AXUIElement) -> (Int, Int)? {
-    for text in texts(window) where text.hasPrefix("Extracting dropped items · ") {
-        let counts = text.dropFirst("Extracting dropped items · ".count)
-            .split(separator: " ").compactMap { Int($0) }
-        if counts.count == 2 { return (counts[0], counts[1]) }
+/// Keep the live controls from one walk. A second walk of the whole AX
+/// tree can outlast the remaining part on a release build.
+private struct DropRow {
+    var stop: AXUIElement?
+    var label: AXUIElement?
+
+    init(_ window: AXUIElement) {
+        for node in nodes(window) {
+            let role = attribute(node, "AXRole") as? String
+            if role == "AXButton", attribute(node, "AXTitle") as? String == "Stop" { stop = node }
+            if role == "AXStaticText", let text = attribute(node, "AXValue") as? String,
+               dropProgress(text) != nil { label = node }
+            if stop != nil && label != nil { break }
+        }
     }
-    return nil
+
+    var progress: (Int, Int)? {
+        guard let label, let text = attribute(label, "AXValue") as? String else { return nil }
+        return dropProgress(text)
+    }
 }
 
 private struct Output: Equatable {
@@ -833,6 +849,7 @@ private func inventory(_ root: URL) throws -> [Output] {
     guard let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey])
     else { return [] }
     var found = [Output]()
+    let zeroBlock = Data(count: 8 << 20)
     for case let url as URL in walk where url.lastPathComponent != ".DS_Store" {
         let relative = String(url.path.dropFirst(root.path.count + 1))
         if (try url.resourceValues(forKeys: [.isDirectoryKey])).isDirectory == true {
@@ -845,7 +862,7 @@ private func inventory(_ root: URL) throws -> [Output] {
         var zeros = true
         while let chunk = try handle.read(upToCount: 8 << 20), !chunk.isEmpty {
             size += UInt64(chunk.count)
-            if zeros && chunk.contains(where: { $0 != 0 }) { zeros = false }
+            if zeros && chunk != zeroBlock.prefix(chunk.count) { zeros = false }
         }
         found.append(Output(path: relative, size: size, zeros: zeros))
     }
@@ -888,18 +905,19 @@ private func inventory(_ root: URL) throws -> [Output] {
     // Each distinct reading of the status row, to tell a drop that ran
     // past the window from one that never showed its progress.
     var seen = [String]()
+    var row = DropRow(window)
     do {
         // Stop once a part is complete and the next one is still written.
         // Find the button in the same poll and press it at once: a release
         // build finishes a part in about a second, less than a capture takes.
         found = try wait("ArcForge did not show the drop writing its second part", timeout: 60) {
-            let progress = dropProgress(window)
-            if let (done, total) = progress, seen.last != "\(done) of \(total)" {
+            if row.progress == nil || row.stop.flatMap(bounds) == nil { row = DropRow(window) }
+            guard let stop = row.stop, let frame = bounds(stop),
+                  let (done, total) = row.progress else { return nil as (Int, Int, CGPoint)? }
+            if seen.last != "\(done) of \(total)" {
                 seen.append("\(done) of \(total)")
             }
-            guard let (done, total) = progress, total == 4, (1..<total).contains(done),
-                  let stop = button(window, "Stop"), let frame = bounds(stop)
-            else { return nil as (Int, Int, CGPoint)? }
+            guard total == 4, (1..<total).contains(done) else { return nil }
             let press = CGPoint(x: frame.midX, y: frame.midY)
             return hit(press, owner: application.processIdentifier) ? (done, total, press) : nil
         }
@@ -915,7 +933,8 @@ private func inventory(_ root: URL) throws -> [Output] {
     try capture(output, "01-arcforge-stop-pressed")
     do {
         _ = try wait("The drop did not end after Stop", timeout: 30) {
-            dropProgress(window) == nil && button(window, "Stop") == nil ? true : nil
+            let current = DropRow(window)
+            return current.label == nil && current.stop == nil ? true : nil
         }
     } catch {
         try? capture(output, "02-stop-did-not-end")
@@ -945,8 +964,9 @@ private func inventory(_ root: URL) throws -> [Output] {
     }
     print("Finder windows after Stop: \(finderWindows)")
     try capture(output, "02-arcforge-after-stop")
-    try require(status.contains("Canceled the drop"), "ArcForge did not confirm cancellation")
     let files = listing.filter { !$0.path.hasSuffix("/") }
+    print("Part sizes after Stop: \(files.map(\.size)), progress seen: \(seen)")
+    try require(status.contains("Canceled the drop"), "ArcForge did not confirm cancellation")
     let parts = Set((1...total).map { "Large Payload/Part \($0).bin" })
     try require(files.allSatisfy { parts.contains($0.path) }, "Unexpected part name after Stop")
     try require(files.filter { $0.size == partBytes }.count < total, "Stop allowed the whole folder through")

@@ -118,6 +118,7 @@ final class JobHandle: @unchecked Sendable {
     }
 
     func cancel() {
+        log.notice("Shortcuts requested cancellation")
         arcforge_shortcuts_job_cancel(pointer)
     }
 }

@@ -27,19 +27,21 @@ const DIRECT_DOWNLOAD: bool = cfg!(not(any(
 #[cfg(all(target_os = "macos", feature = "native-capture"))]
 pub use macos::PaneCaptureInput;
 #[cfg(target_os = "macos")]
-pub use macos::save_panel;
-#[cfg(target_os = "macos")]
 pub use macos::{
-    ArchiveDrag, ArchivePathItem, EmbeddedQuickLook, FilePromise, FormWindow, NativeShell,
-    PathIcon, PromiseDelivery, discard_marked_text, disclosure_icons, file_path_icon,
-    file_type_icon, folder_with_subfolders_icon, generic_file_icon, increase_contrast,
-    permits_pdf_preview, persistent_scrollbars, reduce_motion, review_inputs, show_alert,
-    supports_native_shell, title_bar_height,
+    ArchiveDrag, ArchivePathItem, EmbeddedQuickLook, FilePromise, FormWindow, LoadStep, LoadWatch,
+    NativeShell, PathIcon, PromiseDelivery, ShareFile, discard_marked_text, disclosure_icons,
+    file_path_icon, file_type_icon, folder_with_subfolders_icon, generic_file_icon,
+    increase_contrast, permits_pdf_preview, persistent_scrollbars, reduce_motion, reveal_files,
+    review_inputs, show_alert, supports_native_shell, title_bar_height,
 };
 #[cfg(target_os = "macos")]
 pub use macos::{ScopedAccess, ask_access, create_bookmark, start_bookmark};
 #[cfg(target_os = "macos")]
 pub use macos::{ask_password, decode_preview_thumbnail};
+#[cfg(target_os = "macos")]
+pub use macos::{copy_hex_if_current, copy_support_report, pasteboard_revision};
+#[cfg(target_os = "macos")]
+pub use macos::{copy_panel, save_panel};
 
 /// The operation selected in Finder or another supported system entry point.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -336,6 +338,17 @@ pub(crate) fn is_hidden(path: &std::path::Path) -> bool {
         .any(|name| name.as_encoded_bytes().starts_with(b"."))
 }
 
+/// A save sheet for one file type with an operation-specific default button.
+#[cfg(target_os = "macos")]
+pub struct CopyPanel<'a> {
+    pub title: &'a str,
+    pub directory: Option<&'a std::path::Path>,
+    pub name: &'a str,
+    pub extension: &'a str,
+    pub prompt: &'a str,
+    pub message: &'a str,
+}
+
 /// A save sheet that chooses the new file's type in a Format pop-up below
 /// the file browser, as Archive Utility's and Preview's do (#502).
 /// [`save_panel`] shows it.
@@ -389,6 +402,8 @@ pub struct InputReview<'a> {
     pub heading: &'a str,
     pub summary: &'a str,
     pub entries: &'a str,
+    /// Require a separate check for each item before accepting action zero.
+    pub approvals: &'a [&'a str],
     pub actions: &'a [&'a str],
     pub dismiss: &'a str,
     /// Return chooses Cancel, or OK at the end of a report.
@@ -688,7 +703,8 @@ fn bundle_of(program: &std::path::Path) -> Option<&std::path::Path> {
         .find(|folder| folder.extension().is_some_and(|name| name == "app"))
 }
 
-/// Read ZIP Open With and the Finder Services declaration without changing them.
+/// Check ZIP Open With, Finder Services and the included Quick Look files
+/// without registering an application or running an extension.
 #[cfg(target_os = "macos")]
 pub fn desktop_setup() -> Vec<&'static str> {
     macos::desktop_setup()
@@ -850,14 +866,28 @@ pub struct FilenameReviewForm<'a> {
 /// Selector values are interpreted by the host that supplied the form.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ExtractionFormAction {
+    EditFilter,
+    RemoveFilter,
+    FilterChoice(usize),
+    Include(String),
+    Exclude(String),
+    ApplyFilter,
+    EditAfter,
+    RevealAfter(bool),
+    NotifyAfter(bool),
+    ProgramsAfter(bool),
+    ApplyAfter,
     Options(bool),
     ScopeAll(bool),
     NewFolder(bool),
     FolderName(String),
     Flatten(bool),
     SkipEmptyFolders(bool),
+    KeepDownloadMark(bool),
+    ShowLimits(bool),
     ConflictChoice { slot: usize, choice: usize },
     ChooseParent,
+    ShowAll,
     Continue,
     Cancel,
 }
@@ -869,7 +899,25 @@ pub struct ExtractionPolicyControl<'a> {
     pub selected: usize,
 }
 
+pub struct ExtractionFilter<'a> {
+    pub names: &'a [String],
+    pub selected: usize,
+    pub include: &'a str,
+    pub exclude: &'a str,
+}
+
+pub struct ExtractionAfter {
+    pub reveal: bool,
+    pub notify: bool,
+    pub programs: Option<bool>,
+}
+
 pub struct ExtractionForm<'a> {
+    pub can_choose_after: bool,
+    pub after: Option<ExtractionAfter>,
+    pub filter_active: bool,
+    pub can_filter: bool,
+    pub filter: Option<ExtractionFilter<'a>>,
     pub expanded: bool,
     pub serial: u64,
     pub title: &'a str,
@@ -882,6 +930,8 @@ pub struct ExtractionForm<'a> {
     pub folder_name: &'a str,
     pub flatten: bool,
     pub skip_empty_folders: bool,
+    pub keep_download_mark: bool,
+    pub show_limits: bool,
     pub policies: &'a [ExtractionPolicyControl<'a>],
     pub note: &'a str,
     pub folder_error: Option<&'a str>,
@@ -978,6 +1028,9 @@ pub enum WorkspaceControl {
     ArchivePath,
     InspectorTabs,
     InspectorPreview,
+    InspectorHexCopy,
+    InspectorMetadata,
+    InspectorEncoding,
     OpenArchive,
     NewArchive,
     /// The button AppKit adds to a toolbar with hidden buttons. It is in the
@@ -1101,6 +1154,8 @@ pub enum Command {
     ViewIcons,
     ViewFlatList,
     OpenPreviewWindow,
+    CopyInspectorHex,
+    ToggleInspectorMetadata,
     BrowseImagesFullScreen,
     OpenPdfInQuickLook,
     SelectAllPreview,
@@ -1135,6 +1190,8 @@ pub enum Command {
     },
     ToggleFavorites,
     ToggleInspector,
+    /// Ask the document owner to recheck the saved archive on a worker.
+    ShareArchive,
     SelectInspectorTab(u8),
     FocusSearch,
     FocusFilesSearch,
@@ -1213,7 +1270,7 @@ impl Command {
 /// a command that is left out, and `NativeShell::update_offers` follows a change.
 #[derive(Clone, Copy)]
 pub struct Edition<'a> {
-    /// What About ArcForge calls it; `None` for the full one.
+    /// Initial label for About ArcForge. Omit for the plain system panel.
     pub name: Option<&'a str>,
     /// The application's name, which the menus use: About, Hide, Quit and
     /// Help.
@@ -1337,10 +1394,13 @@ pub enum ArchiveView {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct State {
     pub title: String,
+    /// The current distribution and level, including changes while editing.
+    pub about_edition: Option<&'static str>,
     /// Where an archive inside another is, such as "in outer.zip › docs";
     /// empty for a file (#54).
     pub subtitle: String,
     pub dirty: bool,
+    pub can_share_archive: bool,
     pub can_delete: bool,
     pub can_rename: bool,
     pub can_new_folder: bool,
@@ -1477,8 +1537,10 @@ impl Default for State {
     fn default() -> Self {
         Self {
             title: "ArcForge".into(),
+            about_edition: None,
             subtitle: String::new(),
             dirty: false,
+            can_share_archive: false,
             can_delete: false,
             can_rename: false,
             can_new_folder: false,

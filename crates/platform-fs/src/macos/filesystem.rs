@@ -132,6 +132,74 @@ pub fn volume_uuid(file: &impl AsFd) -> io::Result<[u8; 16]> {
     Ok(result.uuid)
 }
 
+/// Whether the volume of `file` stores extended attributes by itself.
+///
+/// For one that does not, such as exFAT or an SMB share without streams,
+/// Darwin keeps them in a `._` file beside the item. `None` when the volume
+/// does not say.
+pub fn stores_extended_attributes(file: &impl AsFd) -> io::Result<Option<bool>> {
+    #[repr(C)]
+    struct Attributes {
+        group_count: u16,
+        reserved: u16,
+        common: u32,
+        volume: u32,
+        directory: u32,
+        file: u32,
+        fork: u32,
+    }
+    // Darwin's `vol_capabilities_attr_t`: four sets of flags, then which of
+    // them the volume supplies.
+    #[repr(C)]
+    struct Capabilities {
+        length: u32,
+        present: [u32; 4],
+        valid: [u32; 4],
+    }
+
+    // Darwin sys/attr.h.
+    const ATTR_VOL_CAPABILITIES: u32 = 0x0002_0000;
+    const ATTR_VOL_INFO: u32 = 0x8000_0000;
+    const VOL_CAPABILITIES_INTERFACES: usize = 1;
+    const VOL_CAP_INT_EXTENDED_ATTR: u32 = 0x0000_4000;
+    let mut attributes = Attributes {
+        group_count: 5,
+        reserved: 0,
+        common: 0,
+        volume: ATTR_VOL_CAPABILITIES | ATTR_VOL_INFO,
+        directory: 0,
+        file: 0,
+        fork: 0,
+    };
+    let mut result = Capabilities {
+        length: 0,
+        present: [0; 4],
+        valid: [0; 4],
+    };
+    let size = size_of::<Capabilities>();
+    // SAFETY: The descriptor is borrowed for the call. The aligned buffers
+    // have the Darwin attribute list layout and room for the returned length
+    // and one set of capabilities. The kernel cannot write beyond the passed
+    // size.
+    status(unsafe {
+        fgetattrlist(
+            file.as_fd().as_raw_fd(),
+            (&raw mut attributes).cast(),
+            (&raw mut result).cast(),
+            size,
+            0,
+        )
+    })?;
+    if result.length as usize != size
+        || result.valid[VOL_CAPABILITIES_INTERFACES] & VOL_CAP_INT_EXTENDED_ATTR == 0
+    {
+        return Ok(None);
+    }
+    Ok(Some(
+        result.present[VOL_CAPABILITIES_INTERFACES] & VOL_CAP_INT_EXTENDED_ATTR != 0,
+    ))
+}
+
 /// How many times data was written to `file`, as its volume counts it.
 ///
 /// Darwin documents that an equal count of the same file means identical

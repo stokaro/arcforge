@@ -343,7 +343,7 @@ impl FormPanel {
     /// Close the window as the user does. A sheet has no close button.
     fn leave(&self) {
         match self.ivars().load() {
-            Some(host) => host.leave(),
+            Some(host) => host.dismiss_step(),
             None => self.performClose(None),
         }
     }

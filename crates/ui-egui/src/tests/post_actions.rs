@@ -335,6 +335,47 @@ fn without_a_desktop_there_is_no_host_and_no_plan_passes() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn macos_automatic_finder_reveal_checks_the_output_again_before_retrying() {
+    let fixture = Fixture::new(b"entry.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    let desktop = desktop(&mut workspace, &fixture.directory);
+    let target = fixture.directory.join("out");
+    workspace.set_native_extraction_form_attached(true);
+    workspace.review_extraction_parent(ExtractionScope::All, fixture.directory.clone(), false);
+    let serial = workspace.native_extraction_form().unwrap().serial;
+    use ExtractionFormAction as A;
+    for action in [
+        A::Options(true),
+        A::NewFolder(true),
+        A::FolderName("out".into()),
+        A::EditAfter,
+        A::RevealAfter(true),
+        A::ApplyAfter,
+        A::Options(false),
+        A::Continue,
+    ] {
+        workspace.answer_native_extraction_form(serial, action, &context);
+    }
+    finish_job(&mut workspace);
+    let mut actions = workspace.actions_ready.pop().unwrap();
+    let host = workspace.post_action_host().unwrap();
+    desktop.refusals.store(1, Ordering::Relaxed);
+    actions.run(&*host, &CancellationToken::new(), &mut |_| {});
+    assert!(!actions.retryable().is_empty());
+    let file = target.join("entry.txt");
+    fs::rename(&file, target.join("moved.txt")).unwrap();
+    fs::write(&file, b"Another file").unwrap();
+    let step = actions.retryable()[0];
+    actions.retry(step, &*host, &CancellationToken::new(), &mut |_| {});
+    assert!(actions.retryable().is_empty());
+    let asked = desktop.asked.lock().unwrap();
+    assert_eq!(asked.revealed, [target]);
+    assert_eq!(fs::read(file).unwrap(), b"Another file");
+}
+
+#[test]
 fn an_extracted_archive_goes_to_the_trash_and_leaves_the_window() {
     let fixture = Fixture::new(b"entry.txt");
     let context = egui::Context::default();
@@ -402,6 +443,113 @@ fn the_window_follows_an_archive_that_moved_to_a_folder() {
     );
 }
 
+/// A disconnected volume can leave another folder under its mount point.
+/// Only putting the original folder back authorizes the move on retry.
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_a_disconnected_archive_folder_keeps_the_extracted_files_and_only_retries_the_move() {
+    use std::os::unix::fs::MetadataExt;
+    for (retry, edit) in [(false, false), (true, false), (true, true)] {
+        let fixture = Fixture::new(b"entry.txt");
+        let context = egui::Context::default();
+        let mut workspace = opened_workspace(&fixture, &context);
+        let desktop = desktop(&mut workspace, &fixture.directory);
+        let folder = fixture.directory.join("Archive");
+        let offline = fixture.directory.join("Offline");
+        fs::create_dir(&folder).unwrap();
+        let plan = PostActionPlan {
+            sources: SourceAction::Move {
+                folder: folder.clone(),
+            },
+            notify: true,
+            ..PostActionPlan::default()
+        };
+        let original = fs::read(&fixture.path).unwrap();
+        let actions = extracted(&workspace, &fixture, &plan, &ExtractionSelection::All);
+        let output = fixture.directory.join("out/entry.txt");
+        assert_eq!(fs::read(&output).unwrap(), b"Fixture preview\n");
+        let before = fs::metadata(&output).unwrap();
+        fs::rename(&folder, &offline).unwrap();
+        fs::create_dir(&folder).unwrap();
+        let alerts = Arc::new(Mutex::new(Vec::new()));
+        let seen = alerts.clone();
+        let mounted = folder.clone();
+        let edited = output.clone();
+        workspace.set_native_alerts(Box::new(move |alert, _| {
+            let mut seen = seen.lock().unwrap();
+            seen.push(alert);
+            if seen.len() > 1 {
+                // A changed output must block the source move, even after
+                // the original archive folder has returned.
+                assert!(retry && edit && seen.len() == 2, "{seen:?}");
+                return Box::pin(std::future::ready(NativeAlertAnswer::Cancel));
+            }
+            assert!(fs::read_dir(&mounted).unwrap().next().is_none());
+            if edit {
+                fs::write(&edited, b"edited").unwrap();
+            }
+            let answer = if retry {
+                fs::remove_dir(&mounted).unwrap();
+                fs::rename(&offline, &mounted).unwrap();
+                NativeAlertAnswer::Action(0)
+            } else {
+                NativeAlertAnswer::Cancel
+            };
+            Box::pin(std::future::ready(answer))
+        }));
+        workspace.run_post_actions(actions, &context);
+        finish(&mut workspace, &context);
+        let alerts = alerts.lock().unwrap();
+        assert_eq!(alerts.len(), 1 + usize::from(edit));
+        if edit {
+            assert!(
+                alerts[1].detail.contains("entry.txt"),
+                "{}",
+                alerts[1].detail
+            );
+            assert!(alerts[1].detail.contains("changed"), "{}", alerts[1].detail);
+        }
+        let alert = &alerts[0];
+        assert!(
+            alert.question.starts_with("Extracted “fixture.zip”"),
+            "{alert:?}"
+        );
+        assert!(alert.detail.contains("Archive"), "{}", alert.detail);
+        assert_eq!(alert.actions.len(), 1);
+        assert_eq!(alert.actions[0].label, "Try Again");
+        let history = logged(&workspace);
+        assert_eq!(history.len(), 1 + usize::from(retry));
+        assert_eq!(history[0].kind, ActivityKind::PostActions);
+        assert_eq!(history[0].outcome, ActivityOutcome::Failed);
+        assert_eq!(history[0].source.as_ref(), Some(&fixture.path));
+        assert!(history[0].report.contains("Archive"));
+        let moved = folder.join("fixture.zip");
+        let should_move = retry && !edit;
+        assert_eq!(moved.exists(), should_move);
+        assert_ne!(fixture.path.exists(), should_move);
+        if should_move {
+            assert_eq!(history[1].outcome, ActivityOutcome::Completed);
+            assert_eq!(fs::read(moved).unwrap(), original);
+        } else {
+            assert_eq!(fs::read(&fixture.path).unwrap(), original);
+        }
+        if edit {
+            assert_eq!(history[1].outcome, ActivityOutcome::Failed);
+            assert_eq!(fs::read(&output).unwrap(), b"edited");
+        } else {
+            assert_eq!(fs::read(&output).unwrap(), b"Fixture preview\n");
+            assert_eq!(
+                fs::metadata(&output).unwrap().modified().unwrap(),
+                before.modified().unwrap()
+            );
+        }
+        assert_eq!(fs::metadata(output).unwrap().ino(), before.ino());
+        let asked = desktop.asked.lock().unwrap();
+        assert!(asked.trashed.is_empty());
+        assert_eq!(asked.notices.len(), 1);
+    }
+}
+
 /// Closing the archive in the window would lose what the user did meanwhile.
 #[test]
 fn changes_made_while_the_archive_moved_stay_in_the_window() {
@@ -437,6 +585,73 @@ fn changes_made_while_the_archive_moved_stay_in_the_window() {
     finish_job(&mut workspace);
     let document = workspace.document.as_ref().unwrap();
     assert_eq!(document.snapshot.entries.len(), 1);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn finder_after_a_batch_requires_the_verified_folder_and_selects_every_part() {
+    use crate::preset_use::FollowUp;
+    use arcforge_core::archive::{
+        BatchOutput, CreateCompression, VolumeKind, VolumeOptions, create_archive_batch,
+        plan_create_batch,
+    };
+    for verified in [false, true] {
+        let folder = tempfile::tempdir().unwrap();
+        let input = folder.path().join("photo.raw");
+        fs::write(&input, [19; 100_000]).unwrap();
+        let output = folder.path().join("out");
+        fs::create_dir(&output).unwrap();
+        let desktop = FakeDesktop::new(folder.path());
+        let host = Arc::new(Host(desktop.clone()));
+        let order = FollowUp::new(
+            PostActionPlan {
+                reveal: true,
+                ..PostActionPlan::default()
+            },
+            host.clone(),
+            vec![input.clone()],
+        );
+        let token = CancellationToken::new();
+        let plan = plan_create_batch(
+            std::slice::from_ref(&input),
+            BatchOutput::Zip,
+            None,
+            &InputLimits::default(),
+            &token,
+        )
+        .unwrap();
+        let options = CreateOptions {
+            compression: CreateCompression::Stored,
+            volumes: Some(VolumeOptions {
+                size: 65_536,
+                kind: VolumeKind::Native,
+            }),
+            ..CreateOptions::default()
+        };
+        let prepared = order.before_each(&plan, &output).unwrap();
+        let mut batch =
+            create_archive_batch(&plan, &output, &options, &limits(), &token, &mut |_| {}).unwrap();
+        assert_eq!(batch.archives[0].volumes.len(), 2);
+        if !verified {
+            fs::rename(&output, folder.path().join("moved")).unwrap();
+            fs::create_dir(&output).unwrap();
+            for path in &batch.archives[0].volumes {
+                fs::write(path, b"unrelated file").unwrap();
+            }
+        }
+        batch.destination_verified = verified;
+        prepared.wrote_each(&batch, &options, None, &token);
+        let mut actions = order.take().unwrap();
+        actions.run(&*host, &token, &mut |_| {});
+        let asked = desktop.asked.lock().unwrap();
+        if verified {
+            assert_eq!(asked.revealed, batch.archives[0].volumes);
+        } else {
+            assert!(asked.revealed.is_empty(), "{:?}", asked.revealed);
+            assert!(actions.retryable().is_empty());
+        }
+        assert_eq!(fs::read(input).unwrap(), vec![19; 100_000]);
+    }
 }
 
 #[test]

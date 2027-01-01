@@ -35,7 +35,7 @@ WINDOWS = """
 tell application "System Events" to tell (first process whose unix id is %d)
     set found to {}
     repeat with one in windows
-        set minimized to false
+        set minimized to "unknown"
         try
             set minimized to value of attribute "AXMinimized" of one
         end try
@@ -106,7 +106,8 @@ class ArcForge:
         """Name, whether it is in the Dock, and its number of sheets."""
         answer = subprocess.run(["osascript", "-e", WINDOWS % self.pid], capture_output=True, text=True)
         rows = [line.split("\t") for line in answer.stdout.splitlines() if line.count("\t") == 2]
-        return [(name, minimized == "true", int(sheets)) for name, minimized, sheets in rows]
+        return [(name, minimized == "true", int(sheets)) for name, minimized, sheets in rows
+                if minimized in ("true", "false")]
 
     def window(self, name):
         return next((window for window in self.windows() if name in window[0]), None)
@@ -122,8 +123,19 @@ class ArcForge:
 
     def stays_in_the_dock(self, name):
         time.sleep(1)
-        if not (self.window(name) or (0, False))[1]:
-            raise Failed(f"{name} left the Dock: {self.windows()}")
+        # System Events can return an incomplete list while Settings opens.
+        # Retry a missing document only. A visible document fails on the
+        # first observation, with that same snapshot in the report.
+        for attempt in range(5):
+            if attempt:
+                time.sleep(0.25)
+            windows = self.windows()
+            matches = [minimized for title, minimized, _ in windows if name in title]
+            if matches:
+                if not all(matches):
+                    raise Failed(f"{name} left the Dock: {windows}")
+                return
+        raise Failed(f"Could not observe {name} in the Dock: {windows}")
 
     def ends(self, unseen=False):
         """Wait for the end, which must not show a window when `unseen`."""
@@ -217,6 +229,7 @@ def check(arcforge, archives, step, variant):
         arcforge.closes_beside_the_dock(two.name, one.name)
 
     check_quit(arcforge, one, step, variant)
+    check_namesakes(arcforge, one, step)
 
 
 def check_quit(arcforge, one, step, variant):
@@ -236,26 +249,110 @@ def check_quit(arcforge, one, step, variant):
                 raise Failed("Quitting changed the ZIP")
         return
 
+    def ask_to_quit(reply):
+        arcforge.minimize(one.name)
+        arcforge.menu("ArcForge", "Quit ArcForge")
+        eventually("the question did not come", lambda: arcforge.shows("Do you want to save"), 15)
+        # System Events can omit the document during restoration even
+        # though the accessibility search already sees the save question.
+        for attempt in range(5):
+            if attempt:
+                time.sleep(0.25)
+            owner = arcforge.window(one.name)
+            if owner is None:
+                continue
+            if owner[0] not in (one.name, f"{one.name} – Edited") or owner[1] is None:
+                continue
+            if owner[1] is True:
+                raise Failed(f"{one.name} is asking to save from the Dock")
+            if owner[1] is False and owner[2] == 1:
+                # The tool must find the question and press the button on
+                # that same sheet. Never retry a potentially delivered press.
+                result = arcforge.use("save-sheet", owner[0], one.name, reply)
+                if result.returncode:
+                    raise Failed(f"Could not answer {one.name}: {result.stderr.strip()}")
+                return
+        raise Failed(f"Could not observe the save sheet on {one.name}: {owner}")
+
+    before = one.read_bytes()
     with step("Quit with unsaved changes"):
         arcforge.open(one)
         arcforge.menu("Archive", "New Folder")
         eventually("no folder was added", lambda: arcforge.shows("untitled folder"), 10)
-        arcforge.minimize(one.name)
-        arcforge.menu("ArcForge", "Quit ArcForge")
-        eventually("the question did not come", lambda: arcforge.shows("Do you want to save"), 15)
-        if arcforge.window(one.name)[1]:
-            raise Failed("the window that asks is in the Dock")
-        arcforge.press("Cancel")
-        time.sleep(1)
+        ask_to_quit("Cancel")
+        eventually("Cancel did not return to the edit", lambda: (
+            (owner := arcforge.window(one.name)) and owner[1] is False and owner[2] == 0
+            and arcforge.shows("untitled folder")
+        ), 10)
         if arcforge.pid not in arcforge.running():
             raise Failed("ArcForge quit after Cancel")
+        if one.read_bytes() != before:
+            raise Failed("Cancel changed the ZIP")
 
     with step("Quit again without saving"):
-        arcforge.minimize(one.name)
-        arcforge.menu("ArcForge", "Quit ArcForge")
-        eventually("the question did not come again", lambda: arcforge.shows("Do you want to save"), 15)
-        arcforge.press("Don’t Save" if arcforge.shows("Don’t Save") else "Don't Save")
+        ask_to_quit("Don’t Save")
         arcforge.ends()
+        if one.read_bytes() != before:
+            raise Failed("Discarding the edit changed the ZIP")
+
+
+def check_namesakes(arcforge, one, step):
+    # #1203 A20 and N02. Both document windows have the same file name.
+    # Use distinct records to verify which window the menu actually targets.
+    name = "Field notes.zip"
+    coast, lake = [arcforge.directory / place / name for place in ("Coast", "Lake")]
+    for path in (coast, lake):
+        path.parent.mkdir()
+        with zipfile.ZipFile(path, "x") as archive:
+            archive.writestr("Field notes.txt", "Text")
+            archive.writestr(f"{path.parent.name}.txt", path.parent.name)
+    with step("Two documents with the same name"):
+        arcforge.open(coast)
+        arcforge.minimize(name)
+        arcforge.open(lake)
+        for place in ("Coast", "Lake"):
+            title = f"{name} — {place}"
+            eventually(f"Missing document title for {place}", lambda: arcforge.window(title))
+            eventually(f"Missing Window item for {place}",
+                       lambda: arcforge.use("available", "Window", title).returncode == 0)
+        arcforge.stays_in_the_dock(f"{name} — Coast")
+
+    with step("Window menu brings back the matching parent"):
+        for place in ("Coast", "Lake"):
+            title = f"{name} — {place}"
+            arcforge.menu("Window", title)
+            eventually(f"Wrong active document for {place}",
+                       lambda: arcforge.use("main-row", title, f"{place}.txt").returncode == 0)
+
+    with step("Closing one document restores the short title"):
+        arcforge.menu("File", "Close Archive")
+        eventually("the remaining archive lost its title", lambda: any(
+            title == name for title, _, _ in arcforge.windows()
+        ))
+        arcforge.menu("Window", name)
+        eventually("Wrong surviving document", lambda: arcforge.use("main-row", name, "Coast.txt").returncode == 0)
+    arcforge.menu("ArcForge", "Quit ArcForge")
+    arcforge.ends()
+
+    with step("Open the matching file from Recents after relaunch"):
+        arcforge.open(one)
+        recent = ("File", "Open Recent")
+        for path in (coast, lake):
+            eventually(f"Missing recent document in {path.parent.name}",
+                       lambda: arcforge.use("available", *recent, str(path)).returncode == 0)
+        arcforge.menu(*recent, str(lake))
+        eventually("Open Recent chose the wrong file",
+                   lambda: arcforge.use("main-row", name, "Lake.txt").returncode == 0)
+        arcforge.menu(*recent, "Remove from Recents", str(lake))
+        arcforge.menu(*recent, name)
+        eventually("Remove from Recents forgot the other file",
+                   lambda: arcforge.use("main-row", name, "Coast.txt").returncode == 0)
+        for path in (coast, lake):
+            with zipfile.ZipFile(path) as archive:
+                if archive.read(f"{path.parent.name}.txt") != path.parent.name.encode():
+                    raise Failed("Opening or forgetting a recent document changed the archive")
+    arcforge.menu("ArcForge", "Quit ArcForge")
+    arcforge.ends()
 
 
 def main():

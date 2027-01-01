@@ -32,6 +32,29 @@ pub(super) fn consume(input: &mut InputState, modifiers: Modifiers, key: Key) ->
     pressed
 }
 
+/// A system panel can take the Command release in another window.
+/// Use the first unmodified arrow or range press and its own Shift
+/// state. The frame can already have flags from a later event.
+#[cfg(target_os = "macos")]
+pub(super) fn mac_archive_arrow(input: &mut InputState) -> Option<(Key, Modifiers)> {
+    let mut arrow = None;
+    input.events.retain(|event| {
+        if let Event::Key {
+            key: key @ (Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight),
+            modifiers,
+            pressed: true,
+            ..
+        } = event
+            && matches(*modifiers, Modifiers::NONE)
+        {
+            let stroke = (*key, *modifiers);
+            return *arrow.get_or_insert(stroke) != stroke;
+        }
+        true
+    });
+    arrow
+}
+
 /// Drops Return and Space pressed with Alt, Control or Command, which egui
 /// would take as a click on the focused control. `keep_command_return` leaves
 /// Command-Return to a form that uses it.

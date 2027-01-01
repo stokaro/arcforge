@@ -376,7 +376,7 @@ func shoot(_ name: String, window: AXUIElement) throws {
     record("captured \(name)-\(look).png", keys: "", ["window_points": [frame.width, frame.height]])
 }
 
-func verifyNewerSettingsNotice(_ notice: String, in name: String, window: AXUIElement) throws {
+func verifyWorkspaceNotice(_ notice: String, in name: String, window: AXUIElement) throws {
     try shoot(name, window: window)
     if texts(window).contains(notice) {
         record("verified \(name)", keys: "", ["notice_observed_by": "Accessibility"])
@@ -385,6 +385,12 @@ func verifyNewerSettingsNotice(_ notice: String, in name: String, window: AXUIEl
 
     // The workspace can paint the notice before its equivalent static text
     // has reached the accessibility tree. Verify the captured pixels directly.
+    let text = try capturedText(name)
+    try require(text.contains(notice), "The capture for \(name) did not show the notice")
+    record("verified \(name)", keys: "", ["notice_observed_by": "Vision"])
+}
+
+func capturedText(_ name: String) throws -> String {
     let file = output.appendingPathComponent("\(name)-\(look).png")
     guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
           let screenshot = CGImageSourceCreateImageAtIndex(source, 0, nil)
@@ -394,9 +400,7 @@ func verifyNewerSettingsNotice(_ notice: String, in name: String, window: AXUIEl
     request.minimumTextHeight = 0.005
     try VNImageRequestHandler(cgImage: screenshot, options: [:]).perform([request])
     let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-    let text = lines.joined(separator: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    try require(text.contains(notice), "The capture for \(name) did not show the notice")
-    record("verified \(name)", keys: "", ["notice_observed_by": "Vision"])
+    return lines.joined(separator: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
 }
 
 /// The controls of a window and those without an accessible name.
@@ -777,9 +781,10 @@ func captureCliLink(_ archive: URL) throws {
         }
     }
 
-    func choose(_ title: String, picture: Bool = false) throws {
+    func choose(_ title: String, picture: Bool = false, reinstall: Bool = false) throws {
         let (menu, how) = try openMenu("ArcForge")
-        try require(lines(menu).contains(install) && lines(menu).contains(remove), "Missing or disabled CLI commands")
+        let commands = lines(menu).filter { $0.contains("Command-Line Tool") }
+        try require(commands == [title], "Unexpected command-line menu items \(commands)")
         if picture {
             try highlight(title, in: menu)
             record("selected \(title)", keys: how + ", Down, Return")
@@ -797,7 +802,11 @@ func captureCliLink(_ archive: URL) throws {
             AXUIElementPerformAction(item, "AXPress" as CFString)
             record("selected \(title)", keys: how + ", AXPress")
         }
-        let question = try alert("Only for Me", "/usr/local/bin")
+        if reinstall {
+            try pressButton("Install or Repair…", in: alert("Install or Repair…", "/usr/local/bin"))
+        }
+        let question = try alert("Only for Me", title == install || reinstall
+                                 ? "install the command-line tool" : "remove the command-line tool")
         try require(buttons(question).contains("All Users…") && buttons(question).contains("Cancel"),
                     "No system or cancel option")
         if picture { try shoot("02-location", window: question) }
@@ -836,7 +845,7 @@ func captureCliLink(_ archive: URL) throws {
     try choose(install, picture: true)
     try reportAndClose("isn’t on ArcForge’s PATH", picture: "03-installed")
     try checkShell(original)
-    try choose(install)
+    try choose(remove, reinstall: true)
     try reportAndClose("already installed")
     quit()
 
@@ -1556,7 +1565,7 @@ func captureAbout() throws {
     try shoot("14-about-arcforge", window: panel)
     try press(Key.w, .maskCommand)
     pause(0.8)
-    try require(said.contains { $0.contains("Free edition") }, "About does not name the edition: \(said)")
+    try require(said.contains { $0.contains("GitHub release · Free") }, "About does not name the edition: \(said)")
 }
 
 /// A RAR is named with the level that opens it. Nothing calls it damaged, and
@@ -1615,6 +1624,8 @@ func captureEdition() {
 let tarGz = fixtures.appendingPathComponent("Field Notes.tar.gz")
 let sealed = fixtures.appendingPathComponent("Sealed Letters.zip")
 let rar = fixtures.appendingPathComponent("Field Data.rar")
+let pdfArchive = fixtures.appendingPathComponent("Documents.zip")
+let lockedPDF = URL(fileURLWithPath: "tests/fixtures/pdf/aes-256.pdf")
 let unpackerAliases = [
     (file: "Trip Photos.dat", entry: "Captions.txt", scene: "17-renamed-zip"),
     (file: "Station Notes.tgz", entry: "Route.txt", scene: "18-tgz-archive"),
@@ -1626,8 +1637,10 @@ let unpackerRefusals = [
      scene: "21-gzip-stream-refused"),
     (file: "Packed Notes.tar.bz2", reason: "is in the bzip2 format", scene: "22-bzip2-tar-refused"),
     (file: "Packed Data.zip", reason: "is in the 7-Zip format", scene: "23-seven-zip-refused"),
+    (file: "Postcards.zip", reason: "is in the RAR format", scene: "26-renamed-rar"),
+    (file: "Unrecognized.kwj", reason: "is in the KWAJ format", scene: "27-no-referral"),
 ]
-let unpackerInputs = [photos, tarGz, sealed, rar]
+let unpackerInputs = [photos, tarGz, sealed, rar, pdfArchive]
     + (unpackerAliases.map(\.file) + unpackerRefusals.map(\.file)).map { fixtures.appendingPathComponent($0) }
 let unpackerName = "ArcForge Unpacker"
 var digests: [String: String] = [:]
@@ -1672,17 +1685,16 @@ func makeUnpackerArchives() throws {
     (folder / "Compressed Note.tgz").write_bytes(gzip.compress(b"Only text.\\n", mtime=0))
     seven_zip = Path("tests/fixtures/7zip-26.06-stored.hex")
     (folder / "Packed Data.zip").write_bytes(bytes.fromhex(seven_zip.read_text()))
-    sealed = folder / "Sealed Letters.zip"
-    with zipfile.ZipFile(sealed, "x") as archive:
-        archive.writestr(zipfile.ZipInfo("Letter.txt", (2026, 3, 14, 9, 26, 0)), "Private.\\n")
-    data = bytearray(sealed.read_bytes())
-    data[6] |= 1
-    data[data.index(b"PK\\x01\\x02") + 8] |= 1
-    sealed.write_bytes(data)
+    (folder / "Unrecognized.kwj").write_bytes(bytes.fromhex("4b 57 41 4a 88 f0 27 d1"))
+    with zipfile.ZipFile(folder / "Documents.zip", "x") as archive:
+        archive.writestr(zipfile.ZipInfo("Overview.pdf", (2026, 3, 14, 9, 26, 0)), Path(sys.argv[2]).read_bytes())
+    from scripts.update_conformance_manifest import source_bytes
+    (folder / "Sealed Letters.zip").write_bytes(source_bytes('tests/fixtures/zip-method-corpus.hex#7zip-aes256.zip'))
     """
-    let result = run("/usr/bin/python3", ["-I", "-c", source, fixtures.path])
+    let result = run("/usr/bin/python3", ["-B", "-c", source, fixtures.path, lockedPDF.path])
     try require(result.status == 0, "The archives were not made: \(result.output)")
     try FileManager.default.copyItem(at: URL(fileURLWithPath: "tests/fixtures/rars/rar50/multifile.rar"), to: rar)
+    try FileManager.default.copyItem(at: rar, to: fixtures.appendingPathComponent("Postcards.zip"))
     for archive in unpackerInputs { digests[archive.lastPathComponent] = digest(archive) }
     try require(digests.count == unpackerInputs.count && digests.values.allSatisfy { !$0.isEmpty },
                 "A format fixture was not written or could not be hashed")
@@ -1953,7 +1965,8 @@ func captureUnpackerAbout() throws {
     try shoot("13-about", window: panel)
     try press(Key.w, .maskCommand)
     pause(0.8)
-    try require(said.contains { $0.contains(unpackerName) }, "About does not name the application: \(said)")
+    try require(said.contains { $0.contains(unpackerName) } && said.contains { $0.contains("Mac App Store · Unpacker") },
+                "About does not name the application and edition: \(said)")
 }
 
 func captureUnpackerTar() throws {
@@ -2026,6 +2039,11 @@ func captureUnpackerTarSelection(
 /// Open an archive the edition refuses while another one is open, and wait
 /// for the window to say why.
 func captureUnpackerRefusal(_ archive: URL, _ name: String, saying expected: String) throws {
+    let prior = [tarGz.lastPathComponent, "Route Plan.zip"].compactMap { title in
+        recentArchiveListing(title, entry: "Route.txt")
+    }
+    guard prior.count == 1, let document = prior.first, let title = text(document, "AXTitle")
+    else { throw Failure("Expected a single TAR document before the refusal") }
     let before = elements(arcforge, "AXWindows")
     try openInUnpacker(archive)
     func said() -> [String] { elements(arcforge, "AXWindows").flatMap(texts).filter { $0.contains(expected) } }
@@ -2038,16 +2056,77 @@ func captureUnpackerRefusal(_ archive: URL, _ name: String, saying expected: Str
     record("opened \(archive.lastPathComponent)", keys: "open -a", ["texts": found, "windows": windows.compactMap { text($0, "AXTitle") }])
     let area = union([archiveWindow()] + added.map { Optional($0) } + sheets(archiveWindow()).map { Optional($0) })
     try require(shoot(name, area: area), "\(name) was not captured")
-    if let alert = sheets(archiveWindow()).first {
-        // Only for a file that ArcForge opens. OK is the default, and the page
-        // of ArcForge comes only from its own button.
-        try require(buttons(alert).contains("OK"), "The refusal has no OK")
-        try require(buttons(alert).contains("View ArcForge in App Store"), "The refusal does not point to ArcForge")
+    let alert = try awaitState("The refusal did not present its own sheet") {
+        elements(arcforge, "AXWindows").flatMap(sheets).first { sheet in
+            texts(sheet).contains { $0.contains(expected) }
+        }
     }
-    for _ in 0..<3 where !sheets(archiveWindow()).isEmpty || elements(arcforge, "AXWindows").count > before.count {
+    let message = texts(alert).joined(separator: " ")
+    let referral = buttons(alert).filter { $0 == "View ArcForge in App Store" }
+    let offersPage = archive.lastPathComponent != "Unrecognized.kwj"
+    try require(referral.count == (offersPage ? 1 : 0), "The App Store action did not match the detected format")
+    try require(!descendants(alert).contains {
+        role($0) == "AXTextField" || text($0, "AXSubrole") == "AXSecureTextField"
+    }, "Unpacker asked for credentials")
+    if offersPage {
+        try require(element(alert, "AXDefaultButton").flatMap(label) == "OK", "OK is not the default")
+        let free = archive == sealed || archive.lastPathComponent == "Plain Notes.tar.gz"
+        let level = free ? "Free level of ArcForge" : "ArcForge Pro and Ultimate"
+        try require(message.contains(level) && !message.contains("$") && !message.contains("purchase"),
+                    "The refusal did not name the correct level without a price")
         try press(Key.enter)
-        pause(0.6)
+    } else {
+        try pressButton("Cancel", in: alert)
     }
+    _ = try awaitState("Dismissing the alert did not preserve the original listing") {
+        guard elements(arcforge, "AXWindows").flatMap(sheets).isEmpty,
+              let current = recentArchiveListing(title, entry: "Route.txt"), CFEqual(current, document)
+        else { return nil as Bool? }
+        return true
+    }
+    record("dismissed \(archive.lastPathComponent)", keys: offersPage ? "Return" : "AXPress", [
+        "dismissed_with": offersPage ? "default OK" : "Cancel", "previous_document": title, "offered_page": offersPage
+    ])
+}
+
+/// L20. Only the member document needs a password. The ZIP is readable.
+func captureUnpackerLockedPDF() throws {
+    try startUnpacker(pdfArchive)
+    let name = "Overview.pdf"
+    let window = try awaitState("The unencrypted ZIP did not list the PDF") {
+        recentArchiveListing(pdfArchive.lastPathComponent, entry: name)
+    }
+    try press(Key.down)
+    let link = try awaitState("The encrypted PDF did not offer View in Hex") {
+        descendants(window).first { role($0) == "AXLink" && label($0) == "View in Hex" }
+    }
+    try verifyWorkspaceNotice("ArcForge Unpacker can’t preview encrypted PDFs.", in: "28-encrypted-pdf", window: window)
+    try require(sheets(window).isEmpty && AXUIElementPerformAction(link, "AXPress" as CFString) == .success,
+                "Could not switch from the PDF message to Hex")
+    record("chose View in Hex", keys: "Down, AXPress")
+    let original = try Data(contentsOf: lockedPDF)
+    let scene = "29-pdf-hex"
+    try require(original.count >= 48, "The fixture has fewer than 48 bytes")
+    let offsets = Array(stride(from: 0, to: 48, by: 8))
+    // The Inspector shows eight bytes per row. Check every byte,
+    // including the two rows that were clipped in the wider layout.
+    let rows = offsets.map { start in
+        let bytes = original[start..<(start + 8)].map { String(format: "%02x", $0) }
+        return String(format: "%08x  ", start) + bytes.joined(separator: " ")
+    }
+    _ = try awaitState("The first 48 PDF bytes or their offsets did not match in Hex") {
+        let lines = Set(descendants(window).flatMap { item in
+            [label(item), text(item, "AXValue")].compactMap { $0 }
+        })
+        return rows.allSatisfy(lines.contains) ? true : nil
+    }
+    try shoot(scene, window: window)
+    record("verified PDF rows", keys: "", ["offsets": offsets, "observed_by": "Accessibility"])
+    try captureSelectedArchiveMember(
+        pdfArchive, name: name, data: original, destination: output.appendingPathComponent("extracted-pdf"),
+        captureOptions: { _, panel in try shoot("30-pdf-options", window: panel) },
+        captureCompletion: { _, panel in try shoot("31-pdf-extracted", window: panel) })
+    report["encrypted_pdf_hex_and_extraction"] = true
 }
 
 /// Open each content alias through Launch Services and check a known entry.
@@ -2183,6 +2262,8 @@ func captureUnpacker() {
     }
     stage("system appearance") { try setDark(false) }
     captureUnpackerFormatNames()
+    quit()
+    stage("protected PDF in a plain ZIP") { try captureUnpackerLockedPDF() }
     quit()
     stage("files") { try checkUnpackerFiles() }
     write()
@@ -2806,6 +2887,18 @@ func captureAppStoreAssociationDenial() throws {
         try press(Key.tab)
     }
     _ = try select("ZIP", in: window, table: "row.50")
+    let search = try awaitState("The Formats search field was missing") {
+        node("row.50.search", in: window).flatMap(bounds)
+    }
+    clickRow(at: CGPoint(x: search.midX, y: search.midY), kinds: [.mouseMoved, .leftMouseDown, .leftMouseUp], button: .left)
+    try type("zip")
+    func filteredZIP() -> Bool? {
+        guard node("row.50.search", in: window).flatMap({ text($0, "AXValue") }) == "zip",
+              let row = node("row.50", in: window).flatMap({ selected($0).first }),
+              cells(row).contains("ZIP") else { return nil }
+        return true
+    }
+    _ = try awaitState("The ZIP filter lost the selection before the request") { filteredZIP() }
     let button = try awaitState("The selected ZIP row did not offer Always Open with ArcForge") {
         node("row.50.button.1", in: window).flatMap {
             label($0) == "Always Open with ArcForge" && text($0, "AXEnabled") == "1" ? $0 : nil
@@ -2818,6 +2911,7 @@ func captureAppStoreAssociationDenial() throws {
     }
     report["denial_notice"] = notice
     report["zip_handler_unchanged"] = handler("zip") == before
+    report["zip_filter_preserved"] = try awaitState("Formats lost its filter or ZIP selection after denial") { filteredZIP() }
     try shoot("01-default-application-denied", window: window)
     try require(handler("zip") == before, "The ZIP default application changed despite the denial")
     try require(notice.contains("Finder") && notice.contains("Get Info") && notice.contains("Change All"),
@@ -3164,6 +3258,36 @@ func appStoreExtractionOptions(for destination: URL,
     return options
 }
 
+// The sandboxed build keeps the explanation on the disabled command.
+// Check the alternatives on a real, saved ZIP before extracting it.
+func checkStoreFolderRestriction() throws {
+    let (menu, how) = try openMenu("File", keyboardFirst: false)
+    let visible = elements(menu).filter { bounds($0) != nil }
+    guard let command = visible.first(where: { label($0) == "Open as Folder in Finder" }),
+          text(command, "AXEnabled") == "0",
+          !visible.contains(where: { label($0) == "Archive Folders" }),
+          visible.contains(where: { label($0) == "Quick Look" }),
+          let frame = bounds(menu) else { throw Failure("Expected a disabled Finder command without a volume list") }
+    _ = point(at: command, from: nil)
+    pause(1.6)
+    // The AppKit test checks the actual tooltip property, even on systems
+    // that omit AXHelp from menu items.
+    if let help = text(command, "AXHelp"), !help.isEmpty {
+        try require(help.contains("browse and extract"), "The Finder hint did not give an available alternative")
+        report["folder_hint"] = help
+    }
+    let area = CGRect(x: 0, y: 0, width: min(display.width, frame.maxX + 450),
+                      height: min(display.height, frame.maxY + 40))
+    try require(shoot("I10-store-folder-command", area: area), "Missing the Store File menu capture")
+    try press(Key.escape)
+    _ = try awaitState("The File menu did not close") {
+        highlighted(headings()) == nil && bounds(menu) == nil ? true : nil
+    }
+    record("checked File > Open as Folder in Finder", keys: how + ", Escape")
+    report["folder_command_disabled"] = true
+    report["folder_list_absent"] = true
+}
+
 func captureAppStoreExtraction() throws {
     let files = FileManager.default
     let documents = files.homeDirectoryForCurrentUser.appendingPathComponent("Documents", isDirectory: true)
@@ -3204,6 +3328,7 @@ func captureAppStoreExtraction() throws {
         recentArchiveListing(name, entry: entry)
     }
 
+    try checkStoreFolderRestriction()
     let first = try appStoreExtractionOptions(for: canceled)
     try shoot("01-extraction-options-before-cancel", window: first)
     try pressButton("Cancel", in: first)
@@ -4409,6 +4534,63 @@ func folderAccessQuestion(_ folder: URL, _ purpose: String) -> AXUIElement? {
     }
 }
 
+/// J23. Run only on the packaged App Store scene with a local test purchase.
+/// The transfer file lives outside the folder granted to New Archive.
+func checkSandboxPreset(_ place: URL) throws {
+    let file = place.appendingPathComponent("Studio presets.json")
+    let transfer = Data(#"{"version":1,"presets":[{"name":"Print handoff","preset":{"version":1,"kind":"create","after":{"version":1,"notify":true,"programs":[{"program":"/usr/bin/true","arguments":[]}]}}}]}"#.utf8)
+    try transfer.write(to: file, options: .withoutOverwriting)
+    let settings = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
+        "Library/Containers/com.stokaro.arcforge/Data/Library/Application Support/ArcForge/settings.json")
+    func saved(program: Bool) -> Bool {
+        guard let data = try? Data(contentsOf: settings),
+              let values = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let presets = values["presets"] as? [[String: Any]],
+              let item = presets.first(where: { $0["name"] as? String == "Print handoff" }),
+              let id = item["id"] as? String,
+              (values["approved_preset_programs"] as? [String: String])?[id] == nil,
+              let value = item["value"] as? [String: Any],
+              let after = value["after"] as? [String: Any], after["notify"] as? Bool == true
+        else { return false }
+        let programs = after["programs"] as? [[String: Any]] ?? []
+        return program ? programs.count == 1 && programs[0]["program"] as? String == "/usr/bin/true" : programs.isEmpty
+    }
+    let window = try openSettings()
+    _ = try select("Presets", in: window, table: "pages")
+    try pressButton("Import…", in: window)
+    try chooseCreationInput(file)
+    let review = try awaitState("Settings did not explain the App Store restriction") {
+        sheets(window).first { buttons($0).contains("Import") && texts($0).contains { $0.contains("cannot run programs") } }
+    }
+    try pressButton("Import", in: review)
+    _ = try awaitState("The program did not survive import or the wrong preset was selected") {
+        guard saved(program: true), let table = node("row.100", in: window),
+              let row = selected(table).first, cells(row).contains("Print handoff") else { return nil as Bool? }
+        return true
+    }
+    for cancel in [true, false] {
+        try pressButton("Edit…", in: window)
+        let editor = try awaitState("Missing the imported preset editor") { formWindow("ArcForgePreset") }
+        _ = try select("Afterward", in: editor, table: "pages")
+        _ = try awaitState("Missing Remove Programs") { buttons(editor).contains("Remove Programs") ? true : nil }
+        try require(!buttons(editor).contains("Allow These Programs"), "The sandbox offered program approval")
+        if cancel { try shoot("J23-restricted", window: editor) }
+        try pressButton("Remove Programs", in: editor)
+        _ = try awaitState("The draft still contains a program") {
+            buttons(editor).contains("Remove Programs") ? nil : true
+        }
+        try require(saved(program: true), "Removing a program bypassed Save")
+        if !cancel { try shoot("J23-removed", window: editor) }
+        try pressButton(cancel ? "Cancel" : "Save", in: editor)
+        _ = try awaitState("The saved program or notification did not match the editor decision") {
+            formWindow("ArcForgePreset") == nil && saved(program: cancel) ? true : nil
+        }
+    }
+    try require(try Data(contentsOf: file) == transfer, "Editing a preset overwrote the transfer file")
+    report["import_preserved_restricted_action"] = true
+    report["remove_programs_kept_notification_after_save"] = true
+}
+
 /// New Archive in the App Sandbox (#1124, #1125): the files come from the
 /// panel, so their folder is not allowed yet. Create asks for it once, and
 /// writes nothing without it. The folder stays allowed after a restart, and an
@@ -4568,6 +4750,11 @@ func captureAppStoreCreation() throws {
     report["folder_stays_allowed_after_restart"] = true
     try require(inputsUnchanged(), "Creating changed a file")
     report["inputs_unchanged"] = true
+    let output = try awaitState("The restarted app did not finish writing a ZIP", timeout: 40) {
+        (try? listed())?.first { !before.contains($0) && !$0.hasPrefix(".") && $0.hasSuffix(".zip") }
+    }
+    try closeArchive(named: String(output.dropLast(4)))
+    try checkSandboxPreset(place)
 }
 
 /// One small archive of every format in the App Sandbox, and the ones that keep
@@ -4632,7 +4819,8 @@ func captureAppStoreFormats() throws {
             return try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: file)
         }
         try press(Key.o, .maskCommand)
-        pause(1)
+        _ = try awaitState("The Open panel did not appear for the archive") { currentPicker("Open") }
+        pause(0.4)
         try chooseSandboxPath(file)
     }
     /// The files below the folder of the samples that ArcForge has open.
@@ -4774,7 +4962,7 @@ func captureAppStorePurchases() throws {
             return action
         }
     }
-    func openLevels() throws {
+    func openLevels(fromFreeMenu: Bool = false) throws {
         // After a relaunch Control-F2 can leave the Apple menu selected.
         // Target the app menu by name before inspecting the purchase command.
         _ = try awaitState("The workspace did not appear before opening the levels", timeout: 60) { archiveWindow() }
@@ -4782,7 +4970,20 @@ func captureAppStorePurchases() throws {
         guard let item = elements(menu).first(where: { text($0, "AXTitle")?.contains("Ultimate") == true }) else {
             throw Failure("The menu of ArcForge has no command for the levels: \(lines(menu))")
         }
-        AXUIElementPerformAction(item, "AXPress" as CFString)
+        if fromFreeMenu {
+            let title = "ArcForge Pro and Ultimate…"
+            try require(text(item, "AXTitle") == title && text(item, "AXEnabled") == "1",
+                        "The free level has no active comparison command")
+            try highlight(title, in: menu)
+            guard let frame = bounds(menu), let document = archiveWindow().flatMap(bounds) else {
+                throw Failure("The menu or the free document disappeared")
+            }
+            try require(shoot("L01", area: frame.union(document).intersection(display)),
+                        "Could not capture the comparison command")
+            try press(Key.enter)
+        } else {
+            AXUIElementPerformAction(item, "AXPress" as CFString)
+        }
         _ = try awaitState("The window of the levels did not open", levels)
     }
     func restart() throws {
@@ -4839,9 +5040,42 @@ func captureAppStorePurchases() throws {
     _ = try awaitState("The direct Ultimate price did not appear", timeout: 30) { button("Buy ArcForge Ultimate") }
     try require(button("Upgrade to ArcForge Ultimate") == nil, "A new account was offered the Pro upgrade")
     try choose("Buy ArcForge Ultimate")
-    try shows("Thank you. You have ArcForge Ultimate.")
-    try store("only com.stokaro.arcforge.ultimate")
-    try store("delivered com.stokaro.arcforge.ultimate")
+    // Record which state preceded a missing direct-purchase confirmation.
+    // The test store and the two cards can update at different times.
+    let ultimateID = "com.stokaro.arcforge.ultimate"
+    let thanks = "Thank you. You have ArcForge Ultimate."
+    var observations = [String]()
+    do {
+        _ = try awaitState("The direct purchase did not confirm Ultimate", timeout: 20) {
+            let view = levels().map(texts) ?? []
+            let cards = view.filter { $0.contains("Bought") }.count
+            let confirmed = view.contains(where: { $0.contains(thanks) })
+            let status = confirmed ? "confirmed"
+                : view.contains(where: { $0.contains("The purchase is not active") }) ? "inactive"
+                : view.contains(where: { $0.contains("Waiting for the App Store") }) ? "waiting"
+                : view.contains(where: { $0.contains("could not verify") }) ? "unverified"
+                : "no confirmation"
+            let sample = "\(cards) bought, \(status)"
+            if observations.last != sample && observations.count < 24 { observations.append(sample) }
+            return confirmed ? true : nil
+        }
+    } catch {
+        report["direct_ultimate_observations"] = observations
+        // Preserve the original failure even if the independent host
+        // subsequently finds an active grant and a finished transaction.
+        var checks = [String]()
+        for command in ["only", "delivered"] {
+            do {
+                try store("\(command) \(ultimateID)")
+                checks.append("\(command) passed")
+            } catch {
+                checks.append("\(command) failed")
+            }
+        }
+        throw Failure("\(error). Observed \(observations). Test store \(checks)")
+    }
+    try store("only \(ultimateID)")
+    try store("delivered \(ultimateID)")
     try restart()
     _ = try awaitState("The new process did not show ownership of Pro and Ultimate") {
         ownsBothCards() ? true : nil
@@ -4853,10 +5087,12 @@ func captureAppStorePurchases() throws {
     // entitlement. A successful sync must not create another transaction.
     _ = try awaitState("Restore Purchases did not finish", timeout: 45) {
         said("Your purchases are restored.") || said("The App Store did not confirm")
-            || said("The App Store has no purchase") ? true : nil
+            || said("The App Store has no purchase") || said("macOS could not verify")
+            || said("ArcForge could not check") ? true : nil
     }
     try store("only com.stokaro.arcforge.ultimate")
     try store("delivered com.stokaro.arcforge.ultimate")
+    try require(!said("macOS could not verify") && !said("ArcForge could not check"), "Restore did not verify every purchase")
     try shows("Your purchases are restored.")
     try require(ownsBothCards(), "Restore did not retain both owned cards")
     try shoot("04-ultimate-restored", window: levels()!)
@@ -4873,6 +5109,7 @@ func captureAppStorePurchases() throws {
     try shows(emptyAccount, timeout: 45)
     try require(!said("Bought") && button("Start 14-day Trial") != nil, "Restore changed an empty account")
     try store("only")
+    try shoot("04-empty-account", window: levels()!)
     report["restored_empty_account"] = true
     quit()
     try store("clear")
@@ -4914,6 +5151,7 @@ func captureAppStorePurchases() throws {
     try ready("Buy ArcForge Pro", after: emptyAccount)
     try store("canceled \(pro)")
     let unchanged = said("Free") && !said("Bought") && !said("Thank you") && !said("waits for an approval")
+                && !said("You already requested this purchase.")
                 && button("Start 14-day Trial") != nil && button(upgradeButton) == nil
     let quiet = !said("The App Store") && !said("macOS could not verify") && !said("This Mac does not allow")
                 && !said("The purchase is not active")
@@ -4924,6 +5162,22 @@ func captureAppStorePurchases() throws {
         try shoot("cancel-response", window: levels()!)
         report["cancel_response"] = levels().map(texts)
     }
+    // A pending request also returns to an enabled button. Prove that
+    // retrying this exact offer in the same window reaches the store.
+    // macOS 15 can return a service error on the next purchase even
+    // after setSimulatedError(nil). The ledger and grants above have
+    // already ruled out a pending request and any purchase. Reset the
+    // fixture now, keeping the same client, window and offer.
+    try store("clear")
+    try store("only")
+    try choose("Buy ArcForge Pro")
+    try shows("Thank you. You have ArcForge Pro.")
+    try store("only \(pro)")
+    try store("grants \(pro)")
+    try require(!said("You already requested this purchase.") && said("Bought")
+                && button(upgradeButton) != nil && button("Buy ArcForge Pro") == nil,
+                "The canceled request blocked a retry in the same window")
+    report["same_window_retry_bought_pro"] = true
     quit()
     // A service error must remain visible and cannot count as a cancellation.
     let canceled = unchanged && quiet && control == "userCancelled"
@@ -4933,6 +5187,9 @@ func captureAppStorePurchases() throws {
     report["canceled_purchase_kept_free"] = canceled
     report["store_failure_kept_free"] = storeFailure
     try store("clear")
+
+    try store("only")
+    try store("grants")
 
     // A RAR needs Pro. The alert names the format and the level, and leads to the
     // window with the prices. The file stays as it is.
@@ -4957,8 +5214,13 @@ func captureAppStorePurchases() throws {
     try pressButton(lead, in: alert)
     try shows("RAR archives open with ArcForge Pro")
     try shoot("00-window-for-the-rar", window: levels()!)
-    // The button of the alert said "Try Free", so Return starts the trial and buys
-    // nothing.
+    // L02 opens the comparison. A second explicit gesture in L03 starts
+    // the trial. Verify the empty ledger between these actions.
+    try require(button("Start 14-day Trial") != nil && !said("The trial runs until"),
+                "Opening the comparison started the trial")
+    try store("only")
+    try store("grants")
+    report["comparison_before_trial"] = true
     try require(lead.hasPrefix("Try Free"), "The trial was not offered: \(lead)")
     try press(Key.enter)
     try shows("The trial runs until")
@@ -4972,8 +5234,37 @@ func captureAppStorePurchases() throws {
     try openPackagedApplication("com.stokaro.arcforge", name: "ArcForge", archive: notes)
     _ = try awaitState("The ZIP did not open", timeout: 30) { recentArchiveListing("Notes.zip", entry: "Plan.txt") }
     try checkToolbar("free")
-    try openLevels()
+    // L01. Check the actual command names before opening the comparison.
+    // Skip dynamic submenus such as Recents, which can include a RAR name.
+    let toolbarNames = toolbars["free"] ?? []
+    try requireAbsent(toolbarNames, "Free toolbar")
+    try require(Set(toolbarNames).isSuperset(of: ["Extract", "Test"]), "The free toolbar lost Extract or Test")
+    for (heading, expected) in [("File", ["New Archive…"]), ("Edit", []), ("Archive", ["Extract All…", "Test Archive"])] {
+        let (menu, _) = try openMenu(heading, keyboardFirst: false)
+        let commands = elements(menu).compactMap { text($0, "AXTitle") }
+        try require(!commands.isEmpty && Set(commands).isSuperset(of: expected),
+                    "The free level lost commands in \(heading)")
+        try requireAbsent(commands, heading)
+        try require(heading != "File" || Set(commands).isDisjoint(with: ["Save", "Save As…"]),
+                    "The free level offers editing in File")
+        try require(heading != "Edit" || !commands.contains("Rename…"), "The free level offers editing in Edit")
+        for _ in 0..<4 where highlighted(headings()) != nil || bounds(menu) != nil { try press(Key.escape) }
+    }
+    let freeSettings = try openSettings()
+    let pages = node("pages", in: freeSettings).map { elements($0, "AXRows").map { cells($0).joined(separator: " ") } } ?? []
+    try require(pages.contains("Formats") && Set(pages).isDisjoint(with: ["Presets", "Filters"]),
+                "The free level has unexpected Settings pages")
+    try press(Key.w, .maskCommand)
+    _ = try awaitState("The free document did not return from Settings") {
+        guard formWindow("ArcForgeSettings") == nil, let doc = archiveWindow(),
+              focusedWindow().map({ CFEqual($0, doc) }) == true else { return nil as Bool? }
+        return true
+    }
+    try openLevels(fromFreeMenu: true)
     try shows("Try everything for 14 days")
+    try store("only")
+    try store("grants")
+    report["free_menu_opened_comparison"] = true
     try shoot("01-levels-and-prices", window: levels()!)
     audits["\(look) levels"] = audit(levels()!)
 
@@ -5004,6 +5295,84 @@ func captureAppStorePurchases() throws {
     try press(Key.w, .maskCommand)
     try checkToolbar("trial-ended")
     try require(toolbars["trial-ended"]!.count < toolbars["trial-after-start"]!.count, "The toolbar kept the commands of the trial: \(toolbars)")
+
+    // L13. Buying Pro while the trial is active must leave its original
+    // expiration date alone. Observe the same levels window across expiry.
+    quit()
+    try store("clear")
+    try store("only")
+    try store("grants")
+    let remaining = 75
+    let seeded = DispatchTime.now().uptimeNanoseconds
+    try store("buy \(trial) \(14 * 24 * 60 * 60 - remaining)")
+    try store("grants \(trial)")
+    try restart()
+    try shows("The trial runs until")
+    try ready("Buy ArcForge Pro")
+    guard let running = levels(),
+          let deadline = texts(running).first(where: { $0.contains("The trial runs until") && $0.contains("Until then") })
+    else { throw Failure("No trial deadline before buying Pro") }
+    try choose("Buy ArcForge Pro")
+    try shows("After that you keep ArcForge Pro")
+    try require(said(deadline) && said("Bought"), "Pro shortened or restarted the trial")
+    try store("only \(pro) \(trial)")
+    try store("grants \(pro) \(trial)")
+    try require(levels().map { CFEqual($0, running) } == true && said(deadline)
+                && said("After that you keep ArcForge Pro") && said("Bought"),
+                "The trial expired or changed before the first capture")
+    try shoot("09-pro-during-trial", window: running)
+    _ = try awaitState("The trial did not expire to Pro in the same window", timeout: 100) {
+        guard let current = levels(), CFEqual(current, running), !said("The trial runs until"), said("Bought"),
+              button("Start 14-day Trial") == nil, button("Buy ArcForge Pro") == nil,
+              button("Buy ArcForge Ultimate") == nil, let action = button(upgradeButton),
+              text(action, "AXEnabled") == "1" else { return nil as Bool? }
+        return true
+    }
+    // The test store records the purchase date after receiving the buy
+    // request. Allow two seconds for rounding to whole seconds and clock skew.
+    let elapsed = Double(DispatchTime.now().uptimeNanoseconds - seeded) / 1e9
+    try require(elapsed >= Double(remaining - 2), "Trial ended early at \(elapsed) s")
+    report["trial_expired_after_seconds"] = elapsed
+    try store("only \(pro) \(trial)")
+    try shoot("10-pro-after-trial", window: running)
+    report["pro_after_trial"] = true
+
+    // Ask to Buy can be declined without an update to the purchasing Mac.
+    // Exercise this before either refund order. Xcode can keep an earlier
+    // upgrade in StoreKit 2 after its test ledger has been cleared.
+    quit()
+    try store("clear")
+    try store("only")
+    try store("grants")
+    try store("buy \(pro) 60")
+    try store("only \(pro)")
+    try store("grants \(pro)")
+    try store("no-history \(upgrade)")
+    try restart()
+    try store("approval on")
+    try choose(upgradeButton)
+    try store("pending \(upgrade)")
+    try ready(upgradeButton)
+    try require(!said("waits for an approval") && said("Bought"), "A pending request changed Pro or left a waiting message")
+    // Keep the packaged app away from Xcode's synthetic verified update
+    // for a failed transaction. Real declines have no callback.
+    quit()
+    try store("decline \(upgrade)")
+    try store("approval off")
+    try store("only \(pro)")
+    // The test ledger can show just Pro before a new StoreKit process
+    // can read it. Finish setting up the fixture before launching the
+    // app. The package still has to show exactly Pro on its first launch.
+    try store("grants \(pro)")
+    try restart()
+    try ready(upgradeButton)
+    try require(!said("waits for an approval") && !said("Thank you") && said("Bought")
+                && button("Buy ArcForge Pro") == nil && button("Start 14-day Trial") != nil,
+                "The declined upgrade did not retain Pro on relaunch")
+    try store("only \(pro)")
+    try store("grants \(pro)")
+    try shoot("06-declined-upgrade", window: levels()!)
+    report["declined_upgrade_kept_pro"] = true
 
     // Pro, then the way to Ultimate for its owners, then the money back.
     quit()
@@ -5046,40 +5415,6 @@ func captureAppStorePurchases() throws {
     try shows("Thank you. You have ArcForge Ultimate.")
     report["pro_refund_kept_upgrade"] = true
 
-    // Ask to Buy can be declined without an update to the purchasing Mac.
-    // Check the request in the independent store, not a pending label.
-    quit()
-    try store("clear")
-    try store("only")
-    try store("grants")
-    try store("buy \(pro) 60")
-    try store("only \(pro)")
-    try store("grants \(pro)")
-    try restart()
-    try store("approval on")
-    try choose(upgradeButton)
-    try store("pending \(upgrade)")
-    try ready(upgradeButton)
-    try require(!said("waits for an approval") && said("Bought"), "A pending request changed Pro or left a waiting message")
-    // Keep the packaged app away from Xcode's synthetic verified update
-    // for a failed transaction. Real declines have no callback.
-    quit()
-    try store("decline \(upgrade)")
-    try store("approval off")
-    try store("only \(pro)")
-    // The test ledger can show just Pro before a new StoreKit process
-    // can read it. Finish setting up the fixture before launching the
-    // app. The package still has to show exactly Pro on its first launch.
-    try store("grants \(pro)")
-    try restart()
-    try ready(upgradeButton)
-    try require(!said("waits for an approval") && !said("Thank you") && said("Bought")
-                && button("Buy ArcForge Pro") == nil && button("Start 14-day Trial") != nil,
-                "The declined upgrade did not retain Pro on relaunch")
-    try store("only \(pro)")
-    try shoot("06-declined-upgrade", window: levels()!)
-    report["declined_upgrade_kept_pro"] = true
-
     // A purchase on another Mac arrives, and one that a parent has to allow.
     quit()
     try store("clear")
@@ -5091,10 +5426,20 @@ func captureAppStorePurchases() throws {
     try store("pending \(upgrade)")
     try ready(upgradeButton)
     try require(!said("waits for an approval"), "Waiting for a parent must not leave a pending status")
+    // A second activation of the same offer must not submit another
+    // request. No persistent pending message or new grant is expected.
+    try choose(upgradeButton)
+    let submitted = "You already requested this purchase."
+    try shows(submitted)
+    try store("pending \(upgrade)")
+    try require(said("Bought") && button(upgradeButton) != nil && !said("Thank you"),
+                "A duplicate request changed the paid level")
+    try shoot("08-already-requested", window: levels()!)
+    report["duplicate_request_blocked"] = true
     try store("approve \(upgrade)")
     do {
         _ = try awaitState("The approval did not arrive", timeout: 30) {
-            ownsBothCards() ? true : nil
+            ownsBothCards() && !said(submitted) ? true : nil
         }
     } catch {
         try store("current \(upgrade)")
@@ -5930,20 +6275,27 @@ if let fixture = environment["ARCFORGE_CAPTURE_WRITER"] {
         try press(Key.space)
         let preset = try awaitState("Edit did not show the preset") { formWindow("ArcForgePreset") }
         pause(1)
+        func weekly() -> [String: Any]? {
+            guard let data = try? Data(contentsOf: settingsFile),
+                  let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let presets = dict["presets"] as? [[String: Any]], presets.count == 1,
+                  presets.first?["name"] as? String == "Weekly" else { return nil }
+            return presets.first?["value"] as? [String: Any]
+        }
+        func checkDraft() throws {
+            guard let value = weekly(), value["threads"] as? Int == 2, value["name_pattern"] == nil else {
+                throw Failure("Editing Weekly changed its saved values before Save")
+            }
+        }
+        try checkDraft()
         if environment["ARCFORGE_CAPTURE_NAMING"] == "1" {
             try reach("row.8")
             try shoot("01-pattern-before", window: preset)
             try press(Key.a, .maskCommand)
             try type("Weekly-{name}-final")
             try press(Key.tab)
-            let _: Bool = try awaitState("The name pattern was not saved") {
-                guard let data = try? Data(contentsOf: settingsFile),
-                      let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let presets = dict["presets"] as? [[String: Any]],
-                      let value = presets.first?["value"] as? [String: Any],
-                      value["name_pattern"] as? String == "Weekly-{name}-final" else { return nil }
-                return true
-            }
+            pause(0.5)
+            try checkDraft()
             record("edit the name pattern", keys: "Tab, Command-A, Weekly-{name}-final, Tab")
             try shoot("01-pattern-after", window: preset)
         }
@@ -5958,18 +6310,18 @@ if let fixture = environment["ARCFORGE_CAPTURE_WRITER"] {
         pause(0.5)
         try press(Key.down)
         try press(Key.enter)
-        let saved = try awaitState("The thread count did not change") { () -> [String: Any]? in
-            guard let data = try? Data(contentsOf: settingsFile),
-                  let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let presets = dict["presets"] as? [[String: Any]],
-                  let value = presets.first?["value"] as? [String: Any],
-                  value["threads"] as? Int == 3 else { return nil }
+        pause(0.5)
+        try checkDraft()
+        record("choose 3 compression threads", keys: "Tab, Space, Down, Return")
+        try shoot("04-chosen", window: preset)
+        try pressButton("Save", in: preset)
+        let expectedPattern = environment["ARCFORGE_CAPTURE_NAMING"] == "1" ? "Weekly-{name}-final" : nil
+        let saved = try awaitState("Save did not commit the edited preset") { () -> [String: Any]? in
+            guard formWindow("ArcForgePreset") == nil, let value = weekly(),
+                  value["threads"] as? Int == 3, value["name_pattern"] as? String == expectedPattern else { return nil }
             return value
         }
         report["writer"] = saved
-        record("choose 3 compression threads", keys: "Tab, Space, Down, Return")
-        try shoot("04-chosen", window: preset)
-        try press(Key.w, .maskCommand)
     }
     quit()
     defaults("delete", "-g", "AppleKeyboardUIMode")
@@ -6026,9 +6378,9 @@ if futureSettings {
                 text(window, "AXTitle")?.contains(photos.lastPathComponent) == true ? window : nil
             }
         }
-        try verifyNewerSettingsNotice(notice, in: "01-status-notice", window: archive)
+        try verifyWorkspaceNotice(notice, in: "01-status-notice", window: archive)
         let settingsWindow = try openSettings()
-        try verifyNewerSettingsNotice(notice, in: "02-settings-notice", window: settingsWindow)
+        try verifyWorkspaceNotice(notice, in: "02-settings-notice", window: settingsWindow)
     }
     quit()
     stage("settings preserved") {

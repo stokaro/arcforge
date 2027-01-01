@@ -53,6 +53,10 @@ pub(super) fn check_name(name: &str, parts: bool) -> Result<(), &'static str> {
 /// What the worker looks at.
 pub(crate) struct PlaceCheck {
     pub(super) destination: PathBuf,
+    /// Keep numbering from the draft if a proposed split ZIP name is
+    /// taken while the Mac confirmation sheet is open.
+    #[cfg(target_os = "macos")]
+    pub(super) original_name: Option<String>,
     /// The suffix of one new file, without its dot. `None` for a folder that
     /// takes several.
     pub(super) suffix: Option<String>,
@@ -125,6 +129,8 @@ impl PlaceCheck {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
+        #[cfg(target_os = "macos")]
+        let name = self.original_name.clone().unwrap_or(name);
         let free = self.free_name(folder, &name, suffix, |_| true, cancel)?;
         Ok(PlaceFindings {
             taken,

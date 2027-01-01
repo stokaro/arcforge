@@ -184,7 +184,7 @@ impl ArchiveWorkspace {
         ticket: Ticket,
         result: Result<Completed, ArchiveError>,
     ) -> bool {
-        self.extraction.job = None;
+        let job = self.extraction.job.take();
         if self.end_held_extraction(ticket) {
             // The review was closed, and the sheet says so already.
             return false;
@@ -202,8 +202,26 @@ impl ArchiveWorkspace {
             self.cancel_extraction_review();
             return false;
         }
+        // Stop came while the worker found the password wrong. Nothing was
+        // written, and a question would come after the user gave up.
+        let result = if super::password_prompt::CHECKED_BEFORE_EXTRACTION
+            && matches!(result, Err(ArchiveError::WrongPassword { .. }))
+            && matches!(
+                self.extraction.state,
+                ExtractionState::Running {
+                    cancel_requested: true,
+                    ..
+                }
+            ) {
+            Err(ArchiveError::Cancelled)
+        } else {
+            result
+        };
         let mut result = Some(result);
-        if self.apply_job_password_reply(ticket, &mut result) {
+        self.extraction.job = job;
+        let asked = self.apply_job_password_reply(ticket, &mut result);
+        self.extraction.job = None;
+        if asked {
             return false;
         }
         let Some(result) = result else {

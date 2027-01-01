@@ -305,6 +305,12 @@ fn select_takes_the_entries_of_the_shared_table_in_every_view() {
         assert!(workspace.error.is_none(), "{name}: {:?}", workspace.error);
         assert_eq!(selected_ids(&workspace), expected, "{name} in {view:?}");
         assert!(workspace.query.is_empty());
+        #[cfg(target_os = "macos")]
+        {
+            assert!(workspace.take_filter_search_reset());
+            assert!(!workspace.take_filter_search_reset());
+            assert!(workspace.take_render_view_request(), "{name} in {view:?}");
+        }
     }
 }
 
@@ -437,6 +443,10 @@ fn a_rule_that_cannot_be_used_says_why_and_takes_nothing() {
             "ten",
             "Enter a whole number with a unit",
         ),
+        #[cfg(target_os = "macos")]
+        ("Size is larger than", "-1", "Enter a nonnegative size"),
+        #[cfg(target_os = "macos")]
+        ("Size is larger than", " −1 MiB", "Enter a nonnegative size"),
         ("Modified before", "yesterday", "Enter a date"),
     ] {
         choose(&mut workspace, "Rule", condition, &context);
@@ -526,7 +536,7 @@ fn a_typed_value_counts_at_once_and_the_archive_is_read_after_a_pause() {
         ["photos/raw/b.raw", "photos/raw/b.txt", "photos/raw/"]
     );
 
-    // A choice is complete, so it does not wait.
+    // On Mac a burst of changes to the rules or archive shares one pause.
     let case = row(&mut workspace, FILTER, "Match case", &context).key;
     let on = FormEvent::Toggle {
         row: case,
@@ -534,7 +544,58 @@ fn a_typed_value_counts_at_once_and_the_archive_is_read_after_a_pause() {
     };
     workspace.apply_form_event(FILTER, on, &context);
     form(&mut workspace, FILTER, &context);
+    #[cfg(target_os = "macos")]
+    {
+        assert!(!workspace.filter_runs());
+        at(10.90);
+        form(&mut workspace, FILTER, &context);
+    }
     assert!(workspace.filter_runs());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_filter_waits_for_the_last_archive_change_before_scanning_again() {
+    let fixture = archive();
+    let context = egui::Context::default();
+    let mut workspace = opened_with(&fixture, FormHost::Modeless, &context);
+    open_filter(&mut workspace, ALL_TEXT, &context);
+    let at = |time| {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                time: Some(time),
+                ..Default::default()
+            },
+            |_| {},
+        );
+        output.textures_delta.clear();
+    };
+    for (time, name) in [(1.0, "readme.md"), (1.125, "readme.rs")] {
+        at(time);
+        workspace.edit(
+            EditAction::Rename {
+                key: RowKey::Entry(0),
+                name: name.into(),
+            },
+            &context,
+        );
+        finish_job(&mut workspace);
+        assert!(workspace.error.is_none());
+        let list = affected(&mut workspace, &context);
+        for action in ["Select", "Extract…", "Delete"] {
+            assert!(!button_enabled(&list, action));
+        }
+        assert!(!workspace.filter_runs());
+    }
+    at(1.374);
+    form(&mut workspace, FILTER, &context);
+    assert!(!workspace.filter_runs());
+    at(1.375);
+    form(&mut workspace, FILTER, &context);
+    assert!(workspace.filter_runs());
+    workspace.finish_filter(&context);
+    let list = affected(&mut workspace, &context);
+    assert_eq!(first_cells(&list), ["photos/raw/b.txt", "docs/guide.txt"]);
 }
 
 #[test]
@@ -729,6 +790,38 @@ fn staged_files_are_selected_and_left_out_of_an_extraction() {
         BTreeSet::from(["photos/raw/readme.txt".to_owned()])
     );
     assert!(selected_ids(&workspace).is_empty());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_filter_extract_reveals_its_hidden_selection_without_changing_preferences() {
+    let fixture = Fixture::new(b"unused.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b".env.txt", b"hidden"), (b"Public.bin", b"visible")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_with(&fixture, FormHost::Drawn, &context);
+    workspace.query = "Public".into();
+    workspace.filter(&context);
+    finish_job(&mut workspace);
+    open_filter(&mut workspace, ALL_TEXT, &context);
+    press_affected(&mut workspace, "Extract…", &context);
+    finish_selection(&mut workspace, &context);
+    assert_eq!(selected_ids(&workspace), [0]);
+    assert!(workspace.query.is_empty());
+    assert!(workspace.take_filter_search_reset());
+    assert!(workspace.take_render_view_request());
+    assert!(workspace.hidden_files_shown());
+    assert!(!workspace.stored.show_hidden_files());
+    assert_eq!(
+        workspace.native_picker_request.take(),
+        Some(NativePickerPurpose::ExtractionParent {
+            scope: ExtractionScope::Selected,
+            keep_name: false,
+        })
+    );
 }
 
 #[test]

@@ -1262,6 +1262,10 @@ impl ArchiveWorkspace {
             return;
         };
         let path = item.name.display.trim_end_matches('/');
+        #[cfg(target_os = "macos")]
+        if arcforge_core::archive::is_hidden_archive_path(path) {
+            self.reveal_hidden_rows();
+        }
         let key = if item.is_directory {
             RowKey::Folder(format!("{path}/"))
         } else {

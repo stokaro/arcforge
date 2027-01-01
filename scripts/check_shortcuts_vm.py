@@ -6,7 +6,7 @@ screenshots/shortcuts/README.md, and the install, removal and CLI
 comparisons after it. Every row of that table has a case in CASES; a new
 action or a new behavior adds a row there.
 
-    vm 15|26 ...  on a developer Mac: for each macOS version, clone its
+    vm 15|26|27 ...  on a developer Mac: for each macOS version, clone its
                   golden image with scripts/macos_test_vm.py, copy the
                   package and this check into the clone, run `guest` there,
                   copy the report out and delete the clone
@@ -63,6 +63,8 @@ import sys
 import threading
 import time
 import uuid
+import zipfile
+import zlib
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = Path(__file__).resolve()
@@ -75,9 +77,11 @@ EXTENSION_PATH = INSTALLED / "Contents/Extensions/ArcForgeShortcuts.appex"
 LOG_SUBSYSTEM = "com.stokaro.arcforge.shortcuts"
 GUEST_DIR = "arcforge-shortcuts-check"
 STAGE_PREFIX = ".arcforge-shortcuts-"
+BLOB_BYTES = 1500 << 20
 BLANK_NAME = "Comment"
 CONSENT_BUTTONS = ("Always Allow", "Allow", "OK")
 CANCEL_LINE = "Shortcuts stopped waiting; the job is canceled"
+CANCEL_REQUEST = "Shortcuts requested cancellation"
 # The time macOS gives an extension without an activity, measured for #73.
 EXTENSION_LIMIT_SECONDS = 65
 
@@ -88,7 +92,7 @@ INTENTS = {
     "test": "TestArchiveIntent",
 }
 # The name of each action's result, which a later action refers to.
-RESULT_NAMES = {"create": "Archive"}
+RESULT_NAMES = {"create": "Archive", "extract": "Extracted Folder"}
 FILE_PARAMETERS = {"files", "folder", "archive"}
 
 # The README describes these runs in prose after its table.
@@ -97,9 +101,10 @@ ROW_INSTALL = "Install and removal"
 # as it is when the action is added. On the shortcut's first run on macOS
 # 26, Shortcuts waits before it asks for any access and never goes on;
 # with a Format, once the access was granted, or on macOS 15, the action
-# runs. The case fails on macOS 26 until that is fixed.
+# runs. Check a fresh shortcut to catch a regression in the metadata default.
 ROW_FORMAT_EMPTY = "Create Archive with Format left empty, on the shortcut's first run"
-EXTRA_ROWS = (ROW_INSTALL, ROW_FORMAT_EMPTY)
+ROW_LONG_ZIP = "ZIP level 9 of the three large files in the free edition"
+EXTRA_ROWS = (ROW_INSTALL, ROW_FORMAT_EMPTY, ROW_LONG_ZIP)
 
 
 def create(*files: str, folder: str = "out", **options) -> tuple:
@@ -112,6 +117,10 @@ def extract(archive: str, folder: str = "ex", **options) -> tuple:
 
 def test(archive: str, **options) -> tuple:
     return ("test", {"archive": archive, **options})
+
+
+def create_in_result() -> tuple:
+    return create("in/Photos/trip/notes.md", folder=PREVIOUS, format="zip", name="Report.zip")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -158,7 +167,7 @@ NOT_INSTALLED = ("This action requires ArcForge to be installed.",
                  "The shortcut could not be run because an action could not be found.",
                  "(WFActionErrorDomain error 16.)")
 PHOTOS = ("Photos/a.txt", "Photos/trip/b.bin", "Photos/trip/notes.md", "Photos/empty")
-NOT_EXTRACTED = "Nothing was kept; 5 items of the archive were not extracted."
+NOT_EXTRACTED = ("“Photos/a.txt” is damaged", "Nothing was kept. 1 item was not extracted.")
 PASSWORD = ("“enc.zip” is protected with a password. The Shortcuts actions cannot ask for one "
             "or read saved passwords yet. Open it in ArcForge instead.")
 
@@ -181,8 +190,9 @@ CASES = (
                   "Choose another name, or turn on Keep Both."),
          unchanged=("ex",)),
     Case("af-extract-chain", "Create Archive with Keep Both, its result into Extract Archive",
-         (create(format="zip", keepBoth=True), extract(PREVIOUS, keepBoth=True)),
-         exists=("out/Photos 2.zip", "ex/Photos 2-extracted/Photos/a.txt")),
+         (create(format="zip", keepBoth=True), extract(PREVIOUS, keepBoth=True),
+          create_in_result(), test(PREVIOUS)), message="“Report.zip” is intact",
+         exists=("out/Photos 2.zip", "ex/Photos 2-extracted/Photos/a.txt", "ex/Photos 2-extracted/Report.zip")),
     Case("af-damaged-test", "Test Archive of `damaged.zip`, Stop If Damaged on, then off",
          (test("in/damaged.zip"),), exit=1,
          message="“damaged.zip” is damaged: 1 entry failed the check: Photos/a.txt."),
@@ -197,17 +207,17 @@ CASES = (
          message=("The rest is in “damaged-extracted”;", "missing: Photos/a.txt"),
          exists=("ex/damaged-extracted/Photos",), absent=("ex/damaged-extracted/Photos/a.txt",)),
     Case("af-encrypted-extract", "Extract Archive and Test Archive of `enc.zip`",
-         (extract("in/enc.zip"),), exit=1, message=PASSWORD,
+         (extract("in/enc.zip"), create_in_result()), exit=1, message=PASSWORD,
          absent=("ex/enc-extracted",), unchanged=("ex",)),
     Case("af-encrypted-test", "Extract Archive and Test Archive of `enc.zip`",
          (test("in/enc.zip"),), exit=1, message=PASSWORD),
     Case("af-7z", "Format `7z` in the free edition",
          (create(format="7z"),), exit=1,
-         message="This edition of ArcForge does not create 7z archives. Choose ZIP or TAR.",
+         message="7z archives are made by ArcForge Pro. Choose ZIP or TAR.",
          absent=("out/Photos.7z",), unchanged=("out",), editions=("free",)),
     Case("af-preset", "A Preset in the free edition",
          (create(preset="Mine"),), exit=1,
-         message="Presets are part of ArcForge's paid edition.",
+         message="Presets are part of ArcForge Pro. Leave Preset empty, or choose the options in the action.",
          unchanged=("out",), editions=("free",)),
     Case("af-badname", "Archive Name `../escape.zip`",
          (create(format="zip", name="../escape.zip"),), exit=1,
@@ -226,7 +236,11 @@ CASES = (
     Case("af-long", "TAR, bzip2 of the 1.5 GB file",
          (create("in/big", format="tar.bz2"),),
          exists=("out/big.tar.bz2",), min_job_seconds=EXTENSION_LIMIT_SECONDS,
-         cleanup=("out/big.tar.bz2",), timeout=1200),
+         cleanup=("out/big.tar.bz2",), timeout=1200, editions=("full",)),
+    Case("af-long-zip", ROW_LONG_ZIP,
+         (create("in/big3", format="zip", level=9),),
+         exists=("out/big3.zip",), min_job_seconds=EXTENSION_LIMIT_SECONDS,
+         cleanup=("out/big3.zip",), timeout=1200, editions=("free",)),
     Case("af-test-removed", ROW_INSTALL, (test("out/Photos.zip"),), exit=1, any_message=NOT_INSTALLED,
          setup="remove-app"),
     # Shortcuts can take some seconds after pluginkit to see the action
@@ -407,25 +421,59 @@ def parse_log(text: str) -> list:
 
 
 def job_seconds(events: list) -> float | None:
-    """The time from the last job's "starts" to its "ends: completed"."""
+    """Time spent creating the one archive in either long-running case."""
     start = None
     for moment, message in events:
-        if re.match(r"^(create|extract|test) starts\b", message):
-            start = moment
-        elif start and re.match(r"^(create|extract|test) ends: completed\b", message):
-            return round((moment - start).total_seconds(), 1)
+        if match := re.match(r"^(create|extract|test) starts\b", message):
+            start = moment if match[1] == "create" else None
+        elif start and re.match(r"^(create|extract|test) ends:", message):
+            if message == "create ends: completed , 1 outputs, 0 missing":
+                return (moment - start).total_seconds()
+            start = None
     return None
 
 
-def cancel_seconds(events: list) -> float | None:
-    """The time from the job's start to the extension's note that Shortcuts stopped waiting."""
+def cancellation(events: list, operation: str) -> tuple:
+    """Request time and terminal result of the same single-action shortcut."""
     start = None
+    requested = elapsed = None
+    ended = False
     for moment, message in events:
-        if re.match(r"^(create|extract|test) starts\b", message):
-            start = moment
-        elif start and CANCEL_LINE in message:
-            return round((moment - start).total_seconds(), 1)
-    return None
+        if match := re.match(r"^(create|extract|test) starts\b", message):
+            start = moment if match[1] == operation else None
+            requested = elapsed = None
+            ended = False
+        elif start and re.match(r"^(create|extract|test) ends:", message):
+            ended = (requested is not None and moment >= requested and
+                     message == f"{operation} ends: canceled canceled, 0 outputs, 0 missing")
+            start = None
+        elif start and requested is None and moment >= start and message in (CANCEL_LINE, CANCEL_REQUEST):
+            requested = moment
+            elapsed = (moment - start).total_seconds()
+    return elapsed, ended
+
+
+def verify_large_zip(documents: Path) -> bool:
+    """Read the ZIP64 directory and verify each payload before removing the archive."""
+    names = {f"big3/blob{n}.bin" for n in (1, 2, 3)}
+    try:
+        with zipfile.ZipFile(documents / "out/big3.zip") as archive:
+            files = [entry for entry in archive.infolist() if entry.filename != "big3/"]
+            if len(files) != len(names) or {entry.filename for entry in files} != names:
+                return False
+            for entry in files:
+                original = documents / "in" / entry.filename
+                if entry.file_size != BLOB_BYTES or original.stat().st_size != BLOB_BYTES:
+                    return False
+                with archive.open(entry) as member, original.open("rb") as source:
+                    for block in iter(lambda: member.read(1 << 20), b""):
+                        if block != source.read(len(block)):
+                            return False
+                    if source.read(1):
+                        return False
+    except (OSError, EOFError, RuntimeError, zipfile.BadZipFile, zlib.error):
+        return False
+    return True
 
 
 def evaluate(case: Case, run: Run, documents: Path, before: dict, events: list, app_started: bool) -> list:
@@ -445,6 +493,15 @@ def evaluate(case: Case, run: Run, documents: Path, before: dict, events: list, 
         check("message", any(text in run.text for text in case.any_message), f"{run.kind}: {run.text[:300]!r}")
     for path in case.exists:
         check(f"{path} exists", (documents / path).exists())
+    if case.name == "af-long-zip":
+        check("all three ZIP members match their sources", verify_large_zip(documents))
+    if case.name in ("af-encrypted-extract", "af-encrypted-test"):
+        action = case.steps[0][0]
+        jobs = [line for _, line in events if re.match(r"^(create|extract|test) (starts\b|ends:)", line)]
+        check("password unavailable stopped the shortcut",
+              len(jobs) == 2 and jobs[0].startswith(f"{action} starts ")
+              and jobs[1] == f"{action} ends: failed password_unavailable, 0 outputs, 0 missing",
+              ", ".join(jobs))
     for path in case.absent:
         check(f"{path} absent", not (documents / path).exists())
     for folder in case.unchanged:
@@ -454,14 +511,14 @@ def evaluate(case: Case, run: Run, documents: Path, before: dict, events: list, 
         check(f"{folder} unchanged", not added and not removed, f"added {added[:5]}, removed {removed[:5]}")
     left = leftovers(documents)
     check("no hidden files left", not left, ", ".join(left[:5]))
-    messages = [message for _, message in events]
     if case.canceled:
-        check("the extension saw the stop", any(CANCEL_LINE in message for message in messages))
-        check("the job ended canceled", any(re.search(r"ends: canceled", message) for message in messages))
-    if case.cancel_within is not None:
-        seconds = cancel_seconds(events)
-        check(f"canceled within {case.cancel_within:g} s of the start", seconds is not None
-              and seconds <= case.cancel_within, f"{seconds} s")
+        seconds, ended = cancellation(events, case.steps[0][0])
+        check("sent the interrupt", run.interrupted)
+        check("the extension saw the stop", seconds is not None)
+        check("the job ended canceled", ended)
+        if case.cancel_within is not None:
+            check(f"canceled within {case.cancel_within:g} s of the start", seconds is not None
+                  and seconds <= case.cancel_within, f"{seconds} s")
     if case.min_job_seconds is not None:
         seconds = job_seconds(events)
         check(f"the job ran past {case.min_job_seconds:.0f} s and completed",
@@ -624,9 +681,9 @@ def write_fixtures(documents: Path, cli: Path) -> None:
     big = documents / "in/big"
     big.mkdir()
     with (big / "blob.bin").open("wb") as stream:
-        for _ in range(1500 // 16):
+        for _ in range(BLOB_BYTES // (16 << 20)):
             stream.write(os.urandom(16 << 20))
-        stream.write(os.urandom((1500 % 16) << 20))
+        stream.write(os.urandom(BLOB_BYTES % (16 << 20)))
     sh("zip", "-q", "-P", "secret", "-r", "enc.zip", "Photos", cwd=documents / "in")
     clean = documents / "in/clean.zip"
     sh(cli, "create", clean, photos)
@@ -709,7 +766,10 @@ def make_blank_shortcuts(count: int, helper: Path) -> None:
 def extension_events(since: datetime.datetime) -> list:
     result = sh("/usr/bin/log", "show", "--style", "json", "--start", since.strftime("%Y-%m-%d %H:%M:%S"),
                 "--predicate", f'subsystem == "{LOG_SUBSYSTEM}"', check=False, timeout=120)
-    return parse_log(result.stdout)
+    # log show accepts a second-granularity lower bound. Discard lines
+    # belonging to the preceding shortcut in that same second.
+    return [(moment, message) for moment, message in parse_log(result.stdout)
+            if moment.timestamp() >= since.timestamp()]
 
 
 def run_shortcut(case: Case, documents: Path, scratch: Path, on_timeout=None) -> Run:
@@ -827,7 +887,7 @@ class Guest:
     def run_case(self, case: Case) -> dict:
         setup = self.prepare(case)
         before = {folder: tree(self.documents / folder) for folder in case.unchanged}
-        since = datetime.datetime.now() - datetime.timedelta(seconds=1)
+        since = datetime.datetime.now()
         stuck = {}
 
         def on_timeout() -> None:
@@ -851,7 +911,7 @@ class Guest:
             attempts += 1
         if case.canceled:
             # The extension logs the end of a canceled job a little later.
-            wait_for(lambda: any("ends: canceled" in message for _, message in extension_events(since)), 60, 3)
+            wait_for(lambda: cancellation(extension_events(since), case.steps[0][0])[1], 60, 3)
         events = extension_events(since)
         checks = setup + evaluate(case, run, self.documents, before, events, running(self.executable))
         for path in case.cleanup:
@@ -899,8 +959,11 @@ class Guest:
                   tested.returncode == 10 and "Photos/a.txt" in tested.stdout + tested.stderr,
                   f"exit {tested.returncode}")
         extracted = sh(self.cli, "extract", self.documents / "in/damaged.zip", "--output", cli_dir / "d", check=False)
-        self.note("the CLI's extraction of damaged.zip fails and keeps the incomplete file (exit 4)",
-                  extracted.returncode == 4 and (cli_dir / "d/Photos/a.txt").exists(),
+        intact = {path: digest for path, digest in source.items() if path != "Photos/a.txt"}
+        self.note("the CLI skips only the damaged member of damaged.zip (exit 11)",
+                  extracted.returncode == 11 and "Photos/a.txt" in extracted.stdout + extracted.stderr
+                  and len(intact) == 2 and file_hashes(cli_dir / "d") == intact
+                  and not (cli_dir / "d/Photos/a.txt").exists(),
                   f"exit {extracted.returncode}")
 
     def run(self) -> int:
@@ -994,6 +1057,10 @@ def vm(options) -> int:
         argv += ["run", version, "--results", str(results),
                  "--put", f"{package}:{GUEST_DIR}", "--put", f"{SCRIPT}:{GUEST_DIR}",
                  "--put", f"{UI_HELPER}:{GUEST_DIR}", "--get", f"{GUEST_DIR}/report:{results}"]
+        if version == "27":
+            # The 50 GB base has only 1.3 GiB left after the fixtures.
+            # Keep the 4.7 GB stored input and the real preflight intact.
+            argv += ["--disk-size", "60"]
         if options.keep:
             argv.append("--keep")
         argv += ["--", command]
@@ -1029,7 +1096,7 @@ def main() -> int:
                         help="the VM host for `vm`, as for macos_test_vm.py (default: $ARCFORGE_VM_HOST)")
     commands = parser.add_subparsers(dest="action", required=True)
     machine = commands.add_parser("vm", help="run the check in fresh VMs, one per macOS version")
-    machine.add_argument("versions", nargs="+", choices=("15", "26"))
+    machine.add_argument("versions", nargs="+", choices=("15", "26", "27"))
     machine.add_argument("--package", required=True, type=Path,
                          help="the app ZIP from `cargo xtask package`, or its dist folder")
     machine.add_argument("--output", type=Path, help="results folder (default: target/shortcuts-vm)")

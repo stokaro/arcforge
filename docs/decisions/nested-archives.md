@@ -495,7 +495,12 @@ open, after the platforms' guidelines and ArcForge's existing navigation.
   level is left, and Quick Look gets no image of it. Its filename choices
   stay in the session, as an encrypted archive's do: Remember for this
   archive is off, since the record would keep the child's metadata
-  revision and entry IDs on disk.
+  revision and entry IDs on disk. On macOS, deselecting all rows in
+  such a child exposes the read-only reason in the Inspector overview.
+  Its Back link returns to the immediate enclosing archive and selects
+  the original entry, even when the child has its own folder history.
+  Forward reads a fresh copy. The link uses the same navigation and
+  pending-operation checks as the path bar.
 - **Test checks the file.** A test inside a child read its private copy,
   which stays intact when the file changes, and reported it intact; it
   now checks the backing source first, as streams and previews do.

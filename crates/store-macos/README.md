@@ -39,7 +39,12 @@ as well. An open archive keeps what it could do when it was opened.
 An [Ask to Buy request](https://developer.apple.com/documentation/storekit/testing-ask-to-buy-in-the-sandbox-environment)
 leaves the current level and controls available. StoreKit sends a transaction
 on approval and no update on decline. The window therefore returns to the
-current offer without a persistent waiting message. Canceling a purchase
+current offer without a persistent waiting message. A second click on the
+same offer in that window explains how to retry without sending a duplicate
+request. Reopening the window allows another attempt. The app never writes
+the submitted IDs to disk or uses them as proof of ownership.
+
+Canceling a purchase
 also leaves the offer available, whether StoreKit returns a cancellation
 result or throws a cancellation error.
 
@@ -53,10 +58,22 @@ Accept a verified non-consumable only when its product identifier matches
 and StoreKit has not revoked it. Neither the previous level nor the test
 store's history establishes a current entitlement.
 
+Each refresh reports its own verification result. A failed verification
+keeps independently verified grants and offers another check. A complete
+scan with no grants can report an empty account. If a previously owned paid
+level is missing, a lower level or a running trial cannot turn that loss
+into a successful restore. The message rules live in
+[`EntitlementRead.swift`](swift/EntitlementRead.swift). The
+[standalone checks](../../scripts/check_macos_restore.swift) cover all
+108 combinations of prior and current ownership, trial and scan status.
+
 The packaged test checks an Ultimate purchase across relaunch and restore,
 then an empty account. It checks the test store independently for a second
 charge. If restore loses the purchase, the XCTest host also checks its own
 view of current entitlements before reporting the failure.
+It also buys Pro during a running trial and checks that the original
+deadline stays visible until expiration, then checks the Pro actions in
+the same window. These checks use Xcode's local store.
 
 ## The network
 
