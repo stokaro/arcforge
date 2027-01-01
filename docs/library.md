@@ -287,11 +287,18 @@ fn download(names: &[&str], file: File) -> arcforge_sdk::Result<File> {
 - **Names.** UTF-8, with `/` between folders. An absolute path, `..`, a
   backslash and an empty part are refused on every system. Names that differ in
   case are two entries. The documentation of `ZipWriter` has all rules.
-- **Methods.** Store, Deflate, bzip2 and LZMA
-  ([#1121](https://github.com/stokaro/arcforge/issues/1121)). Few programs read
-  the last two: 7-Zip and Python read both, Info-ZIP reads bzip2. The memory of
-  LZMA is known before an entry starts, and `Limits::max_memory_bytes` holds for
-  it.
+- **Methods.** Stored, Deflate (the default), bzip2, LZMA
+  ([#1121](https://github.com/stokaro/arcforge/issues/1121)) and Zstandard.
+  Check the reader first. For example, Python's `zipfile` added
+  [Zstandard in 3.14](https://docs.python.org/3.14/library/zipfile.html#zipfile.ZIP_ZSTANDARD).
+  Info-ZIP reads bzip2 but lacks LZMA and Zstandard.
+- **Zstandard.** Use `EntryOptions::default().with_method(ZipMethod::Zstd)`
+  for [method 93](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT).
+  Levels 1 (default), 2 and 3 select Fast, Better and Best in `zstd-codec`.
+  These are SDK presets. The numbers differ from those of the `zstd`
+  command. They require a memory budget of 3, 7 and 9 MiB respectively.
+  The writer checks `Limits::max_memory_bytes` before starting an entry,
+  as it does for LZMA.
 - **Equal output.** The same calls give the same bytes, unless there is a
   password. An entry without a time gets 1 January 1980. The local time that a ZIP
   records depends on the time zone of the computer.

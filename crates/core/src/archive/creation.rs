@@ -72,6 +72,8 @@ pub const ZIP_DEFLATE_LEVELS: RangeInclusive<u8> = 1..=9;
 pub const ZIP_BZIP2_LEVELS: RangeInclusive<u8> = 1..=9;
 /// The levels of LZMA in a ZIP, which are its presets.
 pub const ZIP_LZMA_LEVELS: RangeInclusive<u8> = 1..=9;
+/// Zstandard in a ZIP uses the streaming encoder's Fast, Better and Best.
+pub const ZIP_ZSTD_LEVELS: RangeInclusive<u8> = 1..=3;
 
 /// How the files of a new ZIP are compressed. Every program reads Deflate.
 /// bzip2 and LZMA are smaller, and few programs besides 7-Zip, Info-ZIP
@@ -83,6 +85,7 @@ pub enum CreateCompression {
     Deflate { level: u8 },
     Bzip2 { level: u8 },
     Lzma { level: u8 },
+    Zstd { level: u8 },
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]

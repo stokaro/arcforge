@@ -356,9 +356,9 @@ impl CreatePreset {
                         Some(PresetLevel::Number(level.into())),
                     ),
                     // A preset has no choice of these.
-                    CreateCompression::Bzip2 { .. } | CreateCompression::Lzma { .. } => {
-                        (None, None)
-                    }
+                    CreateCompression::Bzip2 { .. }
+                    | CreateCompression::Lzma { .. }
+                    | CreateCompression::Zstd { .. } => (None, None),
                 };
                 preset.zip64 = Some(options.size_mode == ZipSizeMode::AllowZip64);
             }

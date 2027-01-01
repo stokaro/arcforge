@@ -1483,6 +1483,11 @@ Replacement invalidates the entire mount. Unmounting releases all views.
 
 ## Large files and checked offsets
 
+The [SDK ZIP writer](library.md) writes a Zstandard frame for each
+method 93 entry. It checks the encoder budget before emitting the entry
+header. The budget covers the match tables, two windows of input and
+one block. It stays fixed when the input length is unknown.
+
 On macOS, opening a newly written split ZIP permits the same private
 central directory file as opening the saved set later. The split reader
 checks the directory size and offsets and charges its rewritten records

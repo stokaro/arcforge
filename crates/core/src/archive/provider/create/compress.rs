@@ -11,7 +11,7 @@ use super::super::super::stream::{
 };
 use super::super::super::{
     ArchiveError, CreateCompression, DecoderMemory, ZIP_BZIP2_LEVELS, ZIP_DEFLATE_LEVELS,
-    ZIP_LZMA_LEVELS,
+    ZIP_LZMA_LEVELS, ZIP_ZSTD_LEVELS,
 };
 
 /// The method field of the headers.
@@ -21,6 +21,7 @@ pub(super) const fn method_id(compression: CreateCompression) -> u16 {
         CreateCompression::Deflate { .. } => 8,
         CreateCompression::Bzip2 { .. } => 12,
         CreateCompression::Lzma { .. } => 14,
+        CreateCompression::Zstd { .. } => 93,
     }
 }
 
@@ -31,6 +32,7 @@ pub(super) fn check_level(compression: CreateCompression) -> Result<(), ArchiveE
         CreateCompression::Deflate { level } => ("Deflate", level, ZIP_DEFLATE_LEVELS),
         CreateCompression::Bzip2 { level } => ("bzip2", level, ZIP_BZIP2_LEVELS),
         CreateCompression::Lzma { level } => ("LZMA", level, ZIP_LZMA_LEVELS),
+        CreateCompression::Zstd { level } => ("Zstandard", level, ZIP_ZSTD_LEVELS),
     };
     if levels.contains(&level) {
         return Ok(());
@@ -103,7 +105,9 @@ impl<W: Write> Compressor<W> {
                     )),
                 }
             }
-            CreateCompression::Bzip2 { .. } | CreateCompression::Lzma { .. } => {
+            CreateCompression::Bzip2 { .. }
+            | CreateCompression::Lzma { .. }
+            | CreateCompression::Zstd { .. } => {
                 Self::Other(ZipEncoder::new(compression, size, sink)?)
             }
         })
