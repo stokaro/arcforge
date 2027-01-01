@@ -1,10 +1,10 @@
 # Native Windows gallery on Windows Server 2025 x64
 
-[Run](https://github.com/stokaro/arcforge/actions/runs/53181682930) · [original artifact](https://github.com/stokaro/arcforge/actions/runs/53181682930/artifacts/18419990173) · [application](https://github.com/stokaro/arcforge/commit/38a7f03ce14f63b3bcb7bd1ca886043cdf2c93e6) · [verified index](index.json) · [selected file hashes](SHA256SUMS)
+[Run](https://github.com/stokaro/arcforge/actions/runs/53181682930) · [original artifact](https://github.com/stokaro/arcforge/actions/runs/53181682930/artifacts/18419990173) · [application](https://github.com/stokaro/arcforge/commit/38a7f03ce14f63b3bcb7bd1ca886043cdf2c93e6) · [verified index](index.json) · [all file hashes](SHA256SUMS)
 
 Microsoft Windows [Version 10.0.26100.34034]. This is the clean 38a7f03c debug application with native capture and the About focus fix. The replay used an isolated Win32 desktop and the CI Mesa driver. The capture manifest recorded the same executable hash before and after the replay. The main workspace-demo.zip control archive retained its hash. The full report lists additional per-scene fixtures.
 
-The 175 gallery entries include 175 native captures and 129 client-area PNGs. Every gallery record has its own verified window PNG. I downloaded the archive and verified every declared native PNG hash and size, each listed client hash and the associated metadata hashes. All verified native captures used 96 DPI. The index records dimensions and system caption hit tests where available. Below are 24 original native captures from the available states.
+The 175 gallery entries include 175 native captures and 129 client-area PNGs. Every gallery record has its own verified window PNG. I downloaded the archive and verified every declared native PNG hash and size, each listed client hash and the associated metadata hashes. All verified native captures used 96 DPI. The index records dimensions and system caption hit tests where available. [Browse all 175 paired scenes](../gallery-73-arm64/PAIRS.md) with one link to each original window on both systems. Below are 24 original native captures from the available states.
 
 These are named automation scenes. They are counted separately from the 191 design states in #1200. File checks cannot certify visual parity or all transitions between the designs.
 
