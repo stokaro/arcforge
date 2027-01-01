@@ -48,14 +48,21 @@ pub(super) fn sha256(bytes: &[u8]) -> String {
 pub(super) struct Scratch(pub(super) PathBuf);
 
 impl Scratch {
+    /// Take the next name that is free. Windows gives the number of an ended
+    /// process to a new one, and a test run before can have left folders.
     pub(super) fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "arcforge-rar-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&path).expect("create a private test directory");
-        Self(path)
+        loop {
+            let path = std::env::temp_dir().join(format!(
+                "arcforge-rar-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => panic!("create a private test directory: {error}"),
+            }
+        }
     }
 }
 
