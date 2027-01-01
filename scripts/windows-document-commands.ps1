@@ -242,4 +242,78 @@ function Invoke-SearchRoundTrip {
         }
     }
     $state.stage = 'passed'
+    Invoke-SearchMenus
+}
+
+# Keep the typed filter alive across both native menu routes. Use the actual
+# heading's UIA rectangle before opening the Win32 popup and leave the cursor
+# still while the arrow key selects the next popup.
+function Invoke-SearchMenus {
+    $record = [ordered]@{}
+    $report.search_menus = $record
+    function Read-NativeMenu([string]$name, [string]$label) {
+        $record.stage = $name
+        $null = Wait-For $name {
+            [ArcForgeDesktop]::Popups($app.Id).Count -eq 1 -and
+                [ArcForgeDesktop]::PopupContains($app.Id, $label)
+        } 10
+        Start-Sleep -Milliseconds 500
+        $menus = @([ArcForgeDesktop]::Popups($app.Id))
+        $record[$name] = [ordered]@{
+            menus = $menus
+            labels = @([ArcForgeDesktop]::PopupLabels($app.Id))
+            dimensions = [ArcForgeDesktop]::Capture($window,$app.Id,(Join-Path $Output "$name.png"))
+        }
+        if ($menus.Count -ne 1 -or $record[$name].labels -notcontains $label) {
+            throw "Wrong popup at $name."
+        }
+    }
+    function Read-Query([string]$name,[string]$text,[int]$count) {
+        $record.stage = $name
+        $null = Wait-For "focused $text at $name" {
+            $f = Describe-Element (Get-Focused $app.Id)
+            $rows = @(Get-Rows $window | ForEach-Object { $_.Current.Name })
+            -not [ArcForgeDesktop]::Popups($app.Id).Count -and $f -and $f.keyboard_focus -and
+                $f.name -eq 'Search archive' -and $f.value -ceq $text -and
+                $rows.Count -eq $count -and ($count -eq 0 -or $rows[0] -ceq 'Notes.txt')
+        } 10
+        Start-Sleep -Milliseconds 500
+        $record[$name] = [ordered]@{
+            focus = Describe-Element (Get-Focused $app.Id)
+            rows = @(Get-Rows $window | ForEach-Object { $_.Current.Name })
+            popups = @([ArcForgeDesktop]::Popups($app.Id))
+            dimensions = [ArcForgeDesktop]::Capture($window,$app.Id,(Join-Path $Output "$name.png"))
+        }
+    }
+    foreach ($entry in 'Alt','F10') {
+        Wait-ArchiveForeground
+        [ArcForgeDesktop]::MovePointer(3,3)
+        Read-Query "$entry-start" 'notes' 1
+        $record.stage = "$entry headings"
+        Send-Chord $app.Id $entry
+        $null = Wait-For 'focus on File with Edit visible' {
+            $f = Describe-Element (Get-Focused $app.Id)
+            $f -and $f.name -ceq 'File' -and $f.control_type -eq 'Button' -and
+                (Find-Typed $window 'Edit' ([System.Windows.Automation.ControlType]::Button))
+        }
+        $r = (Find-Typed $window 'Edit' ([System.Windows.Automation.ControlType]::Button)).Current.BoundingRectangle
+        $x = [int]($r.Left + $r.Width/2)
+        $y = [int]($r.Top + $r.Height/2)
+        $record["$entry-pointer"] = @($x,$y)
+        Send-Chord $app.Id 'Down'
+        Read-NativeMenu "$entry-File" 'Open archive'
+        [ArcForgeDesktop]::MovePointer($x,$y)
+        Read-NativeMenu "$entry-Edit" 'Select all'
+        Send-Chord $app.Id 'Right'
+        Read-NativeMenu "$entry-View" 'Sort by'
+        Send-Chord $app.Id 'Left'
+        Read-NativeMenu "$entry-Left" 'Select all'
+        Send-Chord $app.Id 'Escape'
+        Read-Query "$entry-escape" 'notes' 1
+        [ArcForgeDesktop]::TypeText($app.Id,'x')
+        Read-Query "$entry-empty" 'notesx' 0
+        Send-Chord $app.Id 'Backspace'
+        Read-Query "$entry-returned" 'notes' 1
+    }
+    $record.stage = 'passed'
 }
