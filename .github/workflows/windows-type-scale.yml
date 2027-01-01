@@ -259,6 +259,13 @@ jobs:
           CHECK_DOCUMENT_COMMANDS: "1"
         if: '!inputs.accessibility && !inputs.keyboard_only'
         run: ./scripts/design_capture.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/desktop"
+      - name: Clear first-sign-in overlay on the disposable ARM runner without making privacy choices
+        if: inputs.keyboard_only && inputs.native_scenes && !inputs.accessibility
+        run: |
+          if (-not $IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or -not [Environment]::UserInteractive) {throw 'Expected a disposable interactive desktop.'}
+          $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+          Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, WWAHost -ErrorAction SilentlyContinue |
+              Where-Object { $_.SessionId -eq $session } | Stop-Process -Force -ErrorAction SilentlyContinue
       - name: Keep the same document during 100, 150, 125 and 200 percent scale changes
         if: inputs.keyboard_only && !inputs.accessibility
         run: ./scripts/check_windows_workspace_scale.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/evidence/scale"
