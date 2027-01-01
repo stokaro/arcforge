@@ -1,0 +1,1848 @@
+{
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "product": {
+    "application_sha256": "6520dbdbbc3cb73c0fd8592ef5eff067d5eea6a71e6e972371ed5686328f01d8",
+    "driver_commit": "dcc7119313b4c24f0e16aaea0b2161eb58fa4598",
+    "product_commit": "ad583b8a78bf6143a186f933117dba4bf4035cb2",
+    "source_dirty": false,
+    "target": "x86_64-pc-windows-msvc"
+  },
+  "fixture": "C0E4ED3004CEF1880EEA533105E00371827B44E83A189527591838E89DD24CA4",
+  "frames": {
+    "root": {
+      "dpi": 144,
+      "pixels": [
+        1536,
+        921
+      ],
+      "selected": [],
+      "rows": [
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Documents",
+          "y": 234.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Illustrations",
+          "y": 280.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Maps",
+          "y": 327.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Photos",
+          "y": 373.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Research",
+          "y": 420.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Budget.xlsx",
+          "y": 466.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Locations.csv",
+          "y": 513.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Notes.txt",
+          "y": 559.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Overview.pdf",
+          "y": 606.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "README.md",
+          "y": 652.0,
+          "h": 46.0
+        }
+      ],
+      "bounds": [
+        37,
+        28,
+        1573,
+        949
+      ],
+      "caption": [
+        {
+          "x": 1359,
+          "hit": 8,
+          "y": 22,
+          "ink": 15
+        },
+        {
+          "x": 1428,
+          "hit": 9,
+          "y": 22,
+          "ink": 100
+        },
+        {
+          "x": 1499,
+          "hit": 20,
+          "y": 22,
+          "ink": 81
+        }
+      ]
+    },
+    "B01": {
+      "dpi": 144,
+      "pixels": [
+        1536,
+        921
+      ],
+      "selected": [],
+      "rows": [
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Documents",
+          "y": 234.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Illustrations",
+          "y": 280.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Alpine lake.png",
+          "y": 327.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Blue hour.png",
+          "y": 373.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "First light.png",
+          "y": 420.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Pine valley.png",
+          "y": 466.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Maps",
+          "y": 513.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Photos",
+          "y": 559.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Research",
+          "y": 606.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Budget.xlsx",
+          "y": 652.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Locations.csv",
+          "y": 699.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Notes.txt",
+          "y": 745.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Overview.pdf",
+          "y": 792.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "README.md",
+          "y": 838.0,
+          "h": 46.0
+        }
+      ],
+      "bounds": [
+        37,
+        28,
+        1573,
+        949
+      ],
+      "caption": [
+        {
+          "x": 1359,
+          "hit": 8,
+          "y": 22,
+          "ink": 15
+        },
+        {
+          "x": 1428,
+          "hit": 9,
+          "y": 22,
+          "ink": 100
+        },
+        {
+          "x": 1499,
+          "hit": 20,
+          "y": 22,
+          "ink": 81
+        }
+      ]
+    },
+    "B02": {
+      "dpi": 144,
+      "pixels": [
+        1536,
+        921
+      ],
+      "selected": [
+        "Alpine lake.png"
+      ],
+      "rows": [
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Documents",
+          "y": 234.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Illustrations",
+          "y": 280.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Alpine lake.png",
+          "y": 327.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Blue hour.png",
+          "y": 373.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "First light.png",
+          "y": 420.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Pine valley.png",
+          "y": 466.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Maps",
+          "y": 513.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Photos",
+          "y": 559.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Research",
+          "y": 606.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Budget.xlsx",
+          "y": 652.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Locations.csv",
+          "y": 699.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Notes.txt",
+          "y": 745.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Overview.pdf",
+          "y": 792.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "README.md",
+          "y": 838.0,
+          "h": 46.0
+        }
+      ],
+      "bounds": [
+        37,
+        28,
+        1573,
+        949
+      ],
+      "caption": [
+        {
+          "x": 1359,
+          "hit": 8,
+          "y": 22,
+          "ink": 15
+        },
+        {
+          "x": 1428,
+          "hit": 9,
+          "y": 22,
+          "ink": 100
+        },
+        {
+          "x": 1499,
+          "hit": 20,
+          "y": 22,
+          "ink": 81
+        }
+      ]
+    },
+    "Restored": {
+      "dpi": 144,
+      "pixels": [
+        1536,
+        921
+      ],
+      "selected": [
+        "Alpine lake.png"
+      ],
+      "rows": [
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Documents",
+          "y": 234.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Illustrations",
+          "y": 280.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Alpine lake.png",
+          "y": 327.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Blue hour.png",
+          "y": 373.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "First light.png",
+          "y": 420.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Pine valley.png",
+          "y": 466.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Maps",
+          "y": 513.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Photos",
+          "y": 559.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Research",
+          "y": 606.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Budget.xlsx",
+          "y": 652.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Locations.csv",
+          "y": 699.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Notes.txt",
+          "y": 745.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Overview.pdf",
+          "y": 792.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "README.md",
+          "y": 838.0,
+          "h": 46.0
+        }
+      ],
+      "bounds": [
+        37,
+        28,
+        1573,
+        949
+      ],
+      "caption": [
+        {
+          "x": 1359,
+          "hit": 8,
+          "y": 22,
+          "ink": 15
+        },
+        {
+          "x": 1428,
+          "hit": 9,
+          "y": 22,
+          "ink": 100
+        },
+        {
+          "x": 1499,
+          "hit": 20,
+          "y": 22,
+          "ink": 81
+        }
+      ]
+    },
+    "After-menu": {
+      "dpi": 144,
+      "pixels": [
+        1536,
+        921
+      ],
+      "selected": [
+        "Alpine lake.png"
+      ],
+      "rows": [
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Documents",
+          "y": 234.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Illustrations",
+          "y": 280.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Alpine lake.png",
+          "y": 327.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Blue hour.png",
+          "y": 373.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "First light.png",
+          "y": 420.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Pine valley.png",
+          "y": 466.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Maps",
+          "y": 513.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Photos",
+          "y": 559.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Research",
+          "y": 606.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Budget.xlsx",
+          "y": 652.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Locations.csv",
+          "y": 699.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Notes.txt",
+          "y": 745.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Overview.pdf",
+          "y": 792.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "README.md",
+          "y": 838.0,
+          "h": 46.0
+        }
+      ],
+      "bounds": [
+        37,
+        28,
+        1573,
+        949
+      ],
+      "caption": [
+        {
+          "x": 1359,
+          "hit": 8,
+          "y": 22,
+          "ink": 15
+        },
+        {
+          "x": 1428,
+          "hit": 9,
+          "y": 22,
+          "ink": 100
+        },
+        {
+          "x": 1499,
+          "hit": 20,
+          "y": 22,
+          "ink": 81
+        }
+      ]
+    },
+    "C05": {
+      "dpi": 144,
+      "pixels": [
+        1536,
+        921
+      ],
+      "selected": [
+        "Notes.txt"
+      ],
+      "rows": [
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Documents",
+          "y": 234.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Illustrations",
+          "y": 280.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Alpine lake.png",
+          "y": 327.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Blue hour.png",
+          "y": 373.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "First light.png",
+          "y": 420.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Pine valley.png",
+          "y": 466.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Maps",
+          "y": 513.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Photos",
+          "y": 559.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Research",
+          "y": 606.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Budget.xlsx",
+          "y": 652.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Locations.csv",
+          "y": 699.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Notes.txt",
+          "y": 745.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Overview.pdf",
+          "y": 792.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "README.md",
+          "y": 838.0,
+          "h": 46.0
+        }
+      ],
+      "bounds": [
+        37,
+        28,
+        1573,
+        949
+      ],
+      "caption": [
+        {
+          "x": 1359,
+          "hit": 8,
+          "y": 22,
+          "ink": 15
+        },
+        {
+          "x": 1428,
+          "hit": 9,
+          "y": 22,
+          "ink": 100
+        },
+        {
+          "x": 1499,
+          "hit": 20,
+          "y": 22,
+          "ink": 81
+        }
+      ]
+    },
+    "H01": {
+      "dpi": 144,
+      "pixels": [
+        1536,
+        921
+      ],
+      "selected": [
+        "Alpine lake.png"
+      ],
+      "rows": [
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Documents",
+          "y": 234.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Illustrations",
+          "y": 280.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Alpine lake.png",
+          "y": 327.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Blue hour.png",
+          "y": 373.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "First light.png",
+          "y": 420.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Pine valley.png",
+          "y": 466.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Maps",
+          "y": 513.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Photos",
+          "y": 559.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Research",
+          "y": 606.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Budget.xlsx",
+          "y": 652.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Locations.csv",
+          "y": 699.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Notes.txt",
+          "y": 745.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Overview.pdf",
+          "y": 792.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "README.md",
+          "y": 838.0,
+          "h": 46.0
+        }
+      ],
+      "bounds": [
+        37,
+        28,
+        1573,
+        949
+      ],
+      "caption": [
+        {
+          "x": 1359,
+          "hit": 8,
+          "y": 22,
+          "ink": 15
+        },
+        {
+          "x": 1428,
+          "hit": 9,
+          "y": 22,
+          "ink": 100
+        },
+        {
+          "x": 1499,
+          "hit": 20,
+          "y": 22,
+          "ink": 81
+        }
+      ]
+    },
+    "D03": {
+      "dpi": 144,
+      "pixels": [
+        1536,
+        936
+      ],
+      "selected": [
+        "Alpine lake.png",
+        "Blue hour.png",
+        "First light.png"
+      ],
+      "rows": [
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Documents",
+          "y": 234.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Illustrations",
+          "y": 280.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Alpine lake.png",
+          "y": 327.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Blue hour.png",
+          "y": 373.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "First light.png",
+          "y": 420.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Pine valley.png",
+          "y": 466.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Maps",
+          "y": 513.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Photos",
+          "y": 559.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Research",
+          "y": 606.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Budget.xlsx",
+          "y": 652.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Locations.csv",
+          "y": 699.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Notes.txt",
+          "y": 745.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "Overview.pdf",
+          "y": 792.0,
+          "h": 46.0
+        },
+        {
+          "x": 323.0,
+          "w": 778.0,
+          "name": "README.md",
+          "y": 838.0,
+          "h": 46.0
+        }
+      ],
+      "bounds": [
+        37,
+        28,
+        1573,
+        964
+      ],
+      "caption": [
+        {
+          "x": 1359,
+          "hit": 8,
+          "y": 22,
+          "ink": 15
+        },
+        {
+          "x": 1428,
+          "hit": 9,
+          "y": 22,
+          "ink": 100
+        },
+        {
+          "x": 1499,
+          "hit": 20,
+          "y": 22,
+          "ink": 81
+        }
+      ]
+    }
+  },
+  "status": "passed",
+  "document_commands": {
+    "start_bounds": [
+      37,
+      28,
+      1573,
+      949
+    ],
+    "start_focus": {
+      "name": "Alpine lake.png",
+      "control_type": "TreeItem",
+      "automation_id": "",
+      "value": null,
+      "selected": true,
+      "keyboard_focus": true
+    },
+    "start_selected": [
+      "Alpine lake.png"
+    ],
+    "stage": "passed",
+    "screen": [
+      1920,
+      1080
+    ],
+    "fullscreen_frame": false,
+    "fullscreen_client": [
+      1920,
+      1080
+    ],
+    "fullscreen": [
+      0,
+      0,
+      1920,
+      1080
+    ],
+    "top_hit": 1,
+    "fullscreen_size": [
+      1920,
+      1080
+    ],
+    "fullscreen_focus": {
+      "name": "Alpine lake.png",
+      "control_type": "TreeItem",
+      "automation_id": "",
+      "value": null,
+      "selected": true,
+      "keyboard_focus": true
+    },
+    "Alt": [
+      "New archive New window New archive with preset Open archive Open recent Open by path -Open as Open as folder -Archive folders Close archive -Save -Save as -Revert to saved Rename archive Move archive to Direct mode -Collect copied files -New archive from collection -Clear collection Settings -Cancel operation Exit"
+    ],
+    "F10": [
+      "New archive New window New archive with preset Open archive Open recent Open by path -Open as Open as folder -Archive folders Close archive -Save -Save as -Revert to saved Rename archive Move archive to Direct mode -Collect copied files -New archive from collection -Clear collection Settings -Cancel operation Exit"
+    ],
+    "view": [
+      "Outline Full paths Flat list Columns Icons Preview selected Open preview window Browse images in full screen Large list icons Sort by Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity Exit full screen"
+    ],
+    "view_labels": [
+      "Outline",
+      "Full paths",
+      "Flat list",
+      "Columns",
+      "Icons",
+      "Preview selected",
+      "Open preview window",
+      "Browse images in full screen",
+      "Large list icons",
+      "Sort by",
+      "Visible columns",
+      "Only staged changes",
+      "Files pane",
+      "Info and preview",
+      "Inspector tab",
+      "Hidden items",
+      "Refresh Files pane",
+      "Appearance",
+      "Customize toolbar",
+      "Focus previous pane",
+      "Focus next pane",
+      "Hide toolbar",
+      "Activity",
+      "Exit full screen"
+    ],
+    "view_size": [
+      1920,
+      1080
+    ],
+    "sort_choices": [
+      "[Archive order] Name Modified Size Kind Packed Ratio Attributes Path CRC-32 Comment Index Status Total size Method Ascending Descending Folders first",
+      "Outline Full paths Flat list Columns Icons Preview selected Open preview window Browse images in full screen Large list icons [Sort by] Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity Exit full screen"
+    ],
+    "folder_enabled": true,
+    "sort_size": [
+      1920,
+      1080
+    ],
+    "end_focus": {
+      "name": "Alpine lake.png",
+      "control_type": "TreeItem",
+      "automation_id": "",
+      "value": null,
+      "selected": true,
+      "keyboard_focus": true
+    },
+    "before_outline": [
+      1,
+      1
+    ],
+    "after_outline": [
+      1,
+      1
+    ],
+    "help": [
+      "View help Release notes License and notices Report an issue Copy diagnostics Desktop setup Open settings file location Find a command About ArcForge"
+    ],
+    "about_enabled": true,
+    "about_highlighted": true,
+    "observed_windows": [
+      "#32770 | ArcForge | owner=590298 | handle=328408 | foreground",
+      "Window Class | Field notes.zip - ArcForge | owner=0 | handle=590298",
+      "Winit Thread Event Target |  | owner=0 | handle=262260"
+    ],
+    "about_focus": {
+      "name": "OK",
+      "control_type": "Pane",
+      "automation_id": "CommandButton_2",
+      "value": null,
+      "selected": null,
+      "keyboard_focus": true
+    },
+    "owned": true,
+    "about_title": "ArcForge",
+    "about_text": [
+      "About ArcForge",
+      "ArcForge Ultimate\nVersion 0.4.0-dev · x64",
+      "OK"
+    ],
+    "about_size": [
+      531,
+      255
+    ],
+    "after_about": {
+      "name": "Alpine lake.png",
+      "control_type": "TreeItem",
+      "automation_id": "",
+      "value": null,
+      "selected": true,
+      "keyboard_focus": true
+    },
+    "maximize": {
+      "hits": [
+        8,
+        9,
+        20
+      ],
+      "bounds": [
+        37,
+        28,
+        1573,
+        949
+      ]
+    },
+    "maximized": [
+      0,
+      0,
+      1920,
+      1008
+    ],
+    "Enter full screen": [
+      "Outline Full paths Flat list Columns Icons Preview selected Open preview window Browse images in full screen Large list icons Sort by Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity [Enter full screen]"
+    ],
+    "view_frame": true,
+    "view_bounds": [
+      0,
+      0,
+      1920,
+      1008
+    ],
+    "view_zoomed": true,
+    "From-maximized": [
+      1920,
+      1080
+    ],
+    "Exit full screen": [
+      "Outline Full paths Flat list Columns Icons Preview selected Open preview window Browse images in full screen Large list icons Sort by Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity [Exit full screen]"
+    ],
+    "Back-to-maximized": [
+      1920,
+      1008
+    ],
+    "restore": {
+      "hits": [
+        8,
+        9,
+        20
+      ],
+      "bounds": [
+        0,
+        0,
+        1920,
+        1008
+      ]
+    }
+  },
+  "typed_search": {
+    "original": [
+      37,
+      28,
+      1573,
+      964
+    ],
+    "stage": "passed",
+    "filtered": {
+      "focus": {
+        "name": "Search archive",
+        "control_type": "Edit",
+        "automation_id": "",
+        "value": "notes",
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "rows": [
+        "Notes.txt"
+      ],
+      "bounds": [
+        37,
+        28,
+        1573,
+        964
+      ],
+      "captured": [
+        1536,
+        936
+      ]
+    },
+    "fullscreen": {
+      "focus": {
+        "name": "Search archive",
+        "control_type": "Edit",
+        "automation_id": "",
+        "value": "notes",
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "rows": [
+        "Notes.txt"
+      ],
+      "bounds": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "captured": [
+        1920,
+        1080
+      ]
+    },
+    "returned": {
+      "focus": {
+        "name": "Search archive",
+        "control_type": "Edit",
+        "automation_id": "",
+        "value": "notes",
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "rows": [
+        "Notes.txt"
+      ],
+      "bounds": [
+        37,
+        28,
+        1573,
+        964
+      ],
+      "captured": [
+        1536,
+        936
+      ]
+    },
+    "about_size": [
+      531,
+      255
+    ],
+    "about": {
+      "focus": {
+        "name": "Search archive",
+        "control_type": "Edit",
+        "automation_id": "",
+        "value": "notes",
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "rows": [
+        "Notes.txt"
+      ],
+      "bounds": [
+        37,
+        28,
+        1573,
+        964
+      ],
+      "captured": [
+        1536,
+        936
+      ]
+    }
+  },
+  "search_menus": {
+    "stage": "passed",
+    "Alt-start": {
+      "focus": {
+        "name": "Search archive",
+        "control_type": "Edit",
+        "automation_id": "",
+        "value": "notes",
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "rows": [
+        "Notes.txt"
+      ],
+      "commands": [
+        {
+          "label": "Extract results",
+          "enabled": true
+        }
+      ],
+      "all_items": [
+        "Notes.txt"
+      ],
+      "popups": [],
+      "dimensions": [
+        1536,
+        936
+      ]
+    },
+    "Alt-pointer": [
+      136,
+      64
+    ],
+    "Alt-File": {
+      "menus": [
+        "New archive New window New archive with preset Open archive Open recent Open by path -Open as Open as folder -Archive folders Close archive -Save -Save as -Revert to saved Rename archive Move archive to Direct mode -Collect copied files -New archive from collection -Clear collection Settings -Cancel operation Exit"
+      ],
+      "labels": [
+        "New archive",
+        "New window",
+        "New archive with preset",
+        "Open archive",
+        "Open recent",
+        "Open by path",
+        "Open as",
+        "Open as folder",
+        "Archive folders",
+        "Close archive",
+        "Save",
+        "Save as",
+        "Revert to saved",
+        "Rename archive",
+        "Move archive to",
+        "Direct mode",
+        "Collect copied files",
+        "New archive from collection",
+        "Clear collection",
+        "Settings",
+        "Cancel operation",
+        "Exit"
+      ],
+      "dimensions": [
+        1536,
+        936
+      ]
+    },
+    "Alt-Edit": {
+      "menus": [
+        "Undo Redo -Cut -Copy Paste -Rename -Delete Select all -Select none Select by filter Search archive Search in Files"
+      ],
+      "labels": [
+        "Undo",
+        "Redo",
+        "Cut",
+        "Copy",
+        "Paste",
+        "Rename",
+        "Delete",
+        "Select all",
+        "Select none",
+        "Select by filter",
+        "Search archive",
+        "Search in Files"
+      ],
+      "dimensions": [
+        1536,
+        936
+      ]
+    },
+    "Alt-View": {
+      "menus": [
+        "Outline Full paths Flat list Columns Icons -Preview selected -Open preview window -Browse images in full screen Large list icons Sort by Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity Enter full screen"
+      ],
+      "labels": [
+        "Outline",
+        "Full paths",
+        "Flat list",
+        "Columns",
+        "Icons",
+        "Preview selected",
+        "Open preview window",
+        "Browse images in full screen",
+        "Large list icons",
+        "Sort by",
+        "Visible columns",
+        "Only staged changes",
+        "Files pane",
+        "Info and preview",
+        "Inspector tab",
+        "Hidden items",
+        "Refresh Files pane",
+        "Appearance",
+        "Customize toolbar",
+        "Focus previous pane",
+        "Focus next pane",
+        "Hide toolbar",
+        "Activity",
+        "Enter full screen"
+      ],
+      "dimensions": [
+        1536,
+        962
+      ]
+    },
+    "Alt-Left": {
+      "menus": [
+        "Undo Redo -Cut -Copy Paste -Rename -Delete Select all -Select none Select by filter Search archive Search in Files"
+      ],
+      "labels": [
+        "Undo",
+        "Redo",
+        "Cut",
+        "Copy",
+        "Paste",
+        "Rename",
+        "Delete",
+        "Select all",
+        "Select none",
+        "Select by filter",
+        "Search archive",
+        "Search in Files"
+      ],
+      "dimensions": [
+        1536,
+        936
+      ]
+    },
+    "Alt-escape": {
+      "focus": {
+        "name": "Search archive",
+        "control_type": "Edit",
+        "automation_id": "",
+        "value": "notes",
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "rows": [
+        "Notes.txt"
+      ],
+      "commands": [
+        {
+          "label": "Extract results",
+          "enabled": true
+        }
+      ],
+      "all_items": [
+        "Notes.txt"
+      ],
+      "popups": [],
+      "dimensions": [
+        1536,
+        936
+      ]
+    },
+    "Alt-empty": {
+      "focus": {
+        "name": "Search archive",
+        "control_type": "Edit",
+        "automation_id": "",
+        "value": "notesx",
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "rows": [],
+      "commands": [
+        {
+          "label": "Extract results",
+          "enabled": false
+        }
+      ],
+      "all_items": [
+        "Name",
+        "Size",
+        "Packed",
+        "Modified"
+      ],
+      "popups": [],
+      "dimensions": [
+        1536,
+        936
+      ]
+    },
+    "Alt-returned": {
+      "focus": {
+        "name": "Search archive",
+        "control_type": "Edit",
+        "automation_id": "",
+        "value": "notes",
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "rows": [
+        "Notes.txt"
+      ],
+      "commands": [
+        {
+          "label": "Extract results",
+          "enabled": true
+        }
+      ],
+      "all_items": [
+        "Notes.txt"
+      ],
+      "popups": [],
+      "dimensions": [
+        1536,
+        936
+      ]
+    },
+    "F10-start": {
+      "focus": {
+        "name": "Search archive",
+        "control_type": "Edit",
+        "automation_id": "",
+        "value": "notes",
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "rows": [
+        "Notes.txt"
+      ],
+      "commands": [
+        {
+          "label": "Extract results",
+          "enabled": true
+        }
+      ],
+      "all_items": [
+        "Notes.txt"
+      ],
+      "popups": [],
+      "dimensions": [
+        1536,
+        936
+      ]
+    },
+    "F10-pointer": [
+      136,
+      64
+    ],
+    "F10-File": {
+      "menus": [
+        "New archive New window New archive with preset Open archive Open recent Open by path -Open as Open as folder -Archive folders Close archive -Save -Save as -Revert to saved Rename archive Move archive to Direct mode -Collect copied files -New archive from collection -Clear collection Settings -Cancel operation Exit"
+      ],
+      "labels": [
+        "New archive",
+        "New window",
+        "New archive with preset",
+        "Open archive",
+        "Open recent",
+        "Open by path",
+        "Open as",
+        "Open as folder",
+        "Archive folders",
+        "Close archive",
+        "Save",
+        "Save as",
+        "Revert to saved",
+        "Rename archive",
+        "Move archive to",
+        "Direct mode",
+        "Collect copied files",
+        "New archive from collection",
+        "Clear collection",
+        "Settings",
+        "Cancel operation",
+        "Exit"
+      ],
+      "dimensions": [
+        1536,
+        936
+      ]
+    },
+    "F10-Edit": {
+      "menus": [
+        "Undo Redo -Cut -Copy Paste -Rename -Delete Select all -Select none Select by filter Search archive Search in Files"
+      ],
+      "labels": [
+        "Undo",
+        "Redo",
+        "Cut",
+        "Copy",
+        "Paste",
+        "Rename",
+        "Delete",
+        "Select all",
+        "Select none",
+        "Select by filter",
+        "Search archive",
+        "Search in Files"
+      ],
+      "dimensions": [
+        1536,
+        936
+      ]
+    },
+    "F10-View": {
+      "menus": [
+        "Outline Full paths Flat list Columns Icons -Preview selected -Open preview window -Browse images in full screen Large list icons Sort by Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity Enter full screen"
+      ],
+      "labels": [
+        "Outline",
+        "Full paths",
+        "Flat list",
+        "Columns",
+        "Icons",
+        "Preview selected",
+        "Open preview window",
+        "Browse images in full screen",
+        "Large list icons",
+        "Sort by",
+        "Visible columns",
+        "Only staged changes",
+        "Files pane",
+        "Info and preview",
+        "Inspector tab",
+        "Hidden items",
+        "Refresh Files pane",
+        "Appearance",
+        "Customize toolbar",
+        "Focus previous pane",
+        "Focus next pane",
+        "Hide toolbar",
+        "Activity",
+        "Enter full screen"
+      ],
+      "dimensions": [
+        1536,
+        962
+      ]
+    },
+    "F10-Left": {
+      "menus": [
+        "Undo Redo -Cut -Copy Paste -Rename -Delete Select all -Select none Select by filter Search archive Search in Files"
+      ],
+      "labels": [
+        "Undo",
+        "Redo",
+        "Cut",
+        "Copy",
+        "Paste",
+        "Rename",
+        "Delete",
+        "Select all",
+        "Select none",
+        "Select by filter",
+        "Search archive",
+        "Search in Files"
+      ],
+      "dimensions": [
+        1536,
+        936
+      ]
+    },
+    "F10-escape": {
+      "focus": {
+        "name": "Search archive",
+        "control_type": "Edit",
+        "automation_id": "",
+        "value": "notes",
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "rows": [
+        "Notes.txt"
+      ],
+      "commands": [
+        {
+          "label": "Extract results",
+          "enabled": true
+        }
+      ],
+      "all_items": [
+        "Notes.txt"
+      ],
+      "popups": [],
+      "dimensions": [
+        1536,
+        936
+      ]
+    },
+    "F10-empty": {
+      "focus": {
+        "name": "Search archive",
+        "control_type": "Edit",
+        "automation_id": "",
+        "value": "notesx",
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "rows": [],
+      "commands": [
+        {
+          "label": "Extract results",
+          "enabled": false
+        }
+      ],
+      "all_items": [
+        "Name",
+        "Size",
+        "Packed",
+        "Modified"
+      ],
+      "popups": [],
+      "dimensions": [
+        1536,
+        936
+      ]
+    },
+    "F10-returned": {
+      "focus": {
+        "name": "Search archive",
+        "control_type": "Edit",
+        "automation_id": "",
+        "value": "notes",
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "rows": [
+        "Notes.txt"
+      ],
+      "commands": [
+        {
+          "label": "Extract results",
+          "enabled": true
+        }
+      ],
+      "all_items": [
+        "Notes.txt"
+      ],
+      "popups": [],
+      "dimensions": [
+        1536,
+        936
+      ]
+    }
+  }
+}
