@@ -24,11 +24,11 @@ D03 groups two or three sibling paths under their common immediate parent. Each 
 
 ## Reading the inventory
 
-The comparison uses the same standard desktop source for AppKit and Windows (25b42686b1fe8688496b5cb67b6feec7f1d0592d, based on 1106d2c4791f419b27187d34ae30fa0b817fdcfe). Start with an editable classic ZIP and an ordinary writable destination. Use the full product feature set for the comparison. The [edition filter](../../crates/ui-egui/src/edition.rs) additionally restricts Store, free and Unpacker commands. A read-only provider, nested source, pending operation, unavailable Shell service, missing credential store, or absent decoder can independently disable a route.
+The initial comparison used the same standard desktop source for AppKit and Windows (25b42686b1fe8688496b5cb67b6feec7f1d0592d, based on 1106d2c4791f419b27187d34ae30fa0b817fdcfe). Start with an editable classic ZIP and an ordinary writable destination. Use the full product feature set for the comparison. The [edition filter](../../crates/ui-egui/src/edition.rs) additionally restricts Store, free and Unpacker commands. A read-only provider, nested source, pending operation, unavailable Shell service, missing credential store, or absent decoder can independently disable a route.
 
 The CSV has one row per static menu route on either desktop, including repeated labels with different scopes. Operation names with a suffix identify parameters or platform services. They are review keys, not a second dispatch table. The contract column joins each row to the precondition and outcome below. Both platforms use the named result unless an OS disposition says otherwise. Cancellation and focus are expected outcomes that still require replay on the named desktop. **I** is source coverage, **V** a cited live observation, **G** a gap and **U** an unverified session. OS rows record platform-specific commands. The historic desktop matrix retains its earlier revision and environment.
 
-Run `python3 scripts/check_windows_workspace_inventory.py` after regenerating the [menu tables](../commands.md). It checks each platform including menu nesting, shortcuts and multiplicity. There are 149 Mac and 132 Windows rows at this revision. The [command tests](../../crates/ui-egui/src/tests/commands.rs) also check the command model and edition availability independently of the CSV.
+Run `python3 scripts/check_windows_workspace_inventory.py` after regenerating the [menu tables](../commands.md). It checks each platform including menu nesting, shortcuts and multiplicity. There are 149 Mac and 134 Windows rows at this revision. The 152 inventory rows include 141 implemented routes and 11 platform-specific dispositions. About and document full screen now have Windows entries. The counts measure static coverage. Each desktop route still needs its own observation. The [command tests](../../crates/ui-egui/src/tests/commands.rs) also check the command model and edition availability independently of the CSV.
 
 ## Shared command contracts
 
@@ -168,6 +168,34 @@ Both jobs in the [Windows 11 ARM64 run](https://github.com/stokaro/arcforge/acti
 The [Server 2025 x64 recheck](../../screenshots/windows-workspace/README.md#server-recheck-after-fixing-the-picker-observation) at 29ccd93 passed all its steps including the speech and picker workflows. The [client speech record](../../screenshots/windows-workspace/README.md#repeating-the-speech-checks-on-the-client) separates program architecture, machine architecture and incomplete attempts.
 
 ## Reproduction and follow-up
+
+### Remaining acceptance work after #1202
+
+The [merged workspace](https://github.com/stokaro/arcforge/commit/804a8bbb032043e111e38198403b0002a1df93b1) has the same tree as the application head reviewed in #1202. Use its [release ZIP observations](https://github.com/stokaro/arcforge/pull/1202#issuecomment-8284371061) and [installed Explorer commands](https://github.com/stokaro/arcforge/pull/1202#issuecomment-8284872853) as the starting point. The [design originals](https://github.com/stokaro/arcforge/tree/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows) stay separate from the desktop captures.
+
+| Area | Starting observation | Evidence still needed |
+| --- | --- | --- |
+| B02 and adjacent states | At 150%, the search rule crosses x 764 at y 59. The ARM64 B02 capture differs from the reference at 424,089 of 1,414,656 points. | Measure typography, button edges, divider colors, Shell icons, selection, Inspector and footer. Repeat B01, B02, C05, H01 and D03 at the same sizes. Report whole-frame counts separately from measurements of controls and actual archive contents. |
+| Window buttons | Native glyph centres are at y 22 against y 37 in B02. The [isolated Tall trial](https://github.com/stokaro/arcforge/pull/1202#issuecomment-8237698890) reached y 35 using the excluded Windows App SDK. | Keep the real system targets. Test drag, system menu, Snap, maximize, Restore, pointer hit tests, keyboard and DPI changes together. Record any unmet alignment constraint. |
+| Client desktops | Windows 11 ARM64 and Server 2025 x64 ran the packaged checks. | Run on Windows 10 and a native Windows 11 x64 client. Record architecture, OS build, executable digest, light, dark and contrast, compact and narrow windows, text size, 100%, 125%, 150% and 200% display scales and a live return to 100%. |
+| Narrator | A first ARM64 attempt had an empty Speech recap after one conflict decision. A fresh desktop returned all nine phrases. | Distinguish an unavailable recap from missing speech. Retain the failed observations, repeat conflict review and cancellation, and verify focus, result and saved files. |
+| Task coverage | The menu matrix inventories 149 macOS and 132 Windows entries. The scene index links 191 designs to observations of varying scope. | Reconcile source-only and unverified routes with the [eleven scenarios](#regression-scenarios). Check disabled actions, cancellation, focus return and real outputs on equivalent editions. Keep outstanding platform gaps explicit. |
+
+Use the [original measurements](https://github.com/stokaro/arcforge/blob/93d1de57521bd8994a8db25c40037b1d7ea24fdb/screenshots/windows-workspace/final-apps/geometry.md) to reproduce the color samples. Only mark an interaction verified for the desktop and input route actually observed.
+
+### Document window commands
+
+In an idle Windows document press F11 or use View › Enter full screen. The same document fills its monitor. F11 and View › Exit full screen restore the ordinary frame. The image viewer has its own full-screen state. Verify the archive selection, typed search, frame bounds and caption hit tests on return. Repeat from a maximized window. The transient size must stay out of the saved window placement.
+
+Help › About ArcForge opens an owned system dialog with the edition, application version and architecture. Dismiss it with OK or Escape. Check focus returns to the owner without changing the open archive, clipboard or status. Desktop setup retains its separate installation report and Copy Report action.
+
+### Rechecking the focused row and Speech recap
+
+For B02 at 1536 × 921 and 144 DPI, compare the light focused row at (600, 324) and the command strip rule at (848, 143). The toolbar and footer have separate rules. Also sample the footer at (709, 872). Keep the active window, archive selection and native frame in the comparison. The Windows UI test opens an archive, selects its first entry and checks the actual row above the breadcrumb in both light and dark themes.
+
+Run `pwsh -NoProfile -File scripts/test_windows_narrator_recap.ps1` for the desktop-independent checks. On the disposable Windows desktop, inspect `speech.<scene>.reads` in `narrator.json`. The reader records each attempt, including the window number, client, number of UI Automation scans and last descendant count. An empty view can trigger a second client on the same window and at most one reopening. All attempts without a transcript fail the scene. The first readable transcript is final. A missing phrase in its new interval fails the speech check even if that phrase occurred earlier. A screenshot records visible state only.
+
+### Fixtures
 
 Create a new fixture directory with `python3 scripts/windows_workspace_fixtures.py /tmp/field-notes --large`. Keep the existing workspace-demo.zip control. The new scene includes four 2400 × 1800 PNGs, a PDF, text and two already occupied names under Projects. Nested.zip contains an editable child. Collisions.zip puts two basenames in distinct folders. Duplicates.zip repeats the same name with different bytes. Names.zip and Protected.7z use the repository's name evidence and AES header fixtures. Large.zip has 100,000 numbered entries.
 

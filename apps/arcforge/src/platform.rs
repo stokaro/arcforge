@@ -1682,7 +1682,13 @@ impl NativeShell {
         }
         if let Some(band) = &self.title_bar {
             if band.finish_startup_geometry(|| context.request_repaint()) {
-                let size = band.metrics();
+                let mut size = band.metrics();
+                if context.input(|input| input.viewport().fullscreen == Some(true)) {
+                    // Keep the search and Alt/F10 native menu triggers. The
+                    // borderless window has no system buttons to reserve.
+                    size.caption_buttons_px = 0;
+                    size.caption_height_px = 0;
+                }
                 let scale = context.pixels_per_point();
                 if band.take_alt_tap() {
                     workspace.toggle_windows_menu_focus();

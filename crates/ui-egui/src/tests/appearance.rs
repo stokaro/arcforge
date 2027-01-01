@@ -680,6 +680,117 @@ fn windows_inspector_only_reports_a_test_for_the_current_saved_archive() {
 }
 
 #[test]
+#[cfg(not(target_os = "macos"))]
+fn windows_light_archive_uses_the_design_selection_and_strip_rule() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        windows_workspace: true,
+        show_desktop_toolbar: true,
+        show_inspector: false,
+        ..Default::default()
+    };
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        drop(frame(&context, &mut workspace, Some(theme)));
+        let output = frame(&context, &mut workspace, Some(theme));
+        let (entry, _) = painted_row_rect(&output, "guide.txt").unwrap();
+        let (footer, _) = painted_text_rect(&output, "guide.txt").unwrap();
+        assert!(entry.bottom() < footer.top());
+        let painted = |color, at: egui::Pos2| {
+            output.shapes.iter().any(|s| {
+                matches!(&s.shape, egui::Shape::Rect(r) if r.fill == color && r.rect.contains(at))
+            })
+        };
+        let light = theme == egui::Theme::Light;
+        let selection = if light {
+            egui::Color32::from_rgb(229, 241, 251)
+        } else {
+            egui::Color32::from_rgb(28, 66, 92)
+        };
+        assert!(
+            painted(selection, entry.center()),
+            "{theme:?} row at {entry:?}"
+        );
+        let rule = egui::Color32::from_rgb(225, 227, 233);
+        assert_eq!(
+            output.shapes.iter().any(|s| {
+                matches!(&s.shape, egui::Shape::Rect(r) if r.fill == rule
+                    && r.rect.width() > 1000. && r.rect.height() == 1.
+                    && r.rect.bottom() < entry.top())
+            }),
+            light,
+            "{theme:?} command strip rule"
+        );
+    }
+}
+
+#[test]
+#[cfg(not(target_os = "macos"))]
+fn windows_light_archive_outlines_the_active_descendant_after_a_menu() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace {
+        windows_workspace: true,
+        show_inspector: false,
+        ..Default::default()
+    };
+    workspace.open(fixture.path.clone(), &context);
+    finish_job(&mut workspace);
+    workspace.select_row(0, egui::Modifiers::NONE);
+    drop(frame(&context, &mut workspace, Some(egui::Theme::Light)));
+
+    let outlined = |output: &egui::FullOutput| {
+        let (entry, _) = painted_row_rect(output, "guide.txt").unwrap();
+        output.shapes.iter().any(|s| {
+            matches!(&s.shape, egui::Shape::Rect(r)
+                if r.stroke.width > 0. && r.rect.contains(entry.center())
+                && r.rect.height() < 45. && r.rect.width() > 200.)
+        })
+    };
+    // The title menu borrows focus. Escape returns it to the pane that
+    // owned it, and does not give the list an editor's Undo history.
+    workspace.set_native_context_menus(true);
+    let pane = pane_focus::Pane::Archive.id();
+    context.memory_mut(|m| m.request_focus(pane));
+    workspace.open_desktop_menu(
+        desktop_menu::DesktopMenuTarget::Heading(1),
+        egui::Pos2::ZERO,
+        &context,
+    );
+    let edit = workspace.take_context_menu().expect("native Edit menu");
+    assert!(edit.entries.iter().any(|entry| matches!(entry,
+        MenuEntry::Item { title, enabled: false, .. } if title == "Undo"
+    )));
+    context.memory_mut(|m| m.surrender_focus(pane));
+    workspace.answer_context_menu(None, &context);
+    let output = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    assert_eq!(workspace.archive_focus_holder(&context), Some(pane));
+    assert!(
+        outlined(&output),
+        "native menu lost the archive focus border"
+    );
+
+    // A pointer click outside the list can leave the window itself
+    // with an active descendant. It must not paint a second focus cue.
+    context.memory_mut(|m| m.surrender_focus(pane));
+    let output = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    assert_eq!(
+        workspace.archive_focus_holder(&context),
+        Some(egui::accesskit_root_id())
+    );
+    assert!(!outlined(&output), "window focus drew an extra row border");
+
+    workspace.dispatch_command(WorkspaceCommand::FocusSearch, &context);
+    drop(frame(&context, &mut workspace, Some(egui::Theme::Light)));
+    let output = frame(&context, &mut workspace, Some(egui::Theme::Light));
+    assert_eq!(workspace.archive_focus_holder(&context), None);
+    assert!(!outlined(&output), "search must own the focus indicator");
+}
+
+#[test]
 fn windows_short_dates_preserve_unknown_values() {
     use crate::windows_workspace::short_date;
     assert_eq!(short_date("2026-09-07 02:10:30"), "7 Sep 2026");

@@ -193,6 +193,8 @@ commands! {
     C::ToggleFavorites => C::ToggleFavorites, IN_A_MENU, EVERY;
     C::ToggleInspector => C::ToggleInspector, IN_A_MENU, EVERY;
     C::ToggleDesktopToolbar => C::ToggleDesktopToolbar, IN_A_MENU, EVERY;
+    #[cfg(windows)]
+    C::ToggleDocumentFullScreen => C::ToggleDocumentFullScreen, IN_A_MENU, EVERY;
     C::SelectInspectorTab(_) => C::SelectInspectorTab(0), IN_A_MENU, EVERY;
     C::FocusSearch => C::FocusSearch, IN_A_MENU, EVERY;
     C::FocusFilesSearch => C::FocusFilesSearch, IN_A_MENU, EVERY;
@@ -570,4 +572,115 @@ fn commands_document_lists_the_menus_of_this_system() {
             "docs/commands.md is out of date; run this test with ARCFORGE_UPDATE_COMMAND_DOCS=1"
         );
     }
+}
+
+#[test]
+#[cfg(windows)]
+fn windows_document_commands_show_about_and_toggle_the_current_viewport() {
+    use std::{cell::RefCell, rc::Rc};
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let commands = find_commands(&workspace.desktop_menus());
+    let command = |menu: &str, title: &str| {
+        let item = commands
+            .iter()
+            .find(|f| f.menu == menu && f.title == title)
+            .unwrap_or_else(|| panic!("missing {menu} > {title}"));
+        assert!(item.enabled);
+        let MenuCommand::Workspace(command) = &item.command else {
+            panic!()
+        };
+        command.clone()
+    };
+    let about = command("Help", "About ArcForge");
+    let full = command("View", "Enter full screen");
+    assert!(commands.iter().any(|f| {
+        f.command == MenuCommand::Workspace(full.clone())
+            && f.shortcut
+                == Some(egui::KeyboardShortcut::new(
+                    egui::Modifiers::NONE,
+                    egui::Key::F11,
+                ))
+    }));
+    let alerts = Rc::new(RefCell::new(Vec::new()));
+    workspace.set_native_alerts(Box::new({
+        let alerts = alerts.clone();
+        move |alert, _| {
+            alerts.borrow_mut().push(alert);
+            Box::pin(std::future::ready(NativeAlertAnswer::Cancel))
+        }
+    }));
+    let before = workspace.status.clone();
+    workspace.dispatch_command(about, &context);
+    workspace.service_help_dialog(&NoNativeParent, &context);
+    let alerts = alerts.borrow();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].question, "About ArcForge");
+    assert!(
+        alerts[0]
+            .detail
+            .contains(arcforge_core::application_info().version)
+    );
+    assert!(
+        alerts[0]
+            .detail
+            .contains(workspace.edition_now().level.product())
+    );
+    assert!(alerts[0].actions.is_empty());
+    assert_eq!(workspace.status, before);
+
+    for active in [false, true] {
+        let mut input = egui::RawInput::default();
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .fullscreen = Some(active);
+        let mut output = context.run_ui(input, |ui| {
+            workspace.dispatch_command(full.clone(), ui.ctx());
+        });
+        output.textures_delta.clear();
+        assert!(
+            output.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .iter()
+                .any(|c| matches!(c, egui::ViewportCommand::Fullscreen(value) if *value != active))
+        );
+    }
+}
+
+#[test]
+#[cfg(windows)]
+fn about_returns_to_the_caption_query_after_a_modal_frame() {
+    use std::task::Poll;
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let search = egui::Id::unique("archive_search");
+    workspace.query = "notes".into();
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        ui.add(egui::TextEdit::singleline(&mut workspace.query).id(search))
+            .request_focus();
+    });
+    output.textures_delta.clear();
+    assert_eq!(context.memory(|m| m.focused()), Some(search));
+    workspace.set_native_alerts(Box::new(|_, _| {
+        let mut first = true;
+        Box::pin(std::future::poll_fn(move |_| {
+            if std::mem::take(&mut first) {
+                Poll::Pending
+            } else {
+                Poll::Ready(NativeAlertAnswer::Cancel)
+            }
+        }))
+    }));
+    workspace.dispatch_command(C::Help(HelpItem::About), &context);
+    workspace.service_help_dialog(&NoNativeParent, &context);
+    assert!(workspace.help_dialog_on_screen());
+    // While the system dialog owns input, the disabled editor loses focus.
+    context.memory_mut(|m| m.surrender_focus(search));
+    workspace.service_help_dialog(&NoNativeParent, &context);
+    assert!(!workspace.help_dialog_on_screen());
+    assert_eq!(context.memory(|m| m.focused()), Some(search));
+    assert_eq!(workspace.query, "notes");
 }

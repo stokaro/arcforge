@@ -180,6 +180,8 @@ fn shortcut(command: &Command) -> Option<KeyboardShortcut> {
         Command::OpenPreviewWindow => (Modifiers::NONE, Key::Space),
         Command::ToggleFavorites => (ctrl, Key::B),
         Command::ToggleHiddenFiles if !cfg!(any(windows, target_os = "macos")) => (ctrl, Key::H),
+        #[cfg(windows)]
+        Command::ToggleDocumentFullScreen => (Modifiers::NONE, Key::F11),
         Command::Help(HelpItem::Documentation) => (Modifiers::NONE, Key::F1),
         _ => {
             let (_, _, key, _) = entry_views::VIEWS.iter().find(|view| &view.3 == command)?;
@@ -330,18 +332,29 @@ fn consume_choosing_key(context: &egui::Context) {
 }
 
 #[derive(Clone, Copy, Default)]
-struct MenuReturnFocus {
+pub(super) struct MenuReturnFocus {
     id: Option<egui::Id>,
     cursor: Option<egui::text::CCursorRange>,
 }
 
 impl MenuReturnFocus {
-    fn focused(context: &egui::Context) -> Self {
+    pub(super) fn focused(context: &egui::Context) -> Self {
         let id = context.memory(|memory| memory.focused());
         let cursor = id
             .and_then(|id| egui::TextEdit::load_state(context, id))
             .and_then(|state| state.cursor.char_range());
         Self { id, cursor }
+    }
+
+    #[cfg(windows)]
+    pub(super) fn restore_editor(self, context: &egui::Context) {
+        if let Some(editor) = self.id
+            && egui::TextEdit::load_state(context, editor).is_some()
+        {
+            context.memory_mut(|memory| memory.request_focus(editor));
+            self.restore_cursor(context, editor);
+            context.request_repaint();
+        }
     }
 
     fn restore_cursor(self, context: &egui::Context, id: egui::Id) {
@@ -430,7 +443,7 @@ fn remember_menu_focus(context: &egui::Context) {
 }
 
 #[cfg(any(windows, test))]
-pub(super) fn take_caption_menu_editor(context: &egui::Context) -> Option<egui::Id> {
+pub(super) fn take_caption_menu_focus(context: &egui::Context) -> Option<egui::Id> {
     let id = menu_return_focus_id(context);
     let saved = context.data_mut(|data| {
         let saved = data.get_temp::<MenuReturnFocus>(id);
@@ -442,7 +455,17 @@ pub(super) fn take_caption_menu_editor(context: &egui::Context) -> Option<egui::
             || context.memory(|memory| memory.focused()),
             |focus| focus.id,
         )
-        .filter(|id| egui::TextEdit::load_state(context, *id).is_some())
+        .filter(|id| {
+            *id == super::pane_focus::Pane::Archive.id()
+                || egui::TextEdit::load_state(context, *id).is_some()
+        })
+}
+
+// A caption menu can hand focus back to the list or to an editor.
+// Only the latter should enable text Undo and Redo.
+#[cfg(any(windows, test))]
+pub(super) fn caption_edits_text(focus: Option<egui::Id>) -> bool {
+    focus.is_some_and(|id| id != super::pane_focus::Pane::Archive.id())
 }
 
 struct DesktopHeading<'a> {
@@ -532,7 +555,15 @@ fn menu_item_content(
 }
 
 impl ArchiveWorkspace {
-    pub(super) fn desktop_close_shortcut(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn desktop_window_shortcuts(&mut self, ui: &mut egui::Ui) {
+        #[cfg(windows)]
+        if !self.forms_block_workspace(ui.ctx())
+            && !self.preview_window_focused(ui.ctx())
+            && !egui::Popup::is_any_open(ui.ctx())
+            && consume_single_press(ui, KeyboardShortcut::new(Modifiers::NONE, Key::F11))
+        {
+            self.dispatch_command(Command::ToggleDocumentFullScreen, ui.ctx());
+        }
         if !ui.ctx().os().is_mac()
             && self.document.is_some()
             && !self.show_open_path
@@ -942,6 +973,16 @@ impl ArchiveWorkspace {
             MenuEntry::Separator,
             action("Activity", true, Command::ShowActivity),
         ]);
+        #[cfg(windows)]
+        view.push(action(
+            if self.windows_full_screen {
+                "Exit Full Screen"
+            } else {
+                "Enter Full Screen"
+            },
+            self.workspace_idle(),
+            Command::ToggleDocumentFullScreen,
+        ));
         let mut edit = self.desktop_edit_menu(&state, edits_text);
         if settings == SettingsMenu::Edit {
             edit.extend([MenuEntry::Separator, settings.item(&state)]);
@@ -1818,6 +1859,14 @@ impl ArchiveWorkspace {
                     self.can_open_settings(),
                     Command::FindCommand,
                 ),
+                #[cfg(windows)]
+                MenuEntry::Separator,
+                #[cfg(windows)]
+                action(
+                    HelpItem::About.title(),
+                    self.help_item_enabled(HelpItem::About),
+                    Command::Help(HelpItem::About),
+                ),
             ])
             .collect()
     }
@@ -2053,18 +2102,25 @@ pub(super) fn view(state: &ToolbarState) -> Vec<MenuEntry> {
             false,
             Command::ToggleLargeListIcons,
         ),
-        marked(
-            "Folders First",
-            state.can_change_folder_order,
-            state.folders_first,
-            false,
-            Command::ToggleFoldersFirst,
-        ),
-        submenu(
-            "Sort By",
-            true,
-            super::columns::sort_menu(state.sort, state.column_mask, state.can_change_folder_order),
-        ),
+    ]);
+    let folders_first = marked(
+        "Folders First",
+        state.can_change_folder_order,
+        state.folders_first,
+        false,
+        Command::ToggleFoldersFirst,
+    );
+    let mut sort =
+        super::columns::sort_menu(state.sort, state.column_mask, state.can_change_folder_order);
+    // Keep room for the Windows document full-screen command on a 1080p
+    // display at 125%. Group folder ordering with the other sort options.
+    if cfg!(windows) {
+        sort.extend([MenuEntry::Separator, folders_first]);
+    } else {
+        entries.push(folders_first);
+    }
+    entries.extend([
+        submenu("Sort By", true, sort),
         // "Columns" is already the view above. GNOME Files calls this
         // choice Visible Columns. File Explorer has Choose details…, which
         // opens a dialog; a submenu of check marks is not one (#708).

@@ -39,6 +39,8 @@ const BUILD_INFO_LIMIT: u64 = 16 * 1024;
 /// An item of the Help menu.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HelpItem {
+    #[cfg(windows)]
+    About,
     Documentation,
     ReleaseNotes,
     Notices,
@@ -74,6 +76,8 @@ impl HelpItem {
     pub fn title(self) -> &'static str {
         let windows = cfg!(windows);
         match self {
+            #[cfg(windows)]
+            Self::About => "About ArcForge",
             Self::Documentation if cfg!(target_os = "macos") => {
                 if matches!(BuildVariant::CURRENT, BuildVariant::UnpackerFree) {
                     "ArcForge Unpacker Help"
@@ -167,7 +171,7 @@ pub(super) struct Help {
     pub(super) desktop: Option<Arc<dyn Desktop>>,
     pub(super) sender: mpsc::Sender<String>,
     results: mpsc::Receiver<String>,
-    setup: Option<Setup>,
+    dialog: Option<HelpDialog>,
     #[cfg(target_os = "macos")]
     notice: Option<CopyNotice>,
 }
@@ -179,13 +183,17 @@ struct CopyNotice {
     until: std::time::Instant,
 }
 
-enum Setup {
+enum HelpDialog {
+    #[cfg(windows)]
+    About(String),
     Checking(mpsc::Receiver<String>),
-    Ready(String),
+    Setup(String),
     Showing {
         report: String,
         future: NativeAlertFuture,
         waker: Waker,
+        #[cfg(windows)]
+        editor: Option<(u64, super::desktop_menu::MenuReturnFocus)>,
     },
 }
 
@@ -196,7 +204,7 @@ impl Default for Help {
             desktop: None,
             sender,
             results,
-            setup: None,
+            dialog: None,
             #[cfg(target_os = "macos")]
             notice: None,
         }
@@ -229,7 +237,9 @@ impl ArchiveWorkspace {
     pub fn help_item_enabled(&self, item: HelpItem) -> bool {
         match item {
             HelpItem::RevealSettings => self.help.desktop.is_some() && self.settings_path.is_some(),
-            HelpItem::DesktopSetup => self.help.setup.is_none() && self.help.desktop.is_some(),
+            #[cfg(windows)]
+            HelpItem::About => self.help.dialog.is_none() && self.workspace_idle(),
+            HelpItem::DesktopSetup => self.help.dialog.is_none() && self.help.desktop.is_some(),
             _ => true,
         }
     }
@@ -262,6 +272,23 @@ impl ArchiveWorkspace {
                     "Diagnostics copied",
                 );
             }
+            #[cfg(windows)]
+            HelpItem::About => {
+                let info = arcforge_core::application_info();
+                let edition = self.edition_now();
+                let product = match edition.level {
+                    arcforge_core::Level::Free => "ArcForge Free",
+                    other => other.product(),
+                };
+                let arch = match std::env::consts::ARCH {
+                    "x86_64" => "x64",
+                    "aarch64" => "ARM64",
+                    other => other,
+                };
+                let detail = format!("{product}\nVersion {} · {arch}", info.version);
+                self.help.dialog = Some(HelpDialog::About(detail));
+                context.request_repaint();
+            }
             HelpItem::DesktopSetup => self.check_desktop_setup(context),
             HelpItem::RevealSettings => self.reveal_settings(context),
             HelpItem::CreatingArchives => self.show_arcforge_page(),
@@ -292,35 +319,55 @@ impl ArchiveWorkspace {
                 repaint.request_repaint();
             });
         if start.is_ok() {
-            self.help.setup = Some(Setup::Checking(receive));
+            self.help.dialog = Some(HelpDialog::Checking(receive));
             self.status = "Checking desktop setup…".into();
         } else {
             self.status = "Desktop setup could not be checked.".into();
         }
     }
 
-    pub(super) fn desktop_setup_on_screen(&self) -> bool {
-        matches!(self.help.setup, Some(Setup::Showing { .. }))
+    pub(super) fn help_dialog_on_screen(&self) -> bool {
+        matches!(self.help.dialog, Some(HelpDialog::Showing { .. }))
     }
 
-    pub(super) fn service_desktop_setup<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
+    pub(super) fn service_help_dialog<W: HasWindowHandle + HasDisplayHandle + ?Sized>(
         &mut self,
         parent: &W,
         context: &egui::Context,
     ) {
         self.poll_desktop_setup();
-        if self.workspace_idle()
-            && matches!(self.help.setup, Some(Setup::Ready(_)))
-            && let Some(Setup::Ready(report)) = self.help.setup.take()
+        let ready = match &self.help.dialog {
+            Some(HelpDialog::Setup(report)) => Some(("Desktop Setup", report, true)),
+            #[cfg(windows)]
+            Some(HelpDialog::About(report)) => Some((HelpItem::About.title(), report, false)),
+            _ => None,
+        };
+        if let Some((title, report, copy)) = ready
+            && self.workspace_idle()
         {
+            let report = report.clone();
+            // The caption menu returns focus before About is shown. The
+            // modal frame then disables the editor until the dialog closes.
+            #[cfg(windows)]
+            let editor = matches!(self.help.dialog, Some(HelpDialog::About(_))).then(|| {
+                (
+                    self.generation,
+                    super::desktop_menu::MenuReturnFocus::focused(context),
+                )
+            });
+            self.help.dialog = None;
             let alert = NativeAlert {
-                question: "Desktop Setup".into(),
+                question: title.into(),
                 detail: report.clone(),
                 details: None,
-                actions: vec![AlertAction {
-                    label: "Copy Report".into(),
-                    access_key: 'C',
-                }],
+                actions: if copy {
+                    vec![AlertAction {
+                        label: "Copy Report".into(),
+                        access_key: 'C',
+                    }]
+                } else {
+                    Vec::new()
+                },
                 loses_data: false,
                 destructive: None,
                 document_close: false,
@@ -329,10 +376,14 @@ impl ArchiveWorkspace {
                 appearance: self.appearance,
                 close_requested: None,
             };
-            self.status = "Desktop setup checked.".into();
+            if copy {
+                self.status = "Desktop setup checked.".into();
+            }
             if let Some(future) = present_alert(&mut self.native_alerts, alert, parent) {
-                self.help.setup = Some(Setup::Showing {
+                self.help.dialog = Some(HelpDialog::Showing {
                     report,
+                    #[cfg(windows)]
+                    editor,
                     future,
                     waker: Waker::from(Arc::new(PickerRepaint(context.clone()))),
                 });
@@ -340,13 +391,25 @@ impl ArchiveWorkspace {
                 self.error = Some(report);
             }
         }
-        let Some(Setup::Showing { future, waker, .. }) = &mut self.help.setup else {
+        let Some(HelpDialog::Showing { future, waker, .. }) = &mut self.help.dialog else {
             return;
         };
         let Poll::Ready(answer) = future.as_mut().poll(&mut TaskContext::from_waker(waker)) else {
             return;
         };
-        if let Some(Setup::Showing { report, .. }) = self.help.setup.take() {
+        if let Some(HelpDialog::Showing {
+            report,
+            #[cfg(windows)]
+            editor,
+            ..
+        }) = self.help.dialog.take()
+        {
+            #[cfg(windows)]
+            if let Some((generation, focus)) = editor
+                && generation == self.generation
+            {
+                focus.restore_editor(context);
+            }
             match answer {
                 NativeAlertAnswer::Action(0) => {
                     self.copy_support_report(
@@ -438,13 +501,13 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn poll_desktop_setup(&mut self) {
-        let Some(Setup::Checking(receive)) = &self.help.setup else {
+        let Some(HelpDialog::Checking(receive)) = &self.help.dialog else {
             return;
         };
         match receive.try_recv() {
-            Ok(report) => self.help.setup = Some(Setup::Ready(report)),
+            Ok(report) => self.help.dialog = Some(HelpDialog::Setup(report)),
             Err(mpsc::TryRecvError::Disconnected) => {
-                self.help.setup = None;
+                self.help.dialog = None;
                 self.status = "Desktop setup could not be checked.".into();
             }
             Err(mpsc::TryRecvError::Empty) => {}
@@ -453,8 +516,8 @@ impl ArchiveWorkspace {
 
     #[cfg(test)]
     pub(super) fn desktop_setup_result(&self) -> Option<&str> {
-        match &self.help.setup {
-            Some(Setup::Ready(report)) => Some(report),
+        match &self.help.dialog {
+            Some(HelpDialog::Setup(report)) => Some(report),
             _ => None,
         }
     }

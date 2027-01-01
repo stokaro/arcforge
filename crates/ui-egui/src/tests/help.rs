@@ -147,7 +147,7 @@ fn desktop_setup_checks_the_platform_off_the_event_loop() {
         Box::pin(std::future::ready(NativeAlertAnswer::Action(0)))
     }));
     let mut output = context.run_ui(egui::RawInput::default(), |ui| {
-        workspace.service_desktop_setup(&NoNativeParent, ui.ctx());
+        workspace.service_help_dialog(&NoNativeParent, ui.ctx());
     });
     output.textures_delta.clear();
     #[cfg(target_os = "macos")]

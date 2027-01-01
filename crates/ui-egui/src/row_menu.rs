@@ -503,7 +503,9 @@ impl ArchiveWorkspace {
                 }
                 // Freeze the entire bar so a command chosen after switching
                 // headings still indexes the same generation and editor.
-                let menus = self.desktop_menus_with_text_history(pending.return_focus.is_some());
+                let menus = self.desktop_menus_with_text_history(
+                    super::desktop_menu::caption_edits_text(pending.return_focus),
+                );
                 pending.menu.entries = if self.caption.headings.len() > 1 {
                     menus
                 } else {
@@ -832,18 +834,19 @@ impl ArchiveWorkspace {
         anchor: egui::Pos2,
         context: &egui::Context,
     ) {
-        let editor = super::desktop_menu::take_caption_menu_editor(context);
+        let focus = super::desktop_menu::take_caption_menu_focus(context);
         if self.native_context_menus {
             self.open_menu(Vec::new(), anchor, true);
             if let Some(pending) = &mut self.context_menu {
                 pending.desktop_target = Some(target);
-                pending.return_focus = editor;
+                pending.return_focus = focus;
             }
         } else {
-            let entries = self.desktop_menus_with_text_history(editor.is_some());
+            let entries = self
+                .desktop_menus_with_text_history(super::desktop_menu::caption_edits_text(focus));
             self.open_menu(target.entries(entries), anchor, true);
             if let Some(pending) = &mut self.drawn_menu {
-                pending.return_focus = editor;
+                pending.return_focus = focus;
             }
         }
     }

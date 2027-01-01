@@ -458,6 +458,9 @@ pub enum WorkspaceCommand {
     ToggleFavorites,
     ToggleInspector,
     ToggleDesktopToolbar,
+    /// F11 for the document window, independent of the detached preview.
+    #[cfg(windows)]
+    ToggleDocumentFullScreen,
     /// Show the Inspector on one of its pages: File, Info or Hex, which
     /// macOS calls Overview, Information and Hex.
     SelectInspectorTab(u8),
@@ -1239,6 +1242,8 @@ pub struct ArchiveWorkspace {
     native_toolbar_attached: bool,
     #[cfg(windows)]
     windows_menu_bar_attached: bool,
+    #[cfg(windows)]
+    windows_full_screen: bool,
     #[cfg(any(windows, test))]
     windows_title_bar: Option<[f32; 3]>,
     #[cfg(windows)]
@@ -1846,6 +1851,8 @@ impl ArchiveWorkspace {
             native_toolbar_attached: false,
             #[cfg(windows)]
             windows_menu_bar_attached: false,
+            #[cfg(windows)]
+            windows_full_screen: false,
             #[cfg(any(windows, test))]
             windows_title_bar: None,
             #[cfg(windows)]
@@ -3725,6 +3732,11 @@ impl ArchiveWorkspace {
                     self.open_inspector(context);
                 }
             }
+            #[cfg(windows)]
+            WorkspaceCommand::ToggleDocumentFullScreen if self.workspace_idle() => {
+                let active = context.input(|i| i.viewport().fullscreen.unwrap_or(false));
+                context.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!active));
+            }
             WorkspaceCommand::ToggleDesktopToolbar => {
                 self.change_toolbar_shown(!self.show_desktop_toolbar, context);
             }
@@ -3926,7 +3938,7 @@ impl ArchiveWorkspace {
         #[cfg(target_os = "macos")]
         self.service_preset_import(parent, context);
         self.service_test_alert(parent, context);
-        self.service_desktop_setup(parent, context);
+        self.service_help_dialog(parent, context);
         self.service_post_action_alert(parent, context);
         self.service_recovery_alert(parent, context);
         self.service_message_export(parent, context);
@@ -4362,6 +4374,11 @@ impl ArchiveWorkspace {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        #[cfg(windows)]
+        {
+            self.windows_full_screen =
+                ui.input(|input| input.viewport().fullscreen.unwrap_or(false));
+        }
         #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
         self.update_archive_drag();
         // X11 gives the key to this window while the button is held, so
@@ -4743,7 +4760,7 @@ impl ArchiveWorkspace {
             }
         }
         if self.workspace_idle() && !self.native_toolbar_attached && !self.drawn_menu_open() {
-            self.desktop_close_shortcut(ui);
+            self.desktop_window_shortcuts(ui);
             let command_shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
             // Shift is matched first: a plain Command pattern also accepts Shift.
             // As commands, so a name being typed is staged first.
@@ -8432,7 +8449,7 @@ impl ArchiveWorkspace {
             || self.memory_prompt_on_screen()
             || self.open_failure_on_screen()
             || self.test_alert_on_screen()
-            || self.desktop_setup_on_screen()
+            || self.help_dialog_on_screen()
             || self.post_actions.alert_on_screen()
             || self.extraction_native_report_pending()
             || self.recovery_alert_on_screen()
@@ -13280,7 +13297,7 @@ impl ArchiveWorkspace {
                                         } else if ui.visuals().dark_mode {
                                             egui::Color32::from_rgb(28, 66, 92)
                                         } else {
-                                            egui::Color32::from_rgb(228, 241, 252)
+                                            egui::Color32::from_rgb(229, 241, 251)
                                         }
                                     } else if selected {
                                         native_colors.map_or_else(
@@ -13302,12 +13319,11 @@ impl ArchiveWorkspace {
                                     };
                                     if selected && accent_row {
                                         ui.painter().rect_filled(fill_rect, 4, fill);
-                                        if active_row
-                                            .as_ref()
-                                            .is_some_and(|(_, active)| *active == key)
-                                            && ui.memory(|m| {
-                                                m.has_focus(pane_focus::Pane::Archive.id())
-                                            })
+                                        if active_row.as_ref().is_some_and(|(holder, active)| {
+                                            *holder == pane_focus::Pane::Archive.id()
+                                                && *active == key
+                                        }) && ui.is_enabled()
+                                            && ui.input(|input| input.focused)
                                         {
                                             ui.painter().rect_stroke(
                                                 fill_rect.expand(0.5),
