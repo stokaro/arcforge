@@ -381,6 +381,11 @@ jobs:
           Copy-Item -LiteralPath "$($zip.FullName).sha256", "$app/BUILD-INFO.json" -Destination $output
           "ARCFORGE_FIELD_NOTES_EXE=$app/arcforge.exe" >> $env:GITHUB_ENV
           ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET -ApplicationDirectory $app
+      # On the hosted ARM image a WSL update prompt can take focus around
+      # minute three, then times out on its own after one minute.
+      - name: Let the hosted Windows desktop finish starting before requesting focus
+        if: inputs.native_scenes && matrix.runner == 'windows-11-arm'
+        run: Start-Sleep -Seconds 240
       - name: Select a desktop for the original frame size
         if: inputs.native_scenes
         shell: powershell
