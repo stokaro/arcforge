@@ -312,7 +312,7 @@ jobs:
             runner: windows-2025
     name: Field notes, nested editing and Activity (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       TARGET: ${{ matrix.target }}
       ARCFORGE_PRODUCT_COMMIT: b088c769eb2a1af976d30df479fc434d0d3dccea
@@ -370,7 +370,9 @@ jobs:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: |
           if ((git rev-parse HEAD) -cne $env:ARCFORGE_PRODUCT_COMMIT -or (git status --porcelain)) { throw 'Unexpected application source.' }
-          ./scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/field-notes/gallery"
+          cargo build --locked -p xtask
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ../scripts/run_windows_native_desktop.ps1 -Check Capture -Output "$env:RUNNER_TEMP/field-notes/gallery"
       - name: Restore display settings
         if: always() && !cancelled()
         shell: powershell
