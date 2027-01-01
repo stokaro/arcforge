@@ -235,36 +235,43 @@ if ($ChildDesktop) {
                     # on this isolated desktop. Leave both capture helpers unchanged.
                     $activation = Start-ThreadJob -ArgumentList $Output -ScriptBlock {
                         param($root)
-                        Add-Type -AssemblyName UIAutomationClient
-                        $shell = New-Object -ComObject WScript.Shell
+                        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class GalleryWindow {
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr window, int command);
+}
+'@
                         $dir = Join-Path $root 'client'
                         $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
                         $log = Join-Path (Split-Path $root) 'activation.log'
-                        $seen = @{}
+                        $shell = New-Object -ComObject WScript.Shell
                         while ($true) {
                             Start-Sleep -Milliseconds 250
+                            $front = [GalleryWindow]::GetForegroundWindow()
+                            [uint32]$owner = 0
+                            if (-not [GalleryWindow]::GetWindowThreadProcessId($front,[ref]$owner)) { continue }
+                            $editor = Get-Process -Id $owner -ErrorAction SilentlyContinue
+                            if (-not $editor -or $editor.SessionId -ne $session -or $editor.ProcessName -ne 'Notepad') { continue }
                             foreach ($entry in @(Get-ChildItem -LiteralPath $dir -Filter '*.ready' -ErrorAction SilentlyContinue)) {
                                 $scene = $entry.BaseName
                                 if ($scene -notmatch '^(05|08|09|1[5-9]|2[0-5]|2[7-9]|3[0-4]|3[7-9]|4[01]|43|03|65|128|129|47|49|51|109|113|120)-' -or
-                                    $seen[$scene] -or (Test-Path -LiteralPath "$dir/$scene.continue")) { continue }
+                                    (Test-Path -LiteralPath "$dir/$scene.continue")) { continue }
                                 try {
                                     $meta = Get-Content -LiteralPath "$dir/$scene.json" -Raw | ConvertFrom-Json
                                     $app = Get-Process -Id $meta.process_id -ErrorAction Stop
                                     if ($app.SessionId -ne $session -or $app.ProcessName -ne 'arcforge' -or
                                         $app.MainWindowHandle -eq [IntPtr]::Zero -or $app.MainWindowTitle -cne $meta.window_title) { continue }
-                                    $seen[$scene] = $true
-                                    $focused = [Windows.Automation.AutomationElement]::FocusedElement
-                                    $previous = if ($focused) { (Get-Process -Id $focused.Current.ProcessId -ErrorAction SilentlyContinue).ProcessName } else { 'none' }
-                                    if ($focused -and $focused.Current.ProcessId -eq $app.Id) {
-                                        Add-Content $log "$scene already active"
-                                        continue
-                                    }
-                                    if (Test-Path -LiteralPath "$dir/$scene.continue") { continue }
+                                    if ([GalleryWindow]::GetForegroundWindow() -ne $front -or
+                                        (Test-Path -LiteralPath "$dir/$scene.continue")) { continue }
+                                    # Minimize only the isolated test editor. Do not close the file.
+                                    $minimized = [GalleryWindow]::ShowWindowAsync($front,6)
+                                    Start-Sleep -Milliseconds 300
                                     $ok = $shell.AppActivate([int]$app.Id)
-                                    Add-Content $log "$scene previous=$previous activate=$ok"
-                                    if (-not $ok -and -not (Test-Path -LiteralPath "$dir/$scene.continue")) {
-                                        [Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle).SetFocus()
-                                    }
+                                    Add-Content $log "$scene previous=Notepad minimize=$minimized activate=$ok"
+                                    break
                                 } catch { Add-Content $log "$scene $($_.Exception.Message)" }
                             }
                         }
