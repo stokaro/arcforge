@@ -174,6 +174,8 @@ func outline(_ app: AXUIElement, _ title: String) -> AXUIElement? {
 
 func rowName(_ row: AXUIElement) -> String {
     for node in tree(row, limit: 40) {
+        // An item of Columns and Icons has its state and kind as the title.
+        if string(node, "AXRole") == "AXStaticText", string(node, "AXTitle") != nil, let text = string(node, "AXValue") { return text }
         if let text = string(node, "AXTitle") ?? string(node, "AXDescription") { return text }
         if ["AXRow", "AXStaticText"].contains(string(node, "AXRole") ?? ""), let text = string(node, "AXValue"),
            !["true", "false", "0", "1"].contains(text) { return text }

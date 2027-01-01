@@ -771,6 +771,31 @@ the native windows, motion preference and keyboard in both appearances.
   outline focus and all three selected images. Keep only the speech
   verdict from the file panel to avoid retaining recent paths. This
   checks the return from a canceled destination, without placing files.
+- For every other control run the [VoiceOver walk](../../scripts/check_macos_voiceover_walk.swift)
+  with the Full app and Field notes.zip. It moves the VoiceOver cursor
+  through each window, goes into every group and writes down what the
+  reader calls each stop. Its scenes are `workspace`, `views`, `settings`,
+  `creation` and `activity`. Without names it runs all five. It fails when
+  a stop has a role and no name, when a divider is called collapsed beside
+  an open pane or read twice, and when a control of the accessibility tree
+  was never a stop. In Columns and Icons it requires “Documents selected,
+  folder”. It opens the forms and cancels them.
+  The cursor selects the rows that it reads, as it does in Finder, so the
+  walk reads one row of a list of pages and six rows of an archive.
+  In a guest of `scripts/macos_test_vm.py` allow AppleScript control of
+  VoiceOver first, as `npx @guidepup/setup@0.30.0 setup --ci` does on a
+  hosted Mac. The setup stops at Do Not Disturb on macOS 27, after it has
+  changed the setting. Allow the question of macOS about control of
+  VoiceOver once. Then run:
+
+  ```sh
+  swiftc -warnings-as-errors scripts/check_macos_voiceover_walk.swift -o voiceover-walk
+  ARCFORGE_DISPOSABLE_MAC=1 ./voiceover-walk ArcForge.app/Contents/MacOS/arcforge \
+    "Field notes.zip" walk.json
+  ```
+
+  The walk does not cover the system's file panels, alerts from a running
+  job, Preview windows, the store windows and Unpacker.
 - For M09, the same hosted reader starts with Keyboard navigation off.
   Verify the preference before launch and after dismissing the panel.
   If a recognized mode changed, reapply the off setting once and verify

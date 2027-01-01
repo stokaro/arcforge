@@ -425,7 +425,7 @@ impl FormHost {
         }
         self.build_root();
         self.refresh();
-        let frame = text(identifier);
+        let frame = Kind::of(&self.form()).frame_name(identifier);
         if identifier.is_empty() || !window.setFrameUsingName(&frame) {
             window.center();
         }

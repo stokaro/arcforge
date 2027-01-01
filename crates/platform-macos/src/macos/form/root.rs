@@ -13,10 +13,11 @@ use objc2_app_kit::{
     NSFont, NSImage, NSImageView, NSLineBreakMode, NSScrollView, NSSearchField,
     NSSplitViewController, NSSplitViewItem, NSTableCellView, NSTableColumn, NSTableView,
     NSTableViewRowSizeStyle, NSTableViewStyle, NSTextField, NSToolbar, NSToolbarDisplayMode,
-    NSToolbarItemIdentifier, NSToolbarSidebarTrackingSeparatorItemIdentifier, NSView,
-    NSViewController, NSWindowStyleMask, NSWindowToolbarStyle,
+    NSToolbarItemIdentifier, NSToolbarSidebarTrackingSeparatorItemIdentifier,
+    NSUserInterfaceItemIdentification, NSView, NSViewController, NSWindowStyleMask,
+    NSWindowToolbarStyle,
 };
-use objc2_foundation::{MainThreadMarker, NSArray, NSPoint, NSRect, NSSize};
+use objc2_foundation::{MainThreadMarker, NSArray, NSPoint, NSRect, NSSize, NSString};
 
 use super::host::FormHost;
 use super::page::{place, text_size};
@@ -125,6 +126,18 @@ impl Kind {
         } else {
             Self::Page
         }
+    }
+
+    /// The name under which macOS keeps the frame of the window. More Options
+    /// changes the kind of an open window. Each of the two has a size of its
+    /// own, and its title bar counts for the frame of only one of them.
+    pub(super) fn frame_name(self, identifier: &str) -> Retained<NSString> {
+        let kind = match self {
+            Self::Brief => "Brief",
+            Self::Assistant => "Steps",
+            Self::Pages | Self::Page | Self::Table => "",
+        };
+        text(&format!("{identifier}{kind}"))
     }
 
     /// The window's first size and its smallest one.
@@ -447,7 +460,13 @@ impl FormHost {
         let window = self.window();
         let kind = Kind::of(&self.form());
         let (first, least) = kind.sizes();
-        let size = if self.root().is_some() {
+        let reused = self.root().is_some();
+        let old = window.frame();
+        if reused {
+            // The next lines must not change the saved frame of the old kind.
+            window.setFrameAutosaveName(&text(""));
+        }
+        let size = if reused {
             // More Options adds a sidebar and another button. AppKit
             // accepts a programmatic size below the new content minimum.
             let current = window.contentRectForFrameRect(window.frame()).size;
@@ -503,6 +522,20 @@ impl FormHost {
         ));
         window.setContentMinSize(least);
         window.setContentSize(size);
+        if reused
+            && let Some(identifier) = window.identifier()
+            && !identifier.is_empty()
+        {
+            // AppKit also applies the frame that it has under the name.
+            window.setFrameAutosaveName(&kind.frame_name(&identifier.to_string()));
+        }
+        // Take the size, and leave the top of the window where it is. A sheet
+        // stays on its owner by itself.
+        if reused && window.sheetParent().is_none() {
+            let size = window.frame().size;
+            let origin = NSPoint::new(old.mid().x - size.width / 2.0, old.max().y - size.height);
+            window.setFrameOrigin(origin);
+        }
         self.ivars().root.replace(Some(Rc::new(Root {
             kind,
             search,
@@ -586,6 +619,10 @@ impl FormHost {
         let image =
             NSImage::imageWithSystemSymbolName_accessibilityDescription(&text(page.symbol), None)
                 .map(|image| NSImageView::imageViewWithImage(&image, mtm));
+        // The title says it. VoiceOver would add the name of the symbol.
+        if let Some(cell) = image.as_ref().and_then(|image| image.cell()) {
+            cell.setAccessibilityElement(false);
+        }
         if form.assistant.is_some() {
             return Some(step_cell(&cell, &title, image.as_deref(), &page.state));
         }

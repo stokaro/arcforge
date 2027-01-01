@@ -408,6 +408,15 @@ impl SidePane {
         }
     }
 
+    /// What VoiceOver calls the divider of this pane.
+    #[cfg(target_os = "macos")]
+    fn divider(self) -> &'static str {
+        match self {
+            Self::Favorites => "Files divider",
+            Self::Inspector => "Inspector divider",
+        }
+    }
+
     fn panel(self, id: impl AsIdSalt) -> Panel {
         match self {
             Self::Favorites => Panel::left(id),
@@ -707,6 +716,15 @@ impl SidePane {
         };
         if let Some(style) = content_style {
             ui.set_style(style);
+        }
+        // egui calls both dividers “Resize panel”.
+        #[cfg(target_os = "macos")]
+        {
+            let divider = panel_id.with("__resize");
+            if ui.ctx().has_accesskit_node(divider) {
+                ui.ctx()
+                    .accesskit_node_builder(divider, |node| node.set_label(self.divider()));
+            }
         }
         let rect = response.response.rect;
         paint_vertical_hairline(

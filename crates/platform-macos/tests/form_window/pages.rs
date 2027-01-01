@@ -9,10 +9,10 @@ use objc2::rc::Retained;
 use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{
     NSAccessibility, NSApplication, NSControl, NSControlStateValueOff, NSControlStateValueOn,
-    NSPopUpButton, NSScrollView, NSScroller, NSSearchField, NSSwitch, NSTableView, NSTextField,
-    NSView,
+    NSImageView, NSPopUpButton, NSScrollView, NSScroller, NSSearchField, NSSwitch, NSTableView,
+    NSTextField, NSView,
 };
-use objc2_foundation::{NSPoint, NSRange, NSRect, NSSize};
+use objc2_foundation::{NSPoint, NSRange, NSRect, NSSize, NSString};
 
 use super::Test;
 use super::drive::{Driven, address, labels, send, wait, window};
@@ -43,6 +43,11 @@ pub(crate) const TESTS: &[Test] = &[
         reveal_setting,
     ),
     ("arrow_keys_follow_available_settings", available_settings),
+    ("page_symbols_are_not_spoken", page_symbols_are_not_spoken),
+    (
+        "a_pop_up_says_when_nothing_is_chosen",
+        a_pop_up_says_when_nothing_is_chosen,
+    ),
     ("same_page_matches_have_distinct_cues", setting_cues),
     ("a_page_in_the_list_opens_it", a_page_in_the_list_opens_it),
     (
@@ -844,7 +849,11 @@ fn controls_have_names_for_voiceover(_: MainThreadMarker) {
             let role = view.accessibilityRole().map(|role| role.to_string());
             if role.as_deref() == Some("AXHeading") {
                 let label = view.downcast_ref::<NSTextField>().unwrap();
-                into.push(label.stringValue().to_string());
+                let shown = label.stringValue().to_string();
+                // VoiceOver reads the name of a heading, not its text.
+                let spoken = view.accessibilityLabel().map(|label| label.to_string());
+                assert_eq!(spoken.as_ref(), Some(&shown));
+                into.push(shown);
             }
             headings(&view, into);
         }
@@ -852,6 +861,89 @@ fn controls_have_names_for_voiceover(_: MainThreadMarker) {
     let mut found = Vec::new();
     headings(&driven.window.contentView().unwrap(), &mut found);
     assert_eq!(found, ["Window", "New archives", "This Mac"]);
+
+    let mut form = forms::settings();
+    form.pages[0].rows[0].label = "Windows".into();
+    driven.update(form);
+    let mut found = Vec::new();
+    headings(&driven.window.contentView().unwrap(), &mut found);
+    assert_eq!(found, ["Windows", "New archives", "This Mac"]);
+}
+
+fn page_symbols_are_not_spoken(_: MainThreadMarker) {
+    fn images(view: &NSView, into: &mut Vec<Retained<NSImageView>>) {
+        for view in view.subviews() {
+            match view.downcast::<NSImageView>() {
+                Ok(image) => into.push(image),
+                Err(view) => images(&view, into),
+            }
+        }
+    }
+    for form in [forms::settings(), forms::assistant()] {
+        let driven = Driven::new(form);
+        let mut found = Vec::new();
+        images(&driven.find("pages").unwrap(), &mut found);
+        assert!(!found.is_empty(), "the pages have symbols");
+        // The cell of an image view is its accessibility element.
+        for image in found {
+            assert!(!image.cell().unwrap().isAccessibilityElement());
+        }
+    }
+}
+
+/// As the folder of a new archive before it has files.
+fn a_pop_up_says_when_nothing_is_chosen(_: MainThreadMarker) {
+    let choose = |selected| {
+        let mut form = forms::settings();
+        change(&mut form, THEME, |row| {
+            row.control = Control::Choice {
+                options: vec!["Light".into(), "Dark".into()],
+                selected,
+            };
+        });
+        form
+    };
+    let driven = Driven::new(choose(usize::MAX));
+    let menu = driven.view::<NSPopUpButton>(&name(THEME));
+    // What VoiceOver reads, and what is on the button.
+    let shown = || {
+        let value = menu.cell().unwrap().accessibilityValue();
+        let spoken = value
+            .and_then(|value| value.downcast::<NSString>().ok())
+            .map(|value| value.to_string());
+        let title = menu.title().to_string();
+        assert_eq!(spoken.as_ref(), Some(&title));
+        title
+    };
+    assert_eq!(menu.indexOfSelectedItem(), -1);
+    assert_eq!(shown(), "Not Chosen");
+    let titles = || {
+        menu.itemArray()
+            .iter()
+            .map(|item| item.title().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(titles(), ["Light", "Dark"], "it is not in the menu");
+
+    // Either item can be chosen, and a refused choice goes back.
+    menu.selectItemAtIndex(0);
+    send(&menu);
+    assert_eq!(
+        driven.events(),
+        [FormEvent::Choose {
+            row: THEME,
+            option: 0
+        }]
+    );
+    driven.update(choose(usize::MAX));
+    assert_eq!(menu.indexOfSelectedItem(), -1);
+    assert_eq!(shown(), "Not Chosen");
+
+    driven.update(choose(1));
+    assert_eq!(shown(), "Dark");
+    assert_eq!(titles(), ["Light", "Dark"]);
+    driven.update(choose(usize::MAX));
+    assert_eq!(shown(), "Not Chosen");
 }
 
 /// The place of every text and control on the page, in the page's

@@ -500,6 +500,12 @@ impl ArchiveWorkspace {
         });
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_selected(selected);
+            // The name does not tell a folder from a file, as the disclosure
+            // button of a row in the Outline does.
+            #[cfg(target_os = "macos")]
+            if icon_name.is_none() {
+                node.set_role_description("folder");
+            }
             node.add_action(egui::accesskit::Action::Focus);
         });
         // The view takes the focus and the item becomes the one it follows
