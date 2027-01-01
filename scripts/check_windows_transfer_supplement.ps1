@@ -146,11 +146,14 @@ try {
     Click-Control $window 'Extract all'
     Click-Control $window 'More options'
     $null = Wait-For 'after extraction choices' { Find-Named $window 'Show extracted files' }
+    $report.pages['reveal_focus'] = @(Move-FocusTo $app.Id @('Show extracted files') -Maximum 70)
     Start-Sleep -Milliseconds 800
     Shot 'actions-default'
     Click-Control $window 'Show extracted files'
     Start-Sleep -Milliseconds 650
     Shot 'actions-enabled'
+    $report.pages['fold_focus'] = @(Move-FocusTo $app.Id @('Fewer options') -Chord 'Shift+Tab' -Maximum 70)
+    Start-Sleep -Milliseconds 500
     Click-Control $window 'Fewer options'
     Start-Sleep -Milliseconds 650
     Shot 'actions-folded'

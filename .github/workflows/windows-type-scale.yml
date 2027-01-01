@@ -371,15 +371,16 @@ jobs:
           Get-Process -Name UserOOBEBroker, CloudExperienceHostBroker, WWAHost -ErrorAction SilentlyContinue |
               Where-Object { $_.SessionId -eq $session } | Stop-Process -Force -ErrorAction SilentlyContinue
       - name: Check both themes, staged edits, extraction, conflict review and nested save cancellation
+        if: "!inputs.keyboard_only"
         run: ./scripts/run_windows_native_desktop.ps1 -Check FieldNotes -Output "$env:RUNNER_TEMP/field-notes/document"
       - name: Verify the owner of the late conflict, Stop and retained bytes for a background job
-        if: always() && !cancelled()
+        if: always() && !cancelled() && !inputs.keyboard_only
         run: ./scripts/check_windows_waiting_job.ps1 -Application "target/$env:TARGET/debug/arcforge.exe" -Output "$env:RUNNER_TEMP/field-notes/job"
-      - name: Verify clipboard, cancellation and outputs on a separate desktop
+      - name: Verify reveal after extraction, import cancellation and preset copies
         if: always() && !cancelled()
         run: ./scripts/run_windows_native_desktop.ps1 -Check TransferReview -Output "$env:RUNNER_TEMP/field-notes/transfer"
       - name: Drag within the archive and inspect the saved archive
-        if: always() && !cancelled()
+        if: always() && !cancelled() && !inputs.keyboard_only
         run: ./scripts/run_windows_native_desktop.ps1 -Check InternalArchiveEdits -Output "$env:RUNNER_TEMP/field-notes/edit"
       - name: Restore display settings
         if: always() && !cancelled()
