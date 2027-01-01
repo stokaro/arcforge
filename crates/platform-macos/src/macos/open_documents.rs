@@ -600,7 +600,7 @@ mod tests {
         use objc2_app_kit::{NSPasteboardItem, NSPasteboardWriting};
         use objc2_foundation::NSArray;
 
-        let board = NSPasteboard::pasteboardWithUniqueName();
+        let board = crate::macos::test_pasteboard();
         let items: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> = urls
             .iter()
             .map(|url| {

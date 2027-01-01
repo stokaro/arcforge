@@ -51,7 +51,7 @@ mod tests {
 
     #[test]
     fn a_late_hex_copy_cannot_replace_a_newer_pasteboard_item() {
-        let board = NSPasteboard::pasteboardWithUniqueName();
+        let board = crate::macos::test_pasteboard();
         let revision = board.changeCount();
         assert!(write_report(&board, "Newer text"));
         let newer = board.changeCount();
@@ -67,7 +67,7 @@ mod tests {
 
     #[test]
     fn a_support_report_replaces_the_text_only_when_prepared() {
-        let board = NSPasteboard::pasteboardWithUniqueName();
+        let board = crate::macos::test_pasteboard();
         // SAFETY: AppKit exports this type for the process lifetime.
         let kind = unsafe { NSPasteboardTypeString };
         assert!(write_report(&board, "First"));
