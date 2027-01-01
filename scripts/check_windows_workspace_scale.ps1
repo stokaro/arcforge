@@ -127,6 +127,16 @@ function Observe-Workspace([string]$Step, [int]$Dpi) {
 try {
     . "$PSScriptRoot/capture_field_notes.ps1"
     if ($env:VERIFY_200_SCALE -ne '1') { Save-FieldNotesWorkspace $Application $Output }
+    if ($env:VERIFY_200_SCALE -eq '1' -and $env:TARGET -like 'aarch64-*') {
+        # Confirm both the interactive desktop and the initial DPI before launch.
+        $restoreScale = $true
+        $pre = Set-DisplayScale 125 '00-precheck'
+        if ($pre.after_dpi -ne 120) { throw 'Precheck did not reach 125%.' }
+        $back = Set-DisplayScale 100 '00-initial'
+        if ($back.after_dpi -ne 96) { throw 'Precheck did not return to 100%.' }
+        $restoreScale = $false
+        Start-Sleep -Seconds 2
+    }
     $start = [Diagnostics.ProcessStartInfo]::new($Application)
     $start.UseShellExecute = $false
     $start.Environment['ARCFORGE_PORTABLE_HOME'] = $portable
@@ -263,6 +273,13 @@ try {
     $report.status = 'passed'
 } catch {
     $report.reason = $_.Exception.Message
+    if ($app -and -not $app.HasExited) {
+        $report.windows = [ArcForgeDesktop]::Describe($app.Id)
+        $report.active = [ArcForgeDesktop]::ForegroundIsProcess($app.Id)
+        if ($workspace -and $report.active) {
+            [void][ArcForgeDesktop]::Capture($workspace,$app.Id,(Join-Path $Output 'interrupted.png'))
+        }
+    }
     throw
 } finally {
     try {
