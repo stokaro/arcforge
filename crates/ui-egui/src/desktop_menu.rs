@@ -332,18 +332,29 @@ fn consume_choosing_key(context: &egui::Context) {
 }
 
 #[derive(Clone, Copy, Default)]
-struct MenuReturnFocus {
+pub(super) struct MenuReturnFocus {
     id: Option<egui::Id>,
     cursor: Option<egui::text::CCursorRange>,
 }
 
 impl MenuReturnFocus {
-    fn focused(context: &egui::Context) -> Self {
+    pub(super) fn focused(context: &egui::Context) -> Self {
         let id = context.memory(|memory| memory.focused());
         let cursor = id
             .and_then(|id| egui::TextEdit::load_state(context, id))
             .and_then(|state| state.cursor.char_range());
         Self { id, cursor }
+    }
+
+    #[cfg(windows)]
+    pub(super) fn restore_editor(self, context: &egui::Context) {
+        if let Some(editor) = self.id
+            && egui::TextEdit::load_state(context, editor).is_some()
+        {
+            context.memory_mut(|memory| memory.request_focus(editor));
+            self.restore_cursor(context, editor);
+            context.request_repaint();
+        }
     }
 
     fn restore_cursor(self, context: &egui::Context, id: egui::Id) {

@@ -192,6 +192,8 @@ enum HelpDialog {
         report: String,
         future: NativeAlertFuture,
         waker: Waker,
+        #[cfg(windows)]
+        editor: Option<(u64, super::desktop_menu::MenuReturnFocus)>,
     },
 }
 
@@ -344,6 +346,15 @@ impl ArchiveWorkspace {
             && self.workspace_idle()
         {
             let report = report.clone();
+            // The caption menu returns focus before About is shown. The
+            // modal frame then disables the editor until the dialog closes.
+            #[cfg(windows)]
+            let editor = matches!(self.help.dialog, Some(HelpDialog::About(_))).then(|| {
+                (
+                    self.generation,
+                    super::desktop_menu::MenuReturnFocus::focused(context),
+                )
+            });
             self.help.dialog = None;
             let alert = NativeAlert {
                 question: title.into(),
@@ -371,6 +382,8 @@ impl ArchiveWorkspace {
             if let Some(future) = present_alert(&mut self.native_alerts, alert, parent) {
                 self.help.dialog = Some(HelpDialog::Showing {
                     report,
+                    #[cfg(windows)]
+                    editor,
                     future,
                     waker: Waker::from(Arc::new(PickerRepaint(context.clone()))),
                 });
@@ -384,7 +397,19 @@ impl ArchiveWorkspace {
         let Poll::Ready(answer) = future.as_mut().poll(&mut TaskContext::from_waker(waker)) else {
             return;
         };
-        if let Some(HelpDialog::Showing { report, .. }) = self.help.dialog.take() {
+        if let Some(HelpDialog::Showing {
+            report,
+            #[cfg(windows)]
+            editor,
+            ..
+        }) = self.help.dialog.take()
+        {
+            #[cfg(windows)]
+            if let Some((generation, focus)) = editor
+                && generation == self.generation
+            {
+                focus.restore_editor(context);
+            }
             match answer {
                 NativeAlertAnswer::Action(0) => {
                     self.copy_support_report(

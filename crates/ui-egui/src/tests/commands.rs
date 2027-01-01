@@ -648,3 +648,39 @@ fn windows_document_commands_show_about_and_toggle_the_current_viewport() {
         );
     }
 }
+
+#[test]
+#[cfg(windows)]
+fn about_returns_to_the_caption_query_after_a_modal_frame() {
+    use std::task::Poll;
+
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let search = egui::Id::unique("archive_search");
+    workspace.query = "notes".into();
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        ui.add(egui::TextEdit::singleline(&mut workspace.query).id(search))
+            .request_focus();
+    });
+    output.textures_delta.clear();
+    assert_eq!(context.memory(|m| m.focused()), Some(search));
+    workspace.set_native_alerts(Box::new(|_, _| {
+        let mut first = true;
+        Box::pin(std::future::poll_fn(move |_| {
+            if std::mem::take(&mut first) {
+                Poll::Pending
+            } else {
+                Poll::Ready(NativeAlertAnswer::Cancel)
+            }
+        }))
+    }));
+    workspace.dispatch_command(C::Help(HelpItem::About), &context);
+    workspace.service_help_dialog(&NoNativeParent, &context);
+    assert!(workspace.help_dialog_on_screen());
+    // While the system dialog owns input, the disabled editor loses focus.
+    context.memory_mut(|m| m.surrender_focus(search));
+    workspace.service_help_dialog(&NoNativeParent, &context);
+    assert!(!workspace.help_dialog_on_screen());
+    assert_eq!(context.memory(|m| m.focused()), Some(search));
+    assert_eq!(workspace.query, "notes");
+}
