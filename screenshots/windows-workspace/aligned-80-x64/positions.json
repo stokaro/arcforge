@@ -1,0 +1,54 @@
+{
+  "reference": [
+    [
+      1356.5,
+      37.0
+    ],
+    [
+      1426.0,
+      37.0
+    ],
+    [
+      1498.0,
+      37.0
+    ]
+  ],
+  "before": [
+    [
+      1359.0,
+      22.0
+    ],
+    [
+      1428.0,
+      22.0
+    ],
+    [
+      1499.0,
+      22.0
+    ]
+  ],
+  "current": [
+    [
+      1356.5,
+      37.0
+    ],
+    [
+      1426.0,
+      37.0
+    ],
+    [
+      1498.0,
+      37.0
+    ]
+  ],
+  "differences_from_rest": {
+    "base-root": 0,
+    "base-held": 5144,
+    "base-outside": 0,
+    "base-cancel": 0,
+    "base-hover": 5144,
+    "base-flyout": 5144,
+    "base-restore": 0,
+    "base-from-min": 0
+  }
+}
