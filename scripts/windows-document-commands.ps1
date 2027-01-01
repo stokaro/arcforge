@@ -54,6 +54,34 @@ function Invoke-DocumentCheck {
     Shot 'Restored'
     $proof.end_focus = Describe-Element (Get-Focused $app.Id)
     if (-not (Test-Selected $window 'Alpine lake.png')) { throw 'Lost selection on return.' }
+    # Use UI Automation to locate the top and bottom of the selected
+    # row. Getting the right node back does not prove that the visual
+    # focus indicator came back along with it.
+    function Read-Outline([string]$id) {
+        $state = $report.frames[$id]
+        $item = @($state.rows | Where-Object { $_.name -eq 'Alpine lake.png' })
+        if ($item.Count -ne 1) { throw "No unique row to measure at $id." }
+        $r = $item[0]
+        $x = [int]($r.x - $state.bounds[0] + $r.w * 0.4)
+        $y = [int]($r.y - $state.bounds[1])
+        $image = [System.Drawing.Bitmap]::new((Join-Path $Output "$id.png"))
+        try {
+            foreach ($edge in @($y,($y + [int]$r.h))) {
+                $ink = 0
+                foreach ($dy in -2..2) {
+                    $c = $image.GetPixel($x,($edge + $dy))
+                    if ($c.R -lt 70 -and $c.G -lt 70 -and $c.B -lt 70) { $ink++ }
+                }
+                $ink
+            }
+        } finally { $image.Dispose() }
+    }
+    $proof.before_outline = @(Read-Outline 'B02')
+    $proof.after_outline = @(Read-Outline 'Restored')
+    if ($proof.before_outline -contains 0 -or $proof.after_outline -contains 0 -or
+        -not $proof.end_focus.keyboard_focus -or $proof.end_focus.name -ne 'Alpine lake.png') {
+        throw 'Lost the active row or its visible keyboard focus after F11.'
+    }
     $proof.stage = 'native Help menu'
     Send-Chord $app.Id 'Alt+H'
     $null = Wait-For 'About ArcForge in Help' { [ArcForgeDesktop]::PopupContains($app.Id, 'About ArcForge') }
