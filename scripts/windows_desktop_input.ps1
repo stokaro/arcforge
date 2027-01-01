@@ -277,6 +277,18 @@ public static class ArcForgeDesktop
         Send(new[] { new Input { Type = 0, Data = new InputUnion { Mouse = new MouseInput { Flags = flags } } } });
     }
 
+    public static void SendMove(int x, int y)
+    {
+        int position(int v, int width) => (v * 65536 + 32768) / width;
+        var motion = new MouseInput {
+            X = position(x, GetSystemMetrics(0)),
+            Y = position(y, GetSystemMetrics(1)),
+            Flags = 0x8001 // MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE
+        };
+        Send(new[] { new Input { Type = 0, Data = new InputUnion { Mouse = motion } } });
+        Thread.Sleep(45);
+    }
+
     public static void MovePointer(int x, int y)
     {
         if (!SetCursorPos(x, y)) throw new Win32Exception(Marshal.GetLastWin32Error(), "SetCursorPos");

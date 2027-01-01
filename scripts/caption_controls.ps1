@@ -122,6 +122,32 @@ function Original-Button([int]$expected) {
     Start-Sleep -Milliseconds 650
     [ArcForgeDesktop]::MovePointer(3,3)
 }
+function Measure-Layouts([IntPtr]$Hwnd,[string]$name,[int[]]$rows) {
+    $bounds=[ArcForgeDesktop]::FrameBounds($Hwnd)
+    $processId=[ArcForgeDesktop]::ProcessOf($Hwnd)
+    $record=[ordered]@{bounds=$bounds; dpi=[ArcForgeDesktop]::GetDpiForWindow($Hwnd); probes=@()}
+    $session[$name]=$record
+    foreach ($row in $rows) {
+        [ArcForgeDesktop]::MovePointer(10,10)
+        Start-Sleep -Milliseconds 1200
+        if ([ArcForgeDesktop]::GetForegroundWindow() -ne $Hwnd) {throw "Foreground changed before $name hover"}
+        $x=$bounds[2]-110
+        $y=$bounds[1]+$row
+        $hit=[ArcForgeDesktop]::HitTest($Hwnd,$x,$y)
+        $probe=[ordered]@{x=$x; y=$y; hit=$hit}
+        $record.probes+=$probe
+        foreach ($dx in 160,90,64,46,32,12,5,0) {
+            [ArcForgeDesktop]::SendMove(($x-$dx),$y)
+        }
+        foreach ($delay in 10,2600) {
+            Start-Sleep -Milliseconds $delay
+            $key="$name-$row-$delay"
+            $probe[$key]=[ArcForgeDesktop]::Capture($Hwnd,$processId,(Join-Path $Output "$key.png"))
+        }
+    }
+    [ArcForgeDesktop]::MovePointer(10,10)
+    Start-Sleep -Milliseconds 1400
+}
 $report.sessions=[ordered]@{}
 try {
  Set-DisplayScale 150
@@ -197,10 +223,23 @@ try {
         Snap-Window 'mouse-layouts' 2200
         [ArcForgeDesktop]::MovePointer(3,3)
         Start-Sleep -Milliseconds 1000
+        Measure-Layouts $window 'ArcForge' @(22,37,57)
         Send-Chord $app.Id 'Win+Z'
         Snap-Window 'keyboard-layouts' 1500
         $session.shell=[ArcForgeDesktop]::ClassOf([ArcForgeDesktop]::GetForegroundWindow())
         if ([ArcForgeDesktop]::GetForegroundWindow() -eq $window) { Send-Chord $app.Id 'Escape' }
+        Start-Process notepad.exe
+        $sample=Wait-For 'a foreground instance of Notepad on the disposable desktop' {
+            $active=[ArcForgeDesktop]::GetForegroundWindow()
+            $name=(Get-Process -Id ([ArcForgeDesktop]::ProcessOf($active)) -ErrorAction SilentlyContinue).ProcessName
+            if ($name -eq 'notepad') { $active }
+        } 30
+        Start-Sleep -Seconds 3
+        foreach ($iteration in 1..3) {
+            [ArcForgeDesktop]::FitFrame($sample,1536,921)
+            Start-Sleep -Milliseconds 500
+        }
+        Measure-Layouts $sample 'Notepad' @(22,37)
         $session.status='passed'
         continue
     }
