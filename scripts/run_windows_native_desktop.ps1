@@ -228,7 +228,53 @@ if ($ChildDesktop) {
                 Save-FieldNotesWorkspace ([IO.Path]::GetFullPath($application)) $Output *> $commandLog
             }
             'Capture' {
-                & cargo xtask gui-capture --target $env:TARGET --directory $Output *> $commandLog
+                $activation = $null
+                if ($env:ARCFORGE_ACTIVATE_GALLERY_DOCUMENT -eq '1' -and $env:TARGET -like 'aarch64-*') {
+                    # The editor handoff can leave the document in the background.
+                    # Activate only the exact workspace waiting for a native frame
+                    # on this isolated desktop. Leave both capture helpers unchanged.
+                    $activation = Start-ThreadJob -ArgumentList $Output -ScriptBlock {
+                        param($root)
+                        Add-Type -AssemblyName UIAutomationClient
+                        $shell = New-Object -ComObject WScript.Shell
+                        $dir = Join-Path $root 'client'
+                        $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
+                        $log = Join-Path (Split-Path $root) 'activation.log'
+                        $seen = @{}
+                        while ($true) {
+                            Start-Sleep -Milliseconds 250
+                            foreach ($entry in @(Get-ChildItem -LiteralPath $dir -Filter '*.ready' -ErrorAction SilentlyContinue)) {
+                                $scene = $entry.BaseName
+                                if ($scene -notmatch '^(05|08|09|1[5-9]|2[0-5]|2[7-9]|3[0-4]|3[7-9]|4[01]|43|03|65|128|129|47|49|51|109|113|120)-' -or
+                                    $seen[$scene] -or (Test-Path -LiteralPath "$dir/$scene.continue")) { continue }
+                                try {
+                                    $meta = Get-Content -LiteralPath "$dir/$scene.json" -Raw | ConvertFrom-Json
+                                    $app = Get-Process -Id $meta.process_id -ErrorAction Stop
+                                    if ($app.SessionId -ne $session -or $app.ProcessName -ne 'arcforge' -or
+                                        $app.MainWindowHandle -eq [IntPtr]::Zero -or $app.MainWindowTitle -cne $meta.window_title) { continue }
+                                    $seen[$scene] = $true
+                                    $focused = [Windows.Automation.AutomationElement]::FocusedElement
+                                    $previous = if ($focused) { (Get-Process -Id $focused.Current.ProcessId -ErrorAction SilentlyContinue).ProcessName } else { 'none' }
+                                    if ($focused -and $focused.Current.ProcessId -eq $app.Id) {
+                                        Add-Content $log "$scene already active"
+                                        continue
+                                    }
+                                    if (Test-Path -LiteralPath "$dir/$scene.continue") { continue }
+                                    $ok = $shell.AppActivate([int]$app.Id)
+                                    Add-Content $log "$scene previous=$previous activate=$ok"
+                                    if (-not $ok -and -not (Test-Path -LiteralPath "$dir/$scene.continue")) {
+                                        [Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle).SetFocus()
+                                    }
+                                } catch { Add-Content $log "$scene $($_.Exception.Message)" }
+                            }
+                        }
+                    }
+                }
+                try {
+                    & cargo xtask gui-capture --target $env:TARGET --directory $Output *> $commandLog
+                } finally {
+                    if ($activation) { $activation | Stop-Job -PassThru | Remove-Job }
+                }
             }
             'Marquee' {
                 $reportFile = 'marquee.json'

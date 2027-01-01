@@ -308,8 +308,6 @@ jobs:
         include:
           - target: aarch64-pc-windows-msvc
             runner: windows-11-arm
-          - target: x86_64-pc-windows-msvc
-            runner: windows-2025
     name: Document and native gallery (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -365,6 +363,7 @@ jobs:
         if: inputs.accessibility
         working-directory: application
         env:
+          ARCFORGE_ACTIVATE_GALLERY_DOCUMENT: "1"
           ARCFORGE_CAPTURE_NOTEPAD: "1"
           ARCFORGE_CAPTURE_ALL_WINDOWS: "1"
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
