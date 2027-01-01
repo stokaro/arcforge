@@ -1681,14 +1681,14 @@ impl NativeShell {
             session.set_unsaved_changes(workspace.has_unsaved_changes());
         }
         if let Some(band) = &self.title_bar {
-            if context.input(|input| input.viewport().fullscreen == Some(true)) {
-                // In borderless mode there is no native caption to extend.
-                // Keep the search and menu routes in the client instead.
-                workspace.set_windows_title_bar(None);
-                return;
-            }
             if band.finish_startup_geometry(|| context.request_repaint()) {
-                let size = band.metrics();
+                let mut size = band.metrics();
+                if context.input(|input| input.viewport().fullscreen == Some(true)) {
+                    // Keep the search and Alt/F10 native menu triggers. The
+                    // borderless window has no system buttons to reserve.
+                    size.caption_buttons_px = 0;
+                    size.caption_height_px = 0;
+                }
                 let scale = context.pixels_per_point();
                 if band.take_alt_tap() {
                     workspace.toggle_windows_menu_focus();
