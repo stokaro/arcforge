@@ -1405,3 +1405,32 @@ fn a_password_for_an_archive_inside_another_names_it_in_the_status() {
         "The password for “files.rar” was not checked."
     );
 }
+
+#[test]
+fn windows_replacement_waits_for_a_password_without_losing_the_previous_view() {
+    let current = Fixture::new(b"Keep.txt");
+    let locked = rar_copy("rar50/header_encrypted.rar", "locked.rar");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&current, &context);
+    workspace.windows_workspace = true;
+    select_entry(&mut workspace, "Keep.txt");
+    let token = workspace.document_token;
+    let asked = prompt_answers(&mut workspace, &[None, Some("wrong"), Some("password")]);
+    workspace.open(locked.path.clone(), &context);
+    settle(&mut workspace, &context);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        current.path
+    );
+    assert!(workspace.selected.is_some());
+    assert_eq!(workspace.document_token, token);
+    workspace.open(locked.path.clone(), &context);
+    settle(&mut workspace, &context);
+    assert_eq!(asked.lock().unwrap().len(), 3);
+    assert_eq!(
+        workspace.document.as_ref().unwrap().snapshot.path(),
+        locked.path
+    );
+    assert!(workspace.selected.is_none());
+    assert_ne!(workspace.document_token, token);
+}

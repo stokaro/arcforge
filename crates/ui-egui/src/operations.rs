@@ -1342,8 +1342,7 @@ impl ArchiveWorkspace {
 /// former one wrong. Only a password that was never proved is refused before
 /// the first output.
 fn proven_since(document: &PreparedDocument) -> bool {
-    super::password_prompt::CHECKED_BEFORE_EXTRACTION
-        && document.snapshot.verifies_extraction_password()
+    document.snapshot.verifies_extraction_password()
         && document.snapshot.password_status() == PasswordStatus::Checked
 }
 

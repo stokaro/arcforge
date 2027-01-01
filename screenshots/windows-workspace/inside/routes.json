@@ -1,0 +1,355 @@
+{
+  "product": {
+    "application_sha256": "5f26c3d63583c0fdeb8e771f44721f36d7d978725d87e99006f848151d2b33da",
+    "driver_commit": "48927611c06024a201f039480b14851cae29602b",
+    "product_commit": "48927611c06024a201f039480b14851cae29602b"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "68D08CAA9411BE2239D607335C9E9280D0D61277C929A0D8C4078CCED4720C1E",
+  "frames": {
+    "hidden-open": [
+      1002,
+      641
+    ],
+    "hidden-synonym": [
+      1002,
+      641
+    ],
+    "hidden-review": [
+      1002,
+      641
+    ],
+    "custom-open": [
+      1002,
+      641
+    ],
+    "custom-synonym": [
+      1002,
+      641
+    ],
+    "custom-review": [
+      1002,
+      641
+    ],
+    "large-text": [
+      1002,
+      641
+    ],
+    "large-filtered": [
+      1002,
+      641
+    ],
+    "results-settings-search": [
+      1002,
+      641
+    ],
+    "results-settings-general": [
+      1002,
+      641
+    ],
+    "results-settings-toolbar": [
+      1002,
+      641
+    ],
+    "results-settings-columns": [
+      1002,
+      641
+    ],
+    "results-settings-extracting": [
+      1002,
+      641
+    ],
+    "results-settings-creating-and-saving": [
+      1002,
+      641
+    ],
+    "results-settings-opening-files": [
+      1002,
+      641
+    ],
+    "results-settings-formats": [
+      1002,
+      641
+    ],
+    "results-settings-places": [
+      1002,
+      641
+    ],
+    "results-settings-filters": [
+      1002,
+      641
+    ],
+    "results-settings-presets": [
+      1002,
+      641
+    ],
+    "results-settings-passwords": [
+      1002,
+      641
+    ],
+    "results-settings-advanced": [
+      1002,
+      641
+    ],
+    "results-text": [
+      1002,
+      641
+    ],
+    "results-empty": [
+      1002,
+      641
+    ],
+    "results-one": [
+      1002,
+      641
+    ],
+    "results-review": [
+      1002,
+      641
+    ],
+    "results-short": [
+      1002,
+      641
+    ],
+    "results-complete": [
+      1002,
+      641
+    ],
+    "views-help": [
+      1002,
+      641
+    ],
+    "views-diagnostics": [
+      1002,
+      641
+    ],
+    "views-setup": [
+      1002,
+      641
+    ],
+    "views-menu": [
+      1002,
+      641
+    ],
+    "views-sort-by": [
+      1002,
+      659
+    ],
+    "views-visible-columns": [
+      1002,
+      641
+    ],
+    "views-context": [
+      1002,
+      641
+    ],
+    "views-list": [
+      1002,
+      641
+    ],
+    "views-flat": [
+      1002,
+      641
+    ],
+    "views-columns": [
+      1002,
+      641
+    ],
+    "views-inside": [
+      1002,
+      641
+    ],
+    "views-detached": [
+      782,
+      572
+    ],
+    "views-icons": [
+      1002,
+      641
+    ],
+    "views-thumbnails": [
+      1002,
+      641
+    ],
+    "views-outline": [
+      1002,
+      641
+    ]
+  },
+  "text": {
+    "percent": 175,
+    "restored": true,
+    "large": {
+      "dpi": 96,
+      "row_height": 37.0,
+      "field_height": 36.0,
+      "field_top": 106.0,
+      "command_bottom": 97.0
+    },
+    "results": {
+      "dpi": 96,
+      "row_height": 31.0,
+      "field_height": 24.0,
+      "field_top": 28.0,
+      "command_bottom": 94.0
+    }
+  },
+  "status": "passed",
+  "settings_pages": {
+    "General": {
+      "name": "General",
+      "control_type": "TabItem",
+      "automation_id": "",
+      "value": null,
+      "selected": true,
+      "keyboard_focus": true
+    },
+    "Toolbar": {
+      "name": "Toolbar",
+      "control_type": "TabItem",
+      "automation_id": "",
+      "value": null,
+      "selected": true,
+      "keyboard_focus": true
+    },
+    "Columns": {
+      "name": "Columns",
+      "control_type": "TabItem",
+      "automation_id": "",
+      "value": null,
+      "selected": true,
+      "keyboard_focus": true
+    },
+    "Extracting": {
+      "name": "Extracting",
+      "control_type": "TabItem",
+      "automation_id": "",
+      "value": null,
+      "selected": true,
+      "keyboard_focus": true
+    },
+    "Creating and saving": {
+      "name": "Creating and saving",
+      "control_type": "TabItem",
+      "automation_id": "",
+      "value": null,
+      "selected": true,
+      "keyboard_focus": true
+    },
+    "Opening files": {
+      "name": "Opening files",
+      "control_type": "TabItem",
+      "automation_id": "",
+      "value": null,
+      "selected": true,
+      "keyboard_focus": true
+    },
+    "Formats": {
+      "name": "Formats",
+      "control_type": "TabItem",
+      "automation_id": "",
+      "value": null,
+      "selected": true,
+      "keyboard_focus": true
+    },
+    "Places": {
+      "name": "Places",
+      "control_type": "TabItem",
+      "automation_id": "",
+      "value": null,
+      "selected": true,
+      "keyboard_focus": true
+    },
+    "Filters": {
+      "name": "Filters",
+      "control_type": "TabItem",
+      "automation_id": "",
+      "value": null,
+      "selected": true,
+      "keyboard_focus": true
+    },
+    "Presets": {
+      "name": "Presets",
+      "control_type": "TabItem",
+      "automation_id": "",
+      "value": null,
+      "selected": true,
+      "keyboard_focus": true
+    },
+    "Passwords": {
+      "name": "Passwords",
+      "control_type": "TabItem",
+      "automation_id": "",
+      "value": null,
+      "selected": true,
+      "keyboard_focus": true
+    },
+    "Advanced": {
+      "name": "Advanced",
+      "control_type": "TabItem",
+      "automation_id": "",
+      "value": null,
+      "selected": true,
+      "keyboard_focus": true
+    }
+  },
+  "extracted": {
+    "name": "Guide.txt",
+    "sha256": "934AEFE91046F2482371F36FA1F7057CCF6F51652BA7F6E7D636CAE7BD1FFEB6"
+  },
+  "views_input": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+  "diagnostics": "ArcForge, renderer and providers present. No fixture name, drive path or settings directory.",
+  "views": {
+    "list": {
+      "labels": [
+        "Extract 1 file",
+        "List"
+      ],
+      "selected": false,
+      "shortcut": "Ctrl+1"
+    },
+    "flat": {
+      "labels": [
+        "Extract 1 file",
+        "Flat List"
+      ],
+      "selected": true,
+      "shortcut": "Ctrl+5"
+    },
+    "columns": {
+      "labels": [
+        "Extract all",
+        "Columns"
+      ],
+      "selected": false,
+      "shortcut": "Ctrl+3"
+    },
+    "icons": {
+      "labels": [
+        "Extract 1 file",
+        "Icons"
+      ],
+      "selected": true,
+      "shortcut": "Ctrl+4"
+    },
+    "outline": {
+      "labels": [
+        "Extract 1 file",
+        "Outline"
+      ],
+      "selected": true,
+      "shortcut": "Ctrl+2"
+    }
+  }
+}

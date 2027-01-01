@@ -66,7 +66,10 @@ fn widget(context: &Context, id: Id) -> Option<WidgetRect> {
 
 impl ArchiveWorkspace {
     pub(super) fn can_cycle_panes(&self) -> bool {
-        (self.show_sidebar || self.show_inspector)
+        self.inspector_return.is_none()
+            && ((self.show_sidebar && !self.files_collapsed)
+                || self.show_inspector
+                || self.inline_extraction())
             && self.workspace_idle()
             && self.files_search_available()
             && self.inline_rename.is_none()
@@ -74,10 +77,13 @@ impl ArchiveWorkspace {
     }
 
     fn pane_visible(&self, pane: Pane) -> bool {
+        if self.inspector_return.is_some() {
+            return pane == Pane::Inspector;
+        }
         match pane {
-            Pane::Files => self.show_sidebar,
+            Pane::Files => self.show_sidebar && !self.files_collapsed,
             Pane::Archive => true,
-            Pane::Inspector => self.show_inspector,
+            Pane::Inspector => self.show_inspector || self.inline_extraction(),
         }
     }
 
@@ -165,7 +171,9 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn archive_receives_navigation(&self, context: &Context) -> bool {
-        self.focused_pane(context) == Pane::Archive && !self.menu_heading_focused(context)
+        self.inspector_return.is_none()
+            && self.focused_pane(context) == Pane::Archive
+            && !self.menu_heading_focused(context)
     }
 
     /// Whether the keyboard is on the drawn menu bar, where the arrow keys
@@ -279,7 +287,9 @@ impl ArchiveWorkspace {
     pub(super) fn register_workspace_pane_in(&self, ui: &mut Ui, pane: Pane, rect: Rect) {
         // VoiceOver goes into the panes one by one, and reaches only those that
         // have a name (#717). On other systems the list or tree inside has it.
-        if cfg!(target_os = "macos")
+        let windows_view =
+            self.windows_workspace && pane == Pane::Archive && self.document.is_some();
+        if (cfg!(target_os = "macos") || windows_view)
             && let Some(panel) = ui.stack().iter().find(|frame| frame.is_panel_ui())
         {
             // egui gives a container no bounds, and the frame of an element
@@ -290,8 +300,15 @@ impl ArchiveWorkspace {
                 .max_rect
                 .intersect(ui.ctx().content_rect())
                 .shrink2(egui::vec2(divider, 0.0));
+            // The archive container keeps its stable name. Expose the
+            // applied view on its parent even at a root without breadcrumbs.
+            let name = if windows_view {
+                super::entry_views::caption(self.applied_view_mode)
+            } else {
+                pane.group()
+            };
             ui.ctx()
-                .accesskit_node_builder(panel.unique_id, |node| node.set_label(pane.group()));
+                .accesskit_node_builder(panel.unique_id, |node| node.set_label(name));
             if pane == Pane::Inspector && self.inspector_holds_keyboard(ui.ctx()) {
                 ui.ctx()
                     .accesskit_node_builder(egui::accesskit_root_id(), |node| {
@@ -408,6 +425,30 @@ impl ArchiveWorkspace {
                 && ui.memory(|memory| memory.has_focus(pane.id()))
                 && let Some(rect) = pane.bounds(ui.ctx())
             {
+                // An active, visible Windows table row draws its own ring.
+                // Keep the pane indicator for empty and non-table views.
+                if self.windows_workspace
+                    && pane == Pane::Archive
+                    && self.selection_count() > 0
+                    && super::appearance::system_contrast(ui.ctx()).is_none()
+                    && matches!(
+                        self.applied_view_mode,
+                        super::ViewMode::Outline
+                            | super::ViewMode::FlatList
+                            | super::ViewMode::List
+                    )
+                    && let Some(doc) = self.document.as_ref()
+                    && let Some(key) = self.keyboard_row_key()
+                    && self.row_selected(&key)
+                    && self
+                        .rows
+                        .get(self.visible_rows.clone())
+                        .is_some_and(|visible| {
+                            visible.iter().any(|&row| super::row_is(doc, row, &key))
+                        })
+                {
+                    continue;
+                }
                 // The frame stays in the margin, clear of the text.
                 let margin = match pane {
                     Pane::Archive => f32::from(ARCHIVE_MARGIN),

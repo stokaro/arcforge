@@ -1,0 +1,69 @@
+{
+  "product": {
+    "application_sha256": "1c992948cf92d978ecc0b3c4167a58eceec3452069b2303b9853e58645c61659",
+    "driver_commit": "f848992d3cc65db5798289a734bd8072365225cc",
+    "product_commit": "f848992d3cc65db5798289a734bd8072365225cc"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "DEAE8A42048D7A4FC95C50F7115CDE525E8CE11551503407837919BF057CD081",
+  "other": "FF87EC3CC12DFD23FE765D76C78603A870E40B5441838AF46F4FDB10D4468E52",
+  "frames": {
+    "batch-start": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "batch-hover": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "batch-report": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "batch-return": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "batch report",
+  "batch-source": [
+    "shown",
+    "over-label",
+    "began",
+    "accepted-copy",
+    "ended-copy"
+  ],
+  "alert": [
+    "All 2 archives are intact.",
+    "Tested “Other.zip”: the entry is intact.\nTested “Current.zip”: the entry is intact.",
+    "OK"
+  ]
+}

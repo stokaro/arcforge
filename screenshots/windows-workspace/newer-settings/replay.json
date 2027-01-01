@@ -1,0 +1,50 @@
+{
+  "status": "captured",
+  "stage": "settings from a newer version",
+  "appearance": "light",
+  "input": "SendInput keyboard events",
+  "focus": "Microsoft Active Accessibility in the Win32 windows, UI Automation in the archive window",
+  "product": {
+    "application_sha256": "d6523f1f256bf2138b9e09fd74d3795a09459df7f7ade38faa11a6fc0c26957f",
+    "driver_commit": "bc4ffe85aa012cb5b36974a5c8a8963b5cb0474a",
+    "product_commit": "bc4ffe85aa012cb5b36974a5c8a8963b5cb0474a"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "fixture_sha256": {
+    "Field report.zip": "d4c7b23481a6d998abd4ad80fa55dc1240db55a6b66ee49a4d5c60c14a6f9d25",
+    "Damaged report.zip": "fc471c22896da19a37a6158de4e678c43dc23b79c0428d7c419d8088d4c3cb58"
+  },
+  "steps": [],
+  "frames": [
+    {
+      "name": "01-status-notice.png",
+      "pixels": [
+        962,
+        621
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "02-settings-notice.png",
+      "pixels": [
+        962,
+        621
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    }
+  ],
+  "settings_unchanged": true
+}

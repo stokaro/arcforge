@@ -1,0 +1,71 @@
+{
+  "product": {
+    "application_sha256": "b59541ae0c492e78a10abd94fcdeb1da3f5cc98ccbe07451b39746955aaff44a",
+    "driver_commit": "fc7b17a7d1c2b4a5b2bbc0210a3764ca3c6bd9b3",
+    "product_commit": "fc7b17a7d1c2b4a5b2bbc0210a3764ca3c6bd9b3"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "68D08CAA9411BE2239D607335C9E9280D0D61277C929A0D8C4078CCED4720C1E",
+  "frames": {
+    "hidden-open": [
+      1002,
+      641
+    ],
+    "hidden-synonym": [
+      1002,
+      641
+    ],
+    "hidden-review": [
+      1002,
+      641
+    ],
+    "custom-open": [
+      1002,
+      641
+    ],
+    "custom-synonym": [
+      1002,
+      641
+    ],
+    "custom-review": [
+      1002,
+      641
+    ],
+    "results-empty": [
+      1002,
+      641
+    ],
+    "results-one": [
+      1002,
+      641
+    ],
+    "results-review": [
+      1002,
+      641
+    ],
+    "results-short": [
+      1002,
+      641
+    ],
+    "results-complete": [
+      1002,
+      641
+    ]
+  },
+  "status": "passed",
+  "extracted": {
+    "sha256": "934AEFE91046F2482371F36FA1F7057CCF6F51652BA7F6E7D636CAE7BD1FFEB6",
+    "name": "Guide.txt"
+  }
+}

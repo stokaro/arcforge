@@ -63,7 +63,9 @@ function Clear-NarratorWindows {
     }
     $foreground = [ArcForgeDesktop]::GetForegroundWindow()
     $caption = [ArcForgeDesktop]::Title($foreground)
-    if ($foreground -ne [IntPtr]::Zero -and [ArcForgeDesktop]::ProcessOf($foreground) -ne $app.Id -and
+    # The initial cleanup runs before the archive process exists. A contrast
+    # change may already have put a window in the foreground on that desktop.
+    if ($app -and $foreground -ne [IntPtr]::Zero -and [ArcForgeDesktop]::ProcessOf($foreground) -ne $app.Id -and
         $caption -match 'Narrator' -and $caption -notmatch 'Speech recap') {
         $script:dismissed.Add("$([ArcForgeDesktop]::ClassOf($foreground)) | $caption")
         [ArcForgeDesktop]::Close($foreground)
@@ -85,43 +87,16 @@ function Press([string]$Chord) {
     Send-Chord $app.Id $Chord
 }
 
-function Read-Recap {
-    $result = [ordered]@{ recap_window = $null; text = @() }
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    while ($clock.Elapsed.TotalSeconds -lt 12) {
-        $foreground = [ArcForgeDesktop]::GetForegroundWindow()
-        $NarratorId = [int][ArcForgeDesktop]::ProcessOf($foreground)
-        if (@(Get-Process -Name Narrator -ErrorAction SilentlyContinue | ForEach-Object Id) -contains $NarratorId -and
-            [ArcForgeDesktop]::Title($foreground) -match 'Speech recap') {
-            $result.recap_window = [ArcForgeDesktop]::Title($foreground)
-            Start-Sleep -Milliseconds 800
-            $lines = [Collections.Generic.List[string]]::new()
-            try {
-                $all = (Get-Root $foreground).FindAll([System.Windows.Automation.TreeScope]::Descendants,
-                    [System.Windows.Automation.Condition]::TrueCondition)
-                foreach ($node in $all) {
-                    if ($node.Current.ProcessId -ne $NarratorId) { continue }
-                    if ($node.Current.Name) { $lines.Add($node.Current.Name) }
-                    $pattern = $null
-                    if ($node.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$pattern)) {
-                        $lines.Add($pattern.DocumentRange.GetText(32768))
-                    }
-                    $pattern = $null
-                    if ($node.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
-                        $lines.Add($pattern.Current.Value)
-                    }
-                }
-            } catch [System.Windows.Automation.ElementNotAvailableException] { }
-            $result.text = @($lines | Where-Object { $_ } | Select-Object -Unique)
-            return $result
-        }
-        Start-Sleep -Milliseconds 150
-    }
-    $result.foreground = [ArcForgeDesktop]::Title([ArcForgeDesktop]::GetForegroundWindow())
-    return $result
-}
+. "$PSScriptRoot/read_windows_narrator_recap.ps1"
 
+$restoreContrast = $null
 try {
+    if ($env:ARCFORGE_NARRATOR_CONTRAST -eq '1') {
+        . "$PSScriptRoot/windows_workspace_display.ps1"
+        $restoreContrast = [WorkspaceDisplay]::Enabled()
+        [WorkspaceDisplay]::Enable($true)
+        $report.contrast = Wait-For 'Windows contrast theme' { [WorkspaceDisplay]::Enabled() }
+    }
     if (Get-Process -Name Narrator -ErrorAction SilentlyContinue) { throw 'Narrator was already running on the disposable desktop.' }
     $narratorPath = Join-Path $env:WINDIR 'System32/Narrator.exe'
     $report.narrator_version = (Get-Item -LiteralPath $narratorPath).VersionInfo.FileVersion
@@ -131,6 +106,124 @@ try {
     $report.narrator_windows = @(Get-Process -Name Narrator -ErrorAction SilentlyContinue |
         ForEach-Object { [ArcForgeDesktop]::Describe($_.Id) })
     Clear-NarratorWindows
+
+    if ($env:ARCFORGE_NARRATOR_FIELD_NOTES -eq '1') {
+        . "$PSScriptRoot/capture_field_notes.ps1"
+        # Let the unsolicited Narrator updates dialog finish before typing.
+        1..12 | ForEach-Object { Start-Sleep -Seconds 1; Clear-NarratorWindows }
+        $report.stage = 'keyboard search, extraction, retry, rename and reopening'
+        $report.speech = [ordered]@{}
+        $selectionCheck = $env:ARCFORGE_NARRATOR_SELECTION -eq '1'
+        if ($selectionCheck) {
+            $report.stage = 'filter and collapse a selection with Narrator'
+            $report.expected = [ordered]@{
+                'search-selected' = 'Alpine lake.png, 2 of 5 level 2, selected'
+                'search-cleared-selection' = '0 visible rows · 12 archive entries · Search active'
+                'collapsed-delete' = 'Illustrations, 2 of 9 level 1, collapsed, non-selected'
+                'expanded-after-delete' = 'Illustrations, 2 of 13 level 1, expanded, non-selected'
+            }
+        }
+        $observe = {
+            param([string]$SceneName, [int]$AppId)
+            if ($selectionCheck) {
+                if (-not $report.expected.Contains($SceneName)) { return }
+            } elseif ($SceneName -notin @('dark-three', 'dark-options', 'dark-complete', 'conflicts-partial',
+                'conflicts-late', 'conflicts-complete', 'keys-sorted', 'keys-redo', 'keys-reopened')) { return }
+            $owner = [ArcForgeDesktop]::GetForegroundWindow()
+            if ([ArcForgeDesktop]::ProcessOf($owner) -ne $AppId) { throw "Lost the active document at $SceneName." }
+            $report.stage = "speech at $SceneName"
+            # Repeating focus too soon interrupts the live region after
+            # "Extraction complete" and before the count and byte total.
+            if ($SceneName -in @('dark-complete', 'conflicts-complete')) {
+                Start-Sleep -Milliseconds 6500
+                # Ask Narrator to read the owned report as well as the
+                # focused button. Its text carries the same output facts.
+                Send-Chord $AppId 'Insert+B'
+                Start-Sleep -Seconds 18
+            } else {
+                Start-Sleep -Milliseconds 1800
+            }
+            Send-Chord $AppId 'Insert+Tab'
+            Start-Sleep -Milliseconds 2200
+            # A recap window can exist but fail to serve any text through
+            # UI Automation. Reopen just that window once in this case.
+            # Never repeat an archive action or replace nonempty speech.
+            for ($read = 1; $read -le 2; $read++) {
+                Send-Chord $AppId 'Insert+Alt+X'
+                if ($read -eq 1) {
+                    $recap = Read-Recap
+                } else {
+                    $json = & "$PSHOME/pwsh.exe" -NoLogo -NoProfile -NonInteractive -File `
+                        "$PSScriptRoot/read_windows_narrator_recap.ps1" -FreshClient
+                    if ($LASTEXITCODE) { throw 'The fresh Speech recap reader failed.' }
+                    $recap = $json | ConvertFrom-Json -AsHashtable
+                }
+                $recap.attempts = $read
+                $report.speech[$SceneName] = $recap
+                # Return to the same window, including an owned review,
+                # without setting focus on an individual control.
+                $script:target = $owner
+                Clear-NarratorWindows
+                $script:target = [IntPtr]::Zero
+                if ($recap.recap_window -and $recap.text.Count) { return }
+            }
+            throw "Narrator exposed no Speech recap text at $SceneName."
+        }
+        Save-FieldNotesWorkspace $Application $Output -ObserveSpeech $observe
+        if ($selectionCheck) {
+            # Speech recap is cumulative. A previous selection must never
+            # satisfy the next check, even when both refer to the same folder.
+            $report.stage = 'count new speech for each selection change'
+            $report.intervals = [ordered]@{}
+            $report.counts = [ordered]@{}
+            $previous = ''
+            foreach ($state in $report.expected.Keys) {
+                $lines = ($report.speech[$state].text | Sort-Object Length -Descending | Select-Object -First 1).Trim()
+                if (-not $lines.StartsWith($previous, [StringComparison]::Ordinal)) {
+                    throw "Narrator history changed at $state."
+                }
+                $spoken = $lines.Substring($previous.Length).Trim()
+                $report.intervals[$state] = $spoken
+                $report.counts[$state] = [regex]::Matches($spoken, [regex]::Escape($report.expected[$state])).Count
+                if (-not $report.counts[$state]) { throw "Missing speech at $state." }
+                $previous = $lines
+            }
+            if ($report.counts['search-cleared-selection'] -ne 1) {
+                throw 'Narrator repeated the zero-row count during a single search.'
+            }
+            $report.status = 'passed'
+            return
+        }
+        $report.stage = 'check spoken names, scope, conflict, result and edited archive'
+        $report.heard = [ordered]@{}
+        $expected = [ordered]@{
+            'dark-three' = 'First light\.png, 4 of 5 level 2, selected'
+            'dark-options' = 'Extract 3 files, button'
+            'dark-complete' = 'Extracted 3 files · 7\.6 MiB · Source archive unchanged'
+            'conflicts-partial' = '2 items already exist'
+            'conflicts-late' = 'First light\.png, 1 of 1, selected'
+            'conflicts-complete' = 'Extracted 3 files · 7\.6 MiB · Source archive unchanged'
+            'keys-sorted' = 'Braies\.png, Renamed from Alpine lake\.png, 4 of 5 level 2, selected'
+            'keys-redo' = 'Braies\.png, Renamed from Alpine lake\.png, 4 of 5 level 2, selected'
+            'keys-reopened' = 'Saved Braies\.zip'
+        }
+        # The recap is cumulative. In particular, speech about the first
+        # extraction or rename cannot count for the second one.
+        $previous = ''
+        foreach ($name in $expected.Keys) {
+            $lines = $report.speech[$name].text | Sort-Object Length -Descending | Select-Object -First 1
+            $lines = $lines.Trim()
+            if (-not $lines.StartsWith($previous, [StringComparison]::Ordinal)) {
+                throw "Speech recap history changed at $name."
+            }
+            $report.heard[$name] = $lines.Substring($previous.Length) -match $expected[$name]
+            $previous = $lines
+        }
+        $missing = @($expected.Keys | Where-Object { -not $report.heard[$_] })
+        if ($missing.Count) { throw "Missing speech at $($missing -join ', ')." }
+        $report.status = 'passed'
+        return
+    }
 
     if ($env:ARCFORGE_NARRATOR_NEW_ARCHIVE -eq '1') {
         # Start from an Explorer selection. Use the actual focused edit and
@@ -350,7 +443,7 @@ try {
 
     # After the Ctrl+1 and Ctrl+2 round trip the Inspector keeps the selected
     # file and its tab (#701): Narrator reads the row again, Tab reaches the
-    # checksum pop-up button, and the File tab shows the file, not "Select an
+    # checksum pop-up button, and the Preview tab shows the file, not "Select an
     # item…".
     $report.stage = 'return to the Outline'
     $trip = [ordered]@{}
@@ -364,7 +457,7 @@ try {
         $trip.info_checksum = @(Find-NamesContaining $workspace 'Checksum algorithm')
         $trip.checksum_trail = Move-FocusTo $app.Id @('Checksum algorithm') -Maximum 120 -BeforeKey { Clear-NarratorWindows }
         $trip.checksum_focus = Describe-Element (Get-Focused $app.Id)
-        $trip.file_trail = Move-FocusTo $app.Id @('File') -Chord 'Shift+Tab' -Maximum 20 -BeforeKey { Clear-NarratorWindows }
+        $trip.file_trail = Move-FocusTo $app.Id @('Preview') -Chord 'Shift+Tab' -Maximum 20 -BeforeKey { Clear-NarratorWindows }
         Press 'Space'
         Start-Sleep -Milliseconds 800
         $trip.file_tab_placeholder = @(Find-NamesContaining $workspace 'Select an item')
@@ -377,19 +470,16 @@ try {
 
     $report.stage = 'focus a Settings control'
     Press 'Ctrl+Comma'
-    $settingsWindow = Wait-For 'the Settings window in the foreground' {
-        $handle = [ArcForgeDesktop]::Find($app.Id, 'ArcForge Settings', $true)
-        if ($handle -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $handle) { $handle }
+    $settingsWindow = $workspace
+    $null = Wait-For 'the searchable Settings page in the workspace' {
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace -and (Find-Named $workspace 'Find a setting')
     }
-    $script:target = $settingsWindow
     Start-Sleep -Milliseconds 1500
-    # The list of pages has the focus first. Tab goes to the first control
-    # of the page, which Narrator names after the label before it.
-    $report.settings_first_focus = Get-NativeFocus $settingsWindow
+    $report.settings_first_focus = Describe-Element (Get-Focused $app.Id)
     Press 'Tab'
     $control = Wait-For 'a focused Settings control with a name' {
-        $focused = Get-NativeFocus $settingsWindow
-        if ($focused -and $focused.Contains('name') -and $focused.name -cne $report.settings_first_focus.name -and
+        $focused = Describe-Element (Get-Focused $app.Id)
+        if ($focused -and $focused.name -and $focused.name -cne $report.settings_first_focus.name -and
             [ArcForgeDesktop]::GetForegroundWindow() -eq $settingsWindow) { $focused }
     }
     $report.settings_focus = $control
@@ -482,16 +572,82 @@ try {
     }
     if ($trip.Contains('error')) { throw "The round trip through the List view failed: $($trip.error)" }
     if (-not $trip.info_checksum.Count) { throw 'After the round trip the Info tab has no checksum pop-up button.' }
-    if ($trip.file_tab_placeholder.Count) { throw 'After the round trip the File tab asks to select an item.' }
+    if ($trip.file_tab_placeholder.Count) { throw 'After the round trip the Preview tab asks to select an item.' }
     $last = [string]$report.heard.round_trip_row
     if (-not ($last -match $selectedWord -and $last -match $position)) {
         throw "After the round trip Narrator read the row as '$last', not as $($report.expected.row_position) and selected."
     }
     if (-not $report.heard.settings_control) { throw "Speech recap does not contain the Settings control $($control.name)." }
+    if ($env:ARCFORGE_NARRATOR_CONTRAST -eq '1') {
+        # Read the first recap before this traversal can evict the earlier
+        # row utterances. Keep the two records independently inspectable.
+        $report.stage = 'return from Settings for keyboard extraction'
+        $recapWindow = [ArcForgeDesktop]::GetForegroundWindow()
+        if ([ArcForgeDesktop]::Title($recapWindow) -notmatch 'Speech recap') {
+            throw 'Lost the Speech recap window.'
+        }
+        Send-Chord ([int][ArcForgeDesktop]::ProcessOf($recapWindow)) 'Escape'
+        Clear-NarratorWindows
+        Press 'Escape'
+        $null = Wait-For 'archive row still selected after Settings' {
+            Test-Selected $workspace $rowName
+        }
+        $report.stage = 'hear the selection and review its destination'
+        $report.scope_trail = @(Move-FocusTo $app.Id @('Extract 1 file') -Maximum 60)
+        Press 'Insert+Tab'
+        Start-Sleep -Milliseconds 1800
+        Press 'Enter'
+        $null = Wait-For 'review the output for the selected file' {
+            (Find-Named $workspace 'Output preview') -and (Find-NamesContaining $workspace "\$rowName") -and
+                (Find-Named $workspace 'Extract')
+        }
+        if (Test-Path -LiteralPath (Join-Path $work $rowName)) { throw 'Preview wrote a file.' }
+        $report.extract_trail = @(Move-FocusTo $app.Id @('Extract') -Maximum 60)
+        Press 'Insert+Tab'
+        Start-Sleep -Milliseconds 1800
+        [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '07-extract.png'))
+        $report.stage = 'confirm extraction, check bytes and hear the result'
+        Press 'Enter'
+        $done = Wait-For 'extraction report with Done' {
+            $front = [ArcForgeDesktop]::GetForegroundWindow()
+            if ([ArcForgeDesktop]::ProcessOf($front) -eq $app.Id -and (Find-Named $front 'Done')) { $front }
+        } 30
+        $script:target = $done
+        $written = @(Get-ChildItem -LiteralPath $work -Recurse -File | Where-Object FullName -ne $fixture)
+        if ($written.Count -ne 1 -or $written[0].FullName -cne (Join-Path $work $rowName) -or
+            [IO.File]::ReadAllText($written[0].FullName) -cne "Public ArcForge accessibility fixture.`n") {
+            throw 'The extracted file differs from the selected input.'
+        }
+        $report.written_sha256 = (Get-FileHash -LiteralPath $written[0].FullName).Hash
+        Start-Sleep -Milliseconds 3500
+        $report.done_trail = @(Move-FocusTo $app.Id @('Done') -Maximum 12)
+        Press 'Insert+Tab'
+        Start-Sleep -Milliseconds 1700
+        [void][ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '08-result.png'))
+        Press 'Enter'
+        $script:target = $workspace
+        $null = Wait-For 'return to the selected archive row' {
+            [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace -and (Test-Selected $workspace $rowName)
+        }
+        $report.return_focus = Describe-Element (Get-Focused $app.Id)
+        Press 'Insert+Tab'
+        Start-Sleep -Milliseconds 2000
+        Press 'Insert+Alt+X'
+        $report.extraction_recap = Read-Recap
+        $speech = $report.extraction_recap.text -join "`n"
+        $report.heard.scope = $speech -match '\bExtract 1 file, button\b'
+        $report.heard.extract = $speech -match '\bExtract, button\b'
+        $report.heard.done = $speech -match '\bDone, button\b'
+        $report.heard.result = $speech -match '\bExtraction complete\b'
+        if (-not ($report.heard.scope -and $report.heard.extract -and $report.heard.done -and $report.heard.result)) {
+            throw 'Speech recap is missing the scope, final action or completion.'
+        }
+    }
     if ((Get-FileHash -LiteralPath $fixture).Hash -cne $originalHash) { throw 'The source ZIP changed.' }
     $report.status = 'passed'
 } catch {
     $report.reason = $_.Exception.GetBaseException().Message
+    $report.line = $_.InvocationInfo.ScriptLineNumber
     $report.narrator_processes = @(Get-Process -Name Narrator -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
     if ($app -and -not $app.HasExited) {
         $report.visible_windows = [ArcForgeDesktop]::Describe($app.Id)
@@ -503,6 +659,7 @@ try {
     }
     throw
 } finally {
+    if ($null -ne $restoreContrast) { [WorkspaceDisplay]::Enable($restoreContrast) }
     $report.dismissed_narrator_windows = $script:dismissed.ToArray()
     $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Output 'narrator.json') -Encoding utf8
     if ($app -and -not $app.HasExited) { Stop-Process -Id $app.Id }

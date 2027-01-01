@@ -14,7 +14,6 @@ mod macos_passwords;
 #[cfg(target_os = "macos")]
 mod macos_workspace;
 mod memory;
-#[cfg(not(windows))]
 mod stale_passwords;
 
 fn archive(entries: &[(&[u8], &[u8])]) -> Fixture {
@@ -45,13 +44,17 @@ fn keep_both_name(stem: &str, extension: &str) -> String {
     }
 }
 
+// Password retries use this helper too. Report the stage without logging
+// the workspace's free-form status or error text.
+#[track_caller]
 fn report(workspace: &ArchiveWorkspace) -> &ExtractionReport {
     match &workspace.extraction.state {
         ExtractionState::Finished(Ok(report)) => report,
-        _ => panic!(
-            "extraction did not finish with a report: status {:?}, error {:?}",
-            workspace.status, workspace.error
-        ),
+        ExtractionState::Finished(Err(_)) => panic!("extraction finished with an error"),
+        ExtractionState::Editing => panic!("extraction is still in the editor"),
+        ExtractionState::Running { .. } => panic!("extraction is still running"),
+        ExtractionState::Conflicts(_) => panic!("extraction needs conflict decisions"),
+        ExtractionState::Interrupted(_) => panic!("extraction was interrupted"),
     }
 }
 
@@ -1750,12 +1753,22 @@ fn background_extraction_password(fixture: &Fixture, expected: impl FnOnce(&str)
 
 #[test]
 fn a_late_conflict_waits_for_the_background_extraction_in_activity() {
+    finish_background_conflict(false);
+}
+
+#[test]
+fn windows_stop_after_a_background_write_keeps_the_completed_result_and_new_document() {
+    finish_background_conflict(true);
+}
+
+fn finish_background_conflict(stop_after_write: bool) {
     use crate::forms::FormWindow;
     use arcforge_core::jobs::JobState;
     use arcforge_form::{Control, FormEvent};
 
     let context = egui::Context::default();
     let (_fixture, out, mut workspace, tasks, id) = late_background_conflict(&context);
+    workspace.windows_workspace = stop_after_write;
     workspace.poll();
 
     assert_eq!(fs::read(out.join("Project/a.txt")).unwrap(), b"old");
@@ -1873,9 +1886,20 @@ fn a_late_conflict_waits_for_the_background_extraction_in_activity() {
     assert_eq!(tasks.job(resumed.ticket), id);
     assert!(!workspace.extraction.open);
     tasks.run(&resumed, &context);
+    if stop_after_write {
+        // The worker has published the files, but the UI has yet to
+        // consume its terminal report. This is the last possible Stop.
+        workspace.stop_operation(id);
+    }
     workspace.poll();
 
     assert!(workspace.operations.is_idle());
+    let entries = workspace.activity.entries();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        entries[0].1.outcome,
+        arcforge_core::activity::ActivityOutcome::Completed
+    );
     assert_eq!(
         workspace.document.as_ref().unwrap().snapshot.path(),
         other.path
@@ -2469,6 +2493,124 @@ fn apple_double_members_kept_as_files_are_written() {
         names,
         ["._a.txt", "._b.txt", "._c.txt", "a.txt", "b.txt", "c.txt"]
     );
+}
+
+#[test]
+fn windows_extraction_publishes_the_live_result_before_the_native_report() {
+    use egui::accesskit::{Live, Role};
+    use std::{cell::Cell, rc::Rc};
+
+    let fixture = archive(&[(b"Note.txt", b"Archive contents")]);
+    for (windows, accessible) in [(true, true), (true, false), (false, true)] {
+        let context = egui::Context::default();
+        if accessible {
+            context.enable_accesskit();
+        }
+        let mut workspace = open(&fixture);
+        workspace.windows_workspace = windows;
+        workspace.extraction.destination = fixture.directory.clone();
+        let presented = Rc::new(Cell::new(0));
+        let count = presented.clone();
+        workspace.set_native_alerts(Box::new(move |alert, _| {
+            assert_eq!(alert.question, "Extraction complete");
+            count.set(count.get() + 1);
+            Box::pin(std::future::pending())
+        }));
+        let render = |workspace: &mut ArchiveWorkspace, time| {
+            let input = egui::RawInput {
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut output = context.run_ui(input, |ui| {
+                workspace.show(ui);
+                workspace.service_native_picker(&NoNativeParent, ui.ctx());
+            });
+            output.textures_delta.clear();
+            output.platform_output.accesskit_update.and_then(|tree| {
+                tree.nodes.into_iter().find_map(|(id, node)| {
+                    (node.role() == Role::Status && node.label() == Some(workspace.status.as_str()))
+                        .then_some((id, node.live()))
+                })
+            })
+        };
+        workspace.status = "Extracting files".into();
+        let progress = render(&mut workspace, 0.0);
+        let ticket = Ticket {
+            generation: workspace.generation,
+            request: 1,
+        };
+        let report = extraction_report(ExtractionStatus::Completed);
+        workspace.apply_extraction_result(ticket, Ok(Completed::Extraction(Box::new(report))));
+        let result = render(&mut workspace, 1.0);
+        if windows && accessible {
+            let (id, priority) = result.unwrap();
+            assert_ne!(
+                progress.unwrap().0,
+                id,
+                "progress must not repeat the result"
+            );
+            assert_eq!(priority, None, "allow the Inspector focus change to finish");
+            assert_eq!(
+                presented.get(),
+                0,
+                "the native dialog took focus before the live update"
+            );
+            assert_eq!(render(&mut workspace, 1.05), result);
+            assert_eq!(presented.get(), 0);
+            // The first repaint after focus returned can be late. Start
+            // the dialog delay when the status actually becomes live.
+            let live = Some((id, Some(Live::Polite)));
+            assert_eq!(render(&mut workspace, 1.4), live);
+            assert_eq!(render(&mut workspace, 1.6), live);
+            assert_eq!(presented.get(), 0);
+            assert_eq!(render(&mut workspace, 1.8), live);
+        }
+        assert_eq!(presented.get(), 1);
+        render(&mut workspace, 2.0);
+        assert_eq!(presented.get(), 1);
+    }
+}
+
+#[test]
+fn stopping_before_output_reports_the_destination_without_a_recovery_question() {
+    let fixture = archive(&[(b"Note.txt", b"Archive contents")]);
+    for (placement, notice) in [
+        (
+            Placement::ExistingDirectory,
+            "Nothing was written to the folder.",
+        ),
+        (
+            Placement::NewDirectory,
+            "No destination directory was created by this operation.",
+        ),
+    ] {
+        let context = egui::Context::default();
+        let mut workspace = open(&fixture);
+        workspace.windows_workspace = true;
+        workspace.extraction = ExtractionDialog {
+            open: true,
+            destination: fixture.directory.join("Output"),
+            placement,
+            state: ExtractionState::Finished(Err(ArchiveError::Cancelled)),
+            ..Default::default()
+        };
+        let target = native_path::display(&workspace.extraction.target());
+        let alerts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let shown = alerts.clone();
+        workspace.set_native_alerts(Box::new(move |alert, _| {
+            shown.borrow_mut().push(alert);
+            Box::pin(std::future::pending())
+        }));
+        workspace.service_native_picker(&NoNativeParent, &context);
+        let alerts = alerts.borrow();
+        assert_eq!(alerts.len(), 1);
+        let alert = &alerts[0];
+        assert_eq!(alert.question, "Extraction canceled");
+        assert_eq!(alert.detail, format!("{target}\n\n{notice}"));
+        assert_eq!(alert.kind, crate::AlertKind::Information);
+        assert!(alert.actions.is_empty());
+        assert_eq!(alert.default_label(), "Done");
+    }
 }
 
 #[test]
@@ -3542,4 +3684,628 @@ fn short_extraction_goes_to_the_destination_check_without_a_metadata_question() 
         ExtractionState::Conflicts(_)
     ));
     assert_eq!(fs::read(out.join("one.txt")).unwrap(), b"keep me");
+}
+
+fn windows_plan(workspace: &mut ArchiveWorkspace) -> String {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+    loop {
+        // The text collector only sees painted shapes. Allow wrapped temporary
+        // paths in both forms. The short-window tests scroll the actual pane.
+        let rendered = super::frame_at_size(workspace, egui::vec2(1340., 1050.));
+        if workspace.confirmed_selection().is_some() {
+            return rendered;
+        }
+        assert!(
+            rendered.contains("Checking paths") && std::time::Instant::now() < deadline,
+            "{rendered}"
+        );
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn windows_review_explains_output_limits_and_keeps_a_download_mark_warning_when_folded() {
+    let fixture = archive(&[(b"notes.txt", b"alpha")]);
+    let parent = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    workspace.present_extraction(ExtractionScope::All, parent.clone(), false);
+    workspace.extraction.expanded = true;
+    let screen = windows_plan(&mut workspace);
+    assert!(
+        screen.contains("Keep the download mark when present"),
+        "{screen}"
+    );
+    assert!(screen.contains("Output limits"), "{screen}");
+    workspace.leave_out_download_mark = true;
+    workspace.extraction.expanded = false;
+    let screen = windows_plan(&mut workspace);
+    assert!(screen.contains("Leave out the download mark"), "{screen}");
+    assert!(!screen.contains("Keep the download mark when present"));
+    assert!(!screen.contains("Output limits"));
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
+}
+
+#[test]
+fn windows_pane_preview_matches_bytes_for_each_placement_and_layout() {
+    for placement in [Placement::NewDirectory, Placement::ExistingDirectory] {
+        for flatten in [true, false] {
+            let fixture = archive(&[(b"Pictures/a.txt", b"alpha"), (b"other.txt", b"exclude")]);
+            let parent = folder(&fixture);
+            let mut workspace = open(&fixture);
+            workspace.windows_workspace = true;
+            workspace.selected_entries.insert(0);
+            workspace.selected_folders.insert("Pictures".into());
+            workspace.present_extraction(ExtractionScope::Selected, parent.clone(), false);
+            workspace.extraction.placement = placement;
+            workspace.extraction.placement_chosen = true;
+            workspace.extraction_defaults.flatten = flatten;
+            let root = workspace.extraction.target();
+            let file = root.join(if flatten { "a.txt" } else { "Pictures/a.txt" });
+            let screen = windows_plan(&mut workspace);
+            assert!(
+                screen.contains(&native_path::display(
+                    &file.components().collect::<PathBuf>()
+                )),
+                "{screen}"
+            );
+            assert!(
+                screen.contains("1 file") && !screen.contains("other.txt"),
+                "{screen}"
+            );
+            assert_eq!(fs::read_dir(&parent).unwrap().count(), 0);
+            workspace.submit_extraction_form(&egui::Context::default());
+            finish_job(&mut workspace);
+            report(&workspace);
+            assert_eq!(fs::read(&file).unwrap(), b"alpha");
+            assert!(!root.join("other.txt").exists());
+        }
+    }
+}
+
+#[test]
+fn windows_pane_kept_folder_moves_the_planned_child_too() {
+    let fixture = archive(&[(b"Pictures/a.txt", b"alpha")]);
+    let parent = folder(&fixture);
+    fs::create_dir(parent.join("Pictures")).unwrap();
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    workspace.present_extraction(ExtractionScope::All, parent.clone(), false);
+    workspace.extraction_defaults.folders = ConflictChoice::KeepBoth;
+    let path = parent.join(keep_both_name("Pictures", "")).join("a.txt");
+    let screen = windows_plan(&mut workspace);
+    assert!(screen.contains(&native_path::display(&path)), "{screen}");
+    assert!(!path.exists());
+    workspace.submit_extraction_form(&egui::Context::default());
+    finish_job(&mut workspace);
+    report(&workspace);
+    assert_eq!(fs::read(path).unwrap(), b"alpha");
+    assert!(!parent.join("Pictures/a.txt").exists());
+}
+
+#[test]
+fn windows_pane_results_never_expand_a_matching_ancestor_or_an_empty_query_change() {
+    let fixture = archive(&[(b"Pictures/one.txt", b"one"), (b"Pictures/two.txt", b"two")]);
+    let parent = folder(&fixture);
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.dispatch_command(WorkspaceCommand::SearchQuery("one".into()), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.primary_extraction().label, "Extract results");
+    workspace.present_extraction(ExtractionScope::Results, parent.clone(), false);
+    let screen = windows_plan(&mut workspace);
+    assert!(
+        screen.contains("one.txt") && !screen.contains("two.txt"),
+        "{screen}"
+    );
+    workspace.query = "zero matches".into();
+    assert!(workspace.confirmed_selection().is_none());
+    workspace.submit_extraction_form(&context);
+    assert!(!workspace.extraction_active());
+    workspace.close_extraction_sheet();
+    workspace.dispatch_command(WorkspaceCommand::SearchQuery("absent".into()), &context);
+    finish_job(&mut workspace);
+    assert!(!workspace.primary_extraction().enabled);
+    workspace.prepare_primary_extraction(&context);
+    assert!(!workspace.extraction.open);
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
+}
+
+#[test]
+fn windows_pane_rechecks_the_plan_when_the_source_or_selection_changes() {
+    let fixture = archive(&[(b"one.txt", b"one"), (b"two.txt", b"two")]);
+    let parent = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    workspace.selected_entries.insert(0);
+    workspace.present_extraction(ExtractionScope::Selected, parent.clone(), false);
+    windows_plan(&mut workspace);
+    workspace.source_changed = true;
+    assert!(workspace.confirmed_selection().is_none());
+    workspace.source_changed = false;
+    workspace.selected_entries = BTreeSet::from([1]);
+    assert!(workspace.confirmed_selection().is_none());
+    assert!(frame(&mut workspace).contains("The scope changed"));
+    workspace.selected_entries = BTreeSet::from([0]);
+    assert!(workspace.confirmed_selection().is_none());
+    workspace.close_extraction_sheet();
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
+}
+
+#[test]
+fn windows_pane_changing_a_pin_rechecks_the_plan_and_cancel_keeps_both_destinations_empty() {
+    let fixture = archive(&[(b"one.txt", b"one"), (b"two.txt", b"two")]);
+    let first = folder(&fixture);
+    let next = fixture.directory.join("旅行");
+    fs::create_dir(&next).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.selected_entries.insert(0);
+    workspace.run_menu_command(MenuCommand::ExtractTo(first.clone()), &context);
+    assert_eq!(workspace.extraction.scope, ExtractionScope::Selected);
+    assert!(windows_plan(&mut workspace).contains(&native_path::display(&first.join("one.txt"))));
+    workspace.extraction.expanded = true;
+    workspace.run_menu_command(MenuCommand::ExtractTo(next.clone()), &context);
+    assert!(workspace.extraction.expanded);
+    assert!(workspace.confirmed_selection().is_none());
+    let screen = windows_plan(&mut workspace);
+    assert_eq!(workspace.extraction.target(), next, "{screen}");
+    assert!(
+        screen.contains(&native_path::display(&next.join("one.txt"))),
+        "{screen}"
+    );
+    workspace.close_extraction_sheet();
+    assert_eq!(workspace.selected_entries, BTreeSet::from([0]));
+    for root in [&first, &next] {
+        assert_eq!(fs::read_dir(root).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn windows_pane_review_never_writes_if_the_last_collision_disappears() {
+    let fixture = archive(&[(b"one.txt", b"new")]);
+    let parent = folder(&fixture);
+    let path = parent.join("one.txt");
+    fs::write(&path, "original").unwrap();
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    workspace.present_extraction(ExtractionScope::All, parent, false);
+    let screen = windows_plan(&mut workspace);
+    assert!(screen.contains("Review conflicts"), "{screen}");
+    fs::rename(&path, fixture.directory.join("saved.txt")).unwrap();
+    workspace.submit_extraction_form(&egui::Context::default());
+    finish_job(&mut workspace);
+    assert!(!path.exists());
+    assert!(conflicts(&mut workspace).rows.is_empty());
+    workspace.close_extraction_sheet();
+    assert!(!path.exists());
+}
+
+#[test]
+fn windows_pane_pending_delete_is_reviewable_until_undo() {
+    let fixture = archive(&[(b"keep.txt", b"a"), (b"gone.txt", b"b")]);
+    let before = fs::read(&fixture.path).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.edit(
+        EditAction::Delete {
+            ids: BTreeSet::from([1]),
+            folders: BTreeSet::new(),
+            staged: BTreeSet::new(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    let screen = frame(&mut workspace);
+    assert!(
+        screen.contains("1 pending change") && screen.contains("Review deletions (1)"),
+        "{screen}"
+    );
+    workspace.dispatch_command(WorkspaceCommand::Undo, &context);
+    finish_job(&mut workspace);
+    assert!(!frame(&mut workspace).contains("Review deletions"));
+    assert_eq!(fs::read(&fixture.path).unwrap(), before);
+}
+
+#[test]
+fn windows_result_placement_follows_matching_outputs_not_the_selection() {
+    let fixture = archive(&[(b"Photos/one.txt", b"first"), (b"Other/two.txt", b"second")]);
+    let parent = folder(&fixture);
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.dispatch_command(WorkspaceCommand::SearchQuery("one".into()), &context);
+    finish_job(&mut workspace);
+    workspace.present_extraction(ExtractionScope::Results, parent.clone(), false);
+    windows_plan(&mut workspace);
+    assert_eq!(workspace.extraction.target(), parent);
+    assert_eq!(
+        workspace.extraction.top_level,
+        TopLevel::One {
+            name: "Photos".into(),
+            folder: true
+        }
+    );
+    workspace.extraction_defaults.flatten = true;
+    windows_plan(&mut workspace);
+    assert_eq!(workspace.extraction.target(), parent);
+    workspace.close_extraction_sheet();
+
+    workspace.dispatch_command(WorkspaceCommand::SearchQuery("txt".into()), &context);
+    finish_job(&mut workspace);
+    workspace.extraction_defaults.flatten = false;
+    workspace.selected_entries.insert(0);
+    workspace.present_extraction(ExtractionScope::Results, parent.clone(), false);
+    windows_plan(&mut workspace);
+    assert_ne!(workspace.extraction.target(), parent);
+    assert_eq!(workspace.extraction.top_level, TopLevel::Several);
+    workspace.extraction.placement = Placement::ExistingDirectory;
+    workspace.extraction.placement_chosen = true;
+    let screen = windows_plan(&mut workspace);
+    assert_eq!(workspace.extraction.target(), parent);
+    assert!(
+        screen.contains("one.txt") && screen.contains("two.txt"),
+        "{screen}"
+    );
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
+}
+
+#[test]
+fn windows_full_extraction_preference_starts_each_new_review_but_browse_keeps_the_current_form() {
+    let fixture = archive(&[(b"one.txt", b"first")]);
+    let parent = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    let settings = fixture.directory.join("settings.json");
+    fs::write(&settings, r#"{"extraction_options":true}"#).unwrap();
+    workspace.stored = arcforge_core::settings::Settings::load(&settings).unwrap();
+    workspace.present_extraction(ExtractionScope::All, parent.clone(), false);
+    assert!(workspace.extraction.expanded);
+    workspace.extraction.expanded = false;
+    workspace.present_extraction(ExtractionScope::All, parent.clone(), true);
+    assert!(!workspace.extraction.expanded);
+    workspace.close_extraction_sheet();
+    workspace.present_extraction(ExtractionScope::All, parent, false);
+    assert!(workspace.extraction.expanded);
+}
+
+#[test]
+fn windows_output_filters_belong_to_the_expanded_plan() {
+    let fixture = archive(&[(b"one.txt", b"alpha")]);
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    workspace.present_extraction(ExtractionScope::All, folder(&fixture), false);
+    assert!(!windows_plan(&mut workspace).contains("Filters…"));
+    workspace.extraction.expanded = true;
+    let screen = windows_plan(&mut workspace);
+    assert!(screen.contains("Filters…"), "{screen}");
+}
+
+pub(super) fn windows_filter_preview(workspace: &mut ArchiveWorkspace, expected: &str) -> String {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+    loop {
+        let rendered = frame(workspace);
+        assert!(workspace.confirmed_selection().is_none());
+        if rendered.contains(expected) {
+            return rendered;
+        }
+        assert!(
+            rendered.contains("Checking paths") && std::time::Instant::now() < deadline,
+            "{rendered}"
+        );
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn windows_output_filters_preview_cancel_and_apply_without_changing_the_selection() {
+    let fixture = archive(&[
+        (b"Illustrations/Alpine lake.png", b"alpha"),
+        (b"Illustrations/Blue hour.png", b"beta"),
+        (b"Illustrations/First light.png", b"gamma"),
+        (b"Illustrations/Pine valley.png", b"delta"),
+    ]);
+    let parent = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    workspace.selected_entries.extend([0, 1, 2]);
+    workspace.present_extraction(ExtractionScope::Selected, parent.clone(), false);
+    workspace.extraction.expanded = true;
+    let selected = workspace.selected_entries.clone();
+    assert!(windows_plan(&mut workspace).contains("3 files"));
+    for apply in [false, true] {
+        let edit = workspace.extraction.pane.as_mut().unwrap().edit_filter();
+        edit.include = "*.png".into();
+        edit.exclude = "First light.png".into();
+        let screen = windows_filter_preview(&mut workspace, "2 files to extract");
+        assert!(screen.contains("9 B"), "{screen}");
+        assert_eq!(workspace.selected_entries, selected);
+        assert_eq!(fs::read_dir(&parent).unwrap().count(), 0);
+        if !apply {
+            assert!(workspace.back_from_output_filters());
+            assert!(windows_plan(&mut workspace).contains("3 files"));
+            continue;
+        }
+        workspace.extraction.pane.as_mut().unwrap().apply_filter();
+    }
+    workspace.extraction.expanded = false;
+    let preview = windows_plan(&mut workspace);
+    assert!(preview.contains("Exclude: First light.png"), "{preview}");
+    assert!(preview.contains("2 files"));
+    assert_eq!(workspace.selected_entries, selected);
+    workspace.submit_extraction_form(&egui::Context::default());
+    finish_job(&mut workspace);
+    report(&workspace);
+    let dir = parent.join("Illustrations");
+    assert_eq!(fs::read(dir.join("Alpine lake.png")).unwrap(), b"alpha");
+    assert_eq!(fs::read(dir.join("Blue hour.png")).unwrap(), b"beta");
+    assert_eq!(fs::read_dir(dir).unwrap().count(), 2);
+}
+
+#[test]
+fn windows_output_filters_never_widen_a_zero_match_or_reuse_cancelled_placement() {
+    let fixture = archive(&[(b"one.txt", b"first"), (b"two.jpg", b"second")]);
+    let parent = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    workspace.present_extraction(ExtractionScope::All, parent.clone(), false);
+    workspace.extraction.expanded = true;
+    windows_plan(&mut workspace);
+    assert_eq!(workspace.extraction.placement, Placement::NewDirectory);
+    workspace
+        .extraction
+        .pane
+        .as_mut()
+        .unwrap()
+        .edit_filter()
+        .include = "*.txt".into();
+    windows_filter_preview(&mut workspace, "1 file to extract");
+    assert_eq!(workspace.extraction.placement, Placement::ExistingDirectory);
+    workspace
+        .extraction
+        .pane
+        .as_mut()
+        .unwrap()
+        .edit_filter()
+        .include = "*.missing".into();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+    while frame(&mut workspace).contains("Checking paths") {
+        assert!(std::time::Instant::now() < deadline);
+    }
+    assert!(workspace.confirmed_selection().is_none());
+    assert!(workspace.back_from_output_filters());
+    assert!(windows_plan(&mut workspace).contains("2 files"));
+    assert_eq!(workspace.extraction.placement, Placement::NewDirectory);
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
+}
+
+#[test]
+fn windows_skipping_the_only_empty_folder_disables_extraction_until_restored() {
+    let fixture = archive(&[(b"Exports/", b""), (b"unrelated.txt", b"elsewhere")]);
+    let parent = folder(&fixture);
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    let row = workspace
+        .rows
+        .iter()
+        .position(|row| row.folder.is_some())
+        .unwrap();
+    workspace.select_row(row, egui::Modifiers::NONE);
+    workspace.present_extraction(ExtractionScope::Selected, parent.clone(), false);
+    assert!(windows_plan(&mut workspace).contains("1 folder"));
+    workspace.extraction_defaults.skip_empty_folders = true;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+    let screen = loop {
+        let rendered = frame(&mut workspace);
+        if !rendered.contains("Checking paths") {
+            break rendered;
+        }
+        assert!(std::time::Instant::now() < deadline, "{rendered}");
+        std::thread::yield_now();
+    };
+    assert!(workspace.confirmed_selection().is_none(), "{screen}");
+    assert!(screen.contains("produce no output"), "{screen}");
+    assert_eq!(workspace.selection_count(), 1);
+    workspace.extraction_defaults.skip_empty_folders = false;
+    assert!(windows_plan(&mut workspace).contains("1 folder"));
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
+}
+
+#[test]
+fn windows_show_extracted_files_applies_only_to_the_confirmed_draft() {
+    let fixture = archive(&[(b"notes.txt", b"alpha")]);
+    let parent = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    let desktop = super::post_actions::desktop(&mut workspace, &fixture.directory);
+    let context = egui::Context::default();
+    let size = egui::vec2(1340., 1050.);
+    for pass in 0..2 {
+        workspace.present_extraction(ExtractionScope::All, parent.clone(), false);
+        workspace.extraction.expanded = true;
+        let screen = windows_plan(&mut workspace);
+        assert!(screen.contains("Show extracted files"), "{screen}");
+        let rendered = native_workspace_frame(&context, &mut workspace, size, pass * 6, vec![]);
+        let button = painted_text_rect(&rendered, "Show extracted files")
+            .unwrap()
+            .0;
+        click_workspace(
+            &context,
+            &mut workspace,
+            size,
+            button.center(),
+            egui::PointerButton::Primary,
+            pass * 6 + 1,
+        );
+        workspace.extraction.expanded = false;
+        workspace.present_extraction(ExtractionScope::All, parent.clone(), true);
+        let folded = windows_plan(&mut workspace);
+        assert!(folded.contains("Show extracted files"), "{folded}");
+        assert!(desktop.asked.lock().unwrap().revealed.is_empty());
+        if pass == 0 {
+            workspace.close_extraction_sheet();
+            assert_eq!(fs::read_dir(&parent).unwrap().count(), 0);
+        }
+    }
+    let destination = workspace.extraction.target();
+    workspace.submit_extraction_form(&context);
+    finish_job(&mut workspace);
+    report(&workspace);
+    assert_eq!(fs::read(destination.join("notes.txt")).unwrap(), b"alpha");
+    workspace.close_extraction_sheet();
+    super::post_actions::finish(&mut workspace, &context);
+    let asked = desktop.asked.lock().unwrap();
+    // Finder selects the retained files. Other desktops open their folder.
+    let expected = if cfg!(target_os = "macos") {
+        destination.join("notes.txt")
+    } else {
+        destination
+    };
+    assert_eq!(asked.revealed, [expected]);
+    assert!(asked.trashed.is_empty());
+}
+
+#[test]
+fn windows_folded_review_labels_the_measured_output_and_keeps_paths_reachable() {
+    let fixture = archive(&[
+        (b"images/a.txt", b"alpha"),
+        (b"images/b.txt", b"beta"),
+        (b"other.txt", b"excluded"),
+    ]);
+    let parent = folder(&fixture).join("Field notes from the September research trip");
+    fs::create_dir(&parent).unwrap();
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    workspace.selected_entries.extend([0, 1]);
+    workspace.present_extraction(ExtractionScope::Selected, parent.clone(), false);
+    workspace.extraction.expanded = false;
+    let screen = windows_plan(&mut workspace);
+    for text in [
+        "Selection · 9 B",
+        "Show all",
+        "a.txt",
+        "b.txt",
+        "More options",
+    ] {
+        assert!(screen.contains(text), "{text} missing in {screen}");
+    }
+    check_short_review(
+        &mut workspace,
+        &["Show all", "a.txt", "b.txt", "More options"],
+    );
+    assert!(!workspace.extraction.expanded);
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
+}
+
+#[test]
+fn windows_review_exposes_the_default_as_a_disabled_preset_picker() {
+    let fixture = archive(&[(b"one.txt", b"alpha"), (b"two.txt", b"beta")]);
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    workspace.selected_entries.insert(0);
+    workspace.present_extraction(ExtractionScope::Selected, folder(&fixture), false);
+    workspace.extraction.expanded = false;
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let size = egui::vec2(1024., 624.);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let output = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let tree = output.platform_output.accesskit_update.unwrap();
+    let label = crate::row_menu::popup_name(context.os(), "Preset", "Default");
+    assert!(tree.nodes.iter().any(|(_, node)| {
+        node.role() == egui::accesskit::Role::ComboBox
+            && node.label() == Some(label.as_str())
+            && node.value() == Some("Default")
+            && node.is_disabled()
+    }));
+}
+
+#[test]
+fn windows_review_shows_the_default_and_current_count_before_extracting() {
+    let fixture = archive(&[
+        (b"images/a.txt", b"alpha"),
+        (b"images/b.txt", b"beta"),
+        (b"images/c.txt", b"delta"),
+        (b"other.txt", b"excluded"),
+    ]);
+    let parent = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    workspace.selected_entries.extend([0, 1, 2]);
+    workspace.present_extraction(ExtractionScope::Selected, parent.clone(), false);
+    workspace.extraction.expanded = false;
+    let screen = windows_plan(&mut workspace);
+    for text in [
+        "Selection · 14 B",
+        "Preset",
+        "Default",
+        "Show all",
+        "+ 1 more",
+    ] {
+        assert!(screen.contains(text), "{text} missing in {screen}");
+    }
+    assert_eq!(
+        workspace.reviewed_selection_summary().as_deref(),
+        Some("3 files selected · 14 B")
+    );
+    workspace.selected_entries.remove(&2);
+    assert_eq!(workspace.reviewed_selection_summary(), None);
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
+}
+
+#[test]
+fn windows_short_draft_scrolls_to_more_options_without_moving_cancel() {
+    let fixture = archive(&[(b"notes.txt", b"alpha")]);
+    let parent = folder(&fixture);
+    let mut workspace = open(&fixture);
+    workspace.windows_workspace = true;
+    let _desktop = super::post_actions::desktop(&mut workspace, &fixture.directory);
+    workspace.present_extraction(ExtractionScope::All, parent.clone(), false);
+    workspace.extraction.expanded = true;
+    windows_plan(&mut workspace);
+    check_short_review(&mut workspace, &["Show extracted files", "Output limits"]);
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 0);
+}
+
+fn check_short_review(workspace: &mut ArchiveWorkspace, labels: &[&str]) {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let size = egui::vec2(1100., 680.);
+    let mut cancel = None;
+    let mut remaining = labels.to_vec();
+    for frame_index in 0..36 {
+        let events = if frame_index >= 3 {
+            vec![
+                egui::Event::PointerMoved(egui::pos2(935., 355.)),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0., -36.),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Trackpad,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]
+        } else {
+            vec![]
+        };
+        let frame = native_workspace_frame(&context, workspace, size, frame_index, events);
+        if frame_index < 2 {
+            continue;
+        }
+        remaining.retain(|text| {
+            !painted_text_rect(&frame, text).is_some_and(|(r, c)| c.expand(1.).contains_rect(r))
+        });
+        let (button, clip) = painted_text_rect(&frame, "Cancel").unwrap();
+        assert!(clip.expand(1.).contains_rect(button));
+        assert_eq!(*cancel.get_or_insert(button), button);
+        if remaining.is_empty() {
+            break;
+        }
+    }
+    assert!(remaining.is_empty(), "unreachable labels: {remaining:?}");
+    assert!(workspace.confirmed_selection().is_some());
 }

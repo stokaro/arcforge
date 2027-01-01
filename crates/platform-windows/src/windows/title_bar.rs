@@ -6,14 +6,18 @@ use std::ptr::null_mut;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
-    DWMWA_CAPTION_BUTTON_BOUNDS, DWMWA_EXTENDED_FRAME_BOUNDS, DwmDefWindowProc,
+    DWMSBT_AUTO, DWMSBT_MAINWINDOW, DWMWA_CAPTION_BUTTON_BOUNDS, DWMWA_CAPTION_COLOR,
+    DWMWA_COLOR_DEFAULT, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_SYSTEMBACKDROP_TYPE, DwmDefWindowProc,
     DwmExtendFrameIntoClientArea, DwmGetWindowAttribute, DwmIsCompositionEnabled,
+    DwmSetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient,
     ValidateRect,
 };
-use windows_sys::Win32::UI::Controls::MARGINS;
+use windows_sys::Win32::UI::Controls::{
+    MARGINS, STATE_SYSTEM_INVISIBLE, STATE_SYSTEM_OFFSCREEN, STATE_SYSTEM_UNAVAILABLE,
+};
 use windows_sys::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, GetDpiForWindow, GetSystemMetricsForDpi,
 };
@@ -24,14 +28,15 @@ use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWi
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GUI_INMOVESIZE, GUITHREADINFO, GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetGUIThreadInfo,
     GetMenu, GetWindowLongW, GetWindowPlacement, GetWindowRect, GetWindowThreadProcessId,
-    HTCAPTION, HTCLIENT, HTTOP, IsWindowVisible, IsZoomed, NCCALCSIZE_PARAMS, SM_CXPADDEDBORDER,
-    SM_CXSIZE, SM_CYSIZEFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WM_ENTERIDLE,
-    WM_ENTERMENULOOP, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_INITMENUPOPUP, WM_KEYDOWN, WM_KEYUP,
-    WM_KILLFOCUS, WM_LBUTTONDOWN, WM_MENUSELECT, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST,
-    WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_PAINT, WM_RBUTTONDOWN,
-    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_THEMECHANGED,
-    WM_UNINITMENUPOPUP, WS_MAXIMIZE,
+    HTCAPTION, HTCLIENT, HTCLOSE, HTMAXBUTTON, HTMINBUTTON, HTTOP, IsWindowVisible, IsZoomed,
+    NCCALCSIZE_PARAMS, SM_CXPADDEDBORDER, SM_CXSIZE, SM_CYSIZEFRAME, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowPlacement,
+    SetWindowPos, TITLEBARINFOEX, WINDOWPLACEMENT, WM_ENTERIDLE, WM_ENTERMENULOOP,
+    WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_GETTITLEBARINFOEX, WM_INITMENUPOPUP, WM_KEYDOWN,
+    WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_MENUSELECT, WM_NCCALCSIZE, WM_NCDESTROY,
+    WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_PAINT,
+    WM_RBUTTONDOWN, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    WM_THEMECHANGED, WM_UNINITMENUPOPUP, WS_MAXIMIZE,
 };
 
 use crate::OwnerWindow;
@@ -40,12 +45,14 @@ use crate::OwnerWindow;
 pub struct TitleBarMetrics {
     pub height_px: i32,
     pub caption_buttons_px: i32,
+    pub caption_height_px: i32,
 }
 
 struct State {
     live: Cell<bool>,
     height: Cell<i32>,
     menu_right: Cell<i32>,
+    search: Cell<Option<[i32; 2]>>,
     bare_alt: Cell<bool>,
     alt_tap: Cell<bool>,
     buttons: Cell<i32>,
@@ -152,6 +159,7 @@ pub struct TitleBar {
     window: HWND,
     state: Box<State>,
     startup_restore_pending: Cell<bool>,
+    tinted: Cell<bool>,
 }
 
 impl TitleBar {
@@ -178,6 +186,7 @@ impl TitleBar {
             live: Cell::new(true),
             height: Cell::new(size.height_px),
             menu_right: Cell::new(i32::MAX),
+            search: Cell::new(None),
             bare_alt: Cell::new(false),
             alt_tap: Cell::new(false),
             buttons: Cell::new(size.caption_buttons_px),
@@ -198,10 +207,15 @@ impl TitleBar {
             extend_top(window, 0);
             return None;
         }
+        // The system resolves Mica against the active theme and substitutes
+        // a solid backdrop when effects are unavailable. Older DWM versions
+        // reject this attribute and keep their original extended frame.
+        set_backdrop(window, DWMSBT_MAINWINDOW);
         let band = Self {
             window,
             state,
             startup_restore_pending: Cell::new(maximized),
+            tinted: Cell::new(false),
         };
         if !band.refresh_frame() {
             return None;
@@ -231,6 +245,30 @@ impl TitleBar {
         correct_maximized_restore_bounds(self.window)
     }
 
+    /// Match the edge of the light document band without painting over
+    /// any part of the window controls. DWM owns the entire button group.
+    pub fn set_light_caption(&self, light: bool) {
+        if !self.state.live.get() || self.tinted.replace(light) == light {
+            return;
+        }
+        // DWM expects a COLORREF in 0x00bbggrr order.
+        let color = if light {
+            0x00f7_ebed
+        } else {
+            DWMWA_COLOR_DEFAULT
+        };
+        // SAFETY: The owner thread holds the live window. The color is a
+        // four-byte input value that DWM copies during this call.
+        unsafe {
+            DwmSetWindowAttribute(
+                self.window,
+                DWMWA_CAPTION_COLOR as u32,
+                (&raw const color).cast(),
+                size_of::<u32>() as u32,
+            );
+        }
+    }
+
     pub fn metrics(&self) -> TitleBarMetrics {
         if self.state.live.get() {
             let size = metrics(self.window);
@@ -238,10 +276,12 @@ impl TitleBar {
             if self.state.height.replace(size.height_px) != size.height_px {
                 extend_top(self.window, size.height_px);
             }
+            return size;
         }
         TitleBarMetrics {
             height_px: self.state.height.get(),
             caption_buttons_px: self.state.buttons.get(),
+            caption_height_px: self.state.height.get(),
         }
     }
 
@@ -255,8 +295,9 @@ impl TitleBar {
         self.state.alt_tap.take()
     }
 
-    pub fn set_menu_right(&self, pixels: i32) {
-        self.state.menu_right.set(pixels);
+    pub fn set_input_bounds(&self, menu_right: i32, search: Option<[i32; 2]>) {
+        self.state.menu_right.set(menu_right);
+        self.state.search.set(search);
     }
 
     /// Size the extended client using the frame's measured margins.
@@ -305,9 +346,24 @@ impl TitleBar {
     }
 }
 
+fn set_backdrop(window: HWND, backdrop: i32) {
+    // SAFETY: The subclass is live on this thread. DWM copies this 32-bit
+    // attribute synchronously and never retains the pointer.
+    unsafe {
+        DwmSetWindowAttribute(
+            window,
+            DWMWA_SYSTEMBACKDROP_TYPE as u32,
+            (&raw const backdrop).cast(),
+            size_of::<i32>() as u32,
+        );
+    }
+}
+
 impl Drop for TitleBar {
     fn drop(&mut self) {
         if self.state.live.get() {
+            self.set_light_caption(false);
+            set_backdrop(self.window, DWMSBT_AUTO);
             // SAFETY: Remove the callback before releasing its borrowed state.
             unsafe { RemoveWindowSubclass(self.window, Some(window_message), 0) };
             extend_top(self.window, 0);
@@ -392,10 +448,17 @@ fn metrics(window: HWND) -> TitleBarMetrics {
             (&raw mut bounds).cast(),
             size_of::<RECT>() as u32,
         );
-        let minimum = i32::try_from(dpi).unwrap_or(96) / 3;
+        // Reserve 48 logical pixels for the document and search field. DWM
+        // still owns and hit-tests the actual caption buttons.
+        let minimum = i32::try_from(dpi).unwrap_or(96) / 2;
         let width = bounds.right - bounds.left;
         TitleBarMetrics {
             height_px: minimum.max(bounds.bottom - bounds.top),
+            caption_height_px: if result >= 0 && width > 0 && bounds.bottom > bounds.top {
+                bounds.bottom - bounds.top
+            } else {
+                minimum
+            },
             caption_buttons_px: if result >= 0 && width > 0 {
                 width
             } else {
@@ -411,6 +474,34 @@ fn resize_frame_height(window: HWND) -> i32 {
         let dpi = GetDpiForWindow(window).max(96);
         GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi)
     }
+}
+
+/// On an extended maximized frame the default hit test can report HTCLIENT
+/// over a visible button. Ask Windows for the individual screen rectangles.
+/// The group bounds include padding and its buttons can have different widths.
+fn maximized_button(window: HWND, screen: POINT) -> Option<LRESULT> {
+    let mut bar = TITLEBARINFOEX {
+        cbSize: size_of::<TITLEBARINFOEX>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: This synchronous request to the current window fills a local
+    // size-tagged structure. Unreported rectangles remain empty.
+    unsafe { SendMessageW(window, WM_GETTITLEBARINFOEX, 0, (&raw mut bar) as LPARAM) };
+    button_at(&bar, screen)
+}
+
+fn button_at(bar: &TITLEBARINFOEX, screen: POINT) -> Option<LRESULT> {
+    // TITLEBARINFOEX reserves index 1 and uses 4 for the Help button.
+    let unavailable = STATE_SYSTEM_INVISIBLE | STATE_SYSTEM_OFFSCREEN | STATE_SYSTEM_UNAVAILABLE;
+    [(2, HTMINBUTTON), (3, HTMAXBUTTON), (5, HTCLOSE)]
+        .into_iter()
+        .find_map(|(index, hit)| {
+            let rect = bar.rgrect[index];
+            (bar.rgstate[index] & unavailable == 0
+                && (rect.left..rect.right).contains(&screen.x)
+                && (rect.top..rect.bottom).contains(&screen.y))
+            .then_some(hit as LRESULT)
+        })
 }
 
 unsafe extern "system" fn window_message(
@@ -430,7 +521,7 @@ unsafe extern "system" fn window_message(
     ) {
         let mut result = 0;
         // SAFETY: Forward original non-client messages and writable result
-        // storage to DWM. The compositor owns all caption hit testing.
+        // storage to DWM. Give the compositor first refusal on the native controls.
         if unsafe { DwmDefWindowProc(window, message, wparam, lparam, &raw mut result) } != 0 {
             return result;
         }
@@ -494,16 +585,17 @@ unsafe extern "system" fn window_message(
             return 0;
         }
         WM_NCHITTEST => {
-            let mut screen = POINT {
+            let screen = POINT {
                 x: i32::from(lparam as i16),
                 y: i32::from((lparam >> 16) as i16),
             };
+            let mut point = screen;
             let mut client = RECT::default();
             // SAFETY: Coordinates and bounds are local writable storage.
-            if unsafe { ScreenToClient(window, &raw mut screen) } != 0
+            if unsafe { ScreenToClient(window, &raw mut point) } != 0
                 && unsafe { GetClientRect(window, &raw mut client) } != 0
-                && (0..state.height.get()).contains(&screen.y)
-                && (0..client.right).contains(&screen.x)
+                && (0..state.height.get()).contains(&point.y)
+                && (0..client.right).contains(&point.x)
             {
                 // SAFETY: Query native hit testing before adding behavior to
                 // the part of the client occupied by the title band.
@@ -514,15 +606,23 @@ unsafe extern "system" fn window_message(
                 // The client extends into the top frame, so restore its
                 // DPI-scaled resize grip. Maximized windows have no grip.
                 // SAFETY: Query the state of the current window.
-                if unsafe { IsZoomed(window) } == 0 && screen.y < resize_frame_height(window) {
+                let maximized = unsafe { IsZoomed(window) } != 0;
+                if !maximized && point.y < resize_frame_height(window) {
                     return HTTOP as LRESULT;
                 }
-                if screen.x < client.right - state.buttons.get() {
-                    return if screen.x >= state.menu_right.get() {
+                if point.x < client.right - state.buttons.get() {
+                    let in_search = state
+                        .search
+                        .get()
+                        .is_some_and(|[left, right]| (left..right).contains(&point.x));
+                    return if point.x >= state.menu_right.get() && !in_search {
                         HTCAPTION
                     } else {
                         HTCLIENT
                     } as LRESULT;
+                }
+                if maximized && let Some(hit) = maximized_button(window, screen) {
+                    return hit;
                 }
                 return native;
             }
@@ -534,6 +634,7 @@ unsafe extern "system" fn window_message(
         }
         _ => {}
     }
+    let _menu = super::menu_bar::SystemMenu::track(message, wparam, lparam);
     // SAFETY: Forward unhandled messages using their original arguments.
     unsafe { DefSubclassProc(window, message, wparam, lparam) }
 }
@@ -545,6 +646,46 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn caption_targets_use_the_system_edges_and_skip_unavailable_buttons() {
+        let mut bar = TITLEBARINFOEX::default();
+        let point = |x| POINT { x, y: -21 };
+        assert_eq!(button_at(&bar, point(-1)), None);
+        // Unequal widths at 150%, translated to a monitor above and left.
+        for (i, left, right) in [(2, -213, -142), (3, -142, -72), (5, -72, 0)] {
+            bar.rgrect[i] = RECT {
+                left,
+                right,
+                top: -43,
+                bottom: 0,
+            };
+        }
+        for (x, expected) in [
+            (-214, None),
+            (-213, Some(HTMINBUTTON)),
+            (-143, Some(HTMINBUTTON)),
+            (-142, Some(HTMAXBUTTON)),
+            (-73, Some(HTMAXBUTTON)),
+            (-72, Some(HTCLOSE)),
+            (-1, Some(HTCLOSE)),
+            (0, None),
+        ] {
+            assert_eq!(
+                button_at(&bar, point(x)),
+                expected.map(|hit| hit as LRESULT)
+            );
+        }
+        assert_eq!(button_at(&bar, POINT { x: -72, y: 0 }), None);
+        for state in [
+            STATE_SYSTEM_INVISIBLE,
+            STATE_SYSTEM_OFFSCREEN,
+            STATE_SYSTEM_UNAVAILABLE,
+        ] {
+            bar.rgstate[5] = state;
+            assert_eq!(button_at(&bar, point(-1)), None);
+        }
+    }
 
     #[test]
     fn only_a_frame_being_moved_on_its_thread_defers_fitting() {

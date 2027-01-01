@@ -171,8 +171,10 @@ impl MenuCommand {
             Self::Workspace(WorkspaceCommand::Paste) => edition.has(EditionFeature::Editing),
             Self::Workspace(WorkspaceCommand::Copy) => !is_unpacker(edition),
             Self::Workspace(command) => command.offered_in(edition),
+            Self::ReviewPreset(_) => edition.has(EditionFeature::Automation),
             Self::SetAutomaticEditorSaves { .. } => edition.has(EditionFeature::EditorChanges),
             Self::OpenFolder(_)
+            | Self::RevisitFolder { .. }
             | Self::OpenItem(_)
             | Self::OpenInDefaultApp(_)
             | Self::OpenArchive(_)
@@ -187,6 +189,8 @@ impl MenuCommand {
             | Self::ChooseExtractionConflict { .. }
             | Self::ChooseInForm { .. }
             | Self::Files(_)
+            | Self::ExtractTo(_)
+            | Self::ExtractResults
             | Self::RecentArchive(_)
             | Self::AppleDouble(_) => true,
         }

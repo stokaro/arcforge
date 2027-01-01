@@ -232,7 +232,7 @@ impl ArchiveWorkspace {
         self.extraction.space =
             super::extraction_space::Disclosure::new(self.extraction.space.visible());
         if current && self.can_open_extraction(scope) {
-            self.request_extraction_parent(scope, true);
+            self.request_extraction_parent(scope, super::ExtractionParent::Browse);
         } else {
             self.close_extraction_sheet();
             self.status = "Check the archive and selection before extracting again.".into();
@@ -305,6 +305,13 @@ impl ArchiveWorkspace {
                     alert.actions.push(report_action("Show in Finder", 'F'));
                 }
             }
+            ExtractionState::Finished(Err(ArchiveError::Cancelled)) => {
+                // A stop after writing carries an ExtractionReport and is
+                // handled above. Only this branch can promise no output.
+                let new_folder = self.extraction.placement == Placement::NewDirectory;
+                alert.question = "Extraction canceled".into();
+                alert.detail = format!("{target}\n\n{}", before_writing_notice(new_folder));
+            }
             ExtractionState::Finished(Err(error)) => {
                 #[cfg(target_os = "macos")]
                 if self.offer_other_folder(error) {
@@ -325,18 +332,8 @@ impl ArchiveWorkspace {
                         .push(report_action("Choose Another Folder…", 'F'));
                     return Some(alert);
                 }
-                let cancelled = matches!(error, ArchiveError::Cancelled);
-                alert.question = if cancelled {
-                    "Extraction canceled"
-                } else {
-                    "Could not extract"
-                }
-                .into();
-                alert.kind = if cancelled {
-                    AlertKind::Warning
-                } else {
-                    AlertKind::Error
-                };
+                alert.question = "Could not extract".into();
+                alert.kind = AlertKind::Error;
                 let new_folder = self.extraction.placement == Placement::NewDirectory;
                 alert.detail = format!(
                     "{}\n\n{}\n{}",
@@ -377,6 +374,14 @@ impl ArchiveWorkspace {
         // A memory question for another job can be on screen when this
         // extraction ends. Let the native alert finish before the report.
         if !self.extraction_native_report_pending() || self.memory_prompt_on_screen() {
+            return;
+        }
+        if matches!(self.extraction.report_presentation, Presentation::Pending)
+            && let Some(delay) = self
+                .status_announcement
+                .report_delay(&self.status, context.input(|i| i.time))
+        {
+            context.request_repaint_after(delay);
             return;
         }
         if matches!(self.extraction.report_presentation, Presentation::Pending)

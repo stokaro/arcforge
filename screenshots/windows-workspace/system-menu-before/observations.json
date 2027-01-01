@@ -1,0 +1,84 @@
+{
+  "product": {
+    "application_sha256": "e4e5df855f2367af4c5960e0bbe53ca07b9b9bdd48b2c47e7e7390a6f212a1bf",
+    "driver_commit": "a11c6c2a1f88ecb4fab3e485c88bb1c50d94babb",
+    "product_commit": "a11c6c2a1f88ecb4fab3e485c88bb1c50d94babb"
+  },
+  "desktop": {
+    "product": "Windows Server 2022 Datacenter",
+    "display_version": "21H2",
+    "build": "20348.6019",
+    "architecture": "X64",
+    "runner_image": "win22",
+    "runner_image_version": "20261213.394.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "EEB512D1E2F1267E47DC2106F6242E01244279D89E27468C58DF3CA362CCECB6",
+  "frames": {
+    "standard": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        997
+      ]
+    },
+    "search": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        997
+      ]
+    },
+    "menu": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        997
+      ]
+    },
+    "return": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        997
+      ]
+    },
+    "settled": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        997
+      ]
+    },
+    "typed": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        997
+      ]
+    }
+  },
+  "status": "failed",
+  "stage": "system menu",
+  "systemMenu": [
+    "Move",
+    "Size",
+    "Minimize",
+    "Maximize",
+    "Close"
+  ],
+  "retained": false,
+  "filter": "North ",
+  "openMenu": false,
+  "finalText": "North txt",
+  "sourceUnchanged": true
+}

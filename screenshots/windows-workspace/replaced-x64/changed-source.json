@@ -1,0 +1,13 @@
+{
+  "status": "passed",
+  "original": "209F0381D42CB77EE7CC622081F00EE424035D64AB4500F731365FD5ABABB3BA",
+  "replacement": "3A1DC7261D9F972EB00FE9BD04F13B827BCFB9BA9F9E8330E4BE5D42F130BD14",
+  "notice": [
+    "archive source changed; reopen it before continuing",
+    "One or more dropped items could not be extracted"
+  ],
+  "destination_items": [],
+  "shell_dialogs": [],
+  "staging_present": false,
+  "observed_paths": []
+}

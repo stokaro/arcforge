@@ -1,0 +1,91 @@
+{
+  "product": {
+    "application_sha256": "4438237a9e4ad15d5b93286119cdfa0bb951c29ef6e39cfdf78adbeab00e45b2",
+    "driver_commit": "d369b7563cbd9ff108610f38ad1a1f472fdd74f3",
+    "product_commit": "d369b7563cbd9ff108610f38ad1a1f472fdd74f3"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "507073354DFE2338DD5C3C7994356BDC2E5E707416CC54C1B20E78AC4ADA0695",
+  "frames": {
+    "source-start": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        981
+      ]
+    },
+    "source-plan": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        981
+      ]
+    },
+    "source-review": {
+      "title": "Items that need a choice",
+      "dpi": 96,
+      "pixels": [
+        1275,
+        981
+      ]
+    },
+    "source-options": {
+      "title": "Items that need a choice",
+      "dpi": 96,
+      "pixels": [
+        1275,
+        981
+      ]
+    },
+    "source-return": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        981
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "source protection",
+  "conflict": "1 conflict",
+  "rows": [
+    "1 item already exists in “f03910ecb14f4cd6a16994569d075584”",
+    "0 new items · 0 of 1 chosen",
+    "Review notes",
+    "Choose what to do with each item. Nothing has been written yet.",
+    "For selected item",
+    "Choose an action",
+    "For all items",
+    "Choose an action",
+    "Apply to all"
+  ],
+  "options": [
+    "1 item already exists in “f03910ecb14f4cd6a16994569d075584”",
+    "D:\\a\\_temp\\f03910ecb14f4cd6a16994569d075584",
+    "0 new items · 0 of 1 chosen",
+    "Review notes",
+    "Choose what to do with each item. Nothing has been written yet.",
+    "For selected item",
+    "Choose an action",
+    "For all items",
+    "Choose an action",
+    "Apply to all",
+    "Back",
+    "Extract",
+    "Cancel"
+  ]
+}

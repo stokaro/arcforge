@@ -1,0 +1,158 @@
+{
+  "status": "captured",
+  "stage": "done",
+  "appearance": "light",
+  "input": "SendInput keyboard events",
+  "focus": "Microsoft Active Accessibility in the Win32 windows, UI Automation in the archive window",
+  "product": {
+    "application_sha256": "4f4a06a12a505a2790f321f11e18788508f8dbb538df42df49a05505c70b31e2",
+    "driver_commit": "9484db452cd6933069df3e6394c6a71a13be0b5e",
+    "product_commit": "9484db452cd6933069df3e6394c6a71a13be0b5e"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "fixture_sha256": {
+    "Field report.zip": "d4c7b23481a6d998abd4ad80fa55dc1240db55a6b66ee49a4d5c60c14a6f9d25",
+    "Damaged report.zip": "fc471c22896da19a37a6158de4e678c43dc23b79c0428d7c419d8088d4c3cb58"
+  },
+  "steps": [
+    {
+      "step": "cancel at the Reset confirmation",
+      "keys": [
+        "Field report.zip - ArcForge",
+        "Back to archive",
+        "Find a setting",
+        "Advanced",
+        "Concurrent operations",
+        "Keep the activity log",
+        "Show activity",
+        "Reset settings"
+      ],
+      "focus": {
+        "name": "Reset settings…",
+        "control_type": "Button",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    },
+    {
+      "step": "reset at the Reset confirmation",
+      "keys": [
+        "Find a setting",
+        "Advanced",
+        "Concurrent operations",
+        "Keep the activity log",
+        "Show activity",
+        "Reset settings"
+      ],
+      "focus": {
+        "name": "Reset settings…",
+        "control_type": "Button",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    }
+  ],
+  "frames": [
+    {
+      "name": "01-unreadable.png",
+      "pixels": [
+        1282,
+        801
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "02-unrepaired.png",
+      "pixels": [
+        1282,
+        801
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "03-before-repair.png",
+      "pixels": [
+        1282,
+        801
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "04-reloaded.png",
+      "pixels": [
+        1282,
+        801
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "05-cancel.png",
+      "pixels": [
+        352,
+        209
+      ],
+      "title": "ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "06-canceled.png",
+      "pixels": [
+        1282,
+        801
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "05-reset.png",
+      "pixels": [
+        352,
+        209
+      ],
+      "title": "ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "07-defaults.png",
+      "pixels": [
+        1282,
+        801
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "08-return.png",
+      "pixels": [
+        1282,
+        801
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    }
+  ],
+  "damaged_sha256": "62AF79BDC08FCC74495FC96881ECD8E25C16A2A733AF9B0444512296BA9B4752",
+  "failed_retry_unchanged": true,
+  "repaired_sha256": "E8E4EF993A27738EBD97E738D04370F6E1C280C78FB8C21BF3FB7E93EC5BA3EB",
+  "cancel_unchanged": true,
+  "reset_sha256": "448ABBAF998E4FCC45A14655A3661D4B157BDDC0F06BAFADC382E71B4E114019"
+}

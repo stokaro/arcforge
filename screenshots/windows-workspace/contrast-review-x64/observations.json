@@ -1,0 +1,69 @@
+{
+  "product": {
+    "application_sha256": "c2a80cf40c6f5914a3a481ba17b429d07ce858f4ce39d78dd04794ea79f75f4d",
+    "driver_commit": "f719c5ab0b4f85588b0392261df42523a0869603",
+    "product_commit": "f719c5ab0b4f85588b0392261df42523a0869603",
+    "target": "x86_64-pc-windows-msvc"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "frames": {
+    "dark-options": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "dark-complete": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "conflicts-partial": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "keys-reopened": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    }
+  },
+  "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+  "contrast": true,
+  "narrator_version": "10.0.26100.34029 (WinBuild.160101.0800)",
+  "narrator_status": "failed",
+  "heard": {
+    "dark-three": true,
+    "dark-options": true,
+    "dark-complete": false,
+    "conflicts-partial": true,
+    "conflicts-late": true,
+    "conflicts-complete": true,
+    "keys-sorted": true,
+    "keys-redo": true,
+    "keys-reopened": true
+  },
+  "reports": {
+    "field-notes.json": "6a4fea8c5fd3440cfcd86535715fd2a22646fbc10368c6f0431fe53cb551dc4e",
+    "narrator.json": "eed33c8b9e5fb5cdca039261b7d06690ee3a037d4619af0111d4b9172c3a408e"
+  }
+}

@@ -56,9 +56,8 @@ const FOLDERS_FIRST: &str = "folders_first";
 pub const ARCHIVE_COLUMN_SLOTS: usize = u16::BITS as usize;
 pub const MIN_ARCHIVE_COLUMN_WIDTH: u16 = 40;
 pub const MAX_ARCHIVE_COLUMN_WIDTH: u16 = 16_384;
-const NEW_ARCHIVE_STEPS: &str = "new_archive_steps";
-#[cfg(target_os = "macos")]
 const EXTRACTION_OPTIONS: &str = "extraction_options";
+const NEW_ARCHIVE_STEPS: &str = "new_archive_steps";
 const ZIP_WRITE_PROFILE: &str = "zip_write_profile";
 const APPLE_DOUBLE: &str = "apple_double";
 const LAST_NEW_ARCHIVE: &str = "last_new_archive";
@@ -172,7 +171,9 @@ pub enum ToolbarItem {
     Open,
     Add,
     Extract,
+    Test,
     Save,
+    Undo,
     Delete,
     View,
     Search,
@@ -180,6 +181,22 @@ pub enum ToolbarItem {
 }
 
 impl ToolbarItem {
+    #[cfg(windows)]
+    pub const DEFAULT_ORDER: [Self; 11] = [
+        Self::Files,
+        Self::Open,
+        Self::Add,
+        Self::Extract,
+        Self::Test,
+        Self::Save,
+        Self::Undo,
+        Self::View,
+        Self::Inspector,
+        Self::Delete,
+        Self::Search,
+    ];
+
+    #[cfg(not(windows))]
     pub const DEFAULT_ORDER: [Self; 9] = [
         Self::Files,
         Self::Open,
@@ -198,6 +215,8 @@ impl ToolbarItem {
             Self::Open => "open",
             Self::Add => "add",
             Self::Extract => "extract",
+            Self::Test => "test",
+            Self::Undo => "undo",
             Self::Save => "save",
             Self::Delete => "delete",
             Self::View => "view",
@@ -237,7 +256,12 @@ impl Default for DesktopToolbar {
     fn default() -> Self {
         Self {
             labels: ToolbarLabels::Automatic,
-            items: ToolbarItem::DEFAULT_ORDER.map(|item| (item, true)),
+            items: ToolbarItem::DEFAULT_ORDER.map(|item| {
+                (
+                    item,
+                    !cfg!(windows) || !matches!(item, ToolbarItem::Delete | ToolbarItem::Search),
+                )
+            }),
         }
     }
 }
@@ -501,6 +525,16 @@ fn extensions<'a>(words: impl Iterator<Item = &'a str>) -> Vec<String> {
 }
 
 impl Settings {
+    /// Start a new extraction review with More options open.
+    pub fn extraction_options(&self) -> bool {
+        self.flag(EXTRACTION_OPTIONS, false)
+    }
+
+    pub fn set_extraction_options(&mut self, expanded: bool) {
+        self.values
+            .insert(EXTRACTION_OPTIONS.into(), expanded.into());
+    }
+
     /// Start directly on Files instead of the short New Archive form.
     pub fn new_archive_steps(&self) -> bool {
         self.flag(NEW_ARCHIVE_STEPS, false)
@@ -508,18 +542,6 @@ impl Settings {
 
     pub fn set_new_archive_steps(&mut self, steps: bool) {
         self.values.insert(NEW_ARCHIVE_STEPS.into(), steps.into());
-    }
-
-    /// The initial disclosure state of the next native Extract sheet.
-    #[cfg(target_os = "macos")]
-    pub fn extraction_options(&self) -> bool {
-        self.flag(EXTRACTION_OPTIONS, false)
-    }
-
-    #[cfg(target_os = "macos")]
-    pub fn set_extraction_options(&mut self, expanded: bool) {
-        self.values
-            .insert(EXTRACTION_OPTIONS.into(), expanded.into());
     }
 
     /// Schema recorded by the file. An unversioned file reports zero.
@@ -1141,7 +1163,6 @@ impl Settings {
             FOLDERS_FIRST,
             ZIP_WRITE_PROFILE,
             NEW_ARCHIVE_STEPS,
-            #[cfg(target_os = "macos")]
             EXTRACTION_OPTIONS,
             LAST_NEW_ARCHIVE,
             APPLE_DOUBLE,

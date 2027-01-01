@@ -2816,6 +2816,62 @@ fn an_undated_table_uses_the_spare_date_space_for_the_partition_names() {
     }
 }
 
+// These interactions require Modified next to Name, then Size, Kind and
+// Ratio. Windows starts with a shorter set and supports the same layout.
+fn extended_outline(workspace: &mut ArchiveWorkspace) {
+    workspace.column_order = columns::ColumnOrder::from_saved(&[Column::Modified as u8]);
+    workspace.column_mask = Column::DEFAULT_MASK;
+}
+
+#[test]
+fn the_windows_outline_starts_with_four_columns_and_no_truncated_headings() {
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    if !cfg!(windows) {
+        workspace.column_order = columns::ColumnOrder::windows();
+        workspace.column_mask = Column::WINDOWS_MASK;
+    }
+    let columns = [Column::Name, Column::Size, Column::Packed, Column::Modified];
+    assert_eq!(
+        workspace
+            .column_order
+            .shown(workspace.column_mask)
+            .collect::<Vec<_>>(),
+        columns
+    );
+    workspace.show_sidebar = true;
+    workspace.show_inspector = true;
+    let frame = native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(1280.0, 840.0),
+        1,
+        vec![],
+    );
+    // Size and Modified can also occur in the Inspector, which is painted
+    // before the archive list. Compare only cells on the Name heading row.
+    let header = painted_text_rect(&frame, "Name").expect("Name heading").0;
+    let mut right = 0.0;
+    for label in ["Name", "Size", "Packed", "Modified"] {
+        let (text, clip) = painted_text_rects(&frame, label)
+            .into_iter()
+            .find(|(text, _)| text.y_range().contains(header.center().y))
+            .unwrap_or_else(|| panic!("{label} heading"));
+        assert!(
+            text.left() > right,
+            "{label} overlaps the previous heading at {right}"
+        );
+        assert!(
+            text.left() >= clip.left() && text.right() <= clip.right(),
+            "{label} {text:?} in {clip:?}, right overflow {}",
+            text.right() - clip.right()
+        );
+        right = text.right();
+    }
+}
+
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn the_automatic_outline_can_shrink_an_empty_date_column_before_scrolling() {
@@ -2827,6 +2883,7 @@ fn the_automatic_outline_can_shrink_an_empty_date_column_before_scrolling() {
     .unwrap();
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
+    extended_outline(&mut workspace);
     workspace.expanded_folders.insert("Documents/".to_owned());
     workspace.filter(&context);
     finish_job(&mut workspace);
@@ -2887,10 +2944,11 @@ fn the_automatic_outline_can_shrink_an_empty_date_column_before_scrolling() {
 
 #[cfg(not(target_os = "macos"))]
 #[test]
-fn automatic_outline_fits_default_columns_with_both_panes_open() {
+fn automatic_outline_fits_extended_columns_with_both_panes_open() {
     let fixture = Fixture::new(b"entry-064.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
+    extended_outline(&mut workspace);
     workspace.show_sidebar = true;
     workspace.show_inspector = true;
     workspace.sort_archive_rows(Column::Ratio, &context);
@@ -2949,6 +3007,7 @@ fn compact_metadata_keeps_a_kind_label_beyond_the_first_64_rows_readable() {
     fs::write(&fixture.path, stored_zip_entries(&entries)).unwrap();
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
+    extended_outline(&mut workspace);
     workspace.show_sidebar = true;
     workspace.show_inspector = true;
     let size = egui::vec2(900.0, 620.0);
@@ -2985,6 +3044,7 @@ fn dragging_the_name_divider_sets_a_manual_width_without_sorting() {
     let fixture = Fixture::new(b"guide.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
+    extended_outline(&mut workspace);
     workspace.show_sidebar = false;
     workspace.show_inspector = false;
     let size = egui::vec2(1280.0, 620.0);
@@ -3043,6 +3103,7 @@ fn a_heading_can_be_dragged_to_another_place() {
     let fixture = Fixture::new(b"guide.txt");
     let context = egui::Context::default();
     let mut workspace = opened_workspace(&fixture, &context);
+    extended_outline(&mut workspace);
     workspace.show_sidebar = false;
     workspace.show_inspector = false;
     let size = egui::vec2(1280.0, 620.0);
@@ -3302,6 +3363,42 @@ fn files_secondary_click_opens_a_menu_for_the_clicked_row_without_clearing_archi
     }
 }
 
+#[test]
+fn windows_inspector_counts_unique_files_not_last_focused_or_overlapping_rows() {
+    let fixture = Fixture::new(b"unused");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[
+            (b"A/first.txt", b"first"),
+            (b"A/sub/second.txt", b"xx"),
+            (b"AB/third.txt", b"333"),
+        ]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.show_inspector = true;
+    workspace.set_native_toolbar_attached(true);
+    workspace.set_native_inspector_in_titlebar(false);
+    workspace.selected = Some(0);
+    workspace.selected_entries = BTreeSet::from([0, 2]);
+    let size = egui::vec2(1280.0, 800.0);
+    let frame = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    assert!(painted_text_rect(&frame, "2 items selected").is_some());
+    assert!(painted_text_rect(&frame, "8 bytes").is_some());
+    workspace.selected_folders = BTreeSet::from(["A/".into(), "A/sub/".into()]);
+    let frame = native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    assert!(painted_text_rect(&frame, "4 items selected").is_some());
+    assert!(painted_text_rect(&frame, "10 bytes").is_some());
+    assert!(painted_text_rect(&frame, "3 files").is_some());
+    workspace.selected_entries.remove(&2);
+    workspace.selected_folders.clear();
+    let frame = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    assert!(painted_text_rect(&frame, "first.txt").is_some());
+    assert!(painted_text_rect(&frame, "4 items selected").is_none());
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn macos_information_keeps_the_saved_record_above_sha256_in_a_compact_window() {
@@ -3446,6 +3543,68 @@ fn a_checksum_without_crc32_is_reported_as_verified_data() {
             "ArcForge verified the entries using the archive's integrity checks."
         );
     }
+}
+
+#[test]
+fn windows_history_menu_cancels_and_revisits_the_exact_step_without_losing_forward() {
+    let fixture = Fixture::new(b"Photos/May/a.png");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_context_menus(true);
+    for folder in [Some("Photos/"), None, Some("Photos/May/")] {
+        workspace.navigate(folder.map(str::to_owned), &context);
+        finish_job(&mut workspace);
+    }
+    let initial = workspace.history.clone();
+    let open = |workspace: &mut ArchiveWorkspace, forward: bool| {
+        let document = workspace.document.clone().unwrap();
+        let mut pos = egui::Pos2::ZERO;
+        for pressed in [None, Some(true), Some(false)] {
+            let mut input = egui::RawInput::default();
+            if let Some(pressed) = pressed {
+                input.events.push(egui::Event::PointerMoved(pos));
+                input.events.push(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            let mut output = context.run_ui(input, |ui| {
+                ui.horizontal(|ui| {
+                    let advance = ICON_BUTTON_WIDTH + ui.spacing().item_spacing.x;
+                    pos = ui.next_widget_position()
+                        + egui::vec2(if forward { advance + 10.0 } else { 10.0 }, 12.0);
+                    workspace.navigation_breadcrumbs(ui, &document);
+                });
+            });
+            output.textures_delta.clear();
+        }
+        workspace.take_context_menu()
+    };
+    assert!(open(&mut workspace, false).is_none());
+    workspace.windows_workspace = true;
+    let menu = open(&mut workspace, false).expect("native Back history");
+    assert_eq!(menu.entries.len(), 3);
+    assert!(matches!(menu.entry(1), Some(MenuEntry::Item { title, .. }) if title == "Photos"));
+    workspace.answer_context_menu(None, &context);
+    assert_eq!(workspace.history, initial);
+    assert!(open(&mut workspace, false).is_some());
+    workspace.answer_context_menu(Some(2), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.history.index(), 0);
+    assert!(workspace.applied_folder.is_none());
+    assert_eq!(workspace.history.steps(), initial.steps());
+    let forward = open(&mut workspace, true).expect("native Forward history");
+    assert_eq!(forward.entries.len(), 3);
+    workspace.answer_context_menu(Some(2), &context);
+    finish_job(&mut workspace);
+    assert_eq!(workspace.history, initial);
+    assert_eq!(workspace.applied_folder.as_deref(), Some("Photos/May/"));
+    assert!(open(&mut workspace, false).is_some());
+    workspace.source_changed = true;
+    workspace.answer_context_menu(Some(1), &context);
+    assert_eq!(workspace.history, initial);
 }
 
 #[test]
@@ -3718,6 +3877,7 @@ fn desktop_history_shortcuts_share_menu_state_and_leave_text_editing_alone() {
 fn columns_menu_keeps_name_and_switches_packed_column() {
     let context = egui::Context::default();
     let mut workspace = ArchiveWorkspace::default();
+    let before = workspace.column_mask;
     workspace.set_native_context_menus(true);
     workspace.open_context_menu(
         columns::menu(
@@ -3758,7 +3918,7 @@ fn columns_menu_keeps_name_and_switches_packed_column() {
         )
     });
     workspace.answer_context_menu(packed, &context);
-    assert_ne!(workspace.column_mask & Column::Packed.bit(), 0);
+    assert_eq!(workspace.column_mask, before ^ Column::Packed.bit());
     assert_ne!(workspace.column_mask & Column::Name.bit(), 0);
 }
 
@@ -7196,7 +7356,7 @@ fn assert_extraction_review_preserves_native_paths(
     );
 
     let context = egui::Context::default();
-    workspace.request_extraction_parent(ExtractionScope::Selected, true);
+    workspace.request_extraction_parent(ExtractionScope::Selected, ExtractionParent::Browse);
     let purpose = workspace
         .native_picker_request
         .take()
@@ -7582,6 +7742,10 @@ fn modifier_and_range_selection_include_synthetic_folders_without_checkboxes() {
 }
 
 fn frame(workspace: &mut ArchiveWorkspace) -> String {
+    frame_at_size(workspace, egui::vec2(1100.0, 680.0))
+}
+
+fn frame_at_size(workspace: &mut ArchiveWorkspace, size: egui::Vec2) -> String {
     fn collect(shape: &egui::epaint::Shape, text: &mut String) {
         match shape {
             egui::epaint::Shape::Text(value) => {
@@ -7606,10 +7770,7 @@ fn frame(workspace: &mut ArchiveWorkspace) -> String {
     for frame_index in 0..3 {
         let mut output = context.run_ui(
             egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1100.0, 680.0),
-                )),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
                 time: Some(f64::from(frame_index) * 0.1),
                 ..Default::default()
             },
@@ -8314,6 +8475,42 @@ fn one_line_inspector_sizes_keep_the_nominal_property_row_height() {
         });
         output.textures_delta.clear();
     }
+}
+
+#[test]
+fn windows_flat_properties_use_the_existing_inspector_margin_before_stacking() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let rows = [
+        ("Path", "Field Notes/Data".to_owned()),
+        ("Extended attributes", "user.origin (7 bytes)".to_owned()),
+        ("Size", "31 bytes".to_owned()),
+    ];
+    let mut output = context.run_ui(Default::default(), |ui| {
+        let label = ui.painter().layout_no_wrap(
+            rows[1].0.to_owned(),
+            typography::regular(typography::INSPECTOR_BODY),
+            egui::Color32::WHITE,
+        );
+        let width = label.size().x + ui.spacing().item_spacing.x + 7. * typography::INSPECTOR_BODY;
+        ui.set_width(width + 4.);
+        let card = InspectorCardLayout::measure_with_inset(ui, &rows, 0.);
+        assert!(
+            card.stacked_rows.is_none(),
+            "the pane already supplies side margins"
+        );
+        assert_eq!(card.show(ui, &rows, 22.).height(), 66.);
+        let narrow = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(160., 400.),
+        )));
+        assert!(
+            InspectorCardLayout::measure_with_inset(&narrow, &rows, 0.)
+                .stacked_rows
+                .is_some()
+        );
+    });
+    output.textures_delta.clear();
 }
 
 #[test]
@@ -9351,6 +9548,189 @@ fn compact_application_recent_submenu_reveals_the_keyboard_target() {
 }
 
 #[test]
+fn windows_f10_after_a_native_row_menu_does_not_depend_on_receiving_its_key_up() {
+    use egui::{Key, Modifiers};
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.windows_workspace = true;
+    workspace.set_native_context_menus(true);
+    let frame = |workspace: &mut ArchiveWorkspace, modifiers| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(920.0, 610.0),
+            )),
+            events: vec![
+                egui::Event::ModifiersChanged(modifiers),
+                egui::Event::Key {
+                    key: Key::F10,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                },
+            ],
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |ui| {
+            workspace.show_windows_title_bar(ui, 32.0, 144.0);
+            if workspace.keyboard_context_menu_pressed(&context) {
+                workspace.open_context_menu(workspace.background_menu(), egui::Pos2::ZERO);
+            }
+        });
+        output.textures_delta.clear();
+    };
+    frame(&mut workspace, Modifiers::SHIFT);
+    assert!(workspace.take_context_menu().is_some());
+    // Windows handled the key release while the modal popup owned input.
+    workspace.answer_context_menu(None, &context);
+    frame(&mut workspace, Modifiers::NONE);
+    assert_eq!(
+        context.memory(|m| m.focused()),
+        Some(workspace.menu_headings[0])
+    );
+}
+
+#[test]
+fn windows_search_announces_the_settled_count_without_reading_every_keystroke() {
+    use egui::accesskit::{Live, Role};
+    let fixture = Fixture::new(b"guide.txt");
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.enable_accesskit();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.dispatch_command(WorkspaceCommand::FocusSearch, &context);
+    // The Windows caption owns the edit. On a Mac test host, suppress the
+    // fallback toolbar so a second edit cannot consume the same text event.
+    workspace.set_native_toolbar_attached(cfg!(target_os = "macos"));
+    let frame = |workspace: &mut ArchiveWorkspace, time, input: &str| {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1024., 720.),
+                )),
+                time: Some(time),
+                events: if input.is_empty() {
+                    vec![]
+                } else {
+                    vec![egui::Event::Text(input.into())]
+                },
+                ..Default::default()
+            },
+            |ui| {
+                workspace.show_windows_title_bar(ui, 32., 144.);
+                workspace.show(ui);
+            },
+        );
+        output.textures_delta.clear();
+        let tree = output.platform_output.accesskit_update.unwrap();
+        tree.nodes
+            .into_iter()
+            .filter(|(_, node)| {
+                matches!(node.role(), Role::Status | Role::Alert) && !node.is_hidden()
+            })
+            .map(|(_, node)| (node.label().unwrap_or_default().to_owned(), node.live()))
+            .collect::<Vec<_>>()
+    };
+    frame(&mut workspace, 0.0, "");
+    for (time, text) in [(0.1, "m"), (0.25, "is"), (0.4, "sing")] {
+        let typing = frame(&mut workspace, time, text);
+        finish_job(&mut workspace);
+        assert!(workspace.rows.is_empty());
+        let count = frame(&mut workspace, time + 0.05, "");
+        assert_eq!(count, vec![(view_status(0, 1, true), None)]);
+        assert!(
+            typing.iter().all(|(_, priority)| priority.is_none()),
+            "{typing:?}"
+        );
+    }
+    assert_eq!(workspace.query, "missing");
+    assert_eq!(
+        frame(&mut workspace, 0.8, ""),
+        vec![(view_status(0, 1, true), Some(Live::Polite))]
+    );
+    frame(&mut workspace, 0.9, ".");
+    finish_job(&mut workspace);
+    workspace.report_native_picker_failure("Picker unavailable");
+    let failure = frame(&mut workspace, 0.95, "");
+    assert_eq!(failure.len(), 1);
+    assert_eq!(failure[0].1, Some(Live::Assertive));
+    assert!(failure[0].0.contains("Picker unavailable"));
+}
+
+#[test]
+fn windows_caption_search_keeps_the_control_height_below_the_frame() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    context.set_theme(egui::Theme::Light);
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.windows_workspace = true;
+    workspace.set_native_context_menus(true);
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1024., 614.),
+            )),
+            ..Default::default()
+        };
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .native_pixels_per_point = Some(scale);
+        let mut output = context.run_ui(input, |ui| {
+            workspace.show_windows_title_bar(ui, 48., 144.);
+        });
+        output.textures_delta.clear();
+        let field = context
+            .read_response(egui::Id::unique("archive_search"))
+            .expect("search in the title")
+            .rect;
+        let bounds = workspace.caption_search.unwrap();
+        assert_eq!((bounds.top() * scale).round(), scale.round(), "{scale}x");
+        assert!(bounds.top() <= field.top() && field.bottom() <= bounds.bottom());
+        assert!(
+            field.height() * scale >= (31. * scale).floor(),
+            "at {scale}x the caption field is {field:?}"
+        );
+        assert!(((field.center().y - 24.5) * scale).abs() <= 0.51);
+    }
+}
+
+#[test]
+fn windows_text_size_moves_a_tall_search_field_below_the_caption() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace::new(None);
+    workspace.windows_workspace = true;
+    workspace.set_native_context_menus(true);
+    let draw = |workspace: &mut ArchiveWorkspace| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1024., 720.),
+            )),
+            ..Default::default()
+        };
+        let mut output = context.run_ui(input, |ui| {
+            workspace.show_windows_title_bar(ui, 32., 144.);
+        });
+        output.textures_delta.clear();
+        workspace.caption_search
+    };
+    assert!(draw(&mut workspace).is_some());
+    context.all_styles_mut(|s| {
+        s.text_styles
+            .insert(egui::TextStyle::Body, typography::regular(30.));
+    });
+    assert!(draw(&mut workspace).is_none());
+    assert_eq!(context.zoom_factor(), 1.);
+}
+
+#[test]
 fn windows_title_band_keeps_the_menu_title_and_caption_area_separate() {
     let new_archive = crate::new_archive::platform_case("New Archive…");
     let context = egui::Context::default();
@@ -10014,6 +10394,7 @@ fn the_view_menu_sorts_and_picks_columns_from_the_keyboard() {
     finish_job(&mut workspace);
     assert_eq!(names(&workspace), ["b.txt", "a.txt"]);
 
+    workspace.column_mask &= !Column::Packed.bit();
     let columns = workspace.column_mask;
     assert!(
         !checked(&workspace.desktop_menus(), "Visible columns")
@@ -10073,7 +10454,7 @@ fn the_view_menu_opens_each_inspector_page() {
         pages(&workspace),
         [
             (
-                "File".into(),
+                if cfg!(windows) { "Preview" } else { "File" }.into(),
                 true,
                 Some(true),
                 WorkspaceCommand::SelectInspectorTab(0)
@@ -10437,7 +10818,11 @@ fn edit_menu_undo_and_redo_act_on_search_before_archive_history() {
         render(&mut workspace, open);
         render(&mut workspace, vec![]);
         let menu = render(&mut workspace, vec![]);
-        let (button, _) = painted_text_rect(&menu, label).expect("the painted Edit command");
+        // The Windows toolbar also has an Undo button. The popup is
+        // painted in the foreground, after the toolbar.
+        let (button, _) = painted_text_rects(&menu, label)
+            .pop()
+            .expect("the painted Edit command");
         let position = button.center();
         render(&mut workspace, vec![Event::PointerMoved(position)]);
         for pressed in [true, false] {
@@ -11633,6 +12018,42 @@ fn repeated_pane_focus_command_does_not_restart_from_the_menu_bar() {
         vec![egui::Event::Text("needle".into())],
     );
     assert_eq!(workspace.favorites_query, "needle");
+}
+
+#[test]
+fn windows_text_size_reserves_the_files_pane_for_folder_names() {
+    let context = egui::Context::default();
+    configure_style(&context);
+    let mut workspace = ArchiveWorkspace {
+        windows_workspace: true,
+        sidebar_width: 180.0,
+        favorites_rows: vec![FavoritesRow {
+            root_id: egui::Id::NULL,
+            path: PathBuf::from("Downloads"),
+            label: "Downloads".into(),
+            depth: 0,
+            kind: FavoritesRowKind::Directory {
+                expanded: true,
+                count: Some(512),
+            },
+            status: None,
+        }],
+        ..Default::default()
+    };
+    workspace.set_native_toolbar_attached(true);
+    let size = egui::vec2(1002., 641.);
+    native_workspace_frame(&context, &mut workspace, size, 0, vec![]);
+    let normal = native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    assert!(painted_text_rect(&normal, "512").is_some());
+    context.all_styles_mut(|s| {
+        s.text_styles
+            .insert(egui::TextStyle::Body, typography::regular(28.));
+    });
+    native_workspace_frame(&context, &mut workspace, size, 2, vec![]);
+    let enlarged = native_workspace_frame(&context, &mut workspace, size, 3, vec![]);
+    assert!(painted_text_rect(&enlarged, "512").is_none());
+    let (label, clip) = painted_text_rect(&enlarged, "Downloads").unwrap();
+    assert!(clip.contains_rect(label));
 }
 
 #[test]
@@ -14282,7 +14703,7 @@ fn settle_settings_reset(workspace: &mut ArchiveWorkspace, context: &egui::Conte
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while workspace.reset_settings_dialog.is_some() {
         assert!(std::time::Instant::now() < deadline, "{}", workspace.status);
-        workspace.poll_settings();
+        workspace.poll_settings(context);
         workspace.service_reset_settings(&NoNativeParent, context);
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
@@ -14460,7 +14881,7 @@ fn macos_unreadable_settings_reset_does_not_resume_writing_a_restored_profile() 
     workspace.reset_settings_dialog = Some(preferences::ResetSettingsDialog::default());
     workspace.service_reset_settings(&NoNativeParent, &context);
     settle_settings_reset(&mut workspace, &context);
-    assert!(workspace.settings_unreadable);
+    assert!(workspace.settings_recovery.is_some());
     assert_eq!(workspace.appearance, Appearance::Light);
     workspace.save_layout(&context);
     drop(workspace);
@@ -15507,6 +15928,84 @@ fn archive_key(key: egui::Key, modifiers: egui::Modifiers) -> Vec<egui::Event> {
         .to_vec()
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_archive_page_keys_leave_the_row_selection_unchanged() {
+    use egui::{Key, Modifiers};
+    let fixture = Fixture::new(b"guide.txt");
+    fs::write(
+        &fixture.path,
+        stored_zip_entries(&[(b"a.txt", b"a"), (b"b.txt", b"b"), (b"c.txt", b"c")]),
+    )
+    .unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    for (frame, key, selected) in [
+        (1, Key::ArrowDown, 0),
+        (2, Key::ArrowDown, 1),
+        (3, Key::End, 1),
+        (4, Key::PageUp, 1),
+        (5, Key::PageDown, 1),
+        (6, Key::Home, 1),
+        (7, Key::ArrowUp, 0),
+    ] {
+        native_workspace_frame(
+            &context,
+            &mut workspace,
+            egui::vec2(1100.0, 620.0),
+            frame,
+            archive_key(key, Modifiers::NONE),
+        );
+        finish_job(&mut workspace);
+        assert_eq!(workspace.selected, Some(selected), "{key:?}");
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn windows_page_keys_use_the_visible_archive_rows_and_respect_text_editing() {
+    use egui::{Key, Modifiers};
+    let fixture = Fixture::new(b"guide.txt");
+    let names: Vec<_> = (0..100).map(|i| format!("Note {i:03}.txt")).collect();
+    let entries: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_bytes(), b"text".as_slice()))
+        .collect();
+    fs::write(&fixture.path, stored_zip_entries(&entries)).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    let size = egui::vec2(1100.0, 620.0);
+    native_workspace_frame(&context, &mut workspace, size, 1, vec![]);
+    let press = |workspace: &mut ArchiveWorkspace, frame, key, modifiers| {
+        native_workspace_frame_with(
+            &context,
+            workspace,
+            size,
+            frame,
+            archive_key(key, modifiers),
+            modifiers,
+        );
+        finish_job(workspace);
+    };
+    press(&mut workspace, 2, Key::End, Modifiers::NONE);
+    assert_eq!(workspace.selected, Some(99));
+    assert!(workspace.visible_rows.contains(&99));
+    press(&mut workspace, 3, Key::PageUp, Modifiers::NONE);
+    let above = workspace.selected.unwrap();
+    assert!((70..98).contains(&above));
+    press(&mut workspace, 4, Key::PageDown, Modifiers::SHIFT);
+    assert_eq!(workspace.selected, Some(99));
+    assert_eq!(workspace.selection_count(), 100 - above as usize);
+    press(&mut workspace, 5, Key::Home, Modifiers::NONE);
+    assert_eq!(workspace.selected, Some(0));
+    assert_eq!(workspace.selection_count(), 1);
+    assert!(workspace.visible_rows.contains(&0));
+    workspace.set_native_text_editing(true);
+    press(&mut workspace, 6, Key::End, Modifiers::NONE);
+    assert_eq!(workspace.selected, Some(0));
+}
+
 #[test]
 fn archive_arrows_move_between_rows_and_open_and_close_outline_folders() {
     let fixture = Fixture::new(b"guide.txt");
@@ -15833,6 +16332,22 @@ fn file_tab_layout(
         native_workspace_frame(context, workspace, size, frame, vec![]);
     }
     workspace.capture_file_tab.expect("the File tab's layout")
+}
+
+// The Windows gallery uses the extended title row and a 22 point
+// compact property row. Other hosts use their own title and 28 point rows.
+#[cfg(all(windows, feature = "native-capture"))]
+#[test]
+fn windows_rar_metadata_header_fits_under_the_csv_at_gallery_size() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = rar_file_tab(&context, &fixture);
+    workspace.set_windows_title_bar(Some([48., 144., 30.]));
+    let layout = file_tab_layout(&context, &mut workspace, egui::vec2(960., 640.));
+    assert!(
+        layout.preview_height >= layout.preview_floor && layout.disclosure_in_view,
+        "{layout:?}"
+    );
 }
 
 #[cfg(feature = "native-capture")]
@@ -16312,6 +16827,31 @@ fn progress_shows_bytes_alone_when_the_total_is_unknown() {
     );
     // A recorded size that the data passes is not a total either.
     assert_eq!(bytes_progress(2048, 1024), "2.0 KiB");
+}
+
+#[test]
+fn metadata_that_fits_its_own_font_is_not_shortened_to_fit_the_body_font() {
+    let context = egui::Context::default();
+    let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+        let text = "12 September 2026";
+        let size = METRICS.body - 2.0;
+        let color = egui::Color32::WHITE;
+        let width = ui
+            .painter()
+            .layout_no_wrap(text.into(), typography::regular(size), color)
+            .size()
+            .x;
+        let cell = egui::Rect::from_min_size(
+            ui.cursor().min,
+            egui::vec2(width + 2.0 * CELL_HORIZONTAL_INSET + 0.1, 32.0),
+        );
+        let label = paint_elided_cell(ui, cell, text, color, false, Elision::End, size);
+        assert!(
+            (label.width() - width).abs() < 0.1,
+            "{label:?} should fit {width}"
+        );
+    });
+    output.textures_delta.clear();
 }
 
 #[test]
@@ -18265,4 +18805,21 @@ fn only_utf8_html_and_markdown_entries_have_a_rendered_view() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn windows_review_opens_beside_the_list_without_a_picker_or_a_write() {
+    let fixture = Fixture::new(b"Illustrations/Lake.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.set_native_extraction_form_attached(true);
+    workspace.dispatch_command(WorkspaceCommand::ExtractAll, &context);
+    assert!(!workspace.native_picker_pending(), "Browse is optional");
+    assert!(workspace.extraction.open);
+    assert!(workspace.native_extraction_form().is_none());
+    assert_eq!(workspace.extraction.parent(), fixture.directory);
+    assert!(!workspace.extraction_active());
+    workspace.close_extraction_sheet();
+    assert_eq!(fs::read_dir(&fixture.directory).unwrap().count(), 1);
 }

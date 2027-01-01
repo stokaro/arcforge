@@ -1,0 +1,131 @@
+{
+  "product": {
+    "application_sha256": "2c0c33282efcf12fef996c809b60bd5949fc9d05345baa73efd2c134302be990",
+    "driver_commit": "cd099edb9d361f9ae906b39315cfaa2510a30d5c",
+    "product_commit": "cd099edb9d361f9ae906b39315cfaa2510a30d5c"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": {
+    "Delivery": "DF9B4C98AB3CD07035AEE2A32437FC8FA20CC8A03EF35532E8C1E4939847F716",
+    "Postcards": "83F5C563134AB0E10C0EF8E911F9A291431A667F247D7DC980AFC6B54C1D2957"
+  },
+  "frames": {
+    "Delivery-remember-prompt": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "Delivery-checked": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "Delivery-remember-preview": {
+      "title": "Delivery.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "Postcards-remember-prompt": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "Postcards-checked": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "Postcards-remember-preview": {
+      "title": "Postcards.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "Delivery-forget-preview": {
+      "title": "Delivery.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "Delivery-selected": {
+      "title": "Delivery.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "Delivery-forgotten": {
+      "title": "Delivery.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "Delivery-recheck-prompt": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "Postcards-forget-preview": {
+      "title": "Postcards.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "Postcards-selected": {
+      "title": "Postcards.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    },
+    "Postcards-forgotten": {
+      "title": "Postcards.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1122,
+        716
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "Postcards forget"
+}

@@ -21,6 +21,10 @@ pub(super) struct Consent {
 }
 
 enum Step {
+    ExtractInstead {
+        reason: String,
+        asking: Option<NativeAlertFuture>,
+    },
     Choice {
         hidden: bool,
         asking: Option<NativeAlertFuture>,
@@ -32,6 +36,16 @@ enum Step {
 }
 
 impl Consent {
+    pub(super) fn extract_instead(generation: u64, reason: String) -> Self {
+        Self {
+            generation,
+            step: Step::ExtractInstead {
+                reason,
+                asking: None,
+            },
+        }
+    }
+
     pub(super) fn choose(generation: u64, hidden: bool) -> Self {
         Self {
             generation,
@@ -54,6 +68,7 @@ impl Consent {
 }
 
 enum Answer {
+    ExtractAll,
     Cancel,
     Locked,
     AskPassword,
@@ -129,6 +144,37 @@ impl ArchiveWorkspace {
         };
         let name = crate::nested::level_label(&document.snapshot);
         let answer = match step {
+            Step::ExtractInstead { reason, asking } => {
+                if asking.is_none() {
+                    let alert = NativeAlert {
+                        question: "Cannot open this archive as a folder".into(),
+                        detail: format!(
+                            "{name}\n{reason}\n\nArchive folders require Windows Cloud Files and local NTFS storage. You can still review where to extract the files."
+                        ),
+                        details: None,
+                        actions: vec![AlertAction {
+                            label: "Extract all…".into(),
+                            access_key: 'E',
+                        }],
+                        loses_data: false,
+                        destructive: None,
+                        document_close: false,
+                        kind: AlertKind::Warning,
+                        dismiss: Dismiss::Cancel,
+                        appearance: self.appearance,
+                        close_requested: None,
+                    };
+                    *asking = present_alert(&mut self.native_alerts, alert, parent);
+                }
+                let Some(future) = asking else {
+                    return Poll::Ready(Answer::Unavailable);
+                };
+                match std::task::ready!(future.as_mut().poll(task)) {
+                    NativeAlertAnswer::Action(0) => Answer::ExtractAll,
+                    NativeAlertAnswer::Unavailable(_) => Answer::Unavailable,
+                    _ => Answer::Cancel,
+                }
+            }
             Step::Choice { hidden, asking } => {
                 if asking.is_none() {
                     let alert = self.folder_consent_question(&name, *hidden);
@@ -190,6 +236,9 @@ impl ArchiveWorkspace {
                 self.archive_folders.consent = Some(consent);
                 return;
             }
+            Poll::Ready(Answer::ExtractAll) => {
+                self.open_extraction(crate::ExtractionScope::All);
+            }
             Poll::Ready(Answer::AskPassword) => {
                 self.archive_folders.consent = Some(Consent::password(self.generation, false));
             }
@@ -201,9 +250,12 @@ impl ArchiveWorkspace {
             }
             Poll::Ready(Answer::Cancel) => self.status = "Opening the folder was canceled.".into(),
             Poll::Ready(Answer::Unavailable) => {
-                self.error = Some(
-                    "ArcForge could not ask about protected files. Use Extract… instead.".into(),
-                );
+                self.error = Some(match consent.step {
+                    Step::ExtractInstead { reason, .. } => reason,
+                    _ => {
+                        "ArcForge could not ask about protected files. Use Extract… instead.".into()
+                    }
+                });
             }
         }
         context.request_repaint();

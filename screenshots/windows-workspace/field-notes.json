@@ -1,0 +1,94 @@
+{
+  "product": {
+    "application_sha256": "1641253813f9ccc9f5aee55a722e63685407a86a8a768c13d6164d0ed10fe9b0",
+    "driver_commit": "b7841ac42303ea1746468b109ebe1af3c03f17a8",
+    "product_commit": "b7841ac42303ea1746468b109ebe1af3c03f17a8"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+  "frames": {
+    "light-open": {
+      "pixels": [
+        1102,
+        701
+      ],
+      "dpi": 96
+    },
+    "light-preview": {
+      "pixels": [
+        1102,
+        701
+      ],
+      "dpi": 96
+    },
+    "light-three": {
+      "pixels": [
+        1102,
+        701
+      ],
+      "dpi": 96
+    },
+    "light-output": {
+      "pixels": [
+        1102,
+        701
+      ],
+      "dpi": 96
+    },
+    "light-options": {
+      "pixels": [
+        1102,
+        701
+      ],
+      "dpi": 96
+    },
+    "dark-open": {
+      "pixels": [
+        1102,
+        701
+      ],
+      "dpi": 96
+    },
+    "dark-preview": {
+      "pixels": [
+        1102,
+        701
+      ],
+      "dpi": 96
+    },
+    "dark-three": {
+      "pixels": [
+        1102,
+        701
+      ],
+      "dpi": 96
+    },
+    "dark-output": {
+      "pixels": [
+        1102,
+        701
+      ],
+      "dpi": 96
+    },
+    "dark-options": {
+      "pixels": [
+        1102,
+        701
+      ],
+      "dpi": 96
+    }
+  },
+  "light-cancel": "unchanged",
+  "dark-cancel": "unchanged"
+}

@@ -14,6 +14,7 @@ on:
       - crates/ui-egui/src/new_archive/**
       - scripts/check_windows_monitor_moves.ps1
       - scripts/check_windows_narrator_reading.ps1
+      - scripts/read_windows_narrator_recap.ps1
       - scripts/windows_desktop_input.ps1
       - scripts/add_windows_virtual_display.ps1
       - scripts/set_windows_display_pair.ps1

@@ -2829,7 +2829,7 @@ fn capture_scenes_83_and_84(recovery_answer: NativeAlertAnswer) {
             frame += 1;
             let prepared = workspace
                 .prepare_native_capture(scene, &context, &saved_copy)
-                .unwrap_or_else(|error| panic!("{}: {error}", scene.name()));
+                .unwrap_or_else(|_| panic!("failed to prepare capture {}", scene.name()));
             if let Some(prepared) = prepared {
                 return prepared;
             }
@@ -4118,6 +4118,30 @@ fn an_app_on_windows_gets_recorded_copies_that_stay_watched_after_closing() {
         asked.lock().unwrap()[0].question,
         "Do you want to update “notes.txt” in “fixture.zip”?"
     );
+}
+
+#[cfg(windows)]
+#[test]
+fn archive_drag_rechecks_the_zip_at_release_before_explorer_can_start() {
+    let fixture = Fixture::new(b"Notes.txt");
+    let context = egui::Context::default();
+    let mut workspace = workspace_for(&fixture, &context);
+    drag_first_row(&mut workspace, &context);
+    let failure = {
+        let (request, work) = workspace.prepare_windows_archive_drag(&context).unwrap();
+        workspace.native_archive_drag_started(work, &context);
+        fs::write(
+            &fixture.path,
+            stored_zip_entries(&[(b"Notes.txt", b"new archive contents")]),
+        )
+        .unwrap();
+        let failure = (request.verify)().unwrap_err();
+        (request.complete)(Err(failure.clone()));
+        failure
+    };
+    workspace.update_archive_drag();
+    assert_eq!(workspace.error.as_deref(), Some(failure.as_str()));
+    assert!(workspace.archive_drags.is_empty());
 }
 
 #[cfg(windows)]

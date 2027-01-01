@@ -1,5 +1,13 @@
 # Native control accessibility verification
 
+## Windows workspace ownership for #1200
+
+The Windows host retains caption buttons, system move and resize, menu tracking, native file and folder panels, credential and exceptional decisions, and the New archive dialog. The workspace supplies the caption search and menu triggers, adaptive strip, draft, pending change controls and searchable Settings page. This is a scoped exception to earlier Windows dialog descriptions below. The installer and portable application keep the existing Rust and Win32 stack.
+
+On a hosted desktop, run the [live scale check](../../scripts/check_windows_workspace_scale.ps1) with a windowed archive. Before and after changing display scale, confirm that the three visible system glyphs report Minimize, Maximize or Restore, and Close. Click Maximize and Restore and check that the focused window returns to its original position and dimensions. Repeat on a monitor to the left of the primary display when available.
+
+Test both halves of Extract separately with UI Automation. Verify selection identity after cancellation, trigger F10 and the Alt shortcuts from an editor, change groups on each display, dismiss with Escape and check focus and text. Check that clicking and selecting text in the caption never moves the window. Repeat with hidden and customised controls, an active contrast theme, enlarged text and Narrator. The [recorded sessions](../../screenshots/windows-workspace/README.md) identify precisely which interactions have evidence.
+
 The [desktop review and fixture](../../screenshots/desktop-control-review/README.md)
 cover keyboard focus after Escape, the Windows contrast appearance, three
 Windows display scales, and both GNOME and Plasma on Wayland.

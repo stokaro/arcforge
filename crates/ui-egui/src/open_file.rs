@@ -127,7 +127,8 @@ fn open_in(
 pub(super) struct FileOpen<'a> {
     pub document: &'a PreparedDocument,
     pub entry: EntryId,
-    pub handoff: &'a Handoff,
+    pub handoff: &'a Arc<Handoff>,
+    pub confirm_decrypted: bool,
     pub session: &'a Arc<Session>,
     pub origin: CopyOrigin,
 }
@@ -146,7 +147,7 @@ impl FileOpen<'_> {
             copy,
             found,
         };
-        let mut look = match self.handoff {
+        let mut look = match self.handoff.as_ref() {
             Handoff::Look(look) => Some(look),
             _ => None,
         };
@@ -187,7 +188,8 @@ impl FileOpen<'_> {
             check_cancel(cancel)?;
         }
         #[cfg(target_os = "macos")]
-        if matches!(self.handoff, Handoff::Look(_))
+        if !self.confirm_decrypted
+            && matches!(self.handoff.as_ref(), Handoff::Look(_))
             && super::macos_external_copy::protected(self.document, self.entry)
         {
             // Only a private probe has been made. On approval, recheck the
@@ -195,6 +197,13 @@ impl FileOpen<'_> {
             return Ok(looked_at(None, Found::Program));
         }
         let mut copy = prepared.for_another_app()?;
+        // Classification, verification and the download mark must all
+        // succeed before asking. An internal archive open never gets here.
+        if self.confirm_decrypted
+            && copy.sensitivity() == arcforge_core::archive::temporary::Sensitivity::Sensitive
+        {
+            return Ok(looked_at(Some(copy), Found::Confirm(self.handoff.clone())));
+        }
         let application = self.handoff.open_copy(&copy, cancel)?;
         copy.mark_handed_off();
         Ok(Completed::OpenedFile(copy, application))

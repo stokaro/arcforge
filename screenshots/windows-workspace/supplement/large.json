@@ -1,0 +1,69 @@
+{
+  "product": {
+    "application_sha256": "c6f7ef2e1ced73432446e6c74357a59d1013972c948c48ba19a9e3e905a23e7f",
+    "driver_commit": "46e54914f40247e9ce33af4a97fe94f7bd47774b",
+    "product_commit": "46e54914f40247e9ce33af4a97fe94f7bd47774b"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "903955676B6F4F8A91EA27856934B4AE8C67D2B889861CD0573E04F756B81B91",
+  "expected": {
+    "North/Alpine lake.png": "25c3e67f6302d037785a5e09632dfc60cfd51f07813fbca366c1292e9bfbb6ed",
+    "South/Alpine lake.png": "86b4832aeaad326a3117eec29f253f4413f84be819717ac112977143d1441cfe"
+  },
+  "frames": {
+    "large-open": {
+      "title": "Large.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1242,
+        861
+      ]
+    },
+    "large-checking": {
+      "title": "Large.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1242,
+        861
+      ]
+    },
+    "large-plan": {
+      "title": "Large.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1242,
+        861
+      ]
+    },
+    "large-return": {
+      "title": "Large.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1242,
+        861
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "Extract all",
+  "review_ms": 302,
+  "extract_disabled": true,
+  "summary": "100000 files · 477.4 KiB",
+  "ready_ms": 3614,
+  "enabled": true,
+  "output": [
+    "D:\\a\\_temp\\Inspector-2375fc34beda4d1aaaf53a45d4a7063a\\Large-extracted\\Note 000000.txt",
+    "Note 000000.txt"
+  ]
+}

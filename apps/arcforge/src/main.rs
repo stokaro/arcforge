@@ -238,6 +238,11 @@ fn main() -> ExitCode {
             }
         };
     // Read a bounded set of system font files before the UI event loop starts.
+    #[cfg(windows)]
+    arcforge_ui_egui::typography::prepare_with_text_size(
+        arcforge_platform_windows::system_text_size_percent(),
+    );
+    #[cfg(not(windows))]
     arcforge_ui_egui::typography::prepare();
     // The window has to be created at its size, so the size is read before
     // the rest of the settings.

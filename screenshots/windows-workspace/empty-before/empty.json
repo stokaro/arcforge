@@ -1,0 +1,133 @@
+{
+  "product": {
+    "application_sha256": "30bb2ec6b11a391f0922f7e7e535321b8a1f9a1ba1d06934bc4358c80d284f12",
+    "driver_commit": "81255ddea82f9c47e8643d10e10862d50b924ed1",
+    "product_commit": "81255ddea82f9c47e8643d10e10862d50b924ed1"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "507073354DFE2338DD5C3C7994356BDC2E5E707416CC54C1B20E78AC4ADA0695",
+  "frames": {
+    "empty-start": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        981
+      ]
+    },
+    "empty-before": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        981
+      ]
+    },
+    "empty-failed": {
+      "title": "Current.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        981
+      ]
+    }
+  },
+  "status": "failed",
+  "stage": "one empty folder",
+  "folder": "1 folder",
+  "error": "Timed out waiting for explain no output.",
+  "trace": "at Wait-For, D:\\a\\arcforge\\arcforge\\scripts\\windows_desktop_input.ps1: line 1015\r\nat Test-EmptyScope, D:\\a\\arcforge\\arcforge\\scripts\\check_windows_plan_supplement.ps1: line 129\r\nat <ScriptBlock>, D:\\a\\arcforge\\arcforge\\scripts\\check_windows_plan_supplement.ps1: line 241\r\nat <ScriptBlock>, D:\\a\\_temp\\6c53f0d4-d978-402c-b905-77d09a732574.ps1: line 2\r\nat <ScriptBlock>, <No file>: line 1",
+  "focus": {
+    "name": "Current.zip - ArcForge",
+    "control_type": "Window",
+    "automation_id": "",
+    "value": null,
+    "selected": null,
+    "keyboard_focus": true
+  },
+  "names": [
+    "Search archive",
+    "Files",
+    "Open",
+    "Add files",
+    "Extract selection",
+    "Extract options",
+    "Test",
+    "Save changes",
+    "Undo",
+    "View",
+    "Inspector",
+    "More commands",
+    "4 visible rows · 4 archive entries",
+    "ArcForge 0.4.0-dev",
+    "1 selected",
+    "Search Files",
+    "Refresh folder",
+    "Pin Folder to Sidebar",
+    "Unpin Folder",
+    "Rename Pinned Folder",
+    "Move Location Up",
+    "Move Location Down",
+    "Files",
+    "Desktop",
+    "Documents",
+    "Downloads",
+    "No archives",
+    "Files",
+    "Recent archives…",
+    "Resize panel",
+    "Extract selection",
+    "Destination",
+    "D:\\a\\_temp\\6256b471805f4adfb8a2d28d4c4aeefe",
+    "Browse…",
+    "Copy path",
+    "Create a subfolder",
+    "Keep folder structure",
+    "Fewer options",
+    "Filters…",
+    "Output preview",
+    "0 files · 0 B",
+    "D:\\a\\_temp\\6256b471805f4adfb8a2d28d4c4aeefe\\Exports · Skip",
+    "Keep the download mark when present",
+    "Output limits",
+    "If a file exists",
+    "If a file exists",
+    "If a folder exists",
+    "If a folder exists",
+    "Skip empty folders",
+    "Stopping keeps files already written to the destination.",
+    "Continue to review metadata and permissions.",
+    "Continue…",
+    "Cancel",
+    "Resize panel",
+    "Current.zip",
+    "›",
+    "Exports",
+    "Back",
+    "Forward",
+    "Current.zip",
+    "Outline",
+    "Archive contents",
+    "Name",
+    "Size",
+    "Packed",
+    "Modified",
+    "Current.zip",
+    "Exports",
+    "Expand Exports",
+    "Keep.txt",
+    "Overview.pdf"
+  ],
+  "popup": []
+}

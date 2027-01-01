@@ -51,6 +51,11 @@ type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
 /// scene 01 opens.
 const DEMO_ARCHIVE: &str = "workspace-demo.zip";
 
+// Scene 79 needs 392 points for the 14 Files rows from the XZ stream
+// through the locked RAR. The short Windows fixture otherwise has 376.
+#[cfg(windows)]
+const FILES_EXTRA_HEIGHT: f32 = 40.0;
+
 /// Only the separate macOS outline scroll launch opens its archive when
 /// the window starts; the scene sequence starts with nothing open.
 fn opens_archive_at_start() -> bool {
@@ -465,6 +470,15 @@ impl Session {
                 self.wide_workspace_size = Some(wide);
                 egui::vec2(crate::window_size::MIN_INNER_SIZE[0], wide.y)
             }
+            #[cfg(windows)]
+            Scene::RarSavedCopy | Scene::FilesSidebarArchives => {
+                let wide = self.wide_workspace_size.ok_or("missing workspace size")?;
+                if finished == Scene::RarSavedCopy {
+                    egui::vec2(wide.x, wide.y + FILES_EXTRA_HEIGHT)
+                } else {
+                    wide
+                }
+            }
             Scene::CompactToolbar => {
                 context.set_zoom_factor(2.0);
                 return Ok(());
@@ -535,23 +549,24 @@ impl Session {
             }
             self.restore_wide_workspace = false;
         }
+        let Some(wide) = self.wide_workspace_size else {
+            return true;
+        };
         let expected = match scene {
             Scene::CompactToolbar | Scene::ZoomedWorkspace => {
-                Some(crate::window_size::MIN_INNER_SIZE[0])
+                egui::vec2(crate::window_size::MIN_INNER_SIZE[0], wide.y)
             }
-            Scene::RestoredWorkspace | Scene::EntryMenu => {
-                self.wide_workspace_size.map(|size| size.x)
-            }
-            _ => None,
+            Scene::RestoredWorkspace | Scene::EntryMenu => wide,
+            #[cfg(windows)]
+            Scene::FilesSidebarArchives => egui::vec2(wide.x, wide.y + FILES_EXTRA_HEIGHT),
+            #[cfg(windows)]
+            Scene::ArchiveSearchStatus => wide,
+            _ => return true,
         };
-        expected.is_none_or(|width| {
-            context.input(|input| {
-                input.viewport().inner_rect.is_some_and(|rect| {
-                    (rect.width() * zoom - width).abs() < 1.0
-                        && self
-                            .wide_workspace_size
-                            .is_none_or(|size| (rect.height() * zoom - size.y).abs() < 1.0)
-                })
+        context.input(|input| {
+            input.viewport().inner_rect.is_some_and(|rect| {
+                (rect.width() * zoom - expected.x).abs() < 1.0
+                    && (rect.height() * zoom - expected.y).abs() < 1.0
             })
         })
     }
@@ -1339,7 +1354,17 @@ impl Session {
             return;
         }
         #[cfg(any(target_os = "macos", windows))]
-        if shows_form(scene) && self.form_window_id.is_none() {
+        let settings_page =
+            cfg!(windows) && matches!(scene, Scene::SortedFormats | Scene::MacMetadataSetting);
+        #[cfg(any(target_os = "macos", windows))]
+        let form_ready = if settings_page {
+            workspace.form_window_open(arcforge_ui_egui::FormWindow::Settings)
+                && self.form_window_id.is_none()
+        } else {
+            self.form_window_id.is_some()
+        };
+        #[cfg(any(target_os = "macos", windows))]
+        if shows_form(scene) && !form_ready {
             context.request_repaint_after(Duration::from_millis(25));
             return;
         }
@@ -1419,7 +1444,9 @@ impl Session {
                     });
                 }
                 #[cfg(any(target_os = "macos", windows))]
-                if shows_form(scene) {
+                if settings_page {
+                    metadata["settings_in_workspace"] = json!(true);
+                } else if shows_form(scene) {
                     metadata["form_window_id"] = json!(self.form_window_id);
                 }
                 #[cfg(target_os = "linux")]

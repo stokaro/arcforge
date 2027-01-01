@@ -88,6 +88,14 @@ impl FolderHistory {
         Some(folder)
     }
 
+    /// Return to an exact visit, even if the same folder occurs more than
+    /// once. Keep both directions intact. A missing visit changes nothing.
+    pub fn revisit(&mut self, index: usize) -> Option<Option<String>> {
+        let folder = self.steps.get(index)?.clone();
+        self.index = index;
+        Some(folder)
+    }
+
     /// Make the last step that shows `folder` the current one; false when
     /// no step shows it.
     pub fn seek(&mut self, folder: &Option<String>) -> bool {

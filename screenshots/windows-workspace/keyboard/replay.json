@@ -1,0 +1,1506 @@
+{
+  "status": "failed",
+  "problems": [
+    "Menu bar: after Down on File and Escape the focus is on TreeItem Guide.txt, not on the heading File."
+  ],
+  "stage": "pin folders",
+  "input": "SendInput keyboard events, UI Automation SetFocus on archive rows and one menu heading, and pointer moves without a click",
+  "product": {
+    "application_sha256": "36ee9f24d57df6cdc987258d6689f45be07297ed0dedbb46500104372a674173",
+    "driver_commit": "fe5442b60983dca3663ff48a10437172112fc056",
+    "product_commit": "fe5442b60983dca3663ff48a10437172112fc056"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "fixture": {
+    "name": "Desktop smoke.zip",
+    "entries": [
+      "Guide.txt",
+      "Notes.txt"
+    ],
+    "sha256": "1800fa6a7b2434124fe93f7388dd4bc693e6b16efee957b979c55c32e3b1b116"
+  },
+  "steps": [
+    {
+      "step": "empty start",
+      "keys": [],
+      "observed": {
+        "title": "ArcForge",
+        "focused": {
+          "name": "ArcForge",
+          "control_type": "Window",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": true
+        }
+      }
+    },
+    {
+      "step": "open archive",
+      "keys": [
+        "Ctrl+O",
+        "Tab until File name",
+        "Ctrl+A",
+        "type path",
+        "Enter"
+      ],
+      "observed": {
+        "dialog": "Open archive",
+        "owner_is_workspace": true,
+        "path": {
+          "focus_trail": [],
+          "field": "File name:",
+          "value": "D:\\a\\_temp\\evidence\\keyboard\\files\\Desktop smoke.zip"
+        },
+        "title": "Desktop smoke.zip - ArcForge",
+        "after_open": {
+          "focused": {
+            "name": "Archive contents",
+            "control_type": "Tree",
+            "automation_id": "",
+            "value": null,
+            "selected": null,
+            "keyboard_focus": true
+          },
+          "selected_rows": []
+        }
+      }
+    },
+    {
+      "step": "browse",
+      "keys": [
+        "Down",
+        "Down",
+        "Up"
+      ],
+      "observed": {
+        "after_first_down": {
+          "name": "Guide.txt",
+          "control_type": "TreeItem",
+          "automation_id": "",
+          "value": null,
+          "selected": true,
+          "keyboard_focus": true
+        },
+        "after_second_down": {
+          "name": "Notes.txt",
+          "control_type": "TreeItem",
+          "automation_id": "",
+          "value": null,
+          "selected": true,
+          "keyboard_focus": true
+        },
+        "focused": {
+          "name": "Guide.txt",
+          "control_type": "TreeItem",
+          "automation_id": "",
+          "value": null,
+          "selected": true,
+          "keyboard_focus": true
+        }
+      }
+    },
+    {
+      "step": "search",
+      "keys": [
+        "Ctrl+F",
+        "type notes",
+        "Ctrl+A",
+        "Ctrl+C",
+        "Ctrl+X",
+        "Ctrl+V",
+        "Ctrl+A",
+        "Ctrl+V",
+        "Ctrl+A",
+        "Backspace",
+        "Escape"
+      ],
+      "observed": {
+        "search_field": "Search archive",
+        "filtered_rows": "Notes.txt",
+        "clipboard": {
+          "after_copy": "notes",
+          "after_cut": "notes",
+          "pasted_back": "Notes.txt",
+          "pasted_over": "Guide.txt"
+        },
+        "after_escape": {
+          "focused": {
+            "name": "Archive contents",
+            "control_type": "Tree",
+            "automation_id": "",
+            "value": null,
+            "selected": null,
+            "keyboard_focus": true
+          },
+          "selected_rows": []
+        }
+      }
+    },
+    {
+      "step": "leave search with Enter",
+      "keys": [
+        "Ctrl+F",
+        "type notes",
+        "Enter",
+        "Ctrl+F",
+        "Ctrl+A",
+        "Backspace",
+        "Escape"
+      ],
+      "observed": {
+        "after_enter": {
+          "focused": {
+            "name": "Archive contents",
+            "control_type": "Tree",
+            "automation_id": "",
+            "value": null,
+            "selected": null,
+            "keyboard_focus": true
+          },
+          "selected_rows": []
+        },
+        "kept_text": "notes"
+      }
+    },
+    {
+      "step": "rename",
+      "keys": [
+        "Down",
+        "F2",
+        "Ctrl+A",
+        "type Notes renamed.txt",
+        "Enter"
+      ],
+      "observed": {
+        "editor": {
+          "name": "New name",
+          "control_type": "Edit",
+          "automation_id": "",
+          "value": "Notes.txt",
+          "selected": null,
+          "keyboard_focus": true
+        },
+        "draft": "Notes renamed.txt",
+        "title": "*Desktop smoke.zip - ArcForge",
+        "source_unchanged": true
+      }
+    },
+    {
+      "step": "keys with an extra Alt",
+      "keys": [
+        "Alt+Delete",
+        "Alt+Backspace",
+        "Alt+F2",
+        "Ctrl+Alt+S"
+      ],
+      "observed": {
+        "keys": [
+          {
+            "keys": "Alt+Delete",
+            "changed": [],
+            "before": {
+              "title": "*Desktop smoke.zip - ArcForge",
+              "windows": 2,
+              "popups": 0,
+              "rows": [
+                "Guide.txt",
+                "Notes renamed.txt, Renamed from Notes.txt"
+              ],
+              "focused": {
+                "name": "Notes renamed.txt, Renamed from Notes.txt",
+                "control_type": "TreeItem",
+                "automation_id": "",
+                "value": null,
+                "selected": true,
+                "keyboard_focus": true
+              },
+              "source_sha256": "1800fa6a7b2434124fe93f7388dd4bc693e6b16efee957b979c55c32e3b1b116"
+            },
+            "after": {
+              "title": "*Desktop smoke.zip - ArcForge",
+              "windows": 2,
+              "popups": 0,
+              "rows": [
+                "Guide.txt",
+                "Notes renamed.txt, Renamed from Notes.txt"
+              ],
+              "focused": {
+                "name": "Notes renamed.txt, Renamed from Notes.txt",
+                "control_type": "TreeItem",
+                "automation_id": "",
+                "value": null,
+                "selected": true,
+                "keyboard_focus": true
+              },
+              "source_sha256": "1800fa6a7b2434124fe93f7388dd4bc693e6b16efee957b979c55c32e3b1b116"
+            }
+          },
+          {
+            "keys": "Alt+Backspace",
+            "changed": [],
+            "before": {
+              "title": "*Desktop smoke.zip - ArcForge",
+              "windows": 2,
+              "popups": 0,
+              "rows": [
+                "Guide.txt",
+                "Notes renamed.txt, Renamed from Notes.txt"
+              ],
+              "focused": {
+                "name": "Notes renamed.txt, Renamed from Notes.txt",
+                "control_type": "TreeItem",
+                "automation_id": "",
+                "value": null,
+                "selected": true,
+                "keyboard_focus": true
+              },
+              "source_sha256": "1800fa6a7b2434124fe93f7388dd4bc693e6b16efee957b979c55c32e3b1b116"
+            },
+            "after": {
+              "title": "*Desktop smoke.zip - ArcForge",
+              "windows": 2,
+              "popups": 0,
+              "rows": [
+                "Guide.txt",
+                "Notes renamed.txt, Renamed from Notes.txt"
+              ],
+              "focused": {
+                "name": "Notes renamed.txt, Renamed from Notes.txt",
+                "control_type": "TreeItem",
+                "automation_id": "",
+                "value": null,
+                "selected": true,
+                "keyboard_focus": true
+              },
+              "source_sha256": "1800fa6a7b2434124fe93f7388dd4bc693e6b16efee957b979c55c32e3b1b116"
+            }
+          },
+          {
+            "keys": "Alt+F2",
+            "changed": [],
+            "before": {
+              "title": "*Desktop smoke.zip - ArcForge",
+              "windows": 2,
+              "popups": 0,
+              "rows": [
+                "Guide.txt",
+                "Notes renamed.txt, Renamed from Notes.txt"
+              ],
+              "focused": {
+                "name": "Notes renamed.txt, Renamed from Notes.txt",
+                "control_type": "TreeItem",
+                "automation_id": "",
+                "value": null,
+                "selected": true,
+                "keyboard_focus": true
+              },
+              "source_sha256": "1800fa6a7b2434124fe93f7388dd4bc693e6b16efee957b979c55c32e3b1b116"
+            },
+            "after": {
+              "title": "*Desktop smoke.zip - ArcForge",
+              "windows": 2,
+              "popups": 0,
+              "rows": [
+                "Guide.txt",
+                "Notes renamed.txt, Renamed from Notes.txt"
+              ],
+              "focused": {
+                "name": "Notes renamed.txt, Renamed from Notes.txt",
+                "control_type": "TreeItem",
+                "automation_id": "",
+                "value": null,
+                "selected": true,
+                "keyboard_focus": true
+              },
+              "source_sha256": "1800fa6a7b2434124fe93f7388dd4bc693e6b16efee957b979c55c32e3b1b116"
+            }
+          },
+          {
+            "keys": "Ctrl+Alt+S",
+            "changed": [],
+            "before": {
+              "title": "*Desktop smoke.zip - ArcForge",
+              "windows": 2,
+              "popups": 0,
+              "rows": [
+                "Guide.txt",
+                "Notes renamed.txt, Renamed from Notes.txt"
+              ],
+              "focused": {
+                "name": "Notes renamed.txt, Renamed from Notes.txt",
+                "control_type": "TreeItem",
+                "automation_id": "",
+                "value": null,
+                "selected": true,
+                "keyboard_focus": true
+              },
+              "source_sha256": "1800fa6a7b2434124fe93f7388dd4bc693e6b16efee957b979c55c32e3b1b116"
+            },
+            "after": {
+              "title": "*Desktop smoke.zip - ArcForge",
+              "windows": 2,
+              "popups": 0,
+              "rows": [
+                "Guide.txt",
+                "Notes renamed.txt, Renamed from Notes.txt"
+              ],
+              "focused": {
+                "name": "Notes renamed.txt, Renamed from Notes.txt",
+                "control_type": "TreeItem",
+                "automation_id": "",
+                "value": null,
+                "selected": true,
+                "keyboard_focus": true
+              },
+              "source_sha256": "1800fa6a7b2434124fe93f7388dd4bc693e6b16efee957b979c55c32e3b1b116"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "step": "save as",
+      "keys": [
+        "Ctrl+Shift+S",
+        "Tab until File name",
+        "Ctrl+A",
+        "type path",
+        "Enter"
+      ],
+      "observed": {
+        "dialog": "Save ZIP As",
+        "path": {
+          "focus_trail": [],
+          "field": "File name:",
+          "value": "D:\\a\\_temp\\evidence\\keyboard\\files\\Desktop smoke edited.zip"
+        },
+        "title": "Desktop smoke edited.zip - ArcForge",
+        "independent_reader": "Python zipfile",
+        "entries": [
+          "Guide.txt",
+          "Notes renamed.txt"
+        ],
+        "crc_checked": true,
+        "source_unchanged": true
+      }
+    },
+    {
+      "step": "extract menu and folder",
+      "keys": [
+        "Alt+A",
+        "Down until Extract all",
+        "Enter",
+        "Tab until Browse",
+        "Space",
+        "Tab until Folder",
+        "Ctrl+A",
+        "type path",
+        "Enter"
+      ],
+      "observed": {
+        "popups": [
+          "[Extract all] -Extract selected Extract with preset New folder Add files Add folder Update from disk Test archive -Repair archive -Rebuild volumes Convert archive Portable cleanup Export listing -Export as EML Set password Forget remembered password Forget all remembered passwords Filename encoding Convert filenames to UTF-8 ZIP write limits macOS metadata in archives"
+        ],
+        "path": {
+          "focus_trail": [],
+          "field": "Folder:",
+          "value": "D:\\a\\_temp\\evidence\\keyboard\\files\\Extracted"
+        },
+        "route": "Tab to Select Folder, Enter"
+      }
+    },
+    {
+      "step": "extraction options",
+      "keys": [
+        "Tab until Continue…",
+        "Enter"
+      ],
+      "observed": {
+        "window": "drawn window",
+        "title": "Desktop smoke edited.zip - ArcForge",
+        "class": "Window Class",
+        "focused_on_open": {
+          "name": "Fewer options",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": true
+        },
+        "focus_trail": [
+          "Fewer options",
+          "Skip empty folders",
+          "Continue"
+        ]
+      }
+    },
+    {
+      "step": "extract",
+      "keys": [
+        "Tab until Extract",
+        "Enter",
+        "Tab until Done",
+        "Enter"
+      ],
+      "observed": {
+        "confirmation_focus_trail": "Extract",
+        "written": [
+          "Desktop smoke edited-extracted\\Guide.txt",
+          "Desktop smoke edited-extracted\\Notes renamed.txt"
+        ],
+        "report_focus_trail": "Done"
+      }
+    },
+    {
+      "step": "sort by size",
+      "keys": [
+        "Alt+V",
+        "Down until Sort by",
+        "Right",
+        "Down until Size",
+        "Enter"
+      ],
+      "observed": {
+        "rows_before": [
+          "Guide.txt",
+          "Notes renamed.txt"
+        ],
+        "view_menu": [
+          "Outline Full paths Flat list Columns Icons -Preview selected -Open preview window -Browse images in full screen Large list icons Folders first Sort by Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity"
+        ],
+        "popups": [
+          "Archive order Name Modified [Size] Kind Packed Ratio Attributes Path CRC-32 Comment Index Status Total size Method -Ascending -Descending",
+          "Outline Full paths Flat list Columns Icons -Preview selected -Open preview window -Browse images in full screen Large list icons Folders first [Sort by] Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity"
+        ],
+        "rows_after": [
+          "Notes renamed.txt",
+          "Guide.txt"
+        ],
+        "reordered": true
+      }
+    },
+    {
+      "step": "inspector tab",
+      "keys": [
+        "Alt+V",
+        "Down until Inspector tab",
+        "Right",
+        "Down until Info",
+        "Enter"
+      ],
+      "observed": {
+        "view_menu": [
+          "Outline",
+          "Full paths",
+          "Flat list",
+          "Columns",
+          "Icons",
+          "Preview selected",
+          "Open preview window",
+          "Browse images in full screen",
+          "Large list icons",
+          "Folders first",
+          "Sort by",
+          "Visible columns",
+          "Only staged changes",
+          "Files pane",
+          "Info and preview",
+          "Inspector tab",
+          "Hidden items",
+          "Refresh Files pane",
+          "Appearance",
+          "Customize toolbar",
+          "Focus previous pane",
+          "Focus next pane",
+          "Hide toolbar",
+          "Activity"
+        ],
+        "popups": [
+          "Preview [Info] Hex",
+          "Outline Full paths Flat list Columns Icons -Preview selected -Open preview window -Browse images in full screen Large list icons Folders first Sort by Visible columns -Only staged changes Files pane Info and preview [Inspector tab] Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity"
+        ],
+        "info_selected": true
+      }
+    },
+    {
+      "step": "focus a row",
+      "keys": [
+        "UI Automation SetFocus on Guide.txt"
+      ],
+      "observed": {
+        "focused": {
+          "name": "Guide.txt",
+          "control_type": "TreeItem",
+          "automation_id": "",
+          "value": null,
+          "selected": true,
+          "keyboard_focus": true
+        }
+      }
+    },
+    {
+      "step": "focus a row of a larger selection",
+      "keys": [
+        "Ctrl+A",
+        "UI Automation SetFocus on Notes renamed.txt, Guide.txt, Notes renamed.txt",
+        "Down"
+      ],
+      "observed": {
+        "requests": [
+          {
+            "requested": "Notes renamed.txt",
+            "focused": {
+              "name": "Notes renamed.txt",
+              "control_type": "TreeItem",
+              "automation_id": "",
+              "value": null,
+              "selected": true,
+              "keyboard_focus": true
+            },
+            "selected_rows": [
+              "Notes renamed.txt",
+              "Guide.txt"
+            ]
+          },
+          {
+            "requested": "Guide.txt",
+            "focused": {
+              "name": "Guide.txt",
+              "control_type": "TreeItem",
+              "automation_id": "",
+              "value": null,
+              "selected": true,
+              "keyboard_focus": true
+            },
+            "selected_rows": [
+              "Notes renamed.txt",
+              "Guide.txt"
+            ]
+          },
+          {
+            "requested": "Notes renamed.txt",
+            "focused": {
+              "name": "Notes renamed.txt",
+              "control_type": "TreeItem",
+              "automation_id": "",
+              "value": null,
+              "selected": true,
+              "keyboard_focus": true
+            },
+            "selected_rows": [
+              "Notes renamed.txt",
+              "Guide.txt"
+            ]
+          }
+        ],
+        "after_down": {
+          "name": "Guide.txt",
+          "control_type": "TreeItem",
+          "automation_id": "",
+          "value": null,
+          "selected": true,
+          "keyboard_focus": true
+        }
+      }
+    },
+    {
+      "step": "menu bar",
+      "keys": [
+        "F10",
+        "Right",
+        "F10",
+        "F10",
+        "Left",
+        "UI Automation SetFocus on Go",
+        "F10",
+        "F10",
+        "Down",
+        "Escape"
+      ],
+      "observed": {
+        "focused": [
+          {
+            "keys": "F10",
+            "expected": "File",
+            "reached": {
+              "name": "File",
+              "control_type": "Button",
+              "automation_id": "",
+              "value": null,
+              "selected": null,
+              "keyboard_focus": true
+            }
+          },
+          {
+            "keys": "Right",
+            "expected": "Edit",
+            "reached": {
+              "name": "Edit",
+              "control_type": "Button",
+              "automation_id": "",
+              "value": null,
+              "selected": null,
+              "keyboard_focus": true
+            }
+          },
+          {
+            "keys": "F10",
+            "expected": "Guide.txt",
+            "reached": {
+              "name": "Guide.txt",
+              "control_type": "TreeItem",
+              "automation_id": "",
+              "value": null,
+              "selected": true,
+              "keyboard_focus": true
+            }
+          },
+          {
+            "keys": "F10",
+            "expected": "File",
+            "reached": {
+              "name": "File",
+              "control_type": "Button",
+              "automation_id": "",
+              "value": null,
+              "selected": null,
+              "keyboard_focus": true
+            }
+          },
+          {
+            "keys": "Left",
+            "expected": "Help",
+            "reached": {
+              "name": "Help",
+              "control_type": "Button",
+              "automation_id": "",
+              "value": null,
+              "selected": null,
+              "keyboard_focus": true
+            }
+          },
+          {
+            "keys": "UI Automation SetFocus on Go",
+            "expected": "Go",
+            "reached": {
+              "name": "Go",
+              "control_type": "Button",
+              "automation_id": "",
+              "value": null,
+              "selected": null,
+              "keyboard_focus": true
+            }
+          },
+          {
+            "keys": "F10",
+            "expected": "Guide.txt",
+            "reached": {
+              "name": "Guide.txt",
+              "control_type": "TreeItem",
+              "automation_id": "",
+              "value": null,
+              "selected": true,
+              "keyboard_focus": true
+            }
+          },
+          {
+            "keys": "F10",
+            "expected": "File",
+            "reached": {
+              "name": "File",
+              "control_type": "Button",
+              "automation_id": "",
+              "value": null,
+              "selected": null,
+              "keyboard_focus": true
+            }
+          }
+        ],
+        "file_menu": "New archive New window New archive with preset Open archive Open recent Open by path -Open as Open as folder -Archive folders Close archive -Save -Save as -Revert to saved Rename archive Move archive to Direct mode -Collect copied files -New archive from collection -Clear collection Settings -Cancel operation Exit",
+        "focused_after_escape": {
+          "name": "Guide.txt",
+          "control_type": "TreeItem",
+          "automation_id": "",
+          "value": null,
+          "selected": true,
+          "keyboard_focus": true
+        }
+      }
+    },
+    {
+      "step": "menu access keys",
+      "keys": [
+        "Alt+F",
+        "Alt+E",
+        "Alt+V",
+        "Alt+G",
+        "Alt+A",
+        "Alt+H",
+        "Escape after each"
+      ],
+      "observed": {
+        "menus": {
+          "Alt+F": "New archive New window New archive with preset Open archive Open recent Open by path -Open as Open as folder -Archive folders Close archive -Save -Save as -Revert to saved Rename archive Move archive to Direct mode -Collect copied files -New archive from collection -Clear collection Settings -Cancel operation Exit",
+          "Alt+E": "-Undo -Redo Cut Copy Paste Rename Delete Select all Select none Select by filter Search archive Search in Files",
+          "Alt+V": "Outline Full paths Flat list Columns Icons Preview selected Open preview window -Browse images in full screen Large list icons Folders first Sort by Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity",
+          "Alt+G": "-Back -Forward Open -Enclosing folder",
+          "Alt+A": "Extract all Extract selected Extract with preset New folder Add files Add folder Update from disk Test archive -Repair archive -Rebuild volumes Convert archive Portable cleanup Export listing -Export as EML Set password Forget remembered password Forget all remembered passwords Filename encoding Convert filenames to UTF-8 ZIP write limits macOS metadata in archives",
+          "Alt+H": "View help Release notes License and notices Report an issue Copy diagnostics Desktop setup Open settings file location Find a command"
+        }
+      }
+    },
+    {
+      "step": "files tree",
+      "keys": [
+        "Tab until the Files tree",
+        "Home",
+        "End",
+        "Home",
+        "Down",
+        "Right",
+        "Right",
+        "Down until ArcForge replay",
+        "Enter",
+        "Down until Files pane.zip",
+        "Shift+F10",
+        "Escape",
+        "Left",
+        "Left",
+        "Left",
+        "Down until ArcForge replay",
+        "Right",
+        "Down until Files pane.zip",
+        "Enter",
+        "Up"
+      ],
+      "observed": {
+        "trail": [
+          "Guide.txt",
+          "Search archive",
+          "Files",
+          "Open",
+          "Add files",
+          "Extract 1 file",
+          "Extract options",
+          "Test",
+          "View",
+          "Inspector",
+          "More commands",
+          "Details…",
+          "Search Files",
+          "Refresh folder",
+          "Pin Folder to Sidebar",
+          "Downloads"
+        ],
+        "stop": {
+          "name": "Downloads",
+          "control_type": "TreeItem",
+          "automation_id": "",
+          "value": null,
+          "selected": true,
+          "keyboard_focus": true,
+          "position_in_set": 3,
+          "size_of_set": 3,
+          "level": 1,
+          "expand_state": "Expanded"
+        },
+        "home": {
+          "name": "Desktop",
+          "control_type": "TreeItem",
+          "automation_id": "",
+          "value": null,
+          "selected": true,
+          "keyboard_focus": true,
+          "position_in_set": 1,
+          "size_of_set": 3,
+          "level": 1,
+          "expand_state": "Collapsed"
+        },
+        "end": {
+          "name": "Downloads",
+          "control_type": "TreeItem",
+          "automation_id": "",
+          "value": null,
+          "selected": true,
+          "keyboard_focus": true,
+          "position_in_set": 3,
+          "size_of_set": 3,
+          "level": 1,
+          "expand_state": "Expanded"
+        },
+        "moved": {
+          "name": "Documents",
+          "control_type": "TreeItem",
+          "automation_id": "",
+          "value": null,
+          "selected": true,
+          "keyboard_focus": true,
+          "position_in_set": 2,
+          "size_of_set": 3,
+          "level": 1,
+          "expand_state": "Collapsed"
+        },
+        "raw_folder": {
+          "focused": {
+            "name": "Documents",
+            "control_type": "TreeItem",
+            "automation_id": "",
+            "value": null,
+            "selected": true,
+            "keyboard_focus": true
+          },
+          "rows": [
+            {
+              "name": "Desktop",
+              "is_selected": false,
+              "has_keyboard_focus": false,
+              "is_keyboard_focusable": true,
+              "expand_state": "Collapsed",
+              "rectangle": "10, 145, 147, 28",
+              "ring_pixels": 0,
+              "fill": "#F7F7F8",
+              "full_description": "C:\\Users\\runneradmin\\Desktop",
+              "help_text": ""
+            },
+            {
+              "name": "Documents",
+              "is_selected": true,
+              "has_keyboard_focus": true,
+              "is_keyboard_focusable": true,
+              "expand_state": "Collapsed",
+              "rectangle": "10, 173, 147, 28",
+              "ring_pixels": 340,
+              "fill": "#DEE1E6",
+              "full_description": "C:\\Users\\runneradmin\\Documents",
+              "help_text": ""
+            },
+            {
+              "name": "Downloads",
+              "is_selected": false,
+              "has_keyboard_focus": false,
+              "is_keyboard_focusable": true,
+              "expand_state": "Expanded",
+              "rectangle": "10, 201, 147, 28",
+              "ring_pixels": 0,
+              "fill": "#F7F7F8",
+              "full_description": "C:\\Users\\runneradmin\\Downloads\n0 archives in this folder",
+              "help_text": ""
+            }
+          ]
+        },
+        "opened": {
+          "name": "Documents",
+          "control_type": "TreeItem",
+          "automation_id": "",
+          "value": null,
+          "selected": true,
+          "keyboard_focus": true,
+          "position_in_set": 2,
+          "size_of_set": 5,
+          "level": 1,
+          "expand_state": "Expanded"
+        },
+        "child": {
+          "name": "ArcForge replay",
+          "control_type": "TreeItem",
+          "automation_id": "",
+          "value": null,
+          "selected": true,
+          "keyboard_focus": true,
+          "position_in_set": 3,
+          "size_of_set": 5,
+          "level": 2,
+          "expand_state": "Collapsed"
+        },
+        "entered": {
+          "name": "ArcForge replay",
+          "control_type": "TreeItem",
+          "automation_id": "",
+          "value": null,
+          "selected": true,
+          "keyboard_focus": true,
+          "position_in_set": 3,
+          "size_of_set": 7,
+          "level": 2,
+          "expand_state": "Expanded"
+        },
+        "archive": {
+          "name": "Files pane.zip",
+          "control_type": "TreeItem",
+          "automation_id": "",
+          "value": null,
+          "selected": true,
+          "keyboard_focus": true,
+          "position_in_set": 5,
+          "size_of_set": 7,
+          "level": 3,
+          "expand_state": "LeafNode"
+        },
+        "raw_archive": {
+          "focused": {
+            "name": "Files pane.zip",
+            "control_type": "TreeItem",
+            "automation_id": "",
+            "value": null,
+            "selected": true,
+            "keyboard_focus": true
+          },
+          "rows": [
+            {
+              "name": "Desktop",
+              "is_selected": false,
+              "has_keyboard_focus": false,
+              "is_keyboard_focusable": true,
+              "expand_state": "Collapsed",
+              "rectangle": "10, 145, 147, 28",
+              "ring_pixels": 0,
+              "fill": "#F7F7F8",
+              "full_description": "C:\\Users\\runneradmin\\Desktop",
+              "help_text": ""
+            },
+            {
+              "name": "Documents",
+              "is_selected": false,
+              "has_keyboard_focus": false,
+              "is_keyboard_focusable": true,
+              "expand_state": "Expanded",
+              "rectangle": "10, 173, 147, 28",
+              "ring_pixels": 0,
+              "fill": "#F7F7F8",
+              "full_description": "C:\\Users\\runneradmin\\Documents\n0 archives in this folder",
+              "help_text": ""
+            },
+            {
+              "name": "ArcForge replay",
+              "is_selected": false,
+              "has_keyboard_focus": false,
+              "is_keyboard_focusable": true,
+              "expand_state": "Expanded",
+              "rectangle": "10, 201, 147, 28",
+              "ring_pixels": 0,
+              "fill": "#F7F7F8",
+              "full_description": "C:\\Users\\runneradmin\\Documents\\ArcForge replay\n1 archive in this folder",
+              "help_text": ""
+            },
+            {
+              "name": "Inner",
+              "is_selected": false,
+              "has_keyboard_focus": false,
+              "is_keyboard_focusable": true,
+              "expand_state": "Collapsed",
+              "rectangle": "10, 229, 147, 28",
+              "ring_pixels": 0,
+              "fill": "#F7F7F8",
+              "full_description": "C:\\Users\\runneradmin\\Documents\\ArcForge replay\\Inner",
+              "help_text": ""
+            },
+            {
+              "name": "Files pane.zip",
+              "is_selected": true,
+              "has_keyboard_focus": true,
+              "is_keyboard_focusable": true,
+              "expand_state": "LeafNode",
+              "rectangle": "10, 257, 147, 28",
+              "ring_pixels": 333,
+              "fill": "#DEE1E6",
+              "full_description": "C:\\Users\\runneradmin\\Documents\\ArcForge replay\\Files pane.zip",
+              "help_text": ""
+            },
+            {
+              "name": "Visual Studio 18",
+              "is_selected": false,
+              "has_keyboard_focus": false,
+              "is_keyboard_focusable": true,
+              "expand_state": "Collapsed",
+              "rectangle": "10, 285, 147, 28",
+              "ring_pixels": 0,
+              "fill": "#F7F7F8",
+              "full_description": "C:\\Users\\runneradmin\\Documents\\Visual Studio 18",
+              "help_text": ""
+            },
+            {
+              "name": "Downloads",
+              "is_selected": false,
+              "has_keyboard_focus": false,
+              "is_keyboard_focusable": true,
+              "expand_state": "Expanded",
+              "rectangle": "10, 313, 147, 28",
+              "ring_pixels": 0,
+              "fill": "#F7F7F8",
+              "full_description": "C:\\Users\\runneradmin\\Downloads\n0 archives in this folder",
+              "help_text": ""
+            }
+          ]
+        },
+        "item_menu": [
+          "Show in File Explorer Open archive"
+        ],
+        "parent": {
+          "name": "ArcForge replay",
+          "control_type": "TreeItem",
+          "automation_id": "",
+          "value": null,
+          "selected": true,
+          "keyboard_focus": true,
+          "position_in_set": 3,
+          "size_of_set": 7,
+          "level": 2,
+          "expand_state": "Expanded"
+        },
+        "closed": {
+          "name": "ArcForge replay",
+          "control_type": "TreeItem",
+          "automation_id": "",
+          "value": null,
+          "selected": true,
+          "keyboard_focus": true,
+          "position_in_set": 3,
+          "size_of_set": 5,
+          "level": 2,
+          "expand_state": "Collapsed"
+        },
+        "root": {
+          "name": "Documents",
+          "control_type": "TreeItem",
+          "automation_id": "",
+          "value": null,
+          "selected": true,
+          "keyboard_focus": true,
+          "position_in_set": 2,
+          "size_of_set": 5,
+          "level": 1,
+          "expand_state": "Expanded"
+        },
+        "raw_opened": {
+          "focused": {
+            "name": "Files pane.zip",
+            "control_type": "TreeItem",
+            "automation_id": "",
+            "value": null,
+            "selected": true,
+            "keyboard_focus": true
+          },
+          "rows": [
+            {
+              "name": "Desktop",
+              "is_selected": false,
+              "has_keyboard_focus": false,
+              "is_keyboard_focusable": true,
+              "expand_state": "Collapsed",
+              "rectangle": "10, 145, 147, 28",
+              "ring_pixels": 0,
+              "fill": "#F7F7F8",
+              "full_description": "C:\\Users\\runneradmin\\Desktop",
+              "help_text": ""
+            },
+            {
+              "name": "Documents",
+              "is_selected": false,
+              "has_keyboard_focus": false,
+              "is_keyboard_focusable": true,
+              "expand_state": "Expanded",
+              "rectangle": "10, 173, 147, 28",
+              "ring_pixels": 0,
+              "fill": "#F7F7F8",
+              "full_description": "C:\\Users\\runneradmin\\Documents\n0 archives in this folder",
+              "help_text": ""
+            },
+            {
+              "name": "ArcForge replay",
+              "is_selected": false,
+              "has_keyboard_focus": false,
+              "is_keyboard_focusable": true,
+              "expand_state": "Expanded",
+              "rectangle": "10, 201, 147, 28",
+              "ring_pixels": 0,
+              "fill": "#F7F7F8",
+              "full_description": "C:\\Users\\runneradmin\\Documents\\ArcForge replay\n1 archive in this folder",
+              "help_text": ""
+            },
+            {
+              "name": "Inner",
+              "is_selected": false,
+              "has_keyboard_focus": false,
+              "is_keyboard_focusable": true,
+              "expand_state": "Collapsed",
+              "rectangle": "10, 229, 147, 28",
+              "ring_pixels": 0,
+              "fill": "#F7F7F8",
+              "full_description": "C:\\Users\\runneradmin\\Documents\\ArcForge replay\\Inner",
+              "help_text": ""
+            },
+            {
+              "name": "Files pane.zip",
+              "is_selected": true,
+              "has_keyboard_focus": true,
+              "is_keyboard_focusable": true,
+              "expand_state": "LeafNode",
+              "rectangle": "10, 257, 147, 28",
+              "ring_pixels": 333,
+              "fill": "#DEE1E6",
+              "full_description": "Open in this window",
+              "help_text": ""
+            },
+            {
+              "name": "Visual Studio 18",
+              "is_selected": false,
+              "has_keyboard_focus": false,
+              "is_keyboard_focusable": true,
+              "expand_state": "Collapsed",
+              "rectangle": "10, 285, 147, 28",
+              "ring_pixels": 0,
+              "fill": "#F7F7F8",
+              "full_description": "C:\\Users\\runneradmin\\Documents\\Visual Studio 18",
+              "help_text": ""
+            },
+            {
+              "name": "Downloads",
+              "is_selected": false,
+              "has_keyboard_focus": false,
+              "is_keyboard_focusable": true,
+              "expand_state": "Expanded",
+              "rectangle": "10, 313, 147, 28",
+              "ring_pixels": 0,
+              "fill": "#F7F7F8",
+              "full_description": "C:\\Users\\runneradmin\\Downloads\n0 archives in this folder",
+              "help_text": ""
+            }
+          ]
+        },
+        "raw_moved_on": {
+          "focused": {
+            "name": "Inner",
+            "control_type": "TreeItem",
+            "automation_id": "",
+            "value": null,
+            "selected": true,
+            "keyboard_focus": true
+          },
+          "rows": [
+            {
+              "name": "Desktop",
+              "is_selected": false,
+              "has_keyboard_focus": false,
+              "is_keyboard_focusable": true,
+              "expand_state": "Collapsed",
+              "rectangle": "10, 145, 147, 28",
+              "ring_pixels": 0,
+              "fill": "#F7F7F8",
+              "full_description": "C:\\Users\\runneradmin\\Desktop",
+              "help_text": ""
+            },
+            {
+              "name": "Documents",
+              "is_selected": false,
+              "has_keyboard_focus": false,
+              "is_keyboard_focusable": true,
+              "expand_state": "Expanded",
+              "rectangle": "10, 173, 147, 28",
+              "ring_pixels": 0,
+              "fill": "#F7F7F8",
+              "full_description": "C:\\Users\\runneradmin\\Documents\n0 archives in this folder",
+              "help_text": ""
+            },
+            {
+              "name": "ArcForge replay",
+              "is_selected": false,
+              "has_keyboard_focus": false,
+              "is_keyboard_focusable": true,
+              "expand_state": "Expanded",
+              "rectangle": "10, 201, 147, 28",
+              "ring_pixels": 0,
+              "fill": "#F7F7F8",
+              "full_description": "C:\\Users\\runneradmin\\Documents\\ArcForge replay\n1 archive in this folder",
+              "help_text": ""
+            },
+            {
+              "name": "Inner",
+              "is_selected": true,
+              "has_keyboard_focus": true,
+              "is_keyboard_focusable": true,
+              "expand_state": "Collapsed",
+              "rectangle": "10, 229, 147, 28",
+              "ring_pixels": 334,
+              "fill": "#DEE1E6",
+              "full_description": "C:\\Users\\runneradmin\\Documents\\ArcForge replay\\Inner",
+              "help_text": ""
+            },
+            {
+              "name": "Files pane.zip",
+              "is_selected": false,
+              "has_keyboard_focus": false,
+              "is_keyboard_focusable": true,
+              "expand_state": "LeafNode",
+              "rectangle": "10, 257, 147, 28",
+              "ring_pixels": 0,
+              "fill": "#F7F7F8",
+              "full_description": "Open in this window",
+              "help_text": ""
+            },
+            {
+              "name": "Visual Studio 18",
+              "is_selected": false,
+              "has_keyboard_focus": false,
+              "is_keyboard_focusable": true,
+              "expand_state": "Collapsed",
+              "rectangle": "10, 285, 147, 28",
+              "ring_pixels": 0,
+              "fill": "#F7F7F8",
+              "full_description": "C:\\Users\\runneradmin\\Documents\\Visual Studio 18",
+              "help_text": ""
+            },
+            {
+              "name": "Downloads",
+              "is_selected": false,
+              "has_keyboard_focus": false,
+              "is_keyboard_focusable": true,
+              "expand_state": "Expanded",
+              "rectangle": "10, 313, 147, 28",
+              "ring_pixels": 0,
+              "fill": "#F7F7F8",
+              "full_description": "C:\\Users\\runneradmin\\Downloads\n0 archives in this folder",
+              "help_text": ""
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "frames": [
+    {
+      "name": "00-empty-start.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "ArcForge"
+    },
+    {
+      "name": "01-system-open.png",
+      "pixels": [
+        961,
+        611
+      ],
+      "title": "ArcForge"
+    },
+    {
+      "name": "02-keyboard-browse.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke.zip - ArcForge"
+    },
+    {
+      "name": "03-search.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke.zip - ArcForge"
+    },
+    {
+      "name": "03-search-left.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke.zip - ArcForge"
+    },
+    {
+      "name": "04-rename-staged.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "*Desktop smoke.zip - ArcForge"
+    },
+    {
+      "name": "05-system-save-as.png",
+      "pixels": [
+        961,
+        611
+      ],
+      "title": "*Desktop smoke.zip - ArcForge"
+    },
+    {
+      "name": "06-saved-copy.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "07-extract-menu.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "08-extraction-folder.png",
+      "pixels": [
+        961,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "09-extraction-options.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "10-extract-confirmation.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "11-extraction-complete.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "11-sort-by-size-menu.png",
+      "pixels": [
+        922,
+        659
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "11-sorted-by-size.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "12-inspector-tab-menu.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "12-several-selected.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "12-menu-bar.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "12-menu-closed.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "13-files-folder.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "13-files-tree.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "13-files-item-menu.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "13-files-opened.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    },
+    {
+      "name": "13-files-moved-on.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    },
+    {
+      "name": "13-unpin-reason.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    }
+  ],
+  "dpi": 96,
+  "client_pixels": [
+    920,
+    610
+  ],
+  "frame_pixels": [
+    922,
+    611
+  ],
+  "reason": "The property 'Current' cannot be found on this object. Verify that the property exists.",
+  "visible_windows": [
+    "Window Class | Files pane.zip - ArcForge | owner=0 | handle=131474 | foreground",
+    "Winit Thread Event Target |  | owner=0 | handle=196782"
+  ],
+  "popups": [],
+  "focused": {
+    "name": "ArcForge replay",
+    "control_type": "TreeItem",
+    "automation_id": "",
+    "value": null,
+    "selected": true,
+    "keyboard_focus": true
+  }
+}

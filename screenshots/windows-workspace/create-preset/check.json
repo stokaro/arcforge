@@ -1,0 +1,145 @@
+{
+  "product": {
+    "application_sha256": "451b597f4ed39cb52249fcb29c775af75261f03e57509ebf2b7d290007187e8e",
+    "driver_commit": "cdda45677a29d3920ed539032d7dcb5bd7696047",
+    "product_commit": "cdda45677a29d3920ed539032d7dcb5bd7696047"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "frames": {
+    "four": {
+      "fields": [],
+      "dpi": 96,
+      "pixels": [
+        632,
+        366
+      ]
+    },
+    "list": {
+      "fields": [],
+      "dpi": 96,
+      "pixels": [
+        842,
+        613
+      ]
+    },
+    "one": {
+      "fields": [],
+      "dpi": 96,
+      "pixels": [
+        842,
+        613
+      ]
+    },
+    "parts": {
+      "fields": [],
+      "dpi": 96,
+      "pixels": [
+        842,
+        613
+      ]
+    },
+    "save": {
+      "fields": [],
+      "dpi": 96,
+      "pixels": [
+        842,
+        613
+      ]
+    },
+    "name": {
+      "fields": [],
+      "dpi": 96,
+      "pixels": [
+        842,
+        613
+      ]
+    },
+    "saved": {
+      "fields": [],
+      "dpi": 96,
+      "pixels": [
+        842,
+        613
+      ]
+    },
+    "short": {
+      "fields": [],
+      "dpi": 96,
+      "pixels": [
+        632,
+        366
+      ]
+    },
+    "protected": {
+      "fields": [
+        {
+          "Left": 558,
+          "Top": 579,
+          "Right": 873,
+          "Bottom": 602
+        },
+        {
+          "Left": 558,
+          "Top": 610,
+          "Right": 873,
+          "Bottom": 633
+        }
+      ],
+      "dpi": 96,
+      "pixels": [
+        632,
+        366
+      ]
+    },
+    "returned": {
+      "fields": [],
+      "dpi": 96,
+      "pixels": [
+        842,
+        613
+      ]
+    },
+    "again": {
+      "fields": [
+        {
+          "Left": 558,
+          "Top": 578,
+          "Right": 873,
+          "Bottom": 601
+        },
+        {
+          "Left": 558,
+          "Top": 609,
+          "Right": 873,
+          "Bottom": 632
+        }
+      ],
+      "dpi": 96,
+      "pixels": [
+        632,
+        366
+      ]
+    }
+  },
+  "status": "passed",
+  "inputs": {
+    "Agenda.txt": "177BC2122AAE863F44351DC7CD5F7DAFC8C8B08C59797E0A22A4EC9F8039DBFC",
+    "Report.txt": "4A3E9E9DC1D267FE60113136471BE68D4B68EE3C8D95C76DF8DF7C1DD18E5407",
+    "Notes.txt": "8898E16C852EF70E812DA28E1CD44C71A7798A082A3AD1A5811BE5F65CC148D9",
+    "Map.txt": "96672320CD6C62C093265E6DCA88E423CB3A8C48282876252FAD60E2BCA30AD2"
+  },
+  "stage": "Password",
+  "saved": true,
+  "has_part_size": true
+}

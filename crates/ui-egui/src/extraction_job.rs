@@ -204,8 +204,7 @@ impl ArchiveWorkspace {
         }
         // Stop came while the worker found the password wrong. Nothing was
         // written, and a question would come after the user gave up.
-        let result = if super::password_prompt::CHECKED_BEFORE_EXTRACTION
-            && matches!(result, Err(ArchiveError::WrongPassword { .. }))
+        let result = if matches!(result, Err(ArchiveError::WrongPassword { .. }))
             && matches!(
                 self.extraction.state,
                 ExtractionState::Running {
@@ -233,6 +232,9 @@ impl ArchiveWorkspace {
                     self.source_changed = true;
                 }
                 self.status = report_status(&report);
+                if self.windows_workspace && self.native_alerts.is_some() {
+                    self.status_announcement.begin_report(&self.status);
+                }
                 self.error = (!report.warnings.is_empty()).then(|| sentences(&report.warnings));
                 self.hold_extraction_actions();
                 self.extraction.open = true;

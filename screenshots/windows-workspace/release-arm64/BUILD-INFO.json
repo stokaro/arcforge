@@ -1,0 +1,11 @@
+{
+  "channel": "github-release",
+  "product": "ArcForge",
+  "schema_version": 1,
+  "source_commit": "e6609a0beef4c5aa7f1de18d805b13e20bc0b622",
+  "source_dirty": false,
+  "target": "aarch64-pc-windows-msvc",
+  "target_manifest_sha256": "1287c59bfba07d32411c0909b5f536ee780a404b8d9a70f324794a617fcdecb3",
+  "variant": "full",
+  "version": "0.4.0-dev"
+}

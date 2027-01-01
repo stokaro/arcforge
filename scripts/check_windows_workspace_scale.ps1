@@ -33,6 +33,10 @@ $report = [ordered]@{
 $app = $null
 $restoreScale = $false
 
+# Only used on the disposable hosted desktop guarded above. Keep the user's
+# configured contrast scheme and always restore the original state.
+. "$PSScriptRoot/windows_workspace_display.ps1"
+
 function Set-DisplayScale([int]$Percent, [string]$Step) {
     $scaleReport = Join-Path $Output "$Step-scale.json"
     & powershell.exe -NoProfile -File "$PSScriptRoot/probe_windows_motion_scale.ps1" -Report $scaleReport -Percent $Percent | Out-Host
@@ -41,6 +45,33 @@ function Set-DisplayScale([int]$Percent, [string]$Step) {
         [void]$_.CloseMainWindow()
     }
     Get-Content -LiteralPath $scaleReport -Raw | ConvertFrom-Json
+}
+
+function Test-CaptionButtons([string]$Step, [int]$Dpi) {
+    $startBounds = [ArcForgeDesktop]::FrameBounds($workspace)
+    if ([WorkspaceDisplay]::IsZoomed($workspace)) { throw 'Expected a restored window.' }
+    foreach ($action in 'maximize', 'restore') {
+        # Sample the centre of each visible glyph from the visible frame.
+        # A maximized window's outer resize border extends beyond the monitor.
+        $bounds = [ArcForgeDesktop]::FrameBounds($workspace)
+        $y = $bounds[1] + [int](15 * $Dpi / 96)
+        $hits = @(foreach ($offset in 118, 72, 24) {
+            [ArcForgeDesktop]::HitTest($workspace, ($bounds[2] - [int]($offset * $Dpi / 96)), $y)
+        })
+        $report.frames[$Step][$action] = @{ hits = $hits; bounds = $bounds }
+        if (($hits -join ',') -ne '8,9,20') { throw "Caption hit tests before $action returned $hits." }
+        $x = $bounds[2] - [int](72 * $Dpi / 96)
+        [ArcForgeDesktop]::ClickAt($workspace, $x, $y)
+        [ArcForgeDesktop]::MovePointer(3, 3)
+        $null = Wait-For "the caption button to $action" {
+            [WorkspaceDisplay]::IsZoomed($workspace) -eq ($action -eq 'maximize') -and
+                [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace -and (Find-Row $workspace 'Guide.txt')
+        }
+        $null = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output "$Step-$action.png"))
+    }
+    $null = Wait-For 'the frame to return to its original position and size' {
+        ([ArcForgeDesktop]::FrameBounds($workspace) -join ',') -eq ($startBounds -join ',')
+    }
 }
 
 function Observe-Workspace([string]$Step, [int]$Dpi) {
@@ -59,7 +90,7 @@ function Observe-Workspace([string]$Step, [int]$Dpi) {
         if ($bounds[0] -ge 0 -and $bounds[1] -ge 0 -and $bounds[2] -le $desktop[0] -and
             $bounds[3] -le $desktop[1]) { ,$bounds }
     }
-    $controls = foreach ($name in @('Open', 'Extract', 'View')) {
+    $controls = foreach ($name in @('Open', 'Extract all', 'View')) {
         Wait-For "the enabled and visible $name toolbar button" {
             $element = Find-Typed $workspace $name ([System.Windows.Automation.ControlType]::Button)
             if ($element -and (Test-Shown $element) -and $element.Current.IsEnabled) {
@@ -94,6 +125,8 @@ function Observe-Workspace([string]$Step, [int]$Dpi) {
 }
 
 try {
+    . "$PSScriptRoot/capture_field_notes.ps1"
+    Save-FieldNotesWorkspace $Application $Output
     $start = [Diagnostics.ProcessStartInfo]::new($Application)
     $start.UseShellExecute = $false
     $start.Environment['ARCFORGE_PORTABLE_HOME'] = $portable
@@ -110,6 +143,7 @@ try {
     }
     [ArcForgeDesktop]::MoveIntoView($workspace)
     Observe-Workspace '01-original-100' 96
+    Test-CaptionButtons '01-original-100' 96
 
     $restoreScale = $true
     $scale = Set-DisplayScale 150 '02-150'
@@ -127,14 +161,89 @@ try {
         throw 'The original window would still fit at the higher scale. This desktop did not exercise refitting an oversized window.'
     }
     Observe-Workspace "02-scaled-$($scale.target_percent)" $scale.after_dpi
+    Test-CaptionButtons "02-scaled-$($scale.target_percent)" $scale.after_dpi
 
     $restored = Set-DisplayScale 100 '03-restored'
     if ($restored.after_dpi -ne 96) { throw 'Windows did not restore 100% scaling.' }
     $restoreScale = $false
     Observe-Workspace '03-restored-100' 96
+    if ($scale.target_percent -ne 125 -and ($scale.scale_options -match '^125%')) {
+        $restoreScale = $true
+        $intermediate = Set-DisplayScale 125 '04-125'
+        if ($intermediate.after_dpi -ne 120) { throw 'The 125% change was not applied.' }
+        Observe-Workspace '04-scaled-125' 120
+        $restored = Set-DisplayScale 100 '05-restored'
+        if ($restored.after_dpi -ne 96) { throw 'Windows did not restore 100% after 125%.' }
+        $restoreScale = $false
+        Observe-Workspace '05-restored-100' 96
+    }
+    [WorkspaceDisplay]::Narrow($workspace)
+    $null = Wait-For 'compact window' { ([ArcForgeDesktop]::ClientSize($workspace))[0] -lt 820 }
+    Start-Sleep -Milliseconds 600
+    Observe-Workspace '06-narrow' 96
+    $previous = [WorkspaceDisplay]::Enabled()
+    try {
+        [WorkspaceDisplay]::Enable($true)
+        $null = Wait-For 'Windows contrast theme' { [WorkspaceDisplay]::Enabled() }
+        Start-Sleep -Milliseconds 900
+        Observe-Workspace '07-contrast' 96
+    } finally {
+        [WorkspaceDisplay]::Enable($previous)
+        $null = Wait-For 'original contrast mode' { [WorkspaceDisplay]::Enabled() -eq $previous }
+    }
+    Start-Sleep -Milliseconds 700
+    $null = Select-ArchiveRow $app.Id 'Guide.txt'
+    Send-Chord $app.Id 'F2'
+    $null = Wait-For 'original member name' { (Get-ElementValue (Get-Focused $app.Id)) -ceq 'Guide.txt' }
+    Send-Chord $app.Id 'Ctrl+A'
+    [ArcForgeDesktop]::TypeText($app.Id, 'Trip.txt')
+    $null = Wait-For 'new name in the editor' { (Get-ElementValue (Get-Focused $app.Id)) -ceq 'Trip.txt' }
+    Send-Chord $app.Id 'Enter'
+    $null = Wait-For 'pending change and renamed selection' {
+        (Test-Selected $workspace 'Trip.txt') -and (Find-NamesContaining $workspace '1 pending change')
+    }
+    $report.edit = [ordered]@{}
+    $report.edit.pending = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '08-pending.png'))
+    foreach ($pair in @(@('Ctrl+Z', 'Guide.txt'), @('Ctrl+Y', 'Trip.txt'), @('Ctrl+Z', 'Guide.txt'))) {
+        Send-Chord $app.Id $pair[0]
+        $null = Wait-For "selection follows $($pair[0])" { Test-Selected $workspace $pair[1] }
+    }
+    $report.edit.undone = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '09-undone.png'))
     if ((Get-FileHash -LiteralPath $archive).Hash -cne $originalHash) {
         throw 'The source ZIP changed during the scale replay.'
     }
+    # Make a different edit after Undo. Save a copy, then verify its directory
+    # and bytes with Python, independently of the product's ZIP reader.
+    Send-Chord $app.Id 'F2'
+    $null = Wait-For 'editing the restored name' { (Get-ElementValue (Get-Focused $app.Id)) -ceq 'Guide.txt' }
+    Send-Chord $app.Id 'Ctrl+A'
+    [ArcForgeDesktop]::TypeText($app.Id, 'Notes.txt')
+    $null = Wait-For 'replacement name' { (Get-ElementValue (Get-Focused $app.Id)) -ceq 'Notes.txt' }
+    Send-Chord $app.Id 'Enter'
+    $null = Wait-For 'new pending rename' { Test-Selected $workspace 'Notes.txt' }
+    $copy = Join-Path $Output 'Saved notes.zip'
+    Send-Chord $app.Id 'Ctrl+Shift+S'
+    $dialog = Wait-For 'the system Save ZIP As dialog' {
+        $front = [ArcForgeDesktop]::GetForegroundWindow()
+        if ([ArcForgeDesktop]::Owner($front) -eq $workspace -and
+            [ArcForgeDesktop]::Title($front) -eq 'Save ZIP As' -and (Find-Named $front 'Save')) { $front }
+    }
+    $null = Enter-DialogPath $app.Id $copy
+    $report.edit.picker = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '10-save-as.png'))
+    Send-Chord $app.Id 'Enter'
+    $null = Wait-For 'the saved copy open without the pending marker' {
+        (Test-Path -LiteralPath $copy -PathType Leaf) -and
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace -and
+        [ArcForgeDesktop]::Title($workspace) -eq 'Saved notes.zip - ArcForge' -and
+        (Find-Row $workspace 'Notes.txt') -and -not (Find-NamesContaining $workspace '1 pending change')
+    } 30
+    $saved = Read-ZipEntries $copy
+    if ($saved.bad -or $saved.entries.Count -ne 1 -or $saved.entries[0][0] -cne 'Notes.txt' -or
+        [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($saved.entries[0][1])) -cne "Open while the Windows display scale changes.`n" -or
+        (Get-FileHash -LiteralPath $archive).Hash -cne $originalHash) { throw 'Save As verification failed.' }
+    $report.edit.saved_sha256 = (Get-FileHash -LiteralPath $copy).Hash
+    $report.edit.original_sha256 = $originalHash
+    $report.edit.saved = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output '11-saved.png'))
     $report.status = 'passed'
 } catch {
     $report.reason = $_.Exception.Message

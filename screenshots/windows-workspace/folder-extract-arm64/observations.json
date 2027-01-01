@@ -1,0 +1,67 @@
+{
+  "product": {
+    "application_sha256": "21593cc7affd1b72b6d726180097f2f650b855a625300cd4075e6966cd18959d",
+    "driver_commit": "8fefe8e6a86a56a4649195ef309ad14f1397039b",
+    "product_commit": "8fefe8e6a86a56a4649195ef309ad14f1397039b"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.10251",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261213.244.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "original": "EEB512D1E2F1267E47DC2106F6242E01244279D89E27468C58DF3CA362CCECB6",
+  "frames": {
+    "command": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        970,
+        711
+      ]
+    },
+    "warning": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        970,
+        711
+      ]
+    },
+    "cancel": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        970,
+        711
+      ]
+    },
+    "plan": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        970,
+        711
+      ]
+    },
+    "return": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        970,
+        711
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "review extraction as an alternative",
+  "selected": true,
+  "default": "Extract all…",
+  "selectionRestored": true
+}

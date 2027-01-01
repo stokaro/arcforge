@@ -1,0 +1,62 @@
+{
+  "product": {
+    "application_sha256": "b0bb0ec783a1b9c360b77075e5c613ccc6ba06b10146e50329ff3c7ec09eca40",
+    "driver_commit": "666a20b5ffc80b59b38097b5c617a0680580bc35",
+    "product_commit": "666a20b5ffc80b59b38097b5c617a0680580bc35"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "EEB512D1E2F1267E47DC2106F6242E01244279D89E27468C58DF3CA362CCECB6",
+  "frames": {
+    "command": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "storage": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "plan": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "cancel": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    }
+  },
+  "status": "observed",
+  "stage": "review extraction as an alternative",
+  "notice": [
+    "Choose local storage for the ArcForge application folder.",
+    "The archive folder operation could not be completed."
+  ],
+  "selected": true,
+  "selectionRestored": true
+}

@@ -123,9 +123,8 @@ impl ArchiveWorkspace {
         let starting = self.initial_path.as_deref();
         let reading = self.opening_document.as_ref().and_then(|(ticket, path)| {
             #[cfg(not(target_os = "macos"))]
-            let waiting = self.document.is_none()
-                && (self.password_pending() || self.open_failure.is_some() || self.sidecar_choice.is_some());
-            #[cfg(target_os = "macos")]
+            let waiting = self.can_resume_open(ticket.generation, path) && (self.password_pending() || self.open_failure.is_some() || self.sidecar_choice.is_some());
+        #[cfg(target_os = "macos")]
             let waiting = self.can_resume_open(ticket.generation, path)
                 && (self.password_prompt.as_ref().is_some_and(|prompt| matches!(
                     prompt.purpose(), super::password_prompt::Purpose::Open { path: asked, .. } if asked == path
@@ -519,7 +518,7 @@ impl ArchiveWorkspace {
                 return;
             }
         };
-        self.dispatch_command(command, context);
+        self.dispatch_command_from(command, super::CommandSource::FileManager, context);
     }
 
     /// The status bar's line while a request waits.

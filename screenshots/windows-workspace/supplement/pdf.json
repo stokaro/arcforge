@@ -1,0 +1,52 @@
+{
+  "product": {
+    "application_sha256": "c6f7ef2e1ced73432446e6c74357a59d1013972c948c48ba19a9e3e905a23e7f",
+    "driver_commit": "46e54914f40247e9ce33af4a97fe94f7bd47774b",
+    "product_commit": "46e54914f40247e9ce33af4a97fe94f7bd47774b"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "D49D1037736746E99B8D0225E6489EE17EEB90A200CEBF67A9E5CA06143FC526",
+  "expected": {
+    "North/Alpine lake.png": "25c3e67f6302d037785a5e09632dfc60cfd51f07813fbca366c1292e9bfbb6ed",
+    "South/Alpine lake.png": "86b4832aeaad326a3117eec29f253f4413f84be819717ac112977143d1441cfe"
+  },
+  "frames": {
+    "pdf-open": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1242,
+        861
+      ]
+    },
+    "pdf-preview": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1242,
+        861
+      ]
+    },
+    "pdf-hex": {
+      "title": "Field notes.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1242,
+        861
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "PDF preview"
+}

@@ -829,11 +829,14 @@ fn observe_path(path: &Path) -> PathObservation {
 fn discover_roots(shutdown: &AtomicBool) -> Roots {
     // dirs may read XDG configuration or call the OS; this function runs only
     // on the dedicated worker, never while drawing Favorites.
-    let candidates = [
-        ("Desktop", dirs::desktop_dir()),
-        ("Documents", dirs::document_dir()),
-        ("Downloads", dirs::download_dir()),
-    ]
+    let desktop = ("Desktop", dirs::desktop_dir());
+    let documents = ("Documents", dirs::document_dir());
+    let downloads = ("Downloads", dirs::download_dir());
+    let candidates = if cfg!(windows) {
+        [downloads, desktop, documents]
+    } else {
+        [desktop, documents, downloads]
+    }
     .map(|(label, path)| (label, path.map(outside_container)));
     let mut roots = existing_roots(candidates, shutdown);
     if roots.places.is_empty() && !shutdown.load(Ordering::Relaxed) {

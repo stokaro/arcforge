@@ -1,0 +1,136 @@
+{
+  "product": {
+    "application_sha256": "b0d723994c6b8a945d1512a26e3ec4655b2815de7fd632d447e56147c399ac90",
+    "driver_commit": "e6609a0beef4c5aa7f1de18d805b13e20bc0b622",
+    "product_commit": "e6609a0beef4c5aa7f1de18d805b13e20bc0b622"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "9CBDC0CB5CCE881F28430F8C38D9B21BAF6C31E157EFB3619205B9266756DB74",
+  "second": "ABBCCA94B966BBBDF9B0BEB0474AB54B39365646CAAC50044CE645D2E1EB5BE5",
+  "frames": {
+    "01-plan": {
+      "title": "Projects.zip - ArcForge",
+      "dpi": 96,
+      "elapsed_ms": 6737,
+      "pixels": [
+        982,
+        671
+      ]
+    },
+    "02-first": {
+      "title": "Items that need a choice",
+      "dpi": 96,
+      "elapsed_ms": 10623,
+      "pixels": [
+        678,
+        512
+      ]
+    },
+    "03-background": {
+      "title": "Projects.zip - ArcForge",
+      "dpi": 96,
+      "elapsed_ms": 11286,
+      "pixels": [
+        982,
+        671
+      ]
+    },
+    "04-second": {
+      "title": "Other.zip - ArcForge",
+      "dpi": 96,
+      "elapsed_ms": 15287,
+      "pixels": [
+        982,
+        671
+      ]
+    },
+    "05-waiting": {
+      "title": "Activity",
+      "dpi": 96,
+      "elapsed_ms": 17560,
+      "pixels": [
+        825,
+        557
+      ]
+    },
+    "06-late": {
+      "title": "Items that need a choice",
+      "dpi": 96,
+      "elapsed_ms": 20382,
+      "pixels": [
+        1197,
+        687
+      ]
+    },
+    "07-decided": {
+      "title": "Items that need a choice",
+      "dpi": 96,
+      "elapsed_ms": 21696,
+      "pixels": [
+        1197,
+        687
+      ]
+    },
+    "08-running": {
+      "title": "Activity",
+      "dpi": 96,
+      "elapsed_ms": 25750,
+      "pixels": [
+        825,
+        557
+      ]
+    },
+    "09-terminal": {
+      "title": "Activity",
+      "dpi": 96,
+      "elapsed_ms": 56486,
+      "pixels": [
+        825,
+        557
+      ]
+    },
+    "10-restored": {
+      "title": "Other.zip - ArcForge",
+      "dpi": 96,
+      "elapsed_ms": 56826,
+      "pixels": [
+        982,
+        671
+      ]
+    }
+  },
+  "status": "passed",
+  "stage": "stop near completion",
+  "progress_control": {
+    "name": "Continue in background",
+    "control_type": "Pane",
+    "automation_id": "107",
+    "value": null,
+    "selected": null,
+    "keyboard_focus": false
+  },
+  "waiting": "2026-12-29 15:25",
+  "before_answer": 2,
+  "before_stop": 38399,
+  "terminal": "Extract · Canceled\r\nStarted: 2026-12-29 15:25:49\r\nDuration: 42 s\r\nSource: D:\\a\\_temp\\8321949e-5e5a-40f4-bd0e-6a2e9884345e\\Projects.zip\r\nDestination: D:\\a\\_temp\\8321949e-5e5a-40f4-bd0e-6a2e9884345e\r\nResult: Extraction canceled; files written before it remain in the folder.\r\n\r\n38643 files · 0 directories · 67.2 MiB\r\n38644 of 45000 planned entries completed\r\n1 skipped · 1 folder merged\r\nFiles written before the stop remain in the folder, and replaced files stay replaced. The file being replaced keeps its old content.\r\nIncomplete file: Project/Note-38644.txt\r\n0 bytes written to this file\r\narchive operation canceled\r\nSkipped: Project/Note-00000.txt (chosen)\r\n",
+  "after_stop": 38646,
+  "outcome": "2026-12-29 15:25",
+  "files": {
+    "checked": 38644,
+    "complete": 38643,
+    "partial": "Note-38644.txt",
+    "partial_bytes": 0,
+    "bad": []
+  }
+}

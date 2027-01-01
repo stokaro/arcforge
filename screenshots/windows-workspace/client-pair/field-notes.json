@@ -1,0 +1,296 @@
+{
+  "product": {
+    "application_sha256": "4c63882e58e9e6519006a3c9241db320ebeb788b4100d3858b950329147a64ac",
+    "driver_commit": "99d2ebf3fa12c8c86521cc14a99c531a4594bf3d",
+    "product_commit": "99d2ebf3fa12c8c86521cc14a99c531a4594bf3d",
+    "target": "aarch64-pc-windows-msvc"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.10251",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261213.244.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+  "frames": {
+    "dark-open": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "dark-preview": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "dark-three": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "dark-output": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "dark-options": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "dark-cancel": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "dark-complete": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "conflicts-cancel-plan": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "conflicts-partial": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "conflicts-resolve-plan": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "conflicts-ready-2": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "conflicts-late": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "conflicts-ready-1": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "conflicts-complete": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "light-open": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "light-preview": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "light-three": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "light-output": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "light-options": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "light-cancel": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "light-settings": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "light-search": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "light-menu": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "search-selected": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "search-cleared-selection": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "collapsed-delete": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "expanded-after-delete": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "image-Info": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "image-Hex": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "image-Preview": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "image-sorted": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "image-undo": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "image-redo": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    },
+    "image-reopened": {
+      "pixels": [
+        946,
+        679
+      ],
+      "dpi": 96
+    }
+  },
+  "dark-launch-ms": 2143,
+  "dark-cancel": "unchanged",
+  "written": {
+    "Alpine lake.png": "25C3E67F6302D037785A5E09632DFC60CFD51F07813FBCA366C1292E9BFBB6ED",
+    "Blue hour.png": "86B4832AEAAD326A3117EEC29F253F4413F84BE819717AC112977143D1441CFE",
+    "First light.png": "8C9A95467F168FAC41072A005867E124CE42435AF6F5BB7614D9A540C3FE99E4"
+  },
+  "conflicts-cancel": "verified",
+  "late_conflict": "First light.png, 0 of 1 chosen, three unchanged files",
+  "conflicts-resolve": "verified",
+  "light-launch-ms": 967,
+  "light-cancel": "unchanged",
+  "after_collapse": {
+    "name": "Illustrations",
+    "control_type": "TreeItem",
+    "automation_id": "",
+    "value": null,
+    "selected": false,
+    "keyboard_focus": true
+  },
+  "saved_members": {
+    "Documents/Itinerary.txt": "61cec470287596d11e045088e8be399bbc1b1457997219f477bb77db15c0a0b5",
+    "Illustrations/Blue hour.png": "86b4832aeaad326a3117eec29f253f4413f84be819717ac112977143d1441cfe",
+    "Illustrations/First light.png": "8c9a95467f168fac41072a005867e124ce42435af6f5bb7614d9a540c3fe99e4",
+    "Illustrations/Pine valley.png": "8b441533816c515eb8a07e271055dd6c0bcae7a25c7dbc9dd3eddb563fa7a1a1",
+    "Maps/Trail.csv": "7b157b2ab4052664cbcf9bbb2479159571ac3a80ac755b8d27825973a67ef988",
+    "Photos/Captions.txt": "7ef573f538415e6e6be2ff351c193aa5ef7007628c8e9cc39d4317046728d688",
+    "Research/雲.txt": "cd96f5b943cc6a11ca3fa002853846d046a373f6732e6008cc32b6fafe43cfd8",
+    "Locations.csv": "b50c89d5bf5a6c52f91a6e80c48563d062edc1beb221e0860b7c3a61cbb8362d",
+    "Notes.txt": "28f6e040825defd24bed54064fb094e6ffb0fc4adbcdd968b67577b2cd17b8be",
+    "Overview.pdf": "664991bb56f4fbe35879681cf70361616377cd5a18112aeecf9d10d8f2976f0d",
+    "README.md": "6dee00912e04967cbd753e929428d5844cd40a9a7122df24484a0fd5cb4f4972",
+    "Illustrations/Braies.png": "25c3e67f6302d037785a5e09632dfc60cfd51f07813fbca366c1292e9bfbb6ed"
+  },
+  "saved_sha256": "757C54B644EBB31D40FA5AFBF9A4FF0C516C6FE8EB24A585594B4C210DFB7107"
+}

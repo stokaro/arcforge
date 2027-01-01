@@ -52,6 +52,7 @@ mod key {
     pub const FILES: u16 = 6;
     pub const FOLDERS: u16 = 7;
     pub const NAME_PATTERN: u16 = 8;
+    pub const SAVE_PATTERN: u16 = 9;
     pub const FORMAT: u16 = 10;
     pub const COMPRESSION: u16 = 11;
     pub const LEVEL: u16 = 12;
@@ -104,6 +105,8 @@ pub(in crate::forms) struct State {
     page: usize,
     /// The selected program, by its position.
     program: Option<usize>,
+    /// The Windows editor previews every keystroke. Only Save changes the rule.
+    pattern_draft: Option<String>,
     /// A text that was refused: its row, what was typed, and why.
     refused: Option<(u16, String, String)>,
 }
@@ -116,6 +119,7 @@ impl State {
             draft: None,
             page: 0,
             program: None,
+            pattern_draft: None,
             refused: None,
         }
     }
@@ -515,7 +519,11 @@ impl ArchiveWorkspace {
                     wrap: Preset::Create,
                     problems: &problems,
                 };
-                general.extend(creation_lines(&values, state));
+                general.extend(creation_lines(
+                    &values,
+                    state,
+                    self.windows_workspace.then_some(&self.stored),
+                ));
                 vec![
                     Section {
                         title: "Format",
@@ -1172,10 +1180,26 @@ impl ArchiveWorkspace {
             },
             FormEvent::Edit { row, text } => match row {
                 key::NAME => self.rename_preset(text, context),
+                key::NAME_PATTERN if self.windows_workspace => state.pattern_draft = Some(text),
                 key::NAME_PATTERN => self.edit_name_pattern(text, context),
                 key::ARGUMENTS => self.edit_arguments(text, context),
                 _ => {}
             },
+            FormEvent::Press {
+                row: key::SAVE_PATTERN,
+            } => {
+                if let Some(text) = state.pattern_draft.take() {
+                    self.edit_name_pattern(text, context);
+                    if self
+                        .forms
+                        .preset
+                        .as_ref()
+                        .is_some_and(|state| state.refused(key::NAME_PATTERN).is_none())
+                    {
+                        self.forms.close(super::FormWindow::Preset);
+                    }
+                }
+            }
             FormEvent::Press { row: key::PROGRAMS } => {
                 #[cfg(target_os = "macos")]
                 if let Some(draft) = &mut state.draft {
@@ -1494,7 +1518,54 @@ fn program_name(path: &Path) -> String {
     )
 }
 
-fn creation_lines(values: &Values<'_, CreatePreset>, state: &State) -> Vec<Line> {
+fn name_example(
+    values: &CreatePreset,
+    text: &str,
+    settings: &arcforge_core::settings::Settings,
+) -> Result<String, String> {
+    let mut preset = values.clone();
+    preset.name_pattern = (!text.is_empty())
+        .then(|| arcforge_core::archive::preset::NamePattern::parse(text))
+        .transpose()
+        .map_err(|error| format!("Name pattern: {error}."))?;
+    let result = resolve_create(
+        &CreateRequest {
+            explicit: CreatePreset {
+                outputs: Some(CreateOutputs::One),
+                ..Default::default()
+            },
+            preset: Some(UsedPreset {
+                name: "",
+                values: &preset,
+                programs_approved: false,
+            }),
+            inputs: &[PathBuf::from("Field notes")],
+            ..Default::default()
+        },
+        settings,
+    );
+    if let Some(problem) = result
+        .static_problems()
+        .iter()
+        .find(|problem| problem.setting == PresetSetting::NamePattern)
+    {
+        return Err(format!("Name pattern: {}.", problem.reason));
+    }
+    Ok(match result.suggested_name {
+        Some(name) => format!(
+            "Example: {}. Use {{name}} once. ArcForge adds the extension.",
+            escape_display(&name)
+        ),
+        None => "Use {name} once. ArcForge adds the extension. Leave blank for the usual name."
+            .to_owned(),
+    })
+}
+
+fn creation_lines(
+    values: &Values<'_, CreatePreset>,
+    state: &State,
+    settings: Option<&arcforge_core::settings::Settings>,
+) -> Vec<Line> {
     let refused = state.refused(key::NAME_PATTERN);
     let hint = "Use {name} once. ArcForge adds the extension. Leave blank for the usual name.";
     #[cfg(target_os = "macos")]
@@ -1519,7 +1590,17 @@ fn creation_lines(values: &Values<'_, CreatePreset>, state: &State) -> Vec<Line>
         .name_pattern
         .as_ref()
         .map_or("", |pattern| pattern.as_str());
-    vec![
+    let text = state
+        .pattern_draft
+        .as_deref()
+        .unwrap_or_else(|| refused.map_or(value, |(text, _)| text));
+    let example = settings.map(|settings| name_example(values.values, text, settings));
+    let can_save = text != value && example.as_ref().is_some_and(Result::is_ok);
+    let detail = match example {
+        Some(Ok(detail) | Err(detail)) => detail,
+        None => refused.map_or(hint, |(_, reason)| reason).to_owned(),
+    };
+    let mut lines = vec![
         values.destination(
             |values| &mut values.destination,
             "Beside the first chosen item",
@@ -1538,15 +1619,26 @@ fn creation_lines(values: &Values<'_, CreatePreset>, state: &State) -> Vec<Line>
         row(
             key::NAME_PATTERN,
             "Name pattern",
-            refused.map_or(hint, |(_, reason)| reason),
+            detail,
             Control::Text {
-                value: refused.map_or(value, |(text, _)| text).to_owned(),
+                value: text.to_owned(),
                 hint: "Weekly-{name}".into(),
-                live: state.live_validation(),
+                live: settings.is_some() || state.live_validation(),
             },
         )
         .into(),
-    ]
+    ];
+    if settings.is_some() {
+        let mut save = row(
+            key::SAVE_PATTERN,
+            "Output name",
+            "Closing without saving discards the pattern. Other options take effect immediately.",
+            press("Save Pattern"),
+        );
+        save.enabled = can_save;
+        lines.push(save.into());
+    }
+    lines
 }
 
 fn extraction_lines(values: &Values<'_, ExtractPreset>) -> Vec<Line> {

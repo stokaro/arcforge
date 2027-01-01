@@ -28,7 +28,9 @@ const STARTING: Duration = Duration::from_secs(2);
 const LOCAL_PURCHASES_TIMEOUT: Duration = Duration::from_secs(10);
 
 struct Child {
-    window: DesktopApp,
+    // Inserting and removing a map entry moves the whole Child by value.
+    // Keep the large workspace off those call frames, especially on Win32.
+    window: Box<DesktopApp>,
     initially_active: bool,
     viewport_requested: bool,
     /// It has nothing to show yet: New Archive stands in front alone.
@@ -352,7 +354,7 @@ impl DocumentDesktop {
     fn new_child(&mut self, path: Option<PathBuf>, context: &egui::Context) -> ViewportId {
         self.next_child += 1;
         let id = ViewportId::from_hash_of(("archive document", self.next_child));
-        let mut window = DesktopApp {
+        let mut window = Box::new(DesktopApp {
             workspace: configured_workspace(
                 None,
                 self.settings.as_deref(),
@@ -362,7 +364,7 @@ impl DocumentDesktop {
                 Some(&mut self.root.workspace),
             ),
             ..Default::default()
-        };
+        });
         #[cfg(target_os = "macos")]
         window
             .workspace
@@ -461,7 +463,10 @@ impl DocumentDesktop {
     /// Tell the windows that the session ends before they are asked to close:
     /// the system does not wait for their questions.
     fn note_session_end(&mut self) {
-        let windows = self.children.values_mut().map(|child| &mut child.window);
+        let windows = self
+            .children
+            .values_mut()
+            .map(|child| child.window.as_mut());
         let windows: Vec<_> = std::iter::once(&mut self.root).chain(windows).collect();
         let ending = windows
             .iter()
@@ -742,7 +747,7 @@ impl DocumentDesktop {
         let _ = children
             .into_iter()
             .chain(self.children.values())
-            .map(|child| &child.window)
+            .map(|child| child.window.as_ref())
             .chain((!self.root_hidden).then_some(&self.root))
             .any(|window| window.native_shell.show_menus());
     }
@@ -755,7 +760,7 @@ impl DocumentDesktop {
         let current = if id == ViewportId::ROOT {
             (!self.root_hidden).then_some(&self.root)
         } else {
-            self.children.get(&id).map(|child| &child.window)
+            self.children.get(&id).map(|child| child.window.as_ref())
         };
         let path = current.and_then(|window| window.workspace.macos_title_source());
         if self.title_sources.get(&id).map(PathBuf::as_path) == path {
@@ -771,7 +776,7 @@ impl DocumentDesktop {
         let children = self
             .children
             .iter_mut()
-            .map(|(&id, child)| (id, &mut child.window));
+            .map(|(&id, child)| (id, child.window.as_mut()));
         for (window_id, window) in root.chain(children) {
             let depth = depths.get(&window_id).copied().unwrap_or_default();
             if window.workspace.set_macos_title_depth(depth) {
@@ -840,7 +845,7 @@ impl DocumentDesktop {
                         && resolved.same_source(path, other)
                 }) || matches(&child.window)
             })
-            .map(|(&id, child)| (id, &child.window))
+            .map(|(&id, child)| (id, child.window.as_ref()))
     }
 
     fn open_in_window(

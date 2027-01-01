@@ -1,0 +1,47 @@
+{
+  "product": {
+    "application_sha256": "675ae0a6465252abc9492466adc9a90a792c49c56e0932d7b6ed086b5c108197",
+    "driver_commit": "00ea285effc0777f0bc5c1dc4721bd2bb6d5c825",
+    "product_commit": "00ea285effc0777f0bc5c1dc4721bd2bb6d5c825"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "68D08CAA9411BE2239D607335C9E9280D0D61277C929A0D8C4078CCED4720C1E",
+  "frames": {
+    "hidden-open": [
+      1002,
+      641
+    ],
+    "hidden-synonym": [
+      1002,
+      641
+    ],
+    "hidden-review": [
+      1002,
+      641
+    ],
+    "custom-open": [
+      1002,
+      641
+    ],
+    "custom-synonym": [
+      1002,
+      641
+    ],
+    "custom-review": [
+      1002,
+      641
+    ]
+  },
+  "status": "passed"
+}

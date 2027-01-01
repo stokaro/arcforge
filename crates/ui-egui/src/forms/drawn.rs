@@ -211,6 +211,80 @@ impl ArchiveWorkspace {
         }
     }
 
+    /// Keep the archive and any extraction draft alive behind Settings.
+    /// The form model also drives the platform hosts, including the native
+    /// confirmations for resets, files, passwords and external applications.
+    pub(crate) fn show_settings_page(&mut self, ui: &mut egui::Ui) {
+        if self.show_preset_review(ui) {
+            self.show_drawn_menu(ui.ctx());
+            return;
+        }
+        let window = FormWindow::Settings;
+        let index = window as usize;
+        let context = ui.ctx().clone();
+        let Some(form) = self.form(window, &context) else {
+            return;
+        };
+        if self.forms.settings_return.is_none() {
+            self.forms.settings_return = context.memory(|memory| memory.focused());
+        }
+        let mut query = std::mem::take(&mut self.forms.queries[index]);
+        let mut outcome = Outcome::default();
+        let mut back =
+            !self.menu_open() && closes(&context, window, &form, &mut query, &mut outcome);
+        egui::Panel::top("settings-header").show(ui, |ui| {
+            ui.add_space(6.);
+            ui.horizontal(|ui| {
+                back |= ui
+                    .button(if self.document.is_some() {
+                        "Back to archive"
+                    } else {
+                        "Back"
+                    })
+                    .clicked();
+                ui.heading("Settings");
+            });
+            if let Some(recovery) = &self.settings_recovery {
+                use crate::preferences::SettingsRecovery;
+                let reading = matches!(recovery, SettingsRecovery::Reading(_));
+                ui.label(match recovery {
+                    SettingsRecovery::Unreadable => "ArcForge could not read settings.json. Changes and Activity stay in this session.",
+                    SettingsRecovery::Reading(_) => "Reading settings.json…",
+                    SettingsRecovery::Failed => "ArcForge still cannot read settings.json. Repair the file and retry. Changes and Activity stay in this session.",
+                });
+                ui.horizontal_wrapped(|ui| {
+                    let reveal = crate::HelpItem::RevealSettings;
+                    if ui.add_enabled(self.help_item_enabled(reveal), egui::Button::new("Open settings file location")).clicked() {
+                        self.run_help(reveal, &context);
+                    }
+                    if ui.add_enabled(!reading, egui::Button::new("Retry")).clicked() {
+                        self.retry_settings(&context);
+                    }
+                });
+            }
+            ui.add_space(6.);
+        });
+        egui::CentralPanel::default().show(ui, |ui| {
+            contents(ui, window, &form, &mut query, &mut outcome);
+        });
+        self.forms.queries[index] = query;
+        self.forms.activate[index] = false;
+        if back {
+            end_edits(&context, window, &form, &mut outcome);
+            outcome.events.push(FormEvent::Closed);
+        }
+        let viewport = context.viewport_id();
+        self.finish_drawn(window, outcome, viewport, &context);
+        if !self.form_window_open(window) {
+            if let Some(id) = self.forms.settings_return.take() {
+                context.memory_mut(|memory| memory.request_focus(id));
+            }
+            let page = shown_page_id(viewport, window);
+            context.data_mut(|data| data.remove::<usize>(page));
+        }
+        self.show_drawn_menu(&context);
+    }
+
     /// Draw the open windows, unless the platform shows them.
     pub(crate) fn show_form_windows(&mut self, context: &egui::Context) {
         if self.forms.host != FormHost::Drawn {

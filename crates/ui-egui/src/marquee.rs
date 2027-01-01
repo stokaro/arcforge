@@ -71,6 +71,14 @@ impl Lane {
         }
     }
 
+    /// The last painted viewport accounts for density, font scale and icon grids.
+    pub(super) fn page_step(&self, index: usize) -> Option<usize> {
+        self.entries.contains(&index).then(|| {
+            let rows = (self.viewport.height() / self.pitch).floor() as usize;
+            rows.saturating_sub(1).max(1) * self.columns
+        })
+    }
+
     fn rows(&self) -> usize {
         self.entries.len().div_ceil(self.columns)
     }
@@ -137,7 +145,24 @@ impl ArchiveWorkspace {
         true
     }
 
-    pub(super) fn track_marquee_lane(&mut self, ui: &Ui, lane: Lane) {
+    pub(super) fn track_marquee_lane(&mut self, ui: &Ui, reveal: Option<usize>, lane: Lane) {
+        // The cached range also includes partially painted rows. Check the
+        // new viewport, including the space taken by the pending change bar.
+        if self.windows_workspace
+            && let Some(index) = reveal.filter(|index| lane.entries.contains(index))
+        {
+            let row = (index - lane.entries.start) / lane.columns;
+            let top = lane.origin.y + row as f32 * lane.pitch;
+            let bottom = top + lane.cell.y;
+            if top < lane.viewport.top() || bottom > lane.viewport.bottom() {
+                let x = lane.viewport.center().x;
+                ui.scroll_to_rect_animation(
+                    Rect::from_x_y_ranges(x..=x, top..=bottom),
+                    None,
+                    egui::style::ScrollAnimation::none(),
+                );
+            }
+        }
         if let Some(drag) = &self.marquee
             && drag.anchor.is_some_and(|(id, _)| id == lane.id)
             && drag.generation == self.generation

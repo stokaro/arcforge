@@ -17,7 +17,7 @@ that do not prepare system fonts use the embedded pair.
 | Platform | Preferred installed family | Selection |
 | --- | --- | --- |
 | macOS | San Francisco from `SFNS.ttf`, `SFNS.ttc`, `SFNSText.ttf`, or `SFNSDisplay.ttf` in `/System/Library/Fonts` | AppKit-equivalent variable weights 400/590 for regular/semibold; actual TTC face indices are preserved |
-| Windows | Segoe UI from `segoeui.ttf` and `seguisb.ttf` in the system Fonts directory | Upright weights 400 and 600 |
+| Windows | Segoe UI Variable from `SegUIVar.ttf`, then Segoe UI from `segoeui.ttf` and `seguisb.ttf` in the system Fonts directory | Upright weights 400 and 600 |
 | Linux and other desktop targets | Noto Sans, Open Sans, or Cantarell from the recorded common locations in `typography.rs` | A complete upright regular/semibold pair; this is a bounded candidate list, not a fontconfig preference resolver |
 | Any platform with unavailable or unusable candidates | Embedded Open Sans Regular and Semibold | Verified static weights 400 and 600, including Cyrillic coverage |
 
@@ -69,20 +69,28 @@ box. [System font provider source](https://github.com/emilk/egui/blob/3c6eb8261c
 ## Sizes and list metrics
 
 egui font sizes are em sizes, as AppKit, Win32 and GTK sizes are, so
-`typography::METRICS` uses each platform's own values unchanged. Native capture
+`typography::METRICS` provides the platform defaults. On Windows, the application
+reads the current user’s Accessibility text percentage at process startup.
+At 101–225% the font definitions multiply the existing scale of each primary,
+monospace and fallback face. The same setting affects measurement and rendering.
+The row metrics, list headers and strip allow room for taller lines. When Search
+outgrows the system caption it moves into the client. The caption label stays
+within the physical height of the Windows buttons. Changing the system text
+setting requires restarting ArcForge. Application zoom and monitor DPI continue
+to be applied independently. Native capture
 metadata records them under `type_metrics`.
 
 | | macOS | Windows | Linux (GNOME) |
 | --- | --- | --- | --- |
-| Body: lists, labels, controls | 13 | 12 | 14.67 (11 pt) |
-| Small: hints, status bar | 11 | 11 | 12 (9 pt) |
-| Section heading, semibold | 13 | 12 | 14.67 |
-| Item name and sheet title, semibold | 15 | 15 | 18 |
-| Column headers (Name semibold) | 11 | 12 | 14.67 |
+| Body: lists, labels, controls | 13 | 14 | 14.67 (11 pt) |
+| Small: hints, status bar | 11 | 13 | 12 (9 pt) |
+| Section heading, semibold | 13 | 14 | 14.67 |
+| Item name and sheet title, semibold | 15 | 16 | 18 |
+| Column headers (Name semibold) | 11 | 13 | 14.67 |
 | Text and hex previews, monospace | 12 SF Mono | 13 Consolas | 13.33 (10 pt) |
-| List row / icon | 24 / 16 | 24 / 16 | 28 / 16 |
-| Sidebar row / icon | 24 / 16 | 28 / 16 | 32 / 16 |
-| Outline indent per level | 13 | 16 | 16 |
+| List row / icon | 24 / 16 | 31 / 16 | 28 / 16 |
+| Sidebar row / icon | 24 / 16 | 33 / 16 | 32 / 16 |
+| Outline indent per level | 13 | 20 | 16 |
 
 The macOS values were read from AppKit on macOS 26.7 (ARM64):
 `NSFont.systemFontSize` 13, `smallSystemFontSize` 11, the body and headline
@@ -99,8 +107,11 @@ headings. The property cards measure and render with the same font size so
 a value that fits at the current width stays visible. The archive contents
 list and the monospace file and hex previews keep their own scales.
 
-Windows uses Segoe UI 9 pt, 12 px at 96 DPI, the size of the message font and
-Explorer's details view; rows follow Explorer's compact view. GNOME's interface
+Windows uses the [Body size](https://learn.microsoft.com/windows/apps/design/signature-experiences/typography)
+of 14 logical pixels (10.5 pt), including for file names. Both weights come from
+the same family. The variable face uses its text design at optical size 14.
+The workspace gives archive rows 31 logical pixels when space permits, with
+a 25-pixel compact minimum. Both grow with the text. GNOME's interface
 font is 11 pt, which GTK draws at 14.67 px at 96 DPI; captions are 9 pt and
 libadwaita's title 4 is 18 px. Linux uses the GNOME defaults and does not read
 a changed font size from the desktop settings yet.
@@ -129,12 +140,25 @@ of 1, before the choice:
 | Platform | Native light | egui raw coverage | Native dark | egui dark curve | Chosen light / dark |
 | --- | --- | --- | --- | --- | --- |
 | macOS 15 and 26 | 0.91 | 0.83 | 1.0 | 0.97 | raw / dark curve |
-| Windows Server 2025 | 0.90 | 0.89 | 0.93 | 0.98 | raw / dark curve |
+| Windows Server 2025 and Windows 11 ARM64, 14 DIP Body | 0.56 | 0.72 | 0.65 | 0.92 | gamma 1.2 / raw |
 | Linux, GTK 4.8 | 0.72 | 0.72 | 0.72 | 0.92 | raw / raw |
 
-The first strength-only calibration hid an edge-shape regression: gamma below
+On Windows, the [14 DIP comparison](https://github.com/stokaro/arcforge/actions/runs/52869192097)
+measured the same `Documents` label in a Win32 ListView and the archive
+window. At 96 DPI, gamma 1.2 in light mode brought the stem from 0.72 to
+0.67. Raw coverage in dark mode brought it from 0.92 to 0.72. Both lists
+measured 68 pixels across the word. At 144 DPI both measured 103 pixels.
+At 120 DPI the nominal 17.5 pixel em yielded different whole-pixel heights
+on the two hosts. The archive rounds the name size to the nearest physical
+pixel when fitting, shortening and painting file names. The native ListView
+independently rounds the 14 DIP Body size and reports its actual em. Both
+now measure 88 pixels for `Documents` at 125%. The platform comparisons
+include [Windows 11 ARM64](https://github.com/stokaro/arcforge/blob/9a799af729912395d499ef089adf2f0705b51a62/screenshots/windows-workspace/design-type-arm64/README.md)
+and [Windows Server 2025 x64](https://github.com/stokaro/arcforge/blob/9a799af729912395d499ef089adf2f0705b51a62/screenshots/windows-workspace/design-type-x64/README.md).
+
+The first macOS strength-only calibration hid an edge-shape regression. Gamma below
 one made partially covered pixels too opaque, so ArcForge looked heavier than
-BetterZip despite matching the peak stem value. The current light appearance
+BetterZip despite matching the peak stem value. The macOS light appearance
 therefore keeps raw glyph coverage. This agrees with the independent
 [GridCraft macOS comparison](https://github.com/storytold/gridcraft/issues/2099),
 which found unhinted raw coverage closest to native text, and with egui's
@@ -177,7 +201,8 @@ one pixel, avoiding a false failure from a fractional glyph origin without
 allowing repeated width drift. The method is in
 [Native GUI captures](../native-captures.md#type-comparison-with-the-native-list).
 
-At a measured 120 DPI on Windows Server 2025 x64 and Windows 11 ARM64,
+The following historical Windows comparisons used the earlier 12-pixel
+message font. At 120 DPI on Windows Server 2025 x64 and Windows 11 ARM64,
 the light word width was 74 px in ArcForge and 72 px in the Win32 list.
 Cap height, stem edge, and stem strength passed their tolerances. The
 dark comparison passed all measures, including word widths of 74 and

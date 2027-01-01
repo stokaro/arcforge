@@ -1,0 +1,141 @@
+{
+  "product": {
+    "application_sha256": "183636370d6839ef183b72d7e48ff87bf1cf4f9f3786c3137c4b368d9bfc9301",
+    "driver_commit": "4ca8f9a2c9f66c922da82d9673eb1f0572035823",
+    "product_commit": "4ca8f9a2c9f66c922da82d9673eb1f0572035823"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+  "frames": {
+    "dark-open": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "dark-preview": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "dark-three": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "dark-output": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "dark-options": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "dark-cancel": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "dark-complete": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "light-open": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "light-preview": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "light-three": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "light-output": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "light-options": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "light-cancel": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "light-settings": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "light-search": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    },
+    "light-menu": {
+      "dpi": 96,
+      "pixels": [
+        1102,
+        701
+      ]
+    }
+  },
+  "dark-cancel": "unchanged",
+  "written": {
+    "Alpine lake.png": "25C3E67F6302D037785A5E09632DFC60CFD51F07813FBCA366C1292E9BFBB6ED",
+    "Blue hour.png": "86B4832AEAAD326A3117EEC29F253F4413F84BE819717AC112977143D1441CFE",
+    "First light.png": "8C9A95467F168FAC41072A005867E124CE42435AF6F5BB7614D9A540C3FE99E4"
+  },
+  "light-cancel": "unchanged"
+}

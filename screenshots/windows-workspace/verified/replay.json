@@ -1,0 +1,195 @@
+{
+  "status": "passed",
+  "product": {
+    "application_sha256": "6ac2e1cfe34cb38df532b175631ea44359e87743a40629a6c5d7e63f0ce157a7",
+    "driver_commit": "25b42686b1fe8688496b5cb67b6feec7f1d0592d",
+    "product_commit": "25b42686b1fe8688496b5cb67b6feec7f1d0592d"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "fixture": "Live display scale.zip",
+  "frames": {
+    "01-original-100": {
+      "window": 459234,
+      "dpi": 96,
+      "bounds": [
+        31,
+        24,
+        1881,
+        1005
+      ],
+      "display": [
+        1920,
+        1080
+      ],
+      "client_pixels": [
+        1848,
+        980
+      ],
+      "controls": [
+        {
+          "name": "Open",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "Extract all",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "View",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        }
+      ],
+      "menus": {
+        "Alt+F": "New archive New window New archive with preset Open archive Open recent Open by path -Open as Open as folder -Archive folders Close archive -Save -Save as -Revert to saved Rename archive Move archive to Direct mode -Collect copied files -New archive from collection -Clear collection Settings -Cancel operation Exit",
+        "Alt+E": "-Undo -Redo -Cut -Copy Paste -Rename -Delete Select all -Select none Select by filter Search archive Search in Files",
+        "Alt+V": "Outline Full paths Flat list Columns Icons -Preview selected -Open preview window -Browse images in full screen Large list icons Folders first Sort by Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity"
+      },
+      "workspace_pixels": [
+        1850,
+        981
+      ],
+      "file_menu_pixels": [
+        1850,
+        981
+      ]
+    },
+    "02-scaled-150": {
+      "window": 459234,
+      "dpi": 144,
+      "bounds": [
+        10,
+        1,
+        1910,
+        998
+      ],
+      "display": [
+        1920,
+        1080
+      ],
+      "client_pixels": [
+        1896,
+        995
+      ],
+      "controls": [
+        {
+          "name": "Open",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "Extract all",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "View",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        }
+      ],
+      "menus": {
+        "Alt+F": "New archive New window New archive with preset Open archive Open recent Open by path -Open as Open as folder -Archive folders Close archive -Save -Save as -Revert to saved Rename archive Move archive to Direct mode -Collect copied files -New archive from collection -Clear collection Settings -Cancel operation Exit",
+        "Alt+E": "-Undo -Redo -Cut -Copy Paste -Rename -Delete Select all -Select none Select by filter Search archive Search in Files",
+        "Alt+V": "Outline Full paths Flat list Columns Icons -Preview selected -Open preview window -Browse images in full screen Large list icons Folders first Sort by Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity"
+      },
+      "workspace_pixels": [
+        1900,
+        997
+      ],
+      "file_menu_pixels": [
+        1900,
+        997
+      ]
+    },
+    "03-restored-100": {
+      "window": 459234,
+      "dpi": 96,
+      "bounds": [
+        31,
+        24,
+        1881,
+        1005
+      ],
+      "display": [
+        1920,
+        1080
+      ],
+      "client_pixels": [
+        1848,
+        980
+      ],
+      "controls": [
+        {
+          "name": "Open",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "Extract all",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        },
+        {
+          "name": "View",
+          "control_type": "Button",
+          "automation_id": "",
+          "value": null,
+          "selected": null,
+          "keyboard_focus": false
+        }
+      ],
+      "menus": {
+        "Alt+F": "New archive New window New archive with preset Open archive Open recent Open by path -Open as Open as folder -Archive folders Close archive -Save -Save as -Revert to saved Rename archive Move archive to Direct mode -Collect copied files -New archive from collection -Clear collection Settings -Cancel operation Exit",
+        "Alt+E": "-Undo -Redo -Cut -Copy Paste -Rename -Delete Select all -Select none Select by filter Search archive Search in Files",
+        "Alt+V": "Outline Full paths Flat list Columns Icons -Preview selected -Open preview window -Browse images in full screen Large list icons Folders first Sort by Visible columns -Only staged changes Files pane Info and preview Inspector tab Hidden items Refresh Files pane Appearance Customize toolbar Focus previous pane Focus next pane Hide toolbar Activity"
+      },
+      "workspace_pixels": [
+        1850,
+        981
+      ],
+      "file_menu_pixels": [
+        1850,
+        981
+      ]
+    }
+  },
+  "target_percent": 150
+}

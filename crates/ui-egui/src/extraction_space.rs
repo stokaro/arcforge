@@ -104,7 +104,7 @@ impl ArchiveWorkspace {
                     &Default::default(),
                 )
             }
-            ExtractionScope::Selected => None,
+            ExtractionScope::Selected | ExtractionScope::Results => None,
         }
     }
 

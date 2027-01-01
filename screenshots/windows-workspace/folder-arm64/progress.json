@@ -1,0 +1,19 @@
+{
+  "source": "e6609a0beef4c5aa7f1de18d805b13e20bc0b622",
+  "platform": "Microsoft Windows 11 Enterprise",
+  "version": "10.0.26200.0",
+  "target": "aarch64-pc-windows-msvc",
+  "display": "1920 x 1080",
+  "dpi": 96,
+  "realTimeProtection": "True",
+  "firstRows": 7.8245439,
+  "rowsAtCapture": 9216,
+  "explorer": 29.1451221,
+  "removal": 46.3971332,
+  "copyWindow": 2.0259177,
+  "captured": 3.0835107,
+  "otherFile": 0.0801891,
+  "canceledAfter": 31.6036291,
+  "secondCopy": 0.5978404,
+  "complete": true
+}

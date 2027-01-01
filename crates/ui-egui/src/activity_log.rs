@@ -983,7 +983,7 @@ impl ArchiveWorkspace {
         let shared = log.shared.get_or_insert_with(|| {
             Arc::new(std::sync::Mutex::new(DesktopHistory {
                 settings: owner.settings_path.clone(),
-                settings_unreadable: owner.settings_unreadable,
+                settings_unreadable: owner.settings_recovery.is_some(),
                 context: context.clone(),
                 history: log.history.clone(),
                 writer: log.writer.take(),
@@ -1001,7 +1001,7 @@ impl ArchiveWorkspace {
         #[cfg(target_os = "macos")]
         if let Some(shared) = &self.activity.shared {
             let session = shared.lock().expect("desktop activity");
-            if session.settings_unreadable == self.settings_unreadable
+            if session.settings_unreadable == self.settings_recovery.is_some()
                 && session.settings == self.settings_path
             {
                 return;
@@ -1009,7 +1009,7 @@ impl ArchiveWorkspace {
             drop(session);
             self.activity = ActivityLog::default();
         }
-        if self.settings_unreadable {
+        if self.settings_recovery.is_some() {
             self.activity.history.retention = ActivityRetention::Session;
             return;
         }

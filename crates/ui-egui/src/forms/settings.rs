@@ -88,7 +88,6 @@ mod key {
     pub const COLUMN_WIDTHS: u16 = 16;
     pub const DOWNLOAD_MARK: u16 = 20;
     pub const MAC_METADATA: u16 = 21;
-    #[cfg(target_os = "macos")]
     pub const EXTRACTION_OPTIONS: u16 = 22;
     pub const NEW_ARCHIVE_STEPS: u16 = 84;
     pub const WRITE_LIMITS: u16 = 30;
@@ -435,7 +434,7 @@ impl ArchiveWorkspace {
         }
         #[cfg(target_os = "macos")]
         if self.settings_read_only() {
-            let (label, detail) = if self.settings_unreadable {
+            let (label, detail) = if self.settings_recovery.is_some() {
                 (
                     "ArcForge couldn’t read settings.json",
                     "Your file is untouched. Changes last until you quit. Activity stays in this session.",
@@ -585,7 +584,7 @@ impl ArchiveWorkspace {
                                 button::DEFAULTS,
                                 "Restore Defaults",
                                 self.column_order != ColumnOrder::default()
-                                    || self.column_mask != ListColumn::DEFAULT_MASK,
+                                    || self.column_mask != ListColumn::initial_mask(),
                             ),
                         ],
                         ..Table::default()
@@ -616,6 +615,13 @@ impl ArchiveWorkspace {
                     Control::Toggle(self.stored.extraction_options()),
                 )
             },
+            #[cfg(not(target_os = "macos"))]
+            row(
+                key::EXTRACTION_OPTIONS,
+                "Show more options when extracting",
+                "Start each extraction with the file and folder rules visible.",
+                Control::Toggle(self.stored.extraction_options()),
+            ),
             Row {
                 keywords: &["quarantine", "mark of the web", "internet", "security"],
                 ..row(
@@ -887,7 +893,8 @@ impl ArchiveWorkspace {
             },
             Row {
                 keywords: &["log", "history", "transcript"],
-                enabled: !(cfg!(target_os = "macos") && self.settings_unreadable),
+                enabled: self.settings_recovery.is_none()
+                    || !(cfg!(target_os = "macos") || self.windows_workspace),
                 ..row(
                     key::RETENTION,
                     "Keep the activity log",
@@ -911,6 +918,7 @@ impl ArchiveWorkspace {
             Row {
                 enabled: !self.file_job_active()
                     && !self.edit_pending
+                    && self.can_reset_preferences()
                     && !(cfg!(target_os = "macos")
                         && (self.settings_read_only() || self.reset_settings_dialog.is_some())),
                 keywords: &["restore", "defaults"],
@@ -1027,9 +1035,8 @@ impl ArchiveWorkspace {
             key::FOLDERS_IN_FINDER => {
                 self.save_setting(Change::OpenArchivesAsFolders(on), context);
             }
-            key::NEW_ARCHIVE_STEPS => self.save_setting(Change::NewArchiveSteps(on), context),
-            #[cfg(target_os = "macos")]
             key::EXTRACTION_OPTIONS => self.save_setting(Change::ExtractionOptions(on), context),
+            key::NEW_ARCHIVE_STEPS => self.save_setting(Change::NewArchiveSteps(on), context),
             key::EVERY_VOLUME => {
                 self.set_every_volume_listed(on);
                 self.save_setting(Change::ListEveryVolume(on), context);
@@ -1095,7 +1102,10 @@ impl ArchiveWorkspace {
                     self.save_setting(Change::JobConcurrency(choice), context);
                 }
             }
-            key::RETENTION if !(cfg!(target_os = "macos") && self.settings_unreadable) => {
+            key::RETENTION
+                if self.settings_recovery.is_none()
+                    || !(cfg!(target_os = "macos") || self.windows_workspace) =>
+            {
                 if let Some(retention) = ActivityRetention::ALL.get(option) {
                     self.set_activity_retention(*retention, context);
                 }
@@ -1229,7 +1239,7 @@ impl ArchiveWorkspace {
             }
             (key::COLUMNS, button::DEFAULTS) => {
                 self.column_order = ColumnOrder::default();
-                self.column_mask = ListColumn::DEFAULT_MASK;
+                self.column_mask = ListColumn::initial_mask();
                 self.save_archive_columns(context);
             }
             (key::COLUMNS, button::UP | button::DOWN) => {

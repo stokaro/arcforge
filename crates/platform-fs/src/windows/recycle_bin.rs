@@ -11,9 +11,9 @@ use windows_api::Win32::System::Com::{
     CoTaskMemFree, CoUninitialize,
 };
 use windows_api::Win32::UI::Shell::{
-    FOF_NO_UI, FOFX_ADDUNDORECORD, FOFX_EARLYFAILURE, FOFX_RECYCLEONDELETE, FileOperation,
-    IFileOperation, IFileOperationProgressSink, IFileOperationProgressSink_Impl, IShellItem,
-    SHCreateItemFromParsingName, SIGDN_FILESYSPATH, TSF_DELETE_RECYCLE_IF_POSSIBLE,
+    FOF_NO_UI, FOF_WANTNUKEWARNING, FOFX_ADDUNDORECORD, FOFX_EARLYFAILURE, FOFX_RECYCLEONDELETE,
+    FileOperation, IFileOperation, IFileOperationProgressSink, IFileOperationProgressSink_Impl,
+    IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH, TSF_DELETE_RECYCLE_IF_POSSIBLE,
 };
 use windows_core::{HRESULT, PCWSTR, Ref, Result as ComResult, implement};
 
@@ -59,13 +59,18 @@ fn recycle_here(path: &Path) -> Result<Option<PathBuf>, String> {
     let wide = plain(path);
     let seen = Rc::new(RefCell::new(Seen::default()));
     let sink: IFileOperationProgressSink = Sink(Rc::clone(&seen)).into();
+    let _decline = DeclineWarning::install()?;
     let done = (|| -> ComResult<bool> {
         // SAFETY: The thread is in an apartment. `wide` ends with a zero and
         // lives through the calls, and the interfaces are owned here.
         unsafe {
             let operation: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
             operation.SetOperationFlags(
-                FOF_NO_UI | FOFX_ADDUNDORECORD | FOFX_RECYCLEONDELETE | FOFX_EARLYFAILURE,
+                FOF_NO_UI
+                    | FOF_WANTNUKEWARNING
+                    | FOFX_ADDUNDORECORD
+                    | FOFX_RECYCLEONDELETE
+                    | FOFX_EARLYFAILURE,
             )?;
             let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None)?;
             operation.DeleteItem(&item, &sink)?;
@@ -77,6 +82,57 @@ fn recycle_here(path: &Path) -> Result<Option<PathBuf>, String> {
     result(seen.take(), done, || {
         std::fs::symlink_metadata(path).is_ok()
     })
+}
+
+// The size check can happen after PreDeleteItem, even with RECYCLEONDELETE.
+// Require the shell warning and decline it during initialization on this
+// private file-operation thread. There is no user to confirm a post-action.
+struct DeclineWarning(windows_sys::Win32::UI::WindowsAndMessaging::HHOOK);
+
+impl DeclineWarning {
+    fn install() -> Result<Self, String> {
+        use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowsHookExW, WH_CALLWNDPROCRET};
+
+        // SAFETY: Only this operation's STA thread runs the callback.
+        let hook = unsafe {
+            SetWindowsHookExW(
+                WH_CALLWNDPROCRET,
+                Some(decline),
+                std::ptr::null_mut(),
+                GetCurrentThreadId(),
+            )
+        };
+        if hook.is_null() {
+            Err("Could not prepare to move the item safely to the Recycle Bin".into())
+        } else {
+            Ok(Self(hook))
+        }
+    }
+}
+
+impl Drop for DeclineWarning {
+    fn drop(&mut self) {
+        // SAFETY: This guard owns one hook on the registering thread.
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(self.0) };
+    }
+}
+
+unsafe extern "system" fn decline(code: i32, w: usize, l: isize) -> isize {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CWPRETSTRUCT, CallNextHookEx, EndDialog, HC_ACTION, IDCANCEL, WM_INITDIALOG,
+    };
+    if code == HC_ACTION as i32 && l != 0 {
+        // SAFETY: The record is provided by Windows for WH_CALLWNDPROCRET.
+        let record = unsafe { *(l as *const CWPRETSTRUCT) };
+        if record.message == WM_INITDIALOG {
+            // SAFETY: EndDialog is valid during initialization, before
+            // this worker's shell dialog is shown. Never accept a prompt.
+            unsafe { EndDialog(record.hwnd, IDCANCEL as isize) };
+        }
+    }
+    // SAFETY: Pass the unmodified hook parameters along.
+    unsafe { CallNextHookEx(std::ptr::null_mut(), code, w, l) }
 }
 
 /// What the operation did, from what its sink saw and how it ended.
@@ -138,7 +194,8 @@ struct Sink(Rc<RefCell<Seen>>);
 #[allow(non_snake_case)]
 impl IFileOperationProgressSink_Impl for Sink_Impl {
     fn PreDeleteItem(&self, flags: u32, _: Ref<IShellItem>) -> ComResult<()> {
-        // Windows leaves the flag out for an item it would delete for good.
+        // Reject an explicit permanent delete. This flag indicates intent,
+        // not capacity. A late refusal is handled by DeclineWarning.
         // The error ends the operation before the item is touched.
         if flags & TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32 == 0 {
             self.0.borrow_mut().refused = true;
@@ -274,6 +331,32 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires an empty, disposable small volume with the default Windows Recycle Bin"]
+    fn oversized_post_action_keeps_the_original_file() {
+        let volume =
+            std::env::var_os("ARCFORGE_RECYCLE_FIXTURE").expect("disposable test directory");
+        let dir = Path::new(&volume).join(format!("arcforge-bin-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let small = dir.join("small.zip");
+        std::fs::write(&small, b"save this file").unwrap();
+        let saved = recycle(&small)
+            .unwrap()
+            .expect("item reached the Recycle Bin");
+        assert!(!small.exists());
+        assert_eq!(std::fs::read(saved).unwrap(), b"save this file");
+        let path = dir.join("oversized.zip");
+        let bytes = 40 * 1024 * 1024;
+        std::fs::File::create_new(&path)
+            .unwrap()
+            .set_len(bytes)
+            .unwrap();
+        let result = recycle(&path);
+        assert!(path.exists(), "original missing after {result:?}");
+        assert!(result.is_err());
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), bytes);
+    }
 
     #[test]
     fn the_shell_gets_a_drive_path_without_its_prefix() {

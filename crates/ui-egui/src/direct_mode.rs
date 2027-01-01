@@ -212,6 +212,12 @@ impl ArchiveWorkspace {
         if !self.toolbar_state().can_save {
             return;
         }
+        self.start_direct_save(context);
+    }
+
+    /// Take a fresh view for each attempt. A failed replacement leaves the
+    /// edit staged and the user may change the selection before retrying.
+    pub(super) fn start_direct_save(&mut self, context: &egui::Context) {
         self.direct_save_due = false;
         self.direct_reselect = self.selected_paths();
         self.direct_view = Some((

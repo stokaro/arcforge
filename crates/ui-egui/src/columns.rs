@@ -97,6 +97,16 @@ impl Column {
         | Self::Kind.bit()
         | Self::Ratio.bit();
 
+    pub(super) const WINDOWS_MASK: u16 =
+        Self::Name.bit() | Self::Size.bit() | Self::Packed.bit() | Self::Modified.bit();
+    pub(super) const fn initial_mask() -> u16 {
+        if cfg!(windows) {
+            Self::WINDOWS_MASK
+        } else {
+            Self::DEFAULT_MASK
+        }
+    }
+
     pub(super) const fn bit(self) -> u16 {
         1 << (self as u16)
     }
@@ -147,14 +157,29 @@ pub(super) struct ColumnOrder([Column; Column::ALL.len()]);
 
 impl Default for ColumnOrder {
     fn default() -> Self {
-        Self(Column::ALL)
+        if cfg!(windows) {
+            Self::windows()
+        } else {
+            Self(Column::ALL)
+        }
     }
 }
 
 impl ColumnOrder {
+    pub(super) fn windows() -> Self {
+        Self::from_saved(&[
+            Column::Size as u8,
+            Column::Packed as u8,
+            Column::Modified as u8,
+        ])
+    }
+
     /// A column the settings do not name, such as one of a newer version's
     /// default order, follows those they do.
     pub fn from_saved(saved: &[u8]) -> Self {
+        if saved.is_empty() {
+            return Self::default();
+        }
         let mut order = vec![Column::Name];
         let saved = saved
             .iter()
@@ -626,7 +651,9 @@ pub(super) fn sort_menu(sort: Option<(Column, bool)>, mask: u16, can_sort: bool)
         Column::ALL
             .into_iter()
             .filter(|column| {
-                mask & column.bit() != 0 || sort.is_some_and(|(sorted, _)| sorted == *column)
+                cfg!(windows)
+                    || mask & column.bit() != 0
+                    || sort.is_some_and(|(sorted, _)| sorted == *column)
             })
             .map(|column| {
                 marked(
@@ -777,7 +804,7 @@ mod tests {
     #[test]
     fn a_column_moves_past_the_shown_ones_and_never_before_name() {
         let mask = Column::DEFAULT_MASK;
-        let mut order = ColumnOrder::default();
+        let mut order = ColumnOrder(Column::ALL);
         let shown = |order: ColumnOrder| order.shown(mask).collect::<Vec<_>>();
         assert!(!order.move_before(Column::Name, Some(Column::Kind)));
         assert!(!order.move_before(Column::Size, Some(Column::Name)));
@@ -800,7 +827,7 @@ mod tests {
         );
         let before = order.step(Column::Ratio, false, mask).unwrap();
         assert!(order.move_before(Column::Ratio, before));
-        assert_eq!(shown(order), shown(ColumnOrder::default()));
+        assert_eq!(shown(order), shown(ColumnOrder(Column::ALL)));
     }
 
     #[test]

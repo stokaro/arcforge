@@ -238,11 +238,6 @@ impl Retry {
     }
 }
 
-/// An extraction checks a password that nothing has proved before its first
-/// output, and a wrong one is asked for again. The Windows workspace does not
-/// do it yet; its own work (#1200) turns this on.
-pub(super) const CHECKED_BEFORE_EXTRACTION: bool = !cfg!(windows);
-
 /// Where a password came from.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Source {
@@ -1370,6 +1365,10 @@ impl ArchiveWorkspace {
                 handoff,
                 status,
             } => self.submit_open_file(document, entry, handoff, &status, context),
+            Resume::Extract if self.inline_extraction() => {
+                self.refresh_unlocked_plan();
+                context.request_repaint();
+            }
             Resume::Extract => self.start_extraction(context),
             Resume::Test => self.start_test(context),
             Resume::ConvertArchive(request) => self.start_conversion(*request, context),
@@ -1521,11 +1520,10 @@ impl ArchiveWorkspace {
         }
         // An extraction that ends this way has written nothing either, so it
         // asks again at once. The options of its sheet stay as they are.
-        if CHECKED_BEFORE_EXTRACTION
-            && let Some(Err(ArchiveError::WrongPassword {
-                entry_id: Some(entry),
-                evidence,
-            })) = result.as_ref()
+        if let Some(Err(ArchiveError::WrongPassword {
+            entry_id: Some(entry),
+            evidence,
+        })) = result.as_ref()
             && self.extraction.job.is_some_and(|(_, job)| job == ticket)
         {
             let (entry, evidence) = (*entry, *evidence);

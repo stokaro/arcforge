@@ -106,6 +106,16 @@ fn options_height(ui: &egui::Ui) -> f32 {
     (ui.ctx().content_rect().bottom() - ui.cursor().top() - buttons - frame).max(80.0)
 }
 
+/// The desktop extraction worker uses user-started stream limits on every platform.
+pub(super) fn limit_summary(limits: &ExtractionLimits) -> String {
+    format!(
+        "Entries, file size, and time: No limit\nKept free on disk: Up to {}\nPath depth: {}   Path bytes: {}",
+        format_bytes(arcforge_core::archive::FREE_SPACE_RESERVE),
+        limits.max_path_depth,
+        limits.max_path_bytes
+    )
+}
+
 #[derive(Default)]
 pub(super) struct FormActions {
     pub change_parent: bool,
@@ -130,7 +140,7 @@ impl ExtractionDialog {
 
     /// The displayed default may have been decoded lossily. Only an explicit,
     /// valid edit is allowed to replace the native path's final component.
-    fn update_destination_name(&mut self) {
+    pub(super) fn update_destination_name(&mut self) {
         self.destination.set_file_name(&self.name_input);
     }
 }
@@ -190,6 +200,7 @@ impl ArchiveWorkspace {
 
     fn native_extraction_form_visible(&self) -> bool {
         self.native_extraction_form_attached
+            && !self.inline_extraction()
             && self.extraction.open
             && matches!(self.extraction.state, ExtractionState::Editing)
             && !self.extraction.recheck
@@ -369,12 +380,7 @@ impl ArchiveWorkspace {
             #[cfg(target_os = "macos")]
             limits: self.extraction_limit_text(&limits),
             #[cfg(not(target_os = "macos"))]
-            limits: format!(
-                "Entries, file size, and time: No limit\nKept free on disk: Up to {}\nPath depth: {}   Path bytes: {}",
-                format_bytes(arcforge_core::archive::FREE_SPACE_RESERVE),
-                limits.max_path_depth,
-                limits.max_path_bytes
-            ),
+            limits: limit_summary(&limits),
             action: if !form.expanded || form.metadata_review_unavailable {
                 "Extract"
             } else {
@@ -458,7 +464,8 @@ impl ArchiveWorkspace {
             {
                 policy.set(&mut self.extraction_defaults, choice);
             }
-            Action::ChooseParent => self.request_extraction_parent(self.extraction.scope, true),
+            Action::ChooseParent => self
+                .request_extraction_parent(self.extraction.scope, crate::ExtractionParent::Browse),
             #[cfg(target_os = "macos")]
             Action::ShowAll => {
                 self.extraction.show_all = true;
@@ -484,7 +491,7 @@ impl ArchiveWorkspace {
 
     /// A collapsed sheet still names effective choices that differ from the
     /// defaults, especially a decision to replace an existing file.
-    fn extraction_summary(&self) -> String {
+    pub(super) fn extraction_summary(&self) -> String {
         let options = &self.extraction_defaults;
         let usual = extract_into::ExtractionDefaults::default();
         let mut parts = Vec::new();
@@ -533,6 +540,7 @@ impl ArchiveWorkspace {
                 counted(selected as u64, "selected item", "selected items")
             ),
             ExtractionScope::All => "Extract archive".into(),
+            ExtractionScope::Results => "Extract results".into(),
         });
         ui.add_space(10.0);
         // The options scroll in a window too low for them; the buttons stay.

@@ -135,6 +135,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release-tools
+      - name: Verify the Mac and Windows command inventory
+        run: python3 -B scripts/check_windows_workspace_inventory.py
       - name: Test signing failure handling and payload evidence
         run: python3 -B -m unittest discover -s scripts -p test_macos_sign.py -v
       - name: Test the Quick Look check's log and provider parsing
@@ -241,6 +243,8 @@ jobs:
     # Windows x64 took 133 to 134 minutes in runs 52187934231 and
     # 52215947880. Run 52224435983 reached 135 minutes during the MSI
     # checks. Leave 30 more minutes for those checks and the uploads.
+    # Windows ARM64 also reached 135 minutes in the MSI step in runs
+    # 52387753973 and 52536906145. Keep the same budget on both Windows hosts.
     # The x86_64 Linux job reached 60 minutes in runs 51984268506 and
     # 51994417042, once after all of its steps had passed. It takes 45 to 59
     # minutes, depending on the runner.
@@ -253,7 +257,7 @@ jobs:
       ${{ matrix.target == 'x86_64-apple-darwin' && 180
       || endsWith(matrix.target, '-apple-darwin') && 135
       || matrix.target == 'x86_64-pc-windows-msvc' && 165
-      || matrix.target == 'aarch64-pc-windows-msvc' && 135
+      || matrix.target == 'aarch64-pc-windows-msvc' && 165
       || 90 }}
     strategy:
       fail-fast: false
@@ -451,6 +455,7 @@ jobs:
             --probe "target/$TARGET/debug/examples/automation_probe$extension" \
             --cli "target/$TARGET/debug/afc$extension" \
             --directory "$RUNNER_TEMP/arcforge-automation" --repeat 3
+          "$runner_python" -B scripts/check_workspace_outputs.py --cli "target/$TARGET/debug/afc$extension"
       - name: Check file and folder metadata against independent TAR, TAR.GZ and ZIP inputs
         run: |
           if [[ "$RUNNER_OS" == "Windows" ]]; then

@@ -122,9 +122,8 @@ pub(super) enum Change {
         order: Vec<u8>,
     },
     FoldersFirst(bool),
-    NewArchiveSteps(bool),
-    #[cfg(target_os = "macos")]
     ExtractionOptions(bool),
+    NewArchiveSteps(bool),
     ZipWriteProfile(ZipWriteProfile),
     /// What the next New Archive starts with.
     LastNewArchive(Box<CreatePreset>),
@@ -390,9 +389,8 @@ impl Change {
                 settings.set_archive_column_order(order);
             }
             Self::FoldersFirst(value) => settings.set_folders_first(*value),
-            Self::NewArchiveSteps(steps) => settings.set_new_archive_steps(*steps),
-            #[cfg(target_os = "macos")]
             Self::ExtractionOptions(expanded) => settings.set_extraction_options(*expanded),
+            Self::NewArchiveSteps(steps) => settings.set_new_archive_steps(*steps),
             Self::ZipWriteProfile(profile) => settings.set_zip_write_profile(*profile),
             Self::LastNewArchive(choices) => settings.set_last_new_archive((**choices).clone()),
             Self::AppleDouble(policy) => settings.set_apple_double(*policy),
@@ -452,9 +450,8 @@ impl Change {
             Self::LargeListIcons(_) => "list icon size",
             Self::ArchiveColumns { .. } => "archive columns",
             Self::FoldersFirst(_) => "folder ordering",
+            Self::ExtractionOptions(_) => "Extraction options",
             Self::NewArchiveSteps(_) => "New Archive window",
-            #[cfg(target_os = "macos")]
-            Self::ExtractionOptions(_) => "Extract sheet",
             Self::ZipWriteProfile(_) => "ZIP write limits",
             Self::LastNewArchive(_) => "choices for new archives",
             Self::AppleDouble(_) => "choice for macOS metadata in archives",
@@ -832,7 +829,7 @@ fn macos_settings_reset_reports_publication_warnings_after_saving() {
         .is_ok()
     );
     drop(send);
-    workspace.poll_settings();
+    workspace.poll_settings(&egui::Context::default());
     assert_eq!(workspace.appearance, Appearance::System);
     assert!(workspace.reset_settings_dialog.is_none());
     assert!(workspace.status.contains("Keychain is locked"));
@@ -864,6 +861,12 @@ pub fn settings_path() -> Result<Option<PathBuf>, String> {
 fn uses_installed_settings(path: &Path) -> bool {
     std::env::var_os(settings::PORTABLE_HOME).is_none()
         && settings_path().ok().flatten().as_deref() == Some(path)
+}
+
+pub(super) enum SettingsRecovery {
+    Unreadable,
+    Reading(mpsc::Receiver<Option<Settings>>),
+    Failed,
 }
 
 pub(super) const ZIP_WRITE_LIMITS: &str = "ZIP Write Limits…";
@@ -1437,7 +1440,7 @@ impl ArchiveWorkspace {
         self.saved_panes = (true, true);
         self.preferred_view = ViewMode::Outline;
         self.large_list_icons = false;
-        self.column_mask = super::Column::DEFAULT_MASK;
+        self.column_mask = super::Column::initial_mask();
         self.auto_size_columns = true;
         self.column_widths = [0; ARCHIVE_COLUMN_SLOTS];
         self.column_order = super::columns::ColumnOrder::default();
@@ -1478,7 +1481,7 @@ impl ArchiveWorkspace {
             self.rebuild_favorites_rows();
         }
         #[cfg(not(target_os = "macos"))]
-        if std::mem::take(&mut self.settings_unreadable) {
+        if self.settings_recovery.take().is_some() {
             self.load_activity(ActivityRetention::default(), context);
         }
         #[cfg(not(target_os = "macos"))]
@@ -1494,6 +1497,7 @@ impl ArchiveWorkspace {
         if reorder {
             self.filter(context);
         }
+        self.return_to_general_after_reset();
         self.status = "ArcForge settings were reset.".into();
     }
 
@@ -1627,80 +1631,145 @@ impl ArchiveWorkspace {
     /// frame, and save later choices there. A file that cannot be read
     /// leaves the defaults and is not overwritten.
     pub fn load_settings(&mut self, path: PathBuf, context: &egui::Context) {
-        let mut retention = ActivityRetention::default();
-        let mut newer_version = false;
-        match Settings::load(&path) {
-            Ok(settings) => {
-                newer_version = settings.uses_newer_schema();
-                self.stored = settings.clone();
-                #[cfg(target_os = "macos")]
-                self.use_system_viewer
-                    .choose(settings.use_system_viewer_for_previews());
-                self.presets = settings.presets();
-                self.desktop_toolbar_layout = settings.desktop_toolbar();
-                self.show_desktop_toolbar = settings.desktop_toolbar_visible();
-                self.appearance = settings.appearance();
-                self.zip_write_profile = settings.zip_write_profile();
-                self.apple_double_policy = settings.apple_double();
-                self.preferred_editors = settings.preferred_editors();
-                self.set_display_choices(settings.size_units(), settings.relative_dates());
-                self.leave_out_download_mark = settings.leave_out_download_mark();
-                self.set_not_archives(Arc::new(settings.not_archives()));
-                self.set_every_volume_listed(settings.list_every_volume());
-                self.operations.set_concurrency(settings.job_concurrency());
-                retention = settings.activity_retention();
-                self.set_hidden_files_shown(settings.show_hidden_files());
-                self.show_sidebar = settings.favorites_visible();
-                self.show_inspector = settings.inspector_visible();
-                self.favorite_places = settings.favorite_places();
-                self.recent_archives = settings.recent_archives();
-                self.saved_filters = settings.saved();
-                #[cfg(target_os = "macos")]
-                {
-                    self.loaded_pane_sizes = settings.pane_sizes();
-                }
-                if let Some(sizes) = settings.pane_sizes() {
-                    self.sidebar_width = sizes.favorites;
-                    self.inspector_width = sizes.inspector;
-                }
-                self.saved_panes = (self.show_sidebar, self.show_inspector);
-                self.preferred_view = settings.list_view();
-                self.large_list_icons = settings.large_list_icons();
-                self.column_mask = settings
-                    .archive_columns()
-                    .unwrap_or(super::Column::DEFAULT_MASK)
-                    | super::Column::Name.bit();
-                self.auto_size_columns = settings.auto_size_columns();
-                self.column_widths = settings.archive_column_widths();
-                self.column_order =
-                    super::columns::ColumnOrder::from_saved(&settings.archive_column_order());
-                self.list_order.folders_first = settings.folders_first();
-                self.saved_folders_first = settings.folders_first();
-                if self.document.is_none() {
-                    self.view_mode = self.preferred_view;
-                    self.applied_view_mode = self.preferred_view;
-                }
-            }
+        let loaded = Settings::load(&path);
+        self.settings_path = Some(path);
+        match loaded {
+            Ok(settings) => self.apply_loaded_settings(settings, context),
             Err(error) => {
-                self.settings_unreadable = true;
+                self.settings_recovery = Some(SettingsRecovery::Unreadable);
                 self.status = format!(
                     "Settings could not be read ({error}). ArcForge uses its defaults and leaves the file as it is."
                 );
+                self.load_activity(ActivityRetention::Session, context);
             }
         }
         #[cfg(target_os = "macos")]
-        let refresh_preview_policy = uses_installed_settings(&path);
-        self.settings_path = Some(path);
-        self.load_activity(retention, context);
-        if newer_version {
-            self.note_newer_settings();
-        }
-        #[cfg(target_os = "macos")]
-        if refresh_preview_policy && !newer_version && !self.settings_unreadable {
+        if self
+            .settings_path
+            .as_deref()
+            .is_some_and(uses_installed_settings)
+            && !self.settings_from_newer_version
+            && self.settings_recovery.is_none()
+        {
             self.save_setting(Change::Refresh, context);
+        }
+    }
+
+    fn apply_loaded_settings(&mut self, settings: Settings, context: &egui::Context) {
+        let reorder =
+            self.document.is_some() && self.list_order.folders_first != settings.folders_first();
+        let recovered = self.settings_recovery.take().is_some();
+        self.stored = settings.clone();
+        #[cfg(target_os = "macos")]
+        self.use_system_viewer
+            .choose(settings.use_system_viewer_for_previews());
+        self.presets = settings.presets();
+        self.desktop_toolbar_layout = settings.desktop_toolbar();
+        self.show_desktop_toolbar = settings.desktop_toolbar_visible();
+        self.appearance = settings.appearance();
+        self.zip_write_profile = settings.zip_write_profile();
+        self.apple_double_policy = settings.apple_double();
+        self.preferred_editors = settings.preferred_editors();
+        self.set_display_choices(settings.size_units(), settings.relative_dates());
+        self.leave_out_download_mark = settings.leave_out_download_mark();
+        self.set_not_archives(Arc::new(settings.not_archives()));
+        self.set_every_volume_listed(settings.list_every_volume());
+        self.operations.set_concurrency(settings.job_concurrency());
+        self.set_hidden_files_shown(settings.show_hidden_files());
+        self.show_sidebar = settings.favorites_visible();
+        self.show_inspector = settings.inspector_visible();
+        self.favorite_places = settings.favorite_places();
+        self.recent_archives = settings.recent_archives();
+        self.saved_filters = settings.saved();
+        #[cfg(target_os = "macos")]
+        {
+            self.loaded_pane_sizes = settings.pane_sizes();
+        }
+        if let Some(sizes) = settings.pane_sizes() {
+            self.sidebar_width = sizes.favorites;
+            self.inspector_width = sizes.inspector;
+        }
+        self.saved_panes = (self.show_sidebar, self.show_inspector);
+        self.preferred_view = settings.list_view();
+        self.large_list_icons = settings.large_list_icons();
+        self.column_mask = settings
+            .archive_columns()
+            .unwrap_or_else(super::Column::initial_mask)
+            | super::Column::Name.bit();
+        self.auto_size_columns = settings.auto_size_columns();
+        self.column_widths = settings.archive_column_widths();
+        let saved = settings.archive_column_order();
+        self.column_order = if saved.is_empty() {
+            super::columns::ColumnOrder::default()
+        } else {
+            super::columns::ColumnOrder::from_saved(&saved)
+        };
+        self.list_order.folders_first = settings.folders_first();
+        self.saved_folders_first = settings.folders_first();
+        if self.document.is_none() {
+            self.view_mode = self.preferred_view;
+            self.applied_view_mode = self.preferred_view;
+        }
+        if recovered {
+            self.refresh_favorite_places();
+            if reorder {
+                self.filter(context);
+            }
+        }
+        self.load_activity(settings.activity_retention(), context);
+        if settings.uses_newer_schema() {
+            self.note_newer_settings();
         }
         if self.style_retina.is_some() {
             super::appearance::apply(context, self.appearance);
+        }
+    }
+
+    pub(super) fn can_reset_preferences(&self) -> bool {
+        !self.windows_workspace
+            || (self.settings_recovery.is_none() && !self.settings_from_newer_version)
+    }
+
+    /// The file may have changed externally. Never send a pending write to
+    /// discover whether it has become readable again.
+    pub(super) fn retry_settings(&mut self, context: &egui::Context) {
+        let Some(path) = self.settings_path.clone() else {
+            return;
+        };
+        if !matches!(
+            self.settings_recovery,
+            Some(SettingsRecovery::Unreadable | SettingsRecovery::Failed)
+        ) {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        let wake = context.clone();
+        let started = std::thread::Builder::new()
+            .name("arcforge-read-settings".into())
+            .spawn(move || {
+                let _ = sender.send(Settings::load(&path).ok());
+                wake.request_repaint();
+            });
+        self.settings_recovery = Some(if started.is_ok() {
+            SettingsRecovery::Reading(receiver)
+        } else {
+            SettingsRecovery::Failed
+        });
+    }
+
+    fn poll_settings_retry(&mut self, context: &egui::Context) {
+        let Some(SettingsRecovery::Reading(receiver)) = &self.settings_recovery else {
+            return;
+        };
+        match receiver.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => (),
+            Ok(Some(settings)) => {
+                self.status = "Settings reloaded.".into();
+                self.apply_loaded_settings(settings, context);
+            }
+            Ok(None) | Err(mpsc::TryRecvError::Disconnected) => {
+                self.settings_recovery = Some(SettingsRecovery::Failed);
+            }
         }
     }
 
@@ -1711,13 +1780,14 @@ impl ArchiveWorkspace {
         if self.saving_reset() {
             return;
         }
-        if !self.settings_unreadable {
+        if self.settings_recovery.is_none() {
             self.save_setting(Change::Refresh, context);
         }
     }
 
     pub(super) fn settings_read_only(&self) -> bool {
-        self.settings_from_newer_version || (cfg!(target_os = "macos") && self.settings_unreadable)
+        self.settings_from_newer_version
+            || (cfg!(target_os = "macos") && self.settings_recovery.is_some())
     }
 
     /// Queue `change` for the settings file, when there is one.
@@ -1729,11 +1799,13 @@ impl ArchiveWorkspace {
                 .choose(self.stored.use_system_viewer_for_previews());
             context.request_repaint_of(egui::ViewportId::ROOT);
         }
-        if self.settings_from_newer_version {
+        if self.settings_from_newer_version
+            || (self.windows_workspace && self.settings_recovery.is_some())
+        {
             return;
         }
         #[cfg(target_os = "macos")]
-        if self.settings_unreadable {
+        if self.settings_recovery.is_some() {
             self.status = format!(
                 "The {} could not be saved because the settings file could not be read at startup.",
                 change.name()
@@ -1800,7 +1872,7 @@ impl ArchiveWorkspace {
                 Instant::now() < deadline,
                 "the settings worker did not answer"
             );
-            self.poll_settings();
+            self.poll_settings(&egui::Context::default());
             std::thread::sleep(Duration::from_millis(1));
         }
     }
@@ -1814,7 +1886,7 @@ impl ArchiveWorkspace {
         saver.waiting += 1;
         while self.settings_saver.as_ref().unwrap().waiting > 1 {
             assert!(Instant::now() < deadline);
-            self.poll_settings();
+            self.poll_settings(context);
             std::thread::sleep(Duration::from_millis(1));
         }
         self.settings_saver.as_mut().unwrap().waiting -= 1;
@@ -1909,7 +1981,7 @@ impl ArchiveWorkspace {
     /// Not when the file could not be read: the save would be refused, and
     /// its error would replace the one that says why.
     pub fn save_window_size(&mut self, size: WindowSize, context: &egui::Context) {
-        if !self.settings_unreadable {
+        if self.settings_recovery.is_none() {
             self.save_setting(Change::Window(size), context);
         }
     }
@@ -1944,7 +2016,8 @@ impl ArchiveWorkspace {
         }
     }
 
-    pub(super) fn poll_settings(&mut self) {
+    pub(super) fn poll_settings(&mut self, context: &egui::Context) {
+        self.poll_settings_retry(context);
         self.poll_activity();
         let Some(saver) = &mut self.settings_saver else {
             return;

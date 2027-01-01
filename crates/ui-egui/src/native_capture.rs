@@ -1748,8 +1748,11 @@ impl ArchiveWorkspace {
         let visible = |open| if open { 1.0 } else { 0.0 };
         self.capture_pane_fractions
             == Some([
-                visible(self.show_sidebar),
-                visible(self.show_inspector && !self.inline_filename_review()),
+                visible(self.show_sidebar && !self.files_collapsed),
+                visible(
+                    self.inline_extraction()
+                        || (self.show_inspector && !self.inline_filename_review()),
+                ),
             ])
     }
 
@@ -1835,12 +1838,17 @@ impl ArchiveWorkspace {
             .map(|(value, text, clip)| (value.as_str(), *text, *clip))
     }
 
-    /// The centre of the row with `path`, while it is on screen.
-    pub fn capture_row_center(&self, path: &str) -> Option<egui::Pos2> {
+    /// The row's actual input area, including its vertical padding.
+    pub fn capture_row_rect(&self, path: &str) -> Option<egui::Rect> {
         self.capture_rows
             .iter()
             .find(|(row, _)| row == path)
-            .map(|(_, rect)| rect.center())
+            .map(|(_, rect)| *rect)
+    }
+
+    /// The centre of the row with `path`, while it is on screen.
+    pub fn capture_row_center(&self, path: &str) -> Option<egui::Pos2> {
+        self.capture_row_rect(path).map(|rect| rect.center())
     }
 
     /// Select only the row with `path`.

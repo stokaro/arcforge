@@ -192,6 +192,12 @@ Finder** command explains the available alternatives.
 
 ## Windows
 
+With the Windows archive list focused, **Home** and **End** select the first and last visible records in the current view or column. **Page Up** and **Page Down** move by a screen with one row of overlap. Hold **Shift** to extend the selection. Text fields keep their editing keys.
+
+**Alt** or **F10** reveals the menu headings. Left and Right change groups. Down opens the current group, and Escape dismisses the active surface. The **More commands** button also includes the menu hierarchy, Settings, Activity and Find a command. Hiding or editing the toolbar keeps these commands available by keyboard. **Ctrl+,** opens Settings in the workspace. Its search is separate from the archive and Files searches.
+
+The Extract button prepares a review for the selection, filtered results or the whole archive. The arrow includes explicit scopes, available presets and pinned destinations. **Browse** changes the parent using the system folder picker. The action in the review pane applies to the displayed plan. See the [Windows route comparison](verification/windows-workspace.md).
+
 **File › Open as folder** opens a read-only view in Explorer. When a view
 is available, **File › Archive folders** lists the open views and offers
 **Open folder** and **Close folder** for each. See [Windows archive
@@ -250,7 +256,16 @@ folders](automation.md#read-an-archive-as-a-folder-on-windows).
 | View › Sort by | Modified |  |
 | View › Sort by | Size |  |
 | View › Sort by | Kind |  |
+| View › Sort by | Packed |  |
 | View › Sort by | Ratio |  |
+| View › Sort by | Attributes |  |
+| View › Sort by | Path |  |
+| View › Sort by | CRC-32 |  |
+| View › Sort by | Comment |  |
+| View › Sort by | Index |  |
+| View › Sort by | Status |  |
+| View › Sort by | Total size |  |
+| View › Sort by | Method |  |
 | View › Sort by | Ascending |  |
 | View › Sort by | Descending |  |
 | View › Visible columns | Auto size columns |  |
@@ -271,7 +286,7 @@ folders](automation.md#read-an-archive-as-a-folder-on-windows).
 | View | Only staged changes |  |
 | View | Files pane | Ctrl+B |
 | View | Info and preview |  |
-| View › Inspector tab | File |  |
+| View › Inspector tab | Preview |  |
 | View › Inspector tab | Info |  |
 | View › Inspector tab | Hex |  |
 | View | Hidden items |  |

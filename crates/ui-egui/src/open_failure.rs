@@ -731,6 +731,11 @@ pub(super) enum FailureAction {
         label: String,
         access_key: char,
     },
+    /// Try the same unreadable source again, or use the regular Open dialog.
+    RetryOpen,
+    ChooseArchive,
+    /// Forget only the failed source's exact path.
+    RemoveRecent,
     /// List the entries from their local headers, read-only.
     ScanEntries,
     /// Hand the file to the usual application for what it contains: a PDF
@@ -755,7 +760,10 @@ pub(super) enum FailureAction {
     ShowArcForge,
     /// Show the level that opens the file: in the store, or on the page about the
     /// levels.
-    ShowLevel { level: Level, label: String },
+    ShowLevel {
+        level: Level,
+        label: String,
+    },
 }
 
 impl FailureAction {
@@ -766,6 +774,9 @@ impl FailureAction {
         let windows = cfg!(target_os = "windows");
         match self {
             Self::OpenAs { label, .. } | Self::ShowLevel { label, .. } => label,
+            Self::RetryOpen => "Retry",
+            Self::ChooseArchive => "Choose file…",
+            Self::RemoveRecent => "Remove from recents",
             Self::ScanEntries if windows => "Scan for entries",
             Self::ScanEntries => "Scan for Entries",
             Self::OpenInDefaultApp if windows => "Open in default app",
@@ -786,6 +797,9 @@ impl FailureAction {
             label: self.label().to_owned().into(),
             access_key: match self {
                 Self::OpenAs { access_key, .. } => *access_key,
+                Self::RetryOpen => 'R',
+                Self::ChooseArchive => 'h',
+                Self::RemoveRecent => 'm',
                 Self::ScanEntries => 'S',
                 Self::OpenInDefaultApp => 'O',
                 Self::Reveal if cfg!(target_os = "windows") => 'l',
@@ -1174,10 +1188,7 @@ impl ArchiveWorkspace {
             return;
         }
         if !replacing {
-            self.end_document();
-            self.document = None;
-            self.rows.clear();
-            self.reset_document_view();
+            self.prepare_open(false);
         }
         let name = archive_label(&path);
         self.submit(
@@ -1196,9 +1207,7 @@ impl ArchiveWorkspace {
             &format!("Scanning “{name}” for entries…"),
             context,
         );
-        if replacing {
-            self.opening_document = self.current.map(|ticket| (ticket, path));
-        }
+        self.opening_document = self.current.map(|ticket| (ticket, path));
     }
 
     pub(super) fn answer_open_failure(
@@ -1230,6 +1239,21 @@ impl ArchiveWorkspace {
                     self.incoming_sidecars = None;
                 }
             }
+            Some(
+                action @ (FailureAction::RetryOpen
+                | FailureAction::ChooseArchive
+                | FailureAction::RemoveRecent),
+            ) if !self.can_resume_open(failed.generation, &failed.path)
+                || !self.workspace_idle()
+                || !self.failure_actions(failed).contains(&action) => {}
+            Some(FailureAction::RetryOpen) => {
+                self.open_document_with(failed.path.clone(), None, failed.open_as.clone(), context)
+            }
+            Some(FailureAction::ChooseArchive) => self.request_open_archive(),
+            Some(FailureAction::RemoveRecent) => self.change_recent_archives(
+                super::RecentArchiveChange::Removed(failed.path.clone()),
+                context,
+            ),
             Some(FailureAction::OpenAs { index, .. }) if failed.reopen => {
                 let Some(id) = failed.open_as_id(index) else {
                     return;
@@ -1587,6 +1611,20 @@ impl ArchiveWorkspace {
     }
 
     pub(super) fn failure_actions(&self, failed: &OpenFailed) -> Vec<FailureAction> {
+        if self.windows_workspace
+            && failed.nested.is_none()
+            && failed.without_data.is_none()
+            && matches!(failed.diagnosis.failure, OpenFailure::Unreadable { .. })
+        {
+            let mut actions = vec![FailureAction::RetryOpen, FailureAction::ChooseArchive];
+            if self.recent_archives.contains(&failed.path) {
+                actions.push(FailureAction::RemoveRecent);
+            }
+            if self.help.desktop.is_some() {
+                actions.push(FailureAction::Reveal);
+            }
+            return actions;
+        }
         failed.actions(self.help.desktop.is_some(), self.open_with.is_some())
     }
 

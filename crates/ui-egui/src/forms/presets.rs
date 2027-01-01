@@ -24,7 +24,7 @@ use crate::password_prompt::{
     Entered, PasswordAnswer, PasswordFuture, PasswordRequest, Retry, new_password_aids,
 };
 use crate::preferences::{Change, PresetChange};
-use crate::{ArchiveWorkspace, NativePickerPurpose, PickerRepaint, native_path};
+use crate::{ArchiveWorkspace, NativePickerPurpose, PickerRepaint, appearance, native_path};
 
 #[cfg(target_os = "macos")]
 mod import;
@@ -67,6 +67,16 @@ pub(super) struct State {
     selected: Option<u32>,
     /// What the last import, export or refused change ended with.
     note: Option<String>,
+    /// Identifies the picker request in this particular Settings window.
+    reading: Option<Arc<()>>,
+    review: Option<Box<Review>>,
+}
+
+struct Review {
+    path: PathBuf,
+    file: PresetFile,
+    names: Vec<String>,
+    before: SavedList<Preset>,
 }
 
 impl Default for State {
@@ -75,6 +85,8 @@ impl Default for State {
             kind: PresetKind::Create,
             selected: None,
             note: None,
+            reading: None,
+            review: None,
         }
     }
 }
@@ -101,7 +113,7 @@ impl State {
 
 /// Work outside the window, and what came of it.
 enum Done {
-    Read(PathBuf, Result<PresetFile, String>),
+    Read(PathBuf, Result<PresetFile, String>, Option<Arc<()>>),
     Written(PathBuf, Result<(), String>),
     /// The password for the preset is in the store under this name.
     Remembered(String, Result<CredentialId, String>),
@@ -506,9 +518,24 @@ impl ArchiveWorkspace {
                 }
                 #[cfg(target_os = "macos")]
                 let pending = self.preset_work.jobs.len();
+                let request = if self.windows_workspace {
+                    let Some(state) = self
+                        .forms
+                        .settings
+                        .as_mut()
+                        .or(self.forms.return_to.as_mut())
+                    else {
+                        return;
+                    };
+                    let token = Arc::new(());
+                    state.presets.reading = Some(token.clone());
+                    Some(token)
+                } else {
+                    None
+                };
                 self.preset_job(context, move || {
                     let read = PresetFile::read(&path).map_err(|error| error.to_string());
-                    Done::Read(path, read)
+                    Done::Read(path, read, request)
                 });
                 #[cfg(target_os = "macos")]
                 {
@@ -576,12 +603,25 @@ impl ArchiveWorkspace {
         }
         for done in finished {
             match done {
-                Done::Read(path, Ok(file)) => self.import_presets(&path, file, context),
-                Done::Read(path, Err(reason)) => self.note_presets(format!(
-                    "Nothing was imported from “{}”: {}.",
-                    file_name(&path),
-                    escape_display(reason.trim_end_matches('.'))
-                )),
+                Done::Read(path, result, request) => {
+                    if let Some(token) = &request {
+                        let Some(state) = self.forms.settings.as_mut().or(self.forms.return_to.as_mut()) else {
+                            continue;
+                        };
+                        if !state.presets.reading.as_ref().is_some_and(|id| Arc::ptr_eq(id, token)) {
+                            continue;
+                        }
+                        state.presets.reading = None;
+                    }
+                    match result {
+                        Ok(file) => self.import_presets(path, file, request.is_some(), context),
+                        Err(reason) => self.note_presets(format!(
+                            "Nothing was imported from “{}”: {}.",
+                            file_name(&path),
+                            escape_display(reason.trim_end_matches('.'))
+                        )),
+                    }
+                }
                 Done::Written(path, Ok(())) => self.note_presets(format!(
                     "Exported to “{}”. It has the folders and programs of the preset in it, and no password.",
                     file_name(&path)
@@ -613,7 +653,13 @@ impl ArchiveWorkspace {
         }
     }
 
-    fn import_presets(&mut self, path: &Path, file: PresetFile, context: &egui::Context) {
+    fn import_presets(
+        &mut self,
+        path: PathBuf,
+        file: PresetFile,
+        review: bool,
+        context: &egui::Context,
+    ) {
         let mut settings = self.stored.clone();
         let imported = match settings.import_presets(&file, Default::default()) {
             Ok(imported) => imported,
@@ -621,10 +667,26 @@ impl ArchiveWorkspace {
                 return self.note_presets(format!("Nothing was imported: {error}"));
             }
         };
+        if review {
+            if let Some(state) = self
+                .forms
+                .settings
+                .as_mut()
+                .or(self.forms.return_to.as_mut())
+            {
+                state.presets.review = Some(Box::new(Review {
+                    path,
+                    file,
+                    names: imported.into_iter().map(|item| item.name).collect(),
+                    before: self.presets.clone(),
+                }));
+            }
+            return;
+        }
         let list = settings.presets();
         #[cfg(target_os = "macos")]
         if self.appkit_forms() {
-            return self.review_import(path, imported, &list, context);
+            return self.review_import(&path, imported, &list, context);
         }
         let mut waits = false;
         for item in imported
@@ -643,7 +705,7 @@ impl ArchiveWorkspace {
             );
         }
         let first = imported.first().and_then(|imported| list.get(&imported.id));
-        self.imported_presets(path, &imported, first, waits);
+        self.imported_presets(&path, &imported, first, waits);
     }
 
     fn imported_presets(
@@ -682,6 +744,81 @@ impl ArchiveWorkspace {
                     " This edition does not run their programs. Remove them on the Afterward page before you use them.",
             }
         ));
+    }
+
+    pub(super) fn show_preset_review(&mut self, ui: &mut egui::Ui) -> bool {
+        let Some(review) = self
+            .forms
+            .settings
+            .as_ref()
+            .and_then(|state| state.presets.review.as_ref())
+        else {
+            return false;
+        };
+        let count = review.names.len();
+        let action = if count == 1 {
+            "Import 1 preset".into()
+        } else {
+            format!("Import {count} presets")
+        };
+        let mut cancel = !self.menu_open()
+            && ui.input_mut(|input| {
+                crate::keys::consume(input, egui::Modifiers::NONE, egui::Key::Escape)
+            });
+        let mut confirm = false;
+        egui::Panel::bottom("preset-import-actions").show(ui, |ui| {
+            ui.add_space(6.);
+            ui.horizontal_wrapped(|ui| {
+                cancel |= ui.button("Cancel").clicked();
+                confirm = ui
+                    .add_enabled(!self.settings_from_newer_version, egui::Button::new(action))
+                    .clicked();
+            });
+            ui.add_space(6.);
+        });
+        egui::CentralPanel::default().show(ui, |ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.heading("Review presets");
+                ui.label(appearance::strong(ui, file_name(&review.path)));
+                ui.label("Your existing presets stay as they are. ArcForge adds a number to matching names.");
+                if review.file.presets.iter().any(|entry| entry.preset.after().is_some_and(|plan| !plan.programs.is_empty())) {
+                    ui.label("Imported programs cannot run without your approval on this computer.");
+                }
+                ui.add_space(8.);
+                ui.columns(3, |columns| {
+                    for (column, label) in columns.iter_mut().zip(["Name in file", "Type", "Saved as"]) {
+                        column.label(appearance::strong(column, label));
+                    }
+                });
+                for (entry, name) in review.file.presets.iter().zip(&review.names) {
+                    ui.separator();
+                    ui.columns(3, |columns| {
+                        columns[0].label(escape_display(&entry.name));
+                        columns[1].label(match entry.preset.kind() {
+                            PresetKind::Create => "Create",
+                            PresetKind::Extract => "Extract",
+                        });
+                        columns[2].label(escape_display(name));
+                    });
+                }
+            });
+        });
+        if (cancel || confirm)
+            && let Some(review) = self
+                .forms
+                .settings
+                .as_mut()
+                .and_then(|state| state.presets.review.take())
+        {
+            if !cancel {
+                // Use the parsed contents the user saw. If the profile changed,
+                // show the updated destination names before accepting them.
+                let changed = self.presets != review.before;
+                self.import_presets(review.path, review.file, changed, ui.ctx());
+            }
+            ui.ctx().request_repaint();
+        }
+        true
     }
 
     pub(super) fn ask_preset_password(&mut self) {

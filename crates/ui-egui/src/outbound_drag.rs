@@ -127,6 +127,8 @@ pub enum DropOutcome {
 
 #[cfg(windows)]
 pub struct WindowsArchiveDragRequest {
+    /// Recheck the opened source just before accepting a drop.
+    pub verify: Box<dyn FnOnce() -> Result<(), String> + Send>,
     /// Describe Explorer's virtual selection without writing any files.
     pub describe: Box<dyn FnOnce() -> Result<Vec<WindowsVirtualFile>, String> + Send>,
     /// Explorer copies a private staging folder that goes after the drop.
@@ -912,6 +914,20 @@ impl ArchiveWorkspace {
             }
             .write()
         };
+        let at_release = Arc::clone(&document);
+        let release_cancel = work.cancel.clone();
+        let verify = move || {
+            use arcforge_core::archive::{StreamLimits, begin_stream};
+
+            let mut limits = StreamLimits::user_started();
+            limits.decoder_memory = at_release.decoder_memory();
+            let stream = begin_stream(&at_release.snapshot, &limits, &release_cancel)
+                .map_err(|error| drop_error(&error))?;
+            stream
+                .finish()
+                .map(drop)
+                .map_err(|error| drop_error(&error))
+        };
         let for_descriptors = Arc::clone(&document);
         let descriptor_selections = selections.clone();
         let description_cancel = work.cancel.clone();
@@ -972,6 +988,7 @@ impl ArchiveWorkspace {
         };
         Some((
             WindowsArchiveDragRequest {
+                verify: Box::new(verify),
                 describe: Box::new(describe),
                 stage: Box::new(stage),
                 open: Box::new(open),

@@ -1171,7 +1171,7 @@ screenshot's pixels. A helper draws the same name in the platform's list:
 | Platform | Reference list | Pixels |
 | --- | --- | --- |
 | macOS | `scripts/native_list_macos.swift`: `NSTableView`, 13 pt system font, 24 pt rows | Window capture with existing authorization, or AppKit content-view render at the window's backing scale |
-| Windows | `scripts/native_list_windows.ps1`: `SysListView32` in report view with the Explorer theme (`DarkMode_Explorer` when dark), message font, focus cues hidden as Explorer hides them until the keyboard is used | `CopyFromScreen` of the list; `PrintWindow` with `PW_RENDERFULLCONTENT` when another process's window covers it, with that window's class recorded |
+| Windows | `scripts/native_list_windows.ps1`: `SysListView32` in report view with the Explorer theme (`DarkMode_Explorer` when dark), message font family at the 14 DIP Windows Body size, focus cues hidden as Explorer hides them until the keyboard is used | `CopyFromScreen` of the list; `PrintWindow` with `PW_RENDERFULLCONTENT` when another process's window covers it, with that window's class recorded |
 | Linux | `scripts/native_list_gtk.py`: GTK 4 `ColumnView`, the widget GNOME Files uses, with ArcForge's face and pixel size | `XGetImage` of its window |
 
 Both images are measured alike on the first glyph, the "D", inside the
@@ -1483,3 +1483,8 @@ also checked a real Mousepad save, recovery after quitting, and approving
 an edit after closing the archive. Python read the resulting ZIP and
 matched the edited file and unchanged sibling. See the
 [Wayland captures and fixture details](../screenshots/wayland-archive-drop/README.md).
+
+
+### Additional Windows frames
+
+The native_scenes option in [the Windows replay](../.github/workflows/windows-type-scale.yml) sets `ARCFORGE_CAPTURE_ALL_WINDOWS=1` for `cargo xtask gui-capture`. This asks the Win32 helper for a composited window at every remaining client scene, including the archive comment, move, folder and filename steps. It keeps existing owned dialog captures. The default CI run continues to use the shorter list. Check each scene’s `native_window.status`, title, verified process, DPI and PNG digest before citing it as a native capture. A completed client scene alone supplies no evidence about the system frame.

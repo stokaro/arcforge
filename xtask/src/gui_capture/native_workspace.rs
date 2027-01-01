@@ -9,6 +9,11 @@ use serde_json::{Value, json};
 use super::{Result, file_sha256, logged_command, native_png_dimensions, read_json};
 
 pub(super) fn windows_scene(scene: &str) -> bool {
+    // The full Windows replay can afford an additional process per
+    // scene. GUI capture has already kept any owned sheet for this scene.
+    if std::env::var("ARCFORGE_CAPTURE_ALL_WINDOWS").as_deref() == Ok("1") {
+        return cfg!(windows);
+    }
     cfg!(windows)
         && matches!(
             scene,
@@ -19,6 +24,8 @@ pub(super) fn windows_scene(scene: &str) -> bool {
                 | "03-empty-window"
                 | "41-dark-staged-changes"
                 | "61-compact-toolbar"
+                | "62-zoomed-workspace"
+                | "63-restored-workspace"
                 // The integrated caption band is transparent in the client
                 // image; the composited window shows the caption DWM draws.
                 | "65-scanned-archive-info"
@@ -66,7 +73,7 @@ pub(super) fn capture(
         .unwrap_or_else(|error| json!({"status": "unavailable", "reason": error.to_string()}))
 }
 
-fn capture_checked(
+pub(super) fn capture_checked(
     root: &Path,
     directory: &Path,
     scene: &str,

@@ -30,11 +30,11 @@ impl ArchiveWorkspace {
                     "{PREPARATION_FIXTURE} must replace a clean document"
                 ));
             }
-            // Scene 106 exercises partial rows in an empty window. Opening
-            // over a Mac document keeps that document visible until success.
-            #[cfg(target_os = "macos")]
+            // The provisional rows are shown when opening from an empty
+            // window. A replacement on Windows keeps the previous list in
+            // view until the new archive is ready, including on Stop.
             if self.document.is_some() {
-                self.dispatch_command(crate::WorkspaceCommand::CloseArchive, context);
+                self.close(context);
                 return Ok(None);
             }
             let fixture = saved_copy.with_file_name(PREPARATION_FIXTURE);

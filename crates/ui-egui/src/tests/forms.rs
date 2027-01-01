@@ -138,6 +138,16 @@ fn every_choice_in_settings_is_saved_and_comes_back_after_a_restart() {
         true,
         &context,
     );
+    toggle(
+        &mut workspace,
+        if cfg!(target_os = "macos") {
+            "Open Extract with all options"
+        } else {
+            "Show more options when extracting"
+        },
+        true,
+        &context,
+    );
     choose(&mut workspace, "macOS metadata in archives", 1, &context);
     choose(&mut workspace, "ZIP write limits", 2, &context);
     choose(&mut workspace, "Keep the activity log", 1, &context);
@@ -183,6 +193,7 @@ fn every_choice_in_settings_is_saved_and_comes_back_after_a_restart() {
     assert!(settings.show_hidden_files());
     assert!(settings.list_every_volume());
     assert!(settings.leave_out_download_mark());
+    assert!(settings.extraction_options());
     assert_eq!(settings.apple_double(), AppleDoublePolicy::AVAILABLE[1]);
     assert_eq!(settings.zip_write_profile(), ZipWriteProfile::ALL[2]);
     assert_eq!(settings.activity_retention(), ActivityRetention::Last100);
@@ -618,8 +629,15 @@ fn the_columns_page_orders_hides_and_restores_the_columns() {
         item: Some(packed),
     };
     workspace.apply_form_event(SETTINGS, select, &context);
-    // Past Kind, Size and Modified, and no farther.
-    for _ in 0..3 {
+    // Packed follows Size on Windows and Kind on the other desktops.
+    // Move it as far as the first position after the fixed Name column.
+    let index = table(&columns)
+        .rows
+        .iter()
+        .position(|row| row.key == packed)
+        .unwrap();
+    assert_eq!(index, if cfg!(windows) { 2 } else { 4 });
+    for _ in 1..index {
         let columns = row(&mut workspace, label, &context);
         press_button(&mut workspace, SETTINGS, &columns, "Move Up", &context);
     }
@@ -632,13 +650,10 @@ fn the_columns_page_orders_hides_and_restores_the_columns() {
         false,
         &context,
     );
-    let expected = [
-        Column::Name,
-        Column::Packed,
-        Column::Modified,
-        Column::Kind,
-        Column::Ratio,
-    ];
+    let mut expected = vec![Column::Name, Column::Packed, Column::Modified];
+    if !cfg!(windows) {
+        expected.extend([Column::Kind, Column::Ratio]);
+    }
     let shown = |workspace: &ArchiveWorkspace| {
         workspace
             .column_order
@@ -657,7 +672,7 @@ fn the_columns_page_orders_hides_and_restores_the_columns() {
     let restore = "Restore Defaults";
     press_button(&mut workspace, SETTINGS, &columns, restore, &context);
     assert_eq!(workspace.column_order, ColumnOrder::default());
-    assert_eq!(workspace.column_mask, Column::DEFAULT_MASK);
+    assert_eq!(workspace.column_mask, Column::initial_mask());
 }
 
 #[test]
@@ -1481,4 +1496,152 @@ fn explorer_archive_icons_switch_back_without_changing_the_default_app() {
         assert_eq!(current(&mut workspace), pick);
     }
     assert!(changed.lock().unwrap().is_empty());
+}
+
+#[test]
+fn windows_pane_settings_uses_the_same_form_and_keeps_the_archive() {
+    let fixture = Fixture::new(b"kept.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.set_form_host(FormHost::Modal);
+    workspace.selected_entries.insert(0);
+    workspace.open_settings(None);
+    assert!(
+        workspace.take_form_updates(&context).is_empty(),
+        "Settings stays in the archive window"
+    );
+    let screen = frame(&mut workspace);
+    assert!(
+        screen.contains("Back to archive") && screen.contains("Settings"),
+        "{screen}"
+    );
+    assert!(!screen.contains("kept.txt"));
+    let escape = egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    native_workspace_frame(
+        &context,
+        &mut workspace,
+        egui::vec2(1100., 700.),
+        4,
+        vec![escape],
+    );
+    assert!(!workspace.form_window_open(SETTINGS));
+    assert!(workspace.selected_entries.contains(&0));
+    assert!(frame(&mut workspace).contains("kept.txt"));
+}
+
+#[test]
+fn windows_unreadable_settings_keep_activity_private_and_block_reset() {
+    let fixture = Fixture::new(b"kept.txt");
+    let path = fixture.path.with_file_name("settings.json");
+    fs::write(&path, b"{").unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.set_form_host(FormHost::Modal);
+    workspace.load_settings(path.clone(), &context);
+    workspace.open_settings(Some(crate::SettingsPage::Advanced));
+    let screen = frame(&mut workspace);
+    assert!(
+        screen.contains("Retry") && screen.contains("Open settings file location"),
+        "{screen}"
+    );
+    assert!(!row(&mut workspace, "Settings", &context).enabled);
+    workspace.dispatch_command(WorkspaceCommand::ResetWorkspaceSettings, &context);
+    assert!(workspace.reset_settings_dialog.is_none());
+    assert_eq!(workspace.activity.retention(), ActivityRetention::Session);
+    assert_eq!(fs::read(path).unwrap(), b"{");
+}
+
+#[test]
+fn windows_unreadable_settings_retry_stays_on_the_page_until_the_file_is_repaired() {
+    fn retry(workspace: &mut ArchiveWorkspace, context: &egui::Context) {
+        workspace.retry_settings(context);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while matches!(
+            workspace.settings_recovery,
+            Some(crate::preferences::SettingsRecovery::Reading(_))
+        ) {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            workspace.poll_settings(context);
+        }
+    }
+
+    let fixture = Fixture::new(b"kept.txt");
+    let path = fixture.path.with_file_name("settings.json");
+    fs::write(&path, b"{").unwrap();
+    let context = egui::Context::default();
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.windows_workspace = true;
+    workspace.set_form_host(FormHost::Modal);
+    workspace.selected_entries.insert(0);
+    workspace.load_settings(path.clone(), &context);
+    workspace.open_settings(Some(crate::SettingsPage::Advanced));
+    let page = form(&mut workspace, SETTINGS, &context).page;
+    retry(&mut workspace, &context);
+    assert!(frame(&mut workspace).contains("still cannot read"));
+    assert_eq!(fs::read(&path).unwrap(), b"{");
+    assert_eq!(workspace.activity.retention(), ActivityRetention::Session);
+
+    let repaired = br#"{"appearance":"dark"}"#;
+    fs::write(&path, repaired).unwrap();
+    // A settings change before Retry must not modify the repaired file.
+    workspace.set_appearance(arcforge_core::settings::Appearance::Light, &context);
+    assert!(workspace.settings_saver.is_none());
+    retry(&mut workspace, &context);
+    assert_eq!(fs::read(&path).unwrap(), repaired);
+    assert_eq!(
+        workspace.appearance(),
+        arcforge_core::settings::Appearance::Dark
+    );
+    assert_eq!(workspace.activity.retention(), ActivityRetention::default());
+    assert_eq!(form(&mut workspace, SETTINGS, &context).page, page);
+    assert!(row(&mut workspace, "Settings", &context).enabled);
+    assert!(!frame(&mut workspace).contains("Open settings file location"));
+    assert!(workspace.selected_entries.contains(&0));
+}
+
+#[test]
+fn windows_reset_confirmation_returns_to_advanced_after_cancel() {
+    let context = egui::Context::default();
+    let mut workspace = hosted(FormHost::Modal);
+    workspace.windows_workspace = true;
+    workspace.open_settings(Some(crate::SettingsPage::Advanced));
+    let page = form(&mut workspace, SETTINGS, &context).page;
+    let reset = row(&mut workspace, "Settings", &context).key;
+    workspace.apply_form_event(SETTINGS, FormEvent::Press { row: reset }, &context);
+    workspace.take_form_updates(&context);
+    assert!(workspace.reset_settings_dialog.is_some());
+    assert!(!workspace.form_window_open(SETTINGS));
+    workspace.reset_settings_dialog = None;
+    workspace.take_form_updates(&context);
+    assert_eq!(form(&mut workspace, SETTINGS, &context).page, page);
+}
+
+#[test]
+fn windows_forget_all_confirmation_returns_to_passwords_after_cancel() {
+    use arcforge_core::archive::credentials::{MemoryStore, RememberedPasswords, StoreKind};
+    let context = egui::Context::default();
+    let mut workspace = hosted(FormHost::Modal);
+    workspace.windows_workspace = true;
+    workspace.set_credential_store(RememberedPasswords::new(std::sync::Arc::new(
+        MemoryStore::new(StoreKind::CredentialManager),
+    )));
+    workspace.open_settings(Some(crate::SettingsPage::Passwords));
+    let page = form(&mut workspace, SETTINGS, &context).page;
+    let forget = row(&mut workspace, "Remembered passwords", &context).key;
+    workspace.apply_form_event(SETTINGS, FormEvent::Press { row: forget }, &context);
+    workspace.take_form_updates(&context);
+    assert!(workspace.forget_all_dialog.is_some());
+    assert!(!workspace.form_window_open(SETTINGS));
+    workspace.forget_all_dialog = None;
+    workspace.take_form_updates(&context);
+    assert_eq!(form(&mut workspace, SETTINGS, &context).page, page);
 }

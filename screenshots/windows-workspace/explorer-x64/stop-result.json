@@ -1,0 +1,12 @@
+{
+  "part_bytes": 268435456,
+  "status_row_before_esc": "Extracting dropped items · 1 of 4",
+  "status_after_esc": [
+    "Canceled the drop"
+  ],
+  "shell_dialogs_after_esc": [],
+  "kept": [],
+  "after_second_drop": [
+    "Guide.txt"
+  ]
+}

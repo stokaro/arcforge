@@ -625,3 +625,39 @@ fn choosing_direct_mode_again_turns_it_on_when_its_alert_cannot_be_shown() {
     assert!(workspace.transition.is_none());
     assert!(workspace.toolbar_state().direct_mode);
 }
+
+#[test]
+fn windows_explicit_save_in_direct_mode_restores_the_selection_at_retry() {
+    let fixture = Fixture::new(b"unused.txt");
+    let context = egui::Context::default();
+    let mut workspace = opened(&fixture, &context);
+    workspace.windows_workspace = true;
+    turn_on(&mut workspace, &context);
+    select_entry(&mut workspace, 0);
+    workspace.edit(
+        super::edits::EditAction::Rename {
+            key: RowKey::Entry(0),
+            name: "revised.txt".into(),
+        },
+        &context,
+    );
+    finish_job(&mut workspace);
+    // A denied replacement has no pending automatic save or saved view.
+    // Ctrl+S must take a fresh snapshot of the user's current selection.
+    workspace.direct_save_due = false;
+    assert!(workspace.direct_view.is_none());
+    workspace.dispatch_command(WorkspaceCommand::Save, &context);
+    finish_job(&mut workspace);
+    workspace.finish_reveal(&context);
+    finish_job(&mut workspace);
+    assert_eq!(names_on_disk(&fixture), ["revised.txt", "drop.txt"]);
+    let document = workspace.document.as_ref().unwrap();
+    assert_eq!(
+        workspace
+            .selected
+            .and_then(|id| document.entry(id))
+            .map(|entry| entry.name.display.as_str()),
+        Some("revised.txt")
+    );
+    assert!(workspace.preview.is_some());
+}

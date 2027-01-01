@@ -283,6 +283,14 @@ public static class ArcForgeDesktop
         Thread.Sleep(60);
     }
 
+    public static void WheelAt(IntPtr hwnd, int x, int y, int ticks)
+    {
+        MovePointer(x, y);
+        RequirePointerWindow(hwnd, x, y, false);
+        var wheel = new MouseInput { Flags = 0x0800, Data = unchecked((uint)(120 * ticks)) };
+        Send(new[] { new Input { Type = 0, Data = new InputUnion { Mouse = wheel } } });
+    }
+
     // Click the primary button at a screen point that the window must own.
     public static void ClickAt(IntPtr hwnd, int x, int y) { ClickAt(hwnd, x, y, false); }
 
@@ -824,6 +832,19 @@ public static class ArcForgeNativeFocus
         return AccessibleObjectFromWindow(hwnd, 0xFFFFFFFC, ref dispatch, out object accessible) == 0 ? accessible : null;
     }
 
+    [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+
+    // The Windows UI Automation proxy may report a native combo as a Pane.
+    // Check the actual focus HWND against the child of this dialog.
+    public static bool FocusedCombo(IntPtr dialog, int id)
+    {
+        var info = new GuiThreadInfo { Size = Marshal.SizeOf<GuiThreadInfo>() };
+        uint thread = GetWindowThreadProcessId(dialog, out _);
+        return thread != 0 && GetGUIThreadInfo(thread, ref info) && info.Active == dialog &&
+            info.Focus != IntPtr.Zero && info.Focus == GetDlgItem(dialog, id) &&
+            IsWindowVisible(info.Focus) && string.Equals(ClassOf(info.Focus), "ComboBox", StringComparison.OrdinalIgnoreCase);
+    }
+
     // Classic Notepad's edit control is a child HWND even when UI Automation
     // does not expose a document provider on the isolated desktop.
     public static IntPtr FocusedEdit(IntPtr window)
@@ -949,7 +970,7 @@ function Get-ContentsType([IntPtr]$Window) {
 
 $script:Keys = @{
     Backspace = 0x08; Tab = 0x09; Enter = 0x0D; Shift = 0x10; Control = 0x11; Alt = 0x12; CapsLock = 0x14; Escape = 0x1B
-    Space = 0x20; End = 0x23; Home = 0x24; Left = 0x25; Up = 0x26; Right = 0x27; Down = 0x28
+    Space = 0x20; PageUp = 0x21; PageDown = 0x22; End = 0x23; Home = 0x24; Left = 0x25; Up = 0x26; Right = 0x27; Down = 0x28
     Insert = 0x2D; Delete = 0x2E; Apostrophe = 0xDE; Comma = 0xBC
 }
 foreach ($number in 1..12) { $script:Keys["F$number"] = 0x6F + $number }
@@ -1059,8 +1080,11 @@ function Find-NamesContaining([IntPtr]$Window, [string]$Text) {
 
 # A row that scrolled out of view keeps a line of one point at the edge (#738).
 function Test-Shown($Element) {
-    -not $Element.Current.IsOffscreen -and $Element.Current.BoundingRectangle.Height -gt 2 -and
-        $Element.Current.BoundingRectangle.Width -gt 2
+    # While scrolling, a virtual row can lose its bounds after FindAll.
+    # Read one rectangle and reject unavailable or empty geometry.
+    if (-not $Element -or $Element.Current.IsOffscreen) { return $false }
+    $rect = $Element.Current.BoundingRectangle
+    $rect -is [System.Windows.Rect] -and -not $rect.IsEmpty -and $rect.Height -gt 2 -and $rect.Width -gt 2
 }
 
 # Put the pointer over the empty part of the archive list, where it shows no
@@ -1446,23 +1470,52 @@ function Test-TabCycle([object[]]$Stops, [string]$ArchiveName) {
 }
 
 # The File name or Folder box of a system file dialog, when it has the focus.
-function Get-FileNameBox {
-    $focus = Get-NativeFocus ([ArcForgeDesktop]::GetForegroundWindow())
+function Get-FileNameBox($focus = (Get-NativeFocus ([ArcForgeDesktop]::GetForegroundWindow()))) {
     if ($focus -and $focus.class -ceq 'Edit' -and $focus.Contains('name') -and $focus.name -in @('File name:', 'Folder:')) { $focus }
 }
 
 # Put the path in the dialog's File name or Folder box with the keyboard.
-function Enter-DialogPath([int]$AppId, [string]$Path) {
+function Enter-DialogPath([int]$AppId, [string]$Path, [switch]$PastePath) {
     $trail = [Collections.Generic.List[object]]::new()
-    for ($i = 0; $i -lt 16 -and -not (Get-FileNameBox); $i++) {
-        $trail.Add((Get-NativeFocus ([ArcForgeDesktop]::GetForegroundWindow())))
+    # A newly shown picker already moves focus to File name. Do not Tab
+    # past it between two different focus reads while the dialog settles.
+    $field = $null
+    for ($i = 0; $i -le 16; $i++) {
+        $focus = Get-NativeFocus ([ArcForgeDesktop]::GetForegroundWindow())
+        $field = Get-FileNameBox $focus
+        if ($field) { break }
+        $trail.Add($focus)
+        if ($i -eq 16) { break }
+        if ($i -eq 0) {
+            Start-Sleep -Milliseconds 400
+            continue
+        }
         Send-Chord $AppId 'Tab'
         Start-Sleep -Milliseconds 120
     }
-    $field = Get-FileNameBox
     if (-not $field) { throw "The dialog name box never took focus. Trail: $($trail | ConvertTo-Json -Compress)" }
-    Send-Chord $AppId 'Ctrl+A'
-    [ArcForgeDesktop]::TypeText($AppId, $Path)
+    if ($PastePath) {
+        # The Save As edit can gain focus before the shell finishes opening
+        # the folder. It can still clear the input during that interval.
+        $dialog = [ArcForgeDesktop]::GetForegroundWindow()
+        Start-Sleep -Seconds 2
+        Set-Clipboard -Value $Path
+        $null = Wait-For 'the fixture path on the clipboard' { (Get-Clipboard -Raw) -ceq $Path }
+        for ($attempt = 1; $attempt -le 2; $attempt++) {
+            $box = Get-FileNameBox
+            if (-not $box -or $box.name -cne $field.name -or
+                [ArcForgeDesktop]::GetForegroundWindow() -ne $dialog -or
+                [ArcForgeDesktop]::ProcessOf($dialog) -ne $AppId) { throw 'Save As lost focus.' }
+            Send-Chord $AppId 'Ctrl+A'
+            Send-Chord $AppId 'Ctrl+V'
+            Start-Sleep -Milliseconds 1200
+            $box = Get-FileNameBox
+            if ($box -and $box.Contains('value') -and $box.value -ceq $Path) { break }
+        }
+    } else {
+        Send-Chord $AppId 'Ctrl+A'
+        [ArcForgeDesktop]::TypeText($AppId, $Path)
+    }
     $typed = Wait-For 'the typed path in the dialog' {
         $box = Get-FileNameBox
         if ($box -and $box.Contains('value') -and $box.value -ceq $Path) { $box.value }

@@ -1,0 +1,1017 @@
+{
+  "source_commit": "f017d5bb52082634f91040e746c292729c5d23ca",
+  "source_dirty": false,
+  "binary_sha256": "e14240cb80131781649ef9d19638424bba9c7f0b3314d9286b7702385c94f64b",
+  "target": "x86_64-pc-windows-msvc",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-pc-windows-msvc",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "625dca706222803ad3ad8040ce096d3f8ddb13858dfd0309a7eec5ff51e1ef57",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "status": "completed",
+  "run": 52509759391,
+  "os_version": "Microsoft Windows [Version 10.0.26100.34034]",
+  "frames": {
+    "91-rebuild-volumes-check": {
+      "app_process_id": 9076,
+      "background": null,
+      "bounds": {
+        "height": 189,
+        "width": 442,
+        "x": 283,
+        "y": 219
+      },
+      "bounds_api": "DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)",
+      "button_automation_ids": [
+        "CommandButton_100",
+        "CommandButton_101",
+        "CommandButton_2"
+      ],
+      "button_ids": [
+        100,
+        101,
+        2
+      ],
+      "button_inspection": "UI Automation (Name, AutomationId, BoundingRectangle)",
+      "button_labels": [
+        "Rebuild",
+        "Rebuild into folder…",
+        "Cancel"
+      ],
+      "cancellation": {
+        "method": "TDM_CLICK_BUTTON (verified Cancel button 2)",
+        "window_closed": true
+      },
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "capture_mode": "desktop-copy",
+      "conflict_choice": null,
+      "dialog_backend": "TaskDialogIndirect",
+      "dialog_was_foreground": true,
+      "direct_mode_heading": null,
+      "dpi": 96,
+      "dpi_awareness": "per-monitor-v2",
+      "extraction_draft_validation": false,
+      "extraction_report_heading": null,
+      "foreground_check": "verified",
+      "foreign_foreground_unchanged": false,
+      "helper": "scripts/capture_windows_dialog.ps1",
+      "helper_sha256": "e88f38cd343cca11e0cc4c846b8249ea6c0ee48df6e84239858c574b76d44acb",
+      "native_control_classes": [
+        "Button",
+        "CtrlNotifySink",
+        "DirectUIHWND",
+        "ScrollBar",
+        "SysLink"
+      ],
+      "native_controls_verified": true,
+      "native_window_chrome": true,
+      "occlusion_check": "verified-nine-points",
+      "os": "windows",
+      "owner_disabled_during_review": false,
+      "owner_enabled_after_close": false,
+      "owner_foreground_after_close": false,
+      "ownership_verified": true,
+      "parent_process_id": 9076,
+      "parent_window_id": 131528,
+      "password_field_verified": false,
+      "pixel_dimensions": [
+        442,
+        189
+      ],
+      "pixel_source": "interactive desktop",
+      "png": "91-rebuild-volumes-check-native-window.png",
+      "print_window_flags": null,
+      "process_id": 9076,
+      "screen_capture_unavailable_reason": null,
+      "selected_fixture": null,
+      "sha256": "06221fdf4e704c602fdf87f7fe35cdc49ff51f771bddc1220aff956c144167b9",
+      "status": "captured",
+      "title": "ArcForge",
+      "window_class": "#32770",
+      "window_id": 1376966,
+      "window_role": "alert"
+    },
+    "92-repair-result": {
+      "app_process_id": 9076,
+      "background": null,
+      "bounds": {
+        "height": 174,
+        "width": 519,
+        "x": 244,
+        "y": 226
+      },
+      "bounds_api": "DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)",
+      "button_automation_ids": [
+        "CommandButton_100",
+        "CommandButton_101",
+        "CommandButton_2"
+      ],
+      "button_ids": [
+        100,
+        101,
+        2
+      ],
+      "button_inspection": "UI Automation (Name, AutomationId, BoundingRectangle)",
+      "button_labels": [
+        "Open repaired archive",
+        "Open file location",
+        "OK"
+      ],
+      "cancellation": {
+        "method": "TDM_CLICK_BUTTON (verified OK button 2)",
+        "window_closed": true
+      },
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "capture_mode": "desktop-copy",
+      "conflict_choice": null,
+      "dialog_backend": "TaskDialogIndirect",
+      "dialog_was_foreground": true,
+      "direct_mode_heading": null,
+      "dpi": 96,
+      "dpi_awareness": "per-monitor-v2",
+      "extraction_draft_validation": false,
+      "extraction_report_heading": null,
+      "foreground_check": "verified",
+      "foreign_foreground_unchanged": false,
+      "helper": "scripts/capture_windows_dialog.ps1",
+      "helper_sha256": "e88f38cd343cca11e0cc4c846b8249ea6c0ee48df6e84239858c574b76d44acb",
+      "native_control_classes": [
+        "Button",
+        "CtrlNotifySink",
+        "DirectUIHWND",
+        "ScrollBar",
+        "SysLink"
+      ],
+      "native_controls_verified": true,
+      "native_window_chrome": true,
+      "occlusion_check": "verified-nine-points",
+      "os": "windows",
+      "owner_disabled_during_review": false,
+      "owner_enabled_after_close": false,
+      "owner_foreground_after_close": false,
+      "ownership_verified": true,
+      "parent_process_id": 9076,
+      "parent_window_id": 131528,
+      "password_field_verified": false,
+      "pixel_dimensions": [
+        519,
+        174
+      ],
+      "pixel_source": "interactive desktop",
+      "png": "92-repair-result-native-window.png",
+      "print_window_flags": null,
+      "process_id": 9076,
+      "screen_capture_unavailable_reason": null,
+      "selected_fixture": null,
+      "sha256": "6af56bc9b23e77e903ed3c8029804733bd195cea8b262a8e8bce4472d435bce2",
+      "status": "captured",
+      "title": "ArcForge",
+      "window_class": "#32770",
+      "window_id": 2032148,
+      "window_role": "alert"
+    },
+    "95-split-zip-info": {
+      "app_process_id": 9076,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "integrated_title_bar": true,
+      "native_caption_bounds_verified": true,
+      "native_caption_contrast": [
+        1,
+        1,
+        1
+      ],
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "native_menu_present": false,
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "png": "95-split-zip-info-native-window.png",
+      "sha256": "6ded56d957dec27d1bf0d54e958cbb1774045bca1ed4e61d9a97d48f938212db",
+      "status": "captured",
+      "window_title": "Field.z01 - ArcForge"
+    },
+    "98-appledouble-review": {
+      "app_process_id": 9076,
+      "background": null,
+      "bounds": {
+        "height": 554,
+        "width": 520,
+        "x": 244,
+        "y": 36
+      },
+      "bounds_api": "DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)",
+      "button_automation_ids": [
+        "CommandButton_100",
+        "CommandButton_2"
+      ],
+      "button_ids": [
+        100,
+        2
+      ],
+      "button_inspection": "UI Automation (Name, AutomationId, BoundingRectangle)",
+      "button_labels": [
+        "Extract with Metadata",
+        "Cancel"
+      ],
+      "cancellation": {
+        "method": "TaskDialog Extract with Metadata",
+        "window_closed": true
+      },
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "capture_mode": "desktop-copy",
+      "conflict_choice": null,
+      "dialog_backend": "TaskDialogIndirect",
+      "dialog_was_foreground": true,
+      "direct_mode_heading": null,
+      "dpi": 96,
+      "dpi_awareness": "per-monitor-v2",
+      "extraction_draft_validation": false,
+      "extraction_report_heading": null,
+      "foreground_check": "verified",
+      "foreign_foreground_unchanged": false,
+      "helper": "scripts/capture_windows_dialog.ps1",
+      "helper_sha256": "e88f38cd343cca11e0cc4c846b8249ea6c0ee48df6e84239858c574b76d44acb",
+      "native_control_classes": [
+        "Button",
+        "CtrlNotifySink",
+        "DirectUIHWND",
+        "ScrollBar",
+        "SysLink"
+      ],
+      "native_controls_verified": true,
+      "native_window_chrome": true,
+      "occlusion_check": "verified-nine-points",
+      "os": "windows",
+      "owner_disabled_during_review": false,
+      "owner_enabled_after_close": false,
+      "owner_foreground_after_close": false,
+      "ownership_verified": true,
+      "parent_process_id": 9076,
+      "parent_window_id": 131528,
+      "password_field_verified": false,
+      "pixel_dimensions": [
+        520,
+        554
+      ],
+      "pixel_source": "interactive desktop",
+      "png": "98-appledouble-review-native-window.png",
+      "print_window_flags": null,
+      "process_id": 9076,
+      "screen_capture_unavailable_reason": null,
+      "selected_fixture": null,
+      "sha256": "f6ceec946f1d00fcea0cf61347dbc5374f1c4bd19380c38b229e332b6975de35",
+      "status": "captured",
+      "title": "ArcForge",
+      "window_class": "#32770",
+      "window_id": 6816336,
+      "window_role": "alert"
+    },
+    "99-appledouble-report": {
+      "app_process_id": 9076,
+      "background": null,
+      "bounds": {
+        "height": 254,
+        "width": 352,
+        "x": 328,
+        "y": 186
+      },
+      "bounds_api": "DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)",
+      "button_automation_ids": [
+        "CommandButton_100",
+        "CommandButton_2"
+      ],
+      "button_ids": [
+        100,
+        2
+      ],
+      "button_inspection": "UI Automation (Name, AutomationId, BoundingRectangle)",
+      "button_labels": [
+        "Copy destination",
+        "Done"
+      ],
+      "cancellation": {
+        "method": "TDM_CLICK_BUTTON (verified Done button 2)",
+        "window_closed": true
+      },
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "capture_mode": "desktop-copy",
+      "conflict_choice": null,
+      "dialog_backend": "TaskDialogIndirect",
+      "dialog_was_foreground": true,
+      "direct_mode_heading": null,
+      "dpi": 96,
+      "dpi_awareness": "per-monitor-v2",
+      "extraction_draft_validation": false,
+      "extraction_report_heading": "Extraction complete",
+      "foreground_check": "verified",
+      "foreign_foreground_unchanged": false,
+      "helper": "scripts/capture_windows_dialog.ps1",
+      "helper_sha256": "e88f38cd343cca11e0cc4c846b8249ea6c0ee48df6e84239858c574b76d44acb",
+      "native_control_classes": [
+        "Button",
+        "CtrlNotifySink",
+        "DirectUIHWND",
+        "ScrollBar",
+        "SysLink"
+      ],
+      "native_controls_verified": true,
+      "native_window_chrome": true,
+      "occlusion_check": "verified-nine-points",
+      "os": "windows",
+      "owner_disabled_during_review": false,
+      "owner_enabled_after_close": false,
+      "owner_foreground_after_close": false,
+      "ownership_verified": true,
+      "parent_process_id": 9076,
+      "parent_window_id": 131528,
+      "password_field_verified": false,
+      "pixel_dimensions": [
+        352,
+        254
+      ],
+      "pixel_source": "interactive desktop",
+      "png": "99-appledouble-report-native-window.png",
+      "print_window_flags": null,
+      "process_id": 9076,
+      "screen_capture_unavailable_reason": null,
+      "selected_fixture": null,
+      "sha256": "0b2740a8e90604324780f6957a5e6e6abfec4735994b4fd3c43adf1df22223a6",
+      "status": "captured",
+      "title": "ArcForge",
+      "window_class": "#32770",
+      "window_id": 1376914,
+      "window_role": "alert"
+    },
+    "100-macos-metadata-choice": {
+      "app_process_id": 9076,
+      "background": null,
+      "bounds": {
+        "height": 329,
+        "width": 412,
+        "x": 298,
+        "y": 149
+      },
+      "bounds_api": "DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)",
+      "button_automation_ids": [
+        "CommandButton_100",
+        "CommandButton_101",
+        "CommandButton_102",
+        "CommandButton_2"
+      ],
+      "button_ids": [
+        100,
+        101,
+        102,
+        2
+      ],
+      "button_inspection": "UI Automation (Name, AutomationId, BoundingRectangle)",
+      "button_labels": [
+        "Leave out",
+        "Ask",
+        "Keep as ._ files",
+        "Cancel"
+      ],
+      "cancellation": {
+        "method": "TDM_CLICK_BUTTON (verified Cancel button 2)",
+        "window_closed": true
+      },
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "capture_mode": "desktop-copy",
+      "conflict_choice": null,
+      "dialog_backend": "TaskDialogIndirect",
+      "dialog_was_foreground": true,
+      "direct_mode_heading": null,
+      "dpi": 96,
+      "dpi_awareness": "per-monitor-v2",
+      "extraction_draft_validation": false,
+      "extraction_report_heading": null,
+      "foreground_check": "verified",
+      "foreign_foreground_unchanged": false,
+      "helper": "scripts/capture_windows_dialog.ps1",
+      "helper_sha256": "e88f38cd343cca11e0cc4c846b8249ea6c0ee48df6e84239858c574b76d44acb",
+      "native_control_classes": [
+        "Button",
+        "CtrlNotifySink",
+        "DirectUIHWND",
+        "ScrollBar",
+        "SysLink"
+      ],
+      "native_controls_verified": true,
+      "native_window_chrome": true,
+      "occlusion_check": "verified-nine-points",
+      "os": "windows",
+      "owner_disabled_during_review": false,
+      "owner_enabled_after_close": false,
+      "owner_foreground_after_close": false,
+      "ownership_verified": true,
+      "parent_process_id": 9076,
+      "parent_window_id": 131528,
+      "password_field_verified": false,
+      "pixel_dimensions": [
+        412,
+        329
+      ],
+      "pixel_source": "interactive desktop",
+      "png": "100-macos-metadata-choice-native-window.png",
+      "print_window_flags": null,
+      "process_id": 9076,
+      "screen_capture_unavailable_reason": null,
+      "selected_fixture": null,
+      "sha256": "35e1de9b4e7b67683cc2b3ed8312c36d3e39ede527f6d66111317aefc6519b76",
+      "status": "captured",
+      "title": "ArcForge",
+      "window_class": "#32770",
+      "window_id": 1704506,
+      "window_role": "alert"
+    },
+    "162-extract-new-names": {
+      "app_process_id": 9076,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dialog_window": 3342940,
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        825,
+        557
+      ],
+      "png": "162-extract-new-names-native-window.png",
+      "sha256": "42ea8dcc322afc87cef69925bceff99e93230d98c1ffdf3ec0cae6bce3292473",
+      "status": "captured",
+      "window_role": "activity",
+      "window_title": "Activity"
+    },
+    "163-extract-unread-report": {
+      "app_process_id": 9076,
+      "background": null,
+      "bounds": {
+        "height": 269,
+        "width": 352,
+        "x": 328,
+        "y": 179
+      },
+      "bounds_api": "DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)",
+      "button_automation_ids": [
+        "CommandButton_100",
+        "CommandButton_2"
+      ],
+      "button_ids": [
+        100,
+        2
+      ],
+      "button_inspection": "UI Automation (Name, AutomationId, BoundingRectangle)",
+      "button_labels": [
+        "Copy destination",
+        "Done"
+      ],
+      "cancellation": {
+        "method": "TDM_CLICK_BUTTON (verified Done button 2)",
+        "window_closed": true
+      },
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "capture_mode": "desktop-copy",
+      "conflict_choice": null,
+      "dialog_backend": "TaskDialogIndirect",
+      "dialog_was_foreground": true,
+      "direct_mode_heading": null,
+      "dpi": 96,
+      "dpi_awareness": "per-monitor-v2",
+      "extraction_draft_validation": false,
+      "extraction_report_heading": "Some files were not extracted",
+      "foreground_check": "verified",
+      "foreign_foreground_unchanged": false,
+      "helper": "scripts/capture_windows_dialog.ps1",
+      "helper_sha256": "e88f38cd343cca11e0cc4c846b8249ea6c0ee48df6e84239858c574b76d44acb",
+      "native_control_classes": [
+        "Button",
+        "CtrlNotifySink",
+        "DirectUIHWND",
+        "ScrollBar",
+        "SysLink"
+      ],
+      "native_controls_verified": true,
+      "native_window_chrome": true,
+      "occlusion_check": "verified-nine-points",
+      "os": "windows",
+      "owner_disabled_during_review": false,
+      "owner_enabled_after_close": false,
+      "owner_foreground_after_close": false,
+      "ownership_verified": true,
+      "parent_process_id": 9076,
+      "parent_window_id": 131528,
+      "password_field_verified": false,
+      "pixel_dimensions": [
+        352,
+        269
+      ],
+      "pixel_source": "interactive desktop",
+      "png": "163-extract-unread-report-native-window.png",
+      "print_window_flags": null,
+      "process_id": 9076,
+      "screen_capture_unavailable_reason": null,
+      "selected_fixture": null,
+      "sha256": "6301e54924260f10dbc3aedc1920ef65187fe2f9e7d725bd931cbd0468352d31",
+      "status": "captured",
+      "title": "ArcForge",
+      "window_class": "#32770",
+      "window_id": 3539606,
+      "window_role": "alert"
+    },
+    "164-app-archive-change": {
+      "app_process_id": 9076,
+      "background": null,
+      "bounds": {
+        "height": 194,
+        "width": 352,
+        "x": 328,
+        "y": 216
+      },
+      "bounds_api": "DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)",
+      "button_automation_ids": [
+        "CommandButton_100",
+        "CommandButton_101",
+        "CommandButton_2"
+      ],
+      "button_ids": [
+        100,
+        101,
+        2
+      ],
+      "button_inspection": "UI Automation (Name, AutomationId, BoundingRectangle)",
+      "button_labels": [
+        "Save",
+        "Save as…",
+        "Cancel"
+      ],
+      "cancellation": {
+        "method": "TDM_CLICK_BUTTON (verified Cancel button 2)",
+        "window_closed": true
+      },
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "capture_mode": "desktop-copy",
+      "conflict_choice": null,
+      "dialog_backend": "TaskDialogIndirect",
+      "dialog_was_foreground": true,
+      "direct_mode_heading": null,
+      "dpi": 96,
+      "dpi_awareness": "per-monitor-v2",
+      "extraction_draft_validation": false,
+      "extraction_report_heading": null,
+      "foreground_check": "verified",
+      "foreign_foreground_unchanged": false,
+      "helper": "scripts/capture_windows_dialog.ps1",
+      "helper_sha256": "e88f38cd343cca11e0cc4c846b8249ea6c0ee48df6e84239858c574b76d44acb",
+      "native_control_classes": [
+        "Button",
+        "CtrlNotifySink",
+        "DirectUIHWND",
+        "ScrollBar",
+        "SysLink"
+      ],
+      "native_controls_verified": true,
+      "native_window_chrome": true,
+      "occlusion_check": "verified-nine-points",
+      "os": "windows",
+      "owner_disabled_during_review": false,
+      "owner_enabled_after_close": false,
+      "owner_foreground_after_close": false,
+      "ownership_verified": true,
+      "parent_process_id": 9076,
+      "parent_window_id": 131528,
+      "password_field_verified": false,
+      "pixel_dimensions": [
+        352,
+        194
+      ],
+      "pixel_source": "interactive desktop",
+      "png": "164-app-archive-change-native-window.png",
+      "print_window_flags": null,
+      "process_id": 9076,
+      "screen_capture_unavailable_reason": null,
+      "selected_fixture": null,
+      "sha256": "23cd953ceed2a84af282561cc2228fa1f6b69732cd707d688cbec83a9d785573",
+      "status": "captured",
+      "title": "ArcForge",
+      "window_class": "#32770",
+      "window_id": 3408434,
+      "window_role": "alert"
+    },
+    "165-message-export-report": {
+      "app_process_id": 9076,
+      "background": null,
+      "bounds": {
+        "height": 200,
+        "width": 352,
+        "x": 328,
+        "y": 213
+      },
+      "bounds_api": "DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)",
+      "button_automation_ids": [
+        "CommandButton_2"
+      ],
+      "button_ids": [
+        2
+      ],
+      "button_inspection": "UI Automation (Name, AutomationId, BoundingRectangle)",
+      "button_labels": [
+        "OK"
+      ],
+      "cancellation": {
+        "method": "TDM_CLICK_BUTTON (verified OK button 2)",
+        "window_closed": true
+      },
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "capture_mode": "desktop-copy",
+      "conflict_choice": null,
+      "dialog_backend": "TaskDialogIndirect",
+      "dialog_was_foreground": true,
+      "direct_mode_heading": null,
+      "dpi": 96,
+      "dpi_awareness": "per-monitor-v2",
+      "extraction_draft_validation": false,
+      "extraction_report_heading": null,
+      "foreground_check": "verified",
+      "foreign_foreground_unchanged": false,
+      "helper": "scripts/capture_windows_dialog.ps1",
+      "helper_sha256": "e88f38cd343cca11e0cc4c846b8249ea6c0ee48df6e84239858c574b76d44acb",
+      "native_control_classes": [
+        "Button",
+        "CtrlNotifySink",
+        "DirectUIHWND",
+        "ScrollBar",
+        "SysLink"
+      ],
+      "native_controls_verified": true,
+      "native_window_chrome": true,
+      "occlusion_check": "verified-nine-points",
+      "os": "windows",
+      "owner_disabled_during_review": false,
+      "owner_enabled_after_close": false,
+      "owner_foreground_after_close": false,
+      "ownership_verified": true,
+      "parent_process_id": 9076,
+      "parent_window_id": 131528,
+      "password_field_verified": false,
+      "pixel_dimensions": [
+        352,
+        200
+      ],
+      "pixel_source": "interactive desktop",
+      "png": "165-message-export-report-native-window.png",
+      "print_window_flags": null,
+      "process_id": 9076,
+      "screen_capture_unavailable_reason": null,
+      "selected_fixture": null,
+      "sha256": "57e3db2dc2a48b60024d62d0e7780951740003bcf90a96d3359906bce57bf7f7",
+      "status": "captured",
+      "title": "ArcForge",
+      "window_class": "#32770",
+      "window_id": 6160964,
+      "window_role": "alert"
+    },
+    "168-extract-damaged-report": {
+      "app_process_id": 9076,
+      "background": null,
+      "bounds": {
+        "height": 284,
+        "width": 352,
+        "x": 328,
+        "y": 171
+      },
+      "bounds_api": "DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)",
+      "button_automation_ids": [
+        "CommandButton_100",
+        "CommandButton_2"
+      ],
+      "button_ids": [
+        100,
+        2
+      ],
+      "button_inspection": "UI Automation (Name, AutomationId, BoundingRectangle)",
+      "button_labels": [
+        "Copy destination",
+        "Done"
+      ],
+      "cancellation": {
+        "method": "TDM_CLICK_BUTTON (verified Done button 2)",
+        "window_closed": true
+      },
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "capture_mode": "desktop-copy",
+      "conflict_choice": null,
+      "dialog_backend": "TaskDialogIndirect",
+      "dialog_was_foreground": true,
+      "direct_mode_heading": null,
+      "dpi": 96,
+      "dpi_awareness": "per-monitor-v2",
+      "extraction_draft_validation": false,
+      "extraction_report_heading": "Some files were not extracted",
+      "foreground_check": "verified",
+      "foreign_foreground_unchanged": false,
+      "helper": "scripts/capture_windows_dialog.ps1",
+      "helper_sha256": "e88f38cd343cca11e0cc4c846b8249ea6c0ee48df6e84239858c574b76d44acb",
+      "native_control_classes": [
+        "Button",
+        "CtrlNotifySink",
+        "DirectUIHWND",
+        "ScrollBar",
+        "SysLink"
+      ],
+      "native_controls_verified": true,
+      "native_window_chrome": true,
+      "occlusion_check": "verified-nine-points",
+      "os": "windows",
+      "owner_disabled_during_review": false,
+      "owner_enabled_after_close": false,
+      "owner_foreground_after_close": false,
+      "ownership_verified": true,
+      "parent_process_id": 9076,
+      "parent_window_id": 131528,
+      "password_field_verified": false,
+      "pixel_dimensions": [
+        352,
+        284
+      ],
+      "pixel_source": "interactive desktop",
+      "png": "168-extract-damaged-report-native-window.png",
+      "print_window_flags": null,
+      "process_id": 9076,
+      "screen_capture_unavailable_reason": null,
+      "selected_fixture": null,
+      "sha256": "b9550fd33c20cf8f5375b9f92d69faed799b9066aa2aeea557d2c188d42227f2",
+      "status": "captured",
+      "title": "ArcForge",
+      "window_class": "#32770",
+      "window_id": 3277442,
+      "window_role": "alert"
+    },
+    "171-macos-metadata-question": {
+      "app_process_id": 9076,
+      "background": null,
+      "bounds": {
+        "height": 164,
+        "width": 352,
+        "x": 328,
+        "y": 231
+      },
+      "bounds_api": "DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)",
+      "button_automation_ids": [
+        "CommandButton_100",
+        "CommandButton_101",
+        "CommandButton_2"
+      ],
+      "button_ids": [
+        100,
+        101,
+        2
+      ],
+      "button_inspection": "UI Automation (Name, AutomationId, BoundingRectangle)",
+      "button_labels": [
+        "Leave out",
+        "Keep as ._ files",
+        "Cancel"
+      ],
+      "cancellation": {
+        "method": "TDM_CLICK_BUTTON (verified Cancel button 2)",
+        "window_closed": true
+      },
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "capture_mode": "desktop-copy",
+      "conflict_choice": null,
+      "dialog_backend": "TaskDialogIndirect",
+      "dialog_was_foreground": true,
+      "direct_mode_heading": null,
+      "dpi": 96,
+      "dpi_awareness": "per-monitor-v2",
+      "extraction_draft_validation": false,
+      "extraction_report_heading": null,
+      "foreground_check": "verified",
+      "foreign_foreground_unchanged": false,
+      "helper": "scripts/capture_windows_dialog.ps1",
+      "helper_sha256": "e88f38cd343cca11e0cc4c846b8249ea6c0ee48df6e84239858c574b76d44acb",
+      "native_control_classes": [
+        "Button",
+        "CtrlNotifySink",
+        "DirectUIHWND",
+        "ScrollBar",
+        "SysLink"
+      ],
+      "native_controls_verified": true,
+      "native_window_chrome": true,
+      "occlusion_check": "verified-nine-points",
+      "os": "windows",
+      "owner_disabled_during_review": false,
+      "owner_enabled_after_close": false,
+      "owner_foreground_after_close": false,
+      "ownership_verified": true,
+      "parent_process_id": 9076,
+      "parent_window_id": 131528,
+      "password_field_verified": false,
+      "pixel_dimensions": [
+        352,
+        164
+      ],
+      "pixel_source": "interactive desktop",
+      "png": "171-macos-metadata-question-native-window.png",
+      "print_window_flags": null,
+      "process_id": 9076,
+      "screen_capture_unavailable_reason": null,
+      "selected_fixture": null,
+      "sha256": "7cbf2c57edb9b8ad70b01f1f8eac90dae6a168a2857996262208e157e7a459ca",
+      "status": "captured",
+      "title": "ArcForge",
+      "window_class": "#32770",
+      "window_id": 2884270,
+      "window_role": "alert"
+    },
+    "188-damaged-picture": {
+      "app_process_id": 9076,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "integrated_title_bar": true,
+      "native_caption_bounds_verified": true,
+      "native_caption_contrast": [
+        1,
+        1,
+        1
+      ],
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "native_menu_present": false,
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "png": "188-damaged-picture-native-window.png",
+      "sha256": "d2bf7228d2de7c112d0609f4650a4251e42c9aaa165e5dad06f716f693935e08",
+      "status": "captured",
+      "window_title": "Ferry trip.zip - ArcForge"
+    },
+    "189-damaged-pdf": {
+      "app_process_id": 9076,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "integrated_title_bar": true,
+      "native_caption_bounds_verified": true,
+      "native_caption_contrast": [
+        1,
+        1,
+        1
+      ],
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "native_menu_present": false,
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "png": "189-damaged-pdf-native-window.png",
+      "sha256": "28e9e8f2c60ef2955f477555a71a180ed633b78b9ad828f5f97cb1badc2741dd",
+      "status": "captured",
+      "window_title": "Ferry trip.zip - ArcForge"
+    },
+    "191-extract-guessed-name": {
+      "app_process_id": 9076,
+      "background": null,
+      "bounds": {
+        "height": 239,
+        "width": 400,
+        "x": 304,
+        "y": 194
+      },
+      "bounds_api": "DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)",
+      "button_automation_ids": [
+        "CommandButton_100",
+        "CommandButton_101",
+        "CommandButton_2"
+      ],
+      "button_ids": [
+        100,
+        101,
+        2
+      ],
+      "button_inspection": "UI Automation (Name, AutomationId, BoundingRectangle)",
+      "button_labels": [
+        "Copy destination",
+        "Choose encoding…",
+        "Done"
+      ],
+      "cancellation": {
+        "method": "TDM_CLICK_BUTTON (verified Done button 2)",
+        "window_closed": true
+      },
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "capture_mode": "desktop-copy",
+      "conflict_choice": null,
+      "dialog_backend": "TaskDialogIndirect",
+      "dialog_was_foreground": true,
+      "direct_mode_heading": null,
+      "dpi": 96,
+      "dpi_awareness": "per-monitor-v2",
+      "extraction_draft_validation": false,
+      "extraction_report_heading": "Extraction complete",
+      "foreground_check": "verified",
+      "foreign_foreground_unchanged": false,
+      "helper": "scripts/capture_windows_dialog.ps1",
+      "helper_sha256": "e88f38cd343cca11e0cc4c846b8249ea6c0ee48df6e84239858c574b76d44acb",
+      "native_control_classes": [
+        "Button",
+        "CtrlNotifySink",
+        "DirectUIHWND",
+        "ScrollBar",
+        "SysLink"
+      ],
+      "native_controls_verified": true,
+      "native_window_chrome": true,
+      "occlusion_check": "verified-nine-points",
+      "os": "windows",
+      "owner_disabled_during_review": false,
+      "owner_enabled_after_close": false,
+      "owner_foreground_after_close": false,
+      "ownership_verified": true,
+      "parent_process_id": 9076,
+      "parent_window_id": 131528,
+      "password_field_verified": false,
+      "pixel_dimensions": [
+        400,
+        239
+      ],
+      "pixel_source": "interactive desktop",
+      "png": "191-extract-guessed-name-native-window.png",
+      "print_window_flags": null,
+      "process_id": 9076,
+      "screen_capture_unavailable_reason": null,
+      "selected_fixture": null,
+      "sha256": "6ed7cc8d6acb3ba897bbfca7989e9d9232b45a1543b6c843384ce2b1eacc3eac",
+      "status": "captured",
+      "title": "ArcForge",
+      "window_class": "#32770",
+      "window_id": 2491098,
+      "window_role": "alert"
+    }
+  }
+}

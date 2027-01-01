@@ -1,0 +1,161 @@
+{
+  "source_commit": "f017d5bb52082634f91040e746c292729c5d23ca",
+  "source_dirty": false,
+  "binary_sha256": "e14240cb80131781649ef9d19638424bba9c7f0b3314d9286b7702385c94f64b",
+  "target": "x86_64-pc-windows-msvc",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-pc-windows-msvc",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "625dca706222803ad3ad8040ce096d3f8ddb13858dfd0309a7eec5ff51e1ef57",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "status": "completed",
+  "run": 52509759391,
+  "os_version": "Microsoft Windows [Version 10.0.26100.34034]",
+  "frames": {
+    "182-dark-new-archive-files": {
+      "app_process_id": 9076,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dialog_window": 1311430,
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "png": "182-dark-new-archive-files-native-window.png",
+      "sha256": "195ff15b16ce735831a054954c160e9575dc3a4c2550a9d4c5e19cf84e291ae1",
+      "status": "captured",
+      "window_role": "new-archive",
+      "window_title": "New archive"
+    },
+    "183-dark-new-archive-purpose": {
+      "app_process_id": 9076,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dialog_window": 1311430,
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "png": "183-dark-new-archive-purpose-native-window.png",
+      "sha256": "545f89c6411e3b8e42a106ee60cac1cf38794aed968d6343662656f14e63b38b",
+      "status": "captured",
+      "window_role": "new-archive",
+      "window_title": "New archive"
+    },
+    "184-dark-new-archive-compression": {
+      "app_process_id": 9076,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dialog_window": 1311430,
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "png": "184-dark-new-archive-compression-native-window.png",
+      "sha256": "b4355b925007ff7f86e90486851258dde0571bfab8f7d662433790e9980fba36",
+      "status": "captured",
+      "window_role": "new-archive",
+      "window_title": "New archive"
+    },
+    "185-dark-new-archive-protection": {
+      "app_process_id": 9076,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dialog_window": 1311430,
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "png": "185-dark-new-archive-protection-native-window.png",
+      "sha256": "1ca345ff573d12e7eab876c3dee625d2d7ca7a8f8d8a6f769e8be410eed37481",
+      "status": "captured",
+      "window_role": "new-archive",
+      "window_title": "New archive"
+    },
+    "186-dark-new-archive-parts": {
+      "app_process_id": 9076,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dialog_window": 1311430,
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "png": "186-dark-new-archive-parts-native-window.png",
+      "sha256": "b24fd5fbc1aeff416896a699b2e19d07943f632ab87fe18df07fb3654dbe5e77",
+      "status": "captured",
+      "window_role": "new-archive",
+      "window_title": "New archive"
+    },
+    "187-dark-new-archive-save": {
+      "app_process_id": 9076,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dialog_window": 1311430,
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        842,
+        613
+      ],
+      "png": "187-dark-new-archive-save-native-window.png",
+      "sha256": "697035eee02d5ca27181017cefcd786dfe0a9cbe5c1e32491fe93ee35284fa8b",
+      "status": "captured",
+      "window_role": "new-archive",
+      "window_title": "New archive"
+    }
+  }
+}

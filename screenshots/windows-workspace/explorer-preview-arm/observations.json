@@ -1,0 +1,426 @@
+{
+  "status": "captured",
+  "started": "2026-12-29T15:39:27.2476221Z",
+  "finished": "2026-12-29T15:41:54.4749245Z",
+  "errors": [],
+  "notes": [],
+  "os": {
+    "productName": "Windows 10 Enterprise",
+    "displayVersion": "25H2",
+    "build": "26200.10251",
+    "installationType": "Client",
+    "architecture": "Arm64",
+    "processArchitecture": "Arm64",
+    "ansiCodePage": 1252,
+    "runnerImage": "win11-vs2026-arm64 20261213.244.1"
+  },
+  "target": "aarch64-pc-windows-msvc",
+  "workArea": {
+    "Left": 0,
+    "Top": 0,
+    "Right": 1024,
+    "Bottom": 720
+  },
+  "dll": {
+    "path": "D:\\a\\arcforge\\arcforge\\target\\aarch64-pc-windows-msvc\\release\\arcforge_preview.dll",
+    "machine": "ARM64",
+    "bytes": 21258752,
+    "sha256": "784f23a3c2081d15d3e6f340f8298d199399b0c34934e3877a69c8c500bb0938"
+  },
+  "firstCapture": {
+    "file": "01-first-selection.png",
+    "pane": "01-first-selection-pane.png",
+    "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+  },
+  "view": {
+    "class": "ArcForgeArchivePreview",
+    "dpi": 96,
+    "dpiAwareness": "per-monitor v2"
+  },
+  "keyboard": {
+    "steps": [
+      {
+        "step": "Home",
+        "rows": 3,
+        "focused": 0,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "step": "Down moves to Trip Photos",
+        "rows": 3,
+        "focused": 1,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "step": "Right expands Trip Photos",
+        "rows": 5,
+        "focused": 1,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Beach",
+          "café.txt",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          2,
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "step": "Right moves to the first child",
+        "rows": 5,
+        "focused": 2,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Beach",
+          "café.txt",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          2,
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "step": "Left returns to the parent",
+        "rows": 5,
+        "focused": 1,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Beach",
+          "café.txt",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          2,
+          1,
+          0,
+          0
+        ]
+      },
+      {
+        "step": "Left collapses",
+        "rows": 3,
+        "focused": 1,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          1,
+          0
+        ]
+      },
+      {
+        "step": "Multiply expands everything below",
+        "rows": 7,
+        "focused": 1,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Beach",
+          "readme.txt",
+          "readme.txt",
+          "café.txt",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          2,
+          2,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "step": "Enter collapses",
+        "rows": 3,
+        "focused": 1,
+        "names": [
+          "empty",
+          "Trip Photos",
+          "Readme.txt"
+        ],
+        "glyphs": [
+          0,
+          1,
+          0
+        ]
+      }
+    ],
+    "input": "WM_KEYDOWN posted to the list (no foreground focus)",
+    "foreground": "0x10204",
+    "focus": "0x1022C",
+    "expanded": {
+      "window": "0x8D017C",
+      "visible": true,
+      "bounds": [
+        726,
+        152,
+        274,
+        520
+      ],
+      "dpi": 96,
+      "dpiAwareness": "per-monitor v2",
+      "listVisible": true,
+      "rows": 7,
+      "focused": 1,
+      "columns": 3,
+      "names": [
+        "empty",
+        "Trip Photos",
+        "Beach",
+        "readme.txt",
+        "readme.txt",
+        "café.txt",
+        "Readme.txt"
+      ],
+      "glyphs": [
+        0,
+        2,
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "statusVisible": false,
+      "status": "",
+      "title": "",
+      "body": "",
+      "columnWidths": [
+        130,
+        106,
+        38
+      ],
+      "listClientWidth": 274,
+      "summaryVisible": true,
+      "summary": "7 items, 26 bytes, 4 hidden",
+      "summaryRect": [
+        734,
+        630,
+        992,
+        645
+      ],
+      "hiddenRect": [
+        734,
+        649,
+        853,
+        666
+      ],
+      "hiddenVisible": true,
+      "hiddenChecked": false,
+      "readError": ""
+    },
+    "cellsMeasured": 10,
+    "widestCells": [
+      92,
+      23
+    ],
+    "cutCells": [],
+    "dateForm": "date and time",
+    "capture": {
+      "file": "23-keyboard-expanded.png",
+      "pane": "23-keyboard-expanded-pane.png",
+      "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+    }
+  },
+  "hiddenItems": {
+    "before": {
+      "rows": 7,
+      "summary": "7 items, 26 bytes, 4 hidden",
+      "checked": false
+    },
+    "method": "UI Automation Toggle",
+    "toggleState": "On",
+    "after": {
+      "rows": 9,
+      "summary": "11 items, 43 bytes",
+      "checked": true,
+      "names": [
+        ".private",
+        "__MACOSX",
+        "empty",
+        "Trip Photos",
+        "Beach",
+        "readme.txt",
+        "readme.txt",
+        "café.txt",
+        "Readme.txt"
+      ]
+    },
+    "cellsMeasured": 10,
+    "widestCells": [
+      92,
+      23
+    ],
+    "cutCells": [],
+    "dateForm": "date and time",
+    "capture": {
+      "file": "24-hidden-items-shown.png",
+      "pane": "24-hidden-items-shown-pane.png",
+      "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+    },
+    "restored": {
+      "rows": 7,
+      "summary": "7 items, 26 bytes, 4 hidden",
+      "checked": false
+    }
+  },
+  "rapidSelection": {
+    "selections": 109,
+    "milliseconds": 11173,
+    "final": {
+      "window": "0x8F017C",
+      "visible": true,
+      "bounds": [
+        726,
+        152,
+        274,
+        520
+      ],
+      "dpi": 96,
+      "dpiAwareness": "per-monitor v2",
+      "listVisible": true,
+      "rows": 1,
+      "focused": 0,
+      "columns": 3,
+      "names": [
+        "Field Notes"
+      ],
+      "glyphs": [
+        1
+      ],
+      "statusVisible": false,
+      "status": "",
+      "title": "",
+      "body": "",
+      "columnWidths": [
+        118,
+        118,
+        38
+      ],
+      "listClientWidth": 274,
+      "summaryVisible": true,
+      "summary": "7 items, 2.24 KB",
+      "summaryRect": [
+        734,
+        650,
+        861,
+        665
+      ],
+      "hiddenRect": [
+        873,
+        649,
+        992,
+        666
+      ],
+      "hiddenVisible": true,
+      "hiddenChecked": false,
+      "readError": ""
+    },
+    "matchesSingleSelection": true,
+    "prevhostSameProcess": true,
+    "capture": {
+      "file": "27-after-quick-selection.png",
+      "pane": "27-after-quick-selection-pane.png",
+      "method": "PrintWindow with PW_RENDERFULLCONTENT of the Explorer window, cut to its DWM frame bounds; the pane file is the preview window's client area from the same image"
+    }
+  },
+  "dark": {
+    "appsUseLightThemeBefore": 1
+  },
+  "highContrast": {
+    "before": false,
+    "on": true,
+    "after": false
+  },
+  "sourcesChanged": [],
+  "filesAdded": [],
+  "userSessionsUnchanged": true,
+  "crashEvents": [],
+  "sourceReportSha256": "161c9ae01c20f7684de347c7009bd0fb6798c85dd80edc1bcf5f9d2923909e7e",
+  "frames": {
+    "01-first-selection.png": {
+      "size": [
+        978,
+        681
+      ],
+      "sha256": "c70c59343d4e34e7a3866b959f65c29e39f4c7e33f301c982cb63f0d8935c404"
+    },
+    "20-corpus-unicode-names.png": {
+      "size": [
+        978,
+        681
+      ],
+      "sha256": "abd0ea02eb7b6416b6fcc76a0af859385fc13ecccb10264c375861c1c82fc807"
+    },
+    "23-keyboard-expanded.png": {
+      "size": [
+        978,
+        681
+      ],
+      "sha256": "863fc76292d41ccfa4574a2b0f2633b70dab2cac25441465e503d5e9d654bb8f"
+    },
+    "24-hidden-items-shown.png": {
+      "size": [
+        978,
+        681
+      ],
+      "sha256": "bdceb760ad6cbef10b1f94819b51f4aff8527f4d25cb29e3cd9919eadd1edd7b"
+    },
+    "27-after-quick-selection.png": {
+      "size": [
+        978,
+        681
+      ],
+      "sha256": "c872aadf9ebc500f32934c3a13a654b3d205b9e1ac9ca7e061ca11600640c05b"
+    },
+    "28-dark.png": {
+      "size": [
+        978,
+        681
+      ],
+      "sha256": "bb7016f3176bd4152268bc1b7f115c265606d3da2b73283d324566d58435daa1"
+    },
+    "29-high-contrast.png": {
+      "size": [
+        992,
+        688
+      ],
+      "sha256": "9118f10ca56bec7a87d922f8123c366e79963237df96f52f380c60e3d9b78767"
+    }
+  }
+}

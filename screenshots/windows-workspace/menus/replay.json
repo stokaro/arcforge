@@ -1,0 +1,323 @@
+{
+  "status": "passed",
+  "stage": "Switch menus on back",
+  "problems": [],
+  "input": "SendInput pointer drags on the title bar and the frame edge, SendInput keys; UI Automation and Win32 queries observe",
+  "product": {
+    "application_sha256": "a40412d34fdabb7a6b63d6acf077d473c759af44b0f157b79e5ea9ce1e6a2d1c",
+    "driver_commit": "fdef4c68a97b57162b7e9130d01ac4e11bdbb00c",
+    "product_commit": null
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "monitors": [
+    {
+      "device": "\\\\.\\DISPLAY1",
+      "primary": true,
+      "bounds": [
+        0,
+        0,
+        1920,
+        1080
+      ],
+      "work_area": [
+        0,
+        0,
+        1920,
+        1032
+      ]
+    },
+    {
+      "device": "\\\\.\\DISPLAY2",
+      "primary": false,
+      "bounds": [
+        1920,
+        0,
+        1920,
+        1080
+      ],
+      "work_area": [
+        1920,
+        0,
+        1920,
+        1008
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "step": "primary",
+      "observed": {
+        "window": {
+          "title": "ArcForge",
+          "monitor": "primary",
+          "dpi": 96,
+          "awareness": 2,
+          "frame": [
+            40,
+            50,
+            902,
+            521
+          ],
+          "client_pixels": [
+            900,
+            520
+          ],
+          "caption_buttons": [
+            763,
+            0,
+            146,
+            30
+          ],
+          "menu_bar": [],
+          "on_primary_pixels": 469942,
+          "on_second_pixels": 0
+        },
+        "popup": {
+          "bounds": [
+            87,
+            82,
+            246,
+            288
+          ],
+          "dpi": 96,
+          "monitor": "\\\\.\\DISPLAY1"
+        },
+        "frame": {
+          "file": "edit-primary.png",
+          "area": [
+            40,
+            50,
+            902,
+            521
+          ]
+        },
+        "switches": [
+          {
+            "elapsed_ms": 269,
+            "samples": 8,
+            "exposed_frames": 0
+          },
+          {
+            "elapsed_ms": 253,
+            "samples": 5,
+            "exposed_frames": 0
+          },
+          {
+            "elapsed_ms": 252,
+            "samples": 6,
+            "exposed_frames": 1
+          }
+        ]
+      }
+    },
+    {
+      "step": "second",
+      "observed": {
+        "window": {
+          "title": "ArcForge",
+          "monitor": "second",
+          "dpi": 144,
+          "awareness": 2,
+          "frame": [
+            1958,
+            50,
+            1356,
+            783
+          ],
+          "client_pixels": [
+            1352,
+            781
+          ],
+          "caption_buttons": [
+            1144,
+            0,
+            220,
+            44
+          ],
+          "menu_bar": [],
+          "on_primary_pixels": 0,
+          "on_second_pixels": 1061748
+        },
+        "popup": {
+          "bounds": [
+            2029,
+            98,
+            352,
+            448
+          ],
+          "dpi": 144,
+          "monitor": "\\\\.\\DISPLAY2"
+        },
+        "frame": {
+          "file": "edit-second.png",
+          "area": [
+            1958,
+            50,
+            1356,
+            783
+          ]
+        },
+        "switches": [
+          {
+            "elapsed_ms": 280,
+            "samples": 8,
+            "exposed_frames": 0
+          },
+          {
+            "elapsed_ms": 284,
+            "samples": 6,
+            "exposed_frames": 0
+          },
+          {
+            "elapsed_ms": 266,
+            "samples": 6,
+            "exposed_frames": 0
+          }
+        ]
+      }
+    },
+    {
+      "step": "edge",
+      "observed": {
+        "window": {
+          "title": "ArcForge",
+          "monitor": "second",
+          "dpi": 144,
+          "awareness": 2,
+          "frame": [
+            1960,
+            898,
+            1356,
+            783
+          ],
+          "client_pixels": [
+            1352,
+            781
+          ],
+          "caption_buttons": [
+            1144,
+            0,
+            220,
+            44
+          ],
+          "menu_bar": [],
+          "on_primary_pixels": 0,
+          "on_second_pixels": 246792
+        },
+        "popup": {
+          "bounds": [
+            2031,
+            456,
+            352,
+            448
+          ],
+          "dpi": 144,
+          "monitor": "\\\\.\\DISPLAY2"
+        },
+        "frame": null,
+        "switches": []
+      }
+    },
+    {
+      "step": "back",
+      "observed": {
+        "window": {
+          "title": "ArcForge",
+          "monitor": "primary",
+          "dpi": 96,
+          "awareness": 2,
+          "frame": [
+            41,
+            50,
+            902,
+            521
+          ],
+          "client_pixels": [
+            900,
+            520
+          ],
+          "caption_buttons": [
+            763,
+            0,
+            146,
+            30
+          ],
+          "menu_bar": [],
+          "on_primary_pixels": 469942,
+          "on_second_pixels": 0
+        },
+        "popup": {
+          "bounds": [
+            88,
+            82,
+            246,
+            288
+          ],
+          "dpi": 96,
+          "monitor": "\\\\.\\DISPLAY1"
+        },
+        "frame": {
+          "file": "edit-back.png",
+          "area": [
+            41,
+            50,
+            902,
+            521
+          ]
+        },
+        "switches": [
+          {
+            "elapsed_ms": 253,
+            "samples": 7,
+            "exposed_frames": 0
+          },
+          {
+            "elapsed_ms": 269,
+            "samples": 8,
+            "exposed_frames": 0
+          },
+          {
+            "elapsed_ms": 252,
+            "samples": 7,
+            "exposed_frames": 0
+          }
+        ]
+      }
+    }
+  ],
+  "open_retries": [],
+  "desktop_before": "00-desktop.jpg",
+  "privacy_experience": {
+    "foreground_before": {
+      "title": "C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent",
+      "class": "CASCADIA_HOSTING_WINDOW_CLASS",
+      "process": "WindowsTerminal"
+    },
+    "closed": [
+      {
+        "process": "UserOOBEBroker",
+        "id": 2696,
+        "title": ""
+      }
+    ],
+    "escapes": 0,
+    "foreground_after": {
+      "title": "C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent",
+      "class": "CASCADIA_HOSTING_WINDOW_CLASS"
+    }
+  },
+  "drag_full_windows_before": false,
+  "drag_full_windows": true,
+  "desktop_ready": "00-desktop-ready.jpg"
+}

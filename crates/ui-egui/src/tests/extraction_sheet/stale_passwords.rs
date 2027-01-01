@@ -1,5 +1,5 @@
 //! A password that nothing has proved is checked before an extraction makes
-//! its first output. The Windows workspace does not do it yet (#1200).
+//! its first output, even when the preview was confirmed in the Inspector.
 use super::*;
 use arcforge_core::archive::credentials::StoreKind;
 use arcforge_core::archive::{ArchivePassword, PasswordStatus};
@@ -39,10 +39,12 @@ fn with_a_stale_password(
 
 #[test]
 fn a_background_extraction_waits_when_its_7z_password_is_stale() {
-    let (fixture, _) = encrypted_7z();
+    let (fixture, payload) = encrypted_7z();
     let out = folder(&fixture);
     let context = egui::Context::default();
     let (mut workspace, document) = with_a_stale_password(&fixture, &out);
+    use crate::tests::archive_passwords::{CORPUS_PASSWORD, prompt};
+    let asked = prompt(&mut workspace, &[None, Some((CORPUS_PASSWORD, ""))]);
     let tasks = hold_jobs(&mut workspace);
     start_default_extraction(&mut workspace, &context);
     let write = tasks.try_recv().unwrap();
@@ -60,6 +62,31 @@ fn a_background_extraction_waits_when_its_7z_password_is_stale() {
     assert!(workspace.operations.has_extraction_question(id));
     assert_eq!(document.snapshot.password_status(), PasswordStatus::Missing);
     assert!(workspace.activity.entries().is_empty());
+
+    workspace.review_background_extraction(id, &context);
+    workspace.service_password_prompt(&NoNativeParent, &context);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(
+        workspace.operations.state(id),
+        Some(JobState::WaitingForInput)
+    );
+    assert!(workspace.operations.has_extraction_question(id));
+    assert!(tasks.try_recv().is_err());
+    assert!(fs::read_dir(&out).unwrap().next().is_none());
+
+    workspace.review_background_extraction(id, &context);
+    workspace.service_password_prompt(&NoNativeParent, &context);
+    let unlock = tasks.try_recv().unwrap();
+    assert_eq!(tasks.job(unlock.ticket), id);
+    tasks.run(&unlock, &context);
+    workspace.poll();
+    assert!(fs::read_dir(&out).unwrap().next().is_none());
+    let resumed = tasks.try_recv().unwrap();
+    assert_eq!(tasks.job(resumed.ticket), id);
+    tasks.run(&resumed, &context);
+    workspace.poll();
+    assert_eq!(fs::read(out.join("note.txt")).unwrap(), payload);
+    assert_eq!(asked.lock().unwrap().len(), 2);
 }
 
 #[test]
@@ -163,4 +190,41 @@ fn a_late_refusal_keeps_the_password_that_was_proved_since() {
     assert_eq!(document.snapshot.password_status(), PasswordStatus::Checked);
     assert!(workspace.operations.has_extraction_question(id));
     assert!(fs::read_dir(&out).unwrap().next().is_none());
+}
+
+#[test]
+fn windows_inspector_rechecks_the_plan_after_correcting_a_stale_7z_password() {
+    use crate::tests::archive_passwords::{CORPUS_PASSWORD, prompt};
+
+    let (fixture, payload) = encrypted_7z();
+    let out = folder(&fixture);
+    let context = egui::Context::default();
+    let (mut workspace, _) = with_a_stale_password(&fixture, &out);
+    workspace.windows_workspace = true;
+    workspace.present_extraction(ExtractionScope::All, out.clone(), false);
+    workspace.extraction.placement = Placement::ExistingDirectory;
+    workspace.extraction.placement_chosen = true;
+    workspace.extraction.expanded = true;
+    let asked = prompt(&mut workspace, &[Some((CORPUS_PASSWORD, ""))]);
+    windows_plan(&mut workspace);
+    workspace.submit_extraction_form(&context);
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    assert!(fs::read_dir(&out).unwrap().next().is_none());
+    workspace.service_password_prompt(&NoNativeParent, &context);
+    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert!(asked.lock().unwrap()[0].retry);
+    finish_job(&mut workspace);
+    // The following frame resumes the action after the unlock reply.
+    workspace.service_password_prompt(&NoNativeParent, &context);
+    assert!(workspace.confirmed_selection().is_none());
+    windows_plan(&mut workspace);
+    assert!(workspace.extraction.expanded);
+    assert_eq!(workspace.extraction.target(), out);
+    assert!(fs::read_dir(&out).unwrap().next().is_none());
+    workspace.submit_extraction_form(&context);
+    workspace.answer_extraction_metadata(NativeAlertAnswer::Action(0), &context);
+    finish_job(&mut workspace);
+    assert_eq!(report(&workspace).status, ExtractionStatus::Completed);
+    assert_eq!(fs::read(out.join("note.txt")).unwrap(), payload);
 }

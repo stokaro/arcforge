@@ -150,6 +150,10 @@ pub(super) fn edge_delta(
 }
 
 impl MovePayload {
+    pub(super) fn matches_selection(&self, workspace: &ArchiveWorkspace) -> bool {
+        self.belongs_to(workspace) && self.keys == workspace.selected_keys()
+    }
+
     fn belongs_to(&self, workspace: &ArchiveWorkspace) -> bool {
         self.generation == workspace.generation && Arc::ptr_eq(&self.owner, &workspace.drag_owner)
     }

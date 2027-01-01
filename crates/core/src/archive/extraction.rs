@@ -3838,8 +3838,7 @@ pub fn extract_archive_reviewed(
                 #[cfg(target_os = "macos")]
                 progress,
             )
-            .map(Box::new)
-            .map(Reviewed::Preview),
+            .map(|(preview, _)| Reviewed::Preview(Box::new(preview))),
             ReviewPoint::OnConflicts => extract_selected(
                 snapshot,
                 &selected,
@@ -3857,7 +3856,7 @@ pub fn extract_archive_reviewed(
     };
     let mut ask = point == ReviewPoint::Always;
     loop {
-        let preview = preview_selected(
+        let (preview, _) = preview_selected(
             &below,
             &selected,
             destination,
@@ -3969,6 +3968,31 @@ pub fn preview_extraction_with_progress(
     cancel: &CancellationToken,
     progress: &mut dyn FnMut(ExtractionProgress),
 ) -> Result<ExtractionPreview, ArchiveError> {
+    preview_extraction_outputs(
+        snapshot,
+        selection,
+        destination,
+        options,
+        limits,
+        cancel,
+        progress,
+    )
+    .map(|(preview, _)| preview)
+}
+
+/// Also return the entries behind the preview, including new files that the
+/// summary only counts. Keep the two together so a host never has to guess
+/// which names survived flattening, filtering or a destination collision.
+/// The writer still rechecks the destination before it places any output.
+pub fn preview_extraction_outputs(
+    snapshot: &ArchiveSnapshot,
+    selection: &ExtractionSelection,
+    destination: &Path,
+    options: &ExtractionOptions,
+    limits: &ExtractionLimits,
+    cancel: &CancellationToken,
+    progress: &mut dyn FnMut(ExtractionProgress),
+) -> Result<(ExtractionPreview, Vec<PlannedExtractionEntry>), ArchiveError> {
     let started = Instant::now();
     check_options(options)?;
     let below = Below::of(snapshot, selection, options.names);
@@ -4065,7 +4089,7 @@ fn preview_selected(
     started: Instant,
     unread_metadata: Vec<String>,
     #[cfg(target_os = "macos")] progress: &mut dyn FnMut(ExtractionProgress),
-) -> Result<ExtractionPreview, ArchiveError> {
+) -> Result<(ExtractionPreview, Vec<PlannedExtractionEntry>), ArchiveError> {
     let snapshot = &*below.snapshot;
     let layout = Layout::at(destination, options);
     #[cfg(target_os = "macos")]
@@ -4175,7 +4199,7 @@ fn preview_selected(
     let apple_double = apple_double::review(&plan, &walk.items, options.placement);
     let notes: Vec<_> = extraction_notes(snapshot, &plan, limits).collect();
     let relative_paths = below.planned(&plan, &walk.items);
-    Ok(ExtractionPreview {
+    let preview = ExtractionPreview {
         snapshot_id: plan.snapshot_id,
         metadata_revision: plan.metadata_revision,
         destination: destination_path.to_string_lossy().into_owned(),
@@ -4203,7 +4227,26 @@ fn preview_selected(
             .chain(unread_metadata)
             .chain(homes.take_warnings())
             .collect(),
-    })
+    };
+    // A folder kept beside an existing folder changes every child path,
+    // including new children that have no separate decision in the preview.
+    let renamed: HashMap<_, _> = preview
+        .items
+        .iter()
+        .filter_map(|item| match &item.action {
+            OutputAction::KeepBoth { written } if item.directory => {
+                Some((item.path.as_str(), written.as_str()))
+            }
+            _ => None,
+        })
+        .collect();
+    if !renamed.is_empty() {
+        for entry in &mut plan.entries {
+            check_job(started, limits, cancel)?;
+            entry.path = written_path(&entry.path, &renamed);
+        }
+    }
+    Ok((preview, plan.entries))
 }
 
 fn check_options(options: &ExtractionOptions) -> Result<(), ArchiveError> {

@@ -1,0 +1,52 @@
+{
+  "product": {
+    "application_sha256": "0b2a886dce9e62dbdf0605ed143fcae1f09c36a9c86dc039dd66fedd4d8b6d60",
+    "driver_commit": "6fedf9000984dc076859a523bf029ef7c7a459a7",
+    "product_commit": "6fedf9000984dc076859a523bf029ef7c7a459a7"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "frames": {
+    "initial": {
+      "pixels": [
+        632,
+        366
+      ],
+      "dpi": 96,
+      "fields": []
+    },
+    "failure": {
+      "pixels": [
+        632,
+        366
+      ],
+      "dpi": 96,
+      "fields": []
+    }
+  },
+  "status": "failed",
+  "input_sha256": "EECB738879E565D763FB84A68276199E6FD3E6235ECFEAC3B3ECF7DC925E22A9",
+  "initial_focus": {
+    "class": "Edit",
+    "role": "editable text",
+    "name": "Name",
+    "value": "Field notes.txt.zip"
+  },
+  "trail": [
+    "Field notes.txt.zip",
+    "e4e8baf0-6069-4f28-a29d-7ddebfe218f0",
+    "Send it to anyone",
+    "Password"
+  ],
+  "error": "Timed out waiting for two protected text fields."
+}

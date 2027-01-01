@@ -4,10 +4,13 @@
 # the focus after each step. The script types a filter's value and checks that
 # the list follows while the field has the keyboard, and that the archive,
 # the sources and the program of a preset do what the windows say.
+# -CheckWorkspace stops after selecting the matches and checking both Revert
+# decisions with icons only. It never runs preset actions.
 param(
     [Parameter(Mandatory)][string]$Application,
     [Parameter(Mandatory)][string]$Output,
-    [ValidateSet('light', 'dark')][string]$Appearance = 'light'
+    [ValidateSet('light', 'dark')][string]$Appearance = 'light',
+    [switch]$CheckWorkspace
 )
 
 . "$PSScriptRoot/windows_desktop_input.ps1"
@@ -126,6 +129,12 @@ $document = [ordered]@{
             after = @{ version = 1; sources = @{ action = 'move'; folder = Join-Path $work 'Done' } } })
     )
     default_presets = @{ create = $small.id }
+}
+if ($CheckWorkspace) {
+    $document.desktop_toolbar = @{ labels = 'icons'; items = @() }
+    $document.window.width = 1180
+    $document.Remove('presets')
+    $document.Remove('default_presets')
 }
 [IO.File]::WriteAllText((Join-Path $settings 'settings.json'), (ConvertTo-Json -Depth 12 -Compress $document))
 
@@ -340,6 +349,8 @@ try {
     [System.Windows.Forms.Cursor]::Position = [System.Drawing.Point]::new(0, [ArcForgeDesktop]::Screen()[1] - 1)
     Start-Sleep -Milliseconds 800
 
+    $report.original = (Get-FileHash -LiteralPath $archive).Hash
+    if ($CheckWorkspace) { Save-Frame $workspace '00-icons' }
     $report.stage = 'Select by filter'
     Open-Menu 'E' 'Select by filter'
     Save-Frame $workspace '01-edit-menu'
@@ -373,6 +384,55 @@ try {
     Wait-Workspace 'Select'
     Add-Step 'select the entries' @('Tab', 'Space') (Describe-Element (Get-Focused $app.Id))
     Save-Frame $workspace '07-filter-selected'
+
+    if ($CheckWorkspace) {
+        $report.stage = 'icons only, cancel and confirm revert'
+        $report.selection = @(Get-Rows $workspace | ForEach-Object { $_.Current.Name })
+        $null = Select-ArchiveRow $app.Id 'Plan.txt'
+        $null = Wait-For 'Plan.txt alone' { (Test-Selected $workspace 'Plan.txt') -and (Find-Named $workspace 'Extract 1 file') }
+        Save-Frame $workspace '08-icons-only'
+        Press 'F2'
+        $null = Wait-For 'editing the plan name' { (Get-ElementValue (Get-Focused $app.Id)) -ceq 'Plan.txt' }
+        Press 'Ctrl+A'
+        [ArcForgeDesktop]::TypeText($app.Id, 'Trip.txt')
+        $null = Wait-For 'new name in the editor' { (Get-ElementValue (Get-Focused $app.Id)) -ceq 'Trip.txt' }
+        Press 'Enter'
+        $null = Wait-For 'staged rename' { (Test-Selected $workspace 'Trip.txt') -and (Find-NamesContaining $workspace '1 pending change') }
+        Save-Frame $workspace '09-pending'
+        foreach ($answer in 'Cancel', 'Revert') {
+            Open-Menu 'F' 'Revert to saved'
+            Press 'Enter'
+            $owned = Wait-For 'the revert question' {
+                $front = [ArcForgeDesktop]::GetForegroundWindow()
+                if ($front -ne $workspace -and [ArcForgeDesktop]::ProcessOf($front) -eq $app.Id -and
+                    ((Get-Texts $front) -join ' ') -match 'revert') { $front }
+            }
+            Add-Step "revert then $answer" @('Alt+F', 'Down', 'Enter') (Get-NativeFocus $owned) (Get-Texts $owned)
+            Save-Frame $owned "10-confirm-$answer"
+            if ($answer -eq 'Cancel') {
+                Press 'Escape'
+                Wait-Workspace 'cancel the revert question'
+                $null = Wait-For 'retained pending change' {
+                    (Find-Row $workspace 'Trip.txt') -and (Find-NamesContaining $workspace '1 pending change') -and
+                    -not (Find-Row $workspace 'Plan.txt')
+                }
+            } else {
+                $null = Move-FocusTo $app.Id @('Revert', 'Yes', 'OK') -Maximum 8
+                Press 'Space'
+                Wait-Workspace 'revert the change'
+                $null = Wait-For 'the original entry and no pending change' {
+                    (Find-Row $workspace 'Plan.txt') -and -not (Find-NamesContaining $workspace 'pending change') -and
+                    -not (Find-Row $workspace 'Trip.txt')
+                }
+            }
+            $report["hash_$answer"] = (Get-FileHash -LiteralPath $archive).Hash
+            if ($report["hash_$answer"] -cne $report.original) { throw 'Revert modified the source.' }
+            Save-Frame $workspace "11-result-$answer"
+        }
+        $report.status = 'passed'
+        $report.stage = 'done'
+        return
+    }
 
     $report.stage = 'Settings'
     Press 'Ctrl+Comma'

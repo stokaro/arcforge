@@ -39,11 +39,12 @@ $null = New-Item -ItemType Directory -Path (Join-Path $filesFolder 'Inner')
 New-FixtureZip (Join-Path $filesFolder 'Files pane.zip') ([ordered]@{ 'From Files.txt' = "Opened from the Files tree.`n"
         'Folder/Inside.txt' = "Reached through the folder.`n" })
 
+$filesOriginal = (Get-FileHash -LiteralPath (Join-Path $filesFolder 'Files pane.zip')).Hash
 $report = [ordered]@{
     status = 'failed'
     problems = [Collections.Generic.List[string]]::new()
     stage = 'launch'
-    input = 'SendInput keyboard events, UI Automation SetFocus on archive rows and one menu heading, and pointer moves without a click'
+    input = 'SendInput keyboard events, UI Automation SetFocus on archive rows, history arrows and one menu heading, and pointer moves without a click'
     product = Get-ProductIdentity $Application
     desktop = Get-DesktopIdentity
     fixture = [ordered]@{ name = $archiveName; entries = @('Guide.txt', 'Notes.txt'); sha256 = $originalHash.ToLowerInvariant() }
@@ -280,6 +281,20 @@ try {
         $focused = Get-Focused $app.Id
         if ($focused -and $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit) { $focused }
     }
+    # Alt+Space belongs to Windows. One Escape must give the first
+    # character back to the editor without inserting the menu's space.
+    Press 'Alt+Space'
+    $null = Wait-For 'the system menu' {
+        [ArcForgeDesktop]::PopupContains($app.Id, 'Move') -and
+            [ArcForgeDesktop]::PopupContains($app.Id, 'Size')
+    }
+    Save-Frame $workspace '03-system-menu'
+    Press 'Escape'
+    $null = Wait-For 'focus back on the unchanged archive search' {
+        $focus = Get-Focused $app.Id
+        $focus -and $focus.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and
+            $focus.Current.Name -eq 'Search archive' -and (Get-ElementValue $focus) -ceq ''
+    }
     [ArcForgeDesktop]::TypeText($app.Id, 'notes')
     $filtered = Wait-For 'only Notes.txt in the filtered rows' {
         $names = @(Get-VisibleNames $workspace @('Guide.txt', 'Notes.txt'))
@@ -328,7 +343,7 @@ try {
     }
     # The two searches hid each row once, so nothing is selected (#701).
     $afterEscape = Get-UnselectedList 'Escape in Search'
-    Add-Step 'search' @('Ctrl+F', 'type notes', 'Ctrl+A', 'Ctrl+C', 'Ctrl+X', 'Ctrl+V', 'Ctrl+A', 'Ctrl+V', 'Ctrl+A',
+    Add-Step 'search' @('Ctrl+F', 'Alt+Space', 'Escape', 'type notes', 'Ctrl+A', 'Ctrl+C', 'Ctrl+X', 'Ctrl+V', 'Ctrl+A', 'Ctrl+V', 'Ctrl+A',
         'Backspace', 'Escape') ([ordered]@{ search_field = $search.Current.Name; filtered_rows = $filtered
         clipboard = $clipboard; after_escape = $afterEscape })
 
@@ -435,16 +450,18 @@ try {
     $menus = [ArcForgeDesktop]::Popups($app.Id)
     Save-Frame $workspace '07-extract-menu'
     Press 'Enter'
+    $null = Wait-For 'destination review beside the list' { Find-Named $workspace 'Browse…' }
+    $null = Move-FocusTo $app.Id @('Browse') -Maximum 80
+    Press 'Space'
     $panel = Complete-FolderDialog 'Choose a folder for extraction' $destination '08-extraction-folder'
-    Add-Step 'extract menu and folder' @('Alt+A', 'Down until Extract all', 'Enter',
+    Add-Step 'extract menu and folder' @('Alt+A', 'Down until Extract all', 'Enter', 'Tab until Browse', 'Space',
         'Tab until Folder', 'Ctrl+A', 'type path', 'Enter') ([ordered]@{ popups = $menus; path = $panel.path; route = $panel.route })
 
     $report.stage = 'extraction options by keyboard'
-    # Newer products show the options in a native Win32 dialog owned by the
-    # workspace; older ones draw an Extract window inside it.
+    # Browse returns to the same draft, keeping the list in view.
     $null = Wait-For 'simple extraction sheet' {
         $foreground = [ArcForgeDesktop]::GetForegroundWindow()
-        [ArcForgeDesktop]::Owner($foreground) -eq $workspace -and (Find-Named $foreground 'More options')
+        $foreground -eq $workspace -and (Find-Named $workspace 'More options')
     } 20
     $null = Move-FocusTo $app.Id @('More options') -Maximum 30
     Press 'Space'
@@ -535,7 +552,7 @@ try {
     Move-MenuTo $app.Id 'Inspector tab'
     Press 'Right'
     $null = Wait-For 'the Inspector tab submenu' {
-        -not @('File', 'Info', 'Hex' | Where-Object { -not [ArcForgeDesktop]::PopupContains($app.Id, $_) }).Count
+        -not @('Preview', 'Info', 'Hex' | Where-Object { -not [ArcForgeDesktop]::PopupContains($app.Id, $_) }).Count
     }
     Move-MenuTo $app.Id 'Info'
     $menus = [ArcForgeDesktop]::Popups($app.Id)
@@ -592,14 +609,37 @@ try {
     # A wrong heading is a problem of its own: the check records it and goes
     # on, so the Files tree is still replayed.
     $headings = [Collections.Generic.List[object]]::new()
-    foreach ($move in @(@('F10', 'File'), @('Right', 'Edit'), @('F10', 'File'), @('Left', 'Help'), @('', 'Go'), @('F10', 'File'))) {
+    # A second F10 hides the headings and restores the original list focus.
+    # Check that return explicitly before traversing the headings again.
+    foreach ($move in @(@('F10', 'File'), @('Right', 'Edit'), @('F10', 'Guide.txt'),
+                        @('F10', 'File'), @('Left', 'Help'), @('', 'Go'), @('F10', 'Guide.txt'), @('F10', 'File'))) {
         if ($move[0]) { Press $move[0] } else {
-            (Find-Typed $workspace $move[1] ([System.Windows.Automation.ControlType]::Button)).SetFocus()
+            $heading = Wait-For 'visible Go heading' {
+                Find-Typed $workspace 'Go' ([System.Windows.Automation.ControlType]::Button)
+            }
+            $heading.SetFocus()
+        }
+        if ($move[1] -eq 'Guide.txt') {
+            $reached = Wait-For 'F10 returns from the headings to Guide.txt' {
+                $item = Describe-Element (Get-Focused $app.Id)
+                if ($item -and (Test-RowName $item.name 'Guide.txt') -and $item.selected -and
+                    -not (Find-Typed $workspace 'File' ([System.Windows.Automation.ControlType]::Button))) { $item }
+            }
+            $headings.Add([ordered]@{ keys = 'F10'; expected = 'Guide.txt'; reached = $reached })
+            continue
         }
         $pressed = if ($move[0]) { $move[0] } else { "UI Automation SetFocus on $($move[1])" }
         $reached = try { Wait-Heading $move[1] } catch { Describe-Element (Get-Focused $app.Id) }
         $headings.Add([ordered]@{ keys = $pressed; expected = $move[1]; reached = $reached })
-        if ($move[0] -eq 'Right') { Save-Frame $workspace '12-menu-bar' }
+        if ($move[0] -eq 'Right') {
+            # Check the transition off Help while F10 has exposed the headings.
+            # The later Files check exercises a different target in the toolbar.
+            Save-Frame $workspace '12-menu-bar'
+            $heading = (Find-Typed $workspace 'Help' ([System.Windows.Automation.ControlType]::Button)).Current.BoundingRectangle
+            $helpHighlight = Get-HighlightAfter 'Help' @([int]($heading.Right + 20), [int]($heading.Y + $heading.Height / 2))
+            Move-PointerAside $workspace
+            $null = Wait-Heading 'Edit'
+        }
         if (-not $reached -or $reached.name -cne $move[1]) {
             $where = if ($reached) { "$($reached.control_type) $($reached.name)" } else { 'no element' }
             $report.problems.Add("Menu bar: $pressed reached $where, not the heading $($move[1]).")
@@ -617,12 +657,13 @@ try {
     Start-Sleep -Milliseconds 300
     $afterMenu = Describe-Element (Get-Focused $app.Id)
     Save-Frame $workspace '12-menu-closed'
-    if ($fileMenu -and (-not $afterMenu -or $afterMenu.control_type -ne 'Button' -or $afterMenu.name -cne 'File')) {
+    if ($fileMenu -and (-not $afterMenu -or -not (Test-RowName $afterMenu.name 'Guide.txt') -or
+        (Find-Typed $workspace 'File' ([System.Windows.Automation.ControlType]::Button)))) {
         $where = if ($afterMenu) { "$($afterMenu.control_type) $($afterMenu.name)" } else { 'no element' }
-        $report.problems.Add("Menu bar: after Down on File and Escape the focus is on $where, not on the heading File.")
+        $report.problems.Add("Menu bar: Escape did not hide the headings and return to Guide.txt. Focus reached $where.")
     }
     if (-not (Test-Selected $workspace 'Guide.txt')) { $report.problems.Add('Menu bar: Down on File moved the selection in the archive list.') }
-    Add-Step 'menu bar' @('F10', 'Right', 'F10', 'Left', 'UI Automation SetFocus on Go', 'F10', 'Down', 'Escape') ([ordered]@{
+    Add-Step 'menu bar' @('F10', 'Right', 'F10', 'F10', 'Left', 'UI Automation SetFocus on Go', 'F10', 'F10', 'Down', 'Escape') ([ordered]@{
         focused = $headings; file_menu = $fileMenu; focused_after_escape = $afterMenu })
 
     # Alt with a letter opens each menu (#729).
@@ -650,8 +691,20 @@ try {
     $tree.trail = $reached.trail
     $tree.stop = Wait-FilesItem 'Downloads'
     if ($tree.stop.control_type -ne 'TreeItem' -or -not $tree.stop.selected) { throw 'Tab did not enter the Files tree at the selected folder.' }
+    # Test F10 from a focused tree before opening a document from it. Keep
+    # reporting the remaining checks even if the native heading is missing.
+    Press 'F10'
+    Start-Sleep -Milliseconds 600
+    $tree.heading = Describe-Element (Get-Focused $app.Id)
+    if ($tree.heading -and $tree.heading.name -ceq 'File' -and $tree.heading.control_type -eq 'Button') {
+        Press 'F10'
+        $tree.returned = Wait-FilesItem 'Downloads'
+    } else {
+        $report.problems.Add('F10 did not reach File from the Downloads tree item.')
+        Save-Frame $workspace '13-files-f10'
+    }
     Press 'Home'
-    $tree.home = Wait-FilesItem 'Desktop'
+    $tree.home = Wait-FilesItem 'Downloads' 'Collapsed'
     Press 'End'
     $tree.end = Wait-For 'the last Files item' {
         $item = Get-FocusedFilesItem $app.Id
@@ -659,7 +712,12 @@ try {
     }
     if ($tree.home.position_in_set -ne 1 -or $tree.home.level -ne 1) { throw 'Home did not reach the first Files item at level 1.' }
     Press 'Home'
-    $null = Wait-FilesItem 'Desktop'
+    $null = Wait-FilesItem 'Downloads' 'Collapsed'
+    Press 'Down'
+    $tree.desktop = Wait-FilesItem 'Desktop' 'Collapsed'
+    if (-not $tree.desktop.selected -or $tree.desktop.position_in_set -ne 2) {
+        throw 'Down did not select Desktop immediately after Downloads.'
+    }
     # Moving selects a folder and opens nothing.
     Press 'Down'
     $tree.moved = Wait-FilesItem 'Documents' 'Collapsed'
@@ -703,6 +761,13 @@ try {
     Press 'Escape'
     $null = Wait-For 'the item menu closed' { -not [ArcForgeDesktop]::Popups($app.Id).Count }
     $null = Wait-FilesItem 'Files pane.zip'
+    # TrackPopupMenuEx owns the Shift+F10 release. The next F10 must still
+    # be a fresh press, with focus returning to the same file afterwards.
+    Press 'F10'
+    $tree.after_context = Wait-Heading 'File'
+    Save-Frame $workspace '13-heading-after-context'
+    Press 'F10'
+    $tree.restored_item = Wait-FilesItem 'Files pane.zip'
     Press 'Left'
     $tree.parent = Wait-FilesItem 'ArcForge replay' 'Expanded'
     Press 'Left'
@@ -734,8 +799,8 @@ try {
         $report.problems.Add("Files, moved off the open archive: $problem")
     }
     Save-Frame $workspace '13-files-moved-on'
-    Add-Step 'files tree' @('Tab until the Files tree', 'Home', 'End', 'Home', 'Down', 'Right', 'Right',
-        'Down until ArcForge replay', 'Enter', 'Down until Files pane.zip', 'Shift+F10', 'Escape', 'Left', 'Left', 'Left',
+    Add-Step 'files tree' @('Tab until the Files tree', 'F10', 'F10 to restore Downloads', 'Home', 'End', 'Home', 'Down', 'Right', 'Right',
+        'Down until ArcForge replay', 'Enter', 'Down until Files pane.zip', 'Shift+F10', 'Escape', 'F10', 'F10', 'Left', 'Left', 'Left',
         'Down until ArcForge replay', 'Right', 'Down until Files pane.zip', 'Enter', 'Up') $tree
 
     # Unpin, Rename and Move work on a selected pinned folder only (#727).
@@ -784,9 +849,8 @@ try {
     }
     Move-PointerAside $workspace
     $null = Wait-For 'the tooltip closed over the list' { -not @(Find-NamesContaining $workspace $reason).Count }
-    $heading = (Find-Typed $workspace 'Help' ([System.Windows.Automation.ControlType]::Button)).Current.BoundingRectangle
     $off.highlights = @(
-        (Get-HighlightAfter 'Help' @([int]($heading.Right + 20), [int]($heading.Y + $heading.Height / 2)))
+        $helpHighlight
         (Get-HighlightAfter 'Add files' @(($corner[0] + $report.frame_pixels[0] - 115), ($corner[1] + 16)))
     )
     Move-PointerAside $workspace
@@ -811,7 +875,7 @@ try {
     Save-Frame $workspace '13-pinned-folders'
     $pins.stop = (Move-FocusToList $app.Id 'files' -Maximum 60).stop
     Press 'Home'
-    $null = Wait-FilesItem 'Desktop'
+    $null = Wait-FilesItem 'Downloads'
     Move-FilesTo 'ArcForge replay'
     Press 'Right'
     $null = Wait-For 'the archive in ArcForge replay' {
@@ -853,10 +917,133 @@ try {
         $arrived = try {
             Wait-For "$($move[1]) after $($move[0])" { (Find-Row $workspace $move[1]) -and -not (Find-Row $workspace $move[2]) } 6
         } catch { $false }
+        if ($arrived) {
+            Save-Frame $workspace ('13-history-' + ($move[0] -replace '\+', '-').ToLowerInvariant())
+        }
         $history.Add([ordered]@{ keys = $move[0]; rows = @(Get-RowOrder) })
         if (-not $arrived) { $report.problems.Add("$($move[0]) did not show $($move[1]). Rows: $(@(Get-RowOrder) -join ', ').") }
     }
     Add-Step 'history' @('Tab until the archive list', 'Enter on Folder', 'Alt+Up', 'Alt+Left', 'Alt+Right') ([ordered]@{ moves = $history })
+
+    # B13. The open ZIP has From Files.txt. The disk tree contains
+    # Inner and Files pane.zip. There is deliberately no shared match.
+    $report.stage = 'keep the Files and archive searches independent'
+    function Get-DiskLabels {
+        @(Get-FilesItems $workspace | ForEach-Object { $_.Current.Name })
+    }
+    function Wait-Search([string]$Name, [string]$Query) {
+        Wait-For "$Name with the text '$Query'" {
+            $edit = Get-Focused $app.Id
+            if ($edit -and $edit.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and
+                    $edit.Current.Name -ceq $Name -and (Get-ElementValue $edit) -ceq $Query) {
+                Describe-Element $edit
+            }
+        }
+    }
+    $both = [ordered]@{ before = @(Get-DiskLabels) }
+    if (-not ($both.before -match '^Files pane[.]zip(, |$)')) { throw 'The ZIP was not visible before filtering.' }
+    Press 'Ctrl+F'
+    $null = Wait-Search 'Search archive' ''
+    [ArcForgeDesktop]::TypeText($app.Id, 'from')
+    $both.archive = Wait-Search 'Search archive' 'from'
+    $null = Wait-For 'archive filtered to From Files.txt' {
+        (Find-Row $workspace 'From Files.txt') -and -not (Find-Row $workspace 'Folder')
+    }
+    Press 'Ctrl+Shift+F'
+    $null = Wait-Search 'Search Files' ''
+    [ArcForgeDesktop]::TypeText($app.Id, 'inner')
+    $both.disk = Wait-Search 'Search Files' 'inner'
+    $null = Wait-For 'hide the ZIP on disk, keep its matching member in the archive' {
+        $items = @(Get-DiskLabels)
+        ($items -match '^Inner(, |$)') -and -not ($items -match '^Files pane[.]zip(, |$)') -and
+            (Find-Row $workspace 'From Files.txt') -and -not (Find-Row $workspace 'Folder')
+    }
+    $both.filtered = @(Get-DiskLabels)
+    $both.rows = @(Get-RowOrder)
+    Save-Frame $workspace '13-files-query'
+    Press 'Ctrl+F'
+    $both.returned_archive = Wait-Search 'Search archive' 'from'
+    Save-Frame $workspace '13-archive-query'
+    Press 'Ctrl+Shift+F'
+    $both.returned_disk = Wait-Search 'Search Files' 'inner'
+    Press 'Ctrl+A'
+    Press 'Backspace'
+    $null = Wait-Search 'Search Files' ''
+    $null = Wait-For 'restore the expanded path, leave the archive filtered' {
+        (@(Get-DiskLabels) -match '^Files pane[.]zip(, |$)') -and
+            (Find-Row $workspace 'From Files.txt') -and -not (Find-Row $workspace 'Folder')
+    }
+    $both.cleared = @(Get-DiskLabels)
+    Save-Frame $workspace '13-files-restored'
+    Press 'Ctrl+F'
+    $null = Wait-Search 'Search archive' 'from'
+    Press 'Ctrl+A'
+    Press 'Backspace'
+    $null = Wait-For 'both archive rows' { (Find-Row $workspace 'From Files.txt') -and (Find-Row $workspace 'Folder') }
+    Press 'Escape'
+    $both.restored = @(Get-RowOrder)
+    $both.source = (Get-FileHash -LiteralPath (Join-Path $filesFolder 'Files pane.zip')).Hash
+    if ($both.source -ne $filesOriginal) { throw 'Browsing changed the archive.' }
+    Save-Frame $workspace '13-both-restored'
+    Add-Step 'independent searches' @('Ctrl+F', 'from', 'Ctrl+Shift+F', 'inner', 'Ctrl+F', 'Ctrl+Shift+F',
+        'Ctrl+A', 'Backspace', 'Ctrl+F', 'Ctrl+A', 'Backspace', 'Escape') $both
+
+    # B24. Two visits to root enclose the visit to Folder. Choosing the
+    # first root must allow Forward to go into Folder, then leave it again.
+    $report.stage = 'choose a visit from the native Back menu'
+    function Open-HistoryList([string]$Name, [bool]$Capture) {
+        $button = Wait-For "$Name button" {
+            $candidate = Find-Typed $workspace $Name ([System.Windows.Automation.ControlType]::Button)
+            if ($candidate -and $candidate.Current.IsEnabled) { $candidate }
+        }
+        $button.SetFocus()
+        $null = Wait-For "keyboard focus on $Name" {
+            $focus = Get-Focused $app.Id
+            $focus -and $focus.Current.Name -ceq $Name -and $focus.Current.HasKeyboardFocus
+        }
+        Press 'Shift+F10'
+        $null = Wait-For "both visits in the $Name menu" {
+            [ArcForgeDesktop]::PopupContains($app.Id, 'Folder') -and
+                [ArcForgeDesktop]::PopupContains($app.Id, 'Files pane.zip')
+        }
+        $labels = [ArcForgeDesktop]::PopupLabels($app.Id)
+        if ($labels.Count -ne 2 -or $labels[0] -cne 'Folder' -or $labels[1] -cne 'Files pane.zip') {
+            throw "$Name list in unexpected order: $($labels -join ', ')"
+        }
+        Start-Sleep -Milliseconds 250
+        if ($Capture) { Save-Frame $workspace "13-visits-$Name" }
+        $labels
+    }
+    $visits = [ordered]@{ back = @(Open-HistoryList 'Back' $true) }
+    Press 'Escape'
+    $null = Wait-For 'Back dismissed without changing the root' {
+        -not [ArcForgeDesktop]::Popups($app.Id).Count -and (Find-Row $workspace 'From Files.txt')
+    }
+    $visits.after_escape = @(Get-RowOrder)
+    $null = Open-HistoryList 'Back' $false
+    Move-MenuTo $app.Id 'Files pane.zip' -Maximum 3
+    $null = Wait-For 'first visit to root' { [ArcForgeDesktop]::PopupHighlighted($app.Id, 'Files pane.zip') }
+    Save-Frame $workspace '13-visits-first-root'
+    Press 'Enter'
+    $null = Wait-For 'earlier root selected' {
+        -not [ArcForgeDesktop]::Popups($app.Id).Count -and (Find-Row $workspace 'From Files.txt') -and
+            (Find-Typed $workspace 'Forward' ([System.Windows.Automation.ControlType]::Button)).Current.IsEnabled
+    }
+    $visits.forward = @(Open-HistoryList 'Forward' $true)
+    Move-MenuTo $app.Id 'Folder' -Maximum 3
+    $null = Wait-For 'earlier visit to Folder' { [ArcForgeDesktop]::PopupHighlighted($app.Id, 'Folder') }
+    Press 'Enter'
+    $null = Wait-For 'folder restored through the Forward list' {
+        -not [ArcForgeDesktop]::Popups($app.Id).Count -and (Find-Row $workspace 'Inside.txt') -and -not (Find-Row $workspace 'From Files.txt')
+    }
+    Save-Frame $workspace '13-visits-folder'
+    $visits.inside = @(Get-RowOrder)
+    Press 'Alt+Right'
+    $null = Wait-For 'last visit still reachable' { (Find-Row $workspace 'From Files.txt') -and -not (Find-Row $workspace 'Inside.txt') }
+    $visits.after_right = @(Get-RowOrder)
+    if ((Get-FileHash -LiteralPath (Join-Path $filesFolder 'Files pane.zip')).Hash -ne $filesOriginal) { throw 'History changed the archive.' }
+    Add-Step 'visit a folder from the native history list' @('Back', 'Shift+F10', 'Escape', 'Shift+F10', 'Down to Files pane.zip', 'Enter',
+        'Forward', 'Shift+F10', 'Down to Folder', 'Enter', 'Alt+Right') $visits
 
     $report.stage = 'close with Ctrl+W'
     Press 'Ctrl+W'
@@ -872,6 +1059,7 @@ try {
     $report.status = 'passed'
 } catch {
     $report.reason = $_.Exception.GetBaseException().Message
+    $report.line = $_.InvocationInfo.ScriptLineNumber
     if ($app -and -not $app.HasExited) {
         $report.visible_windows = [ArcForgeDesktop]::Describe($app.Id)
         $report.popups = [ArcForgeDesktop]::Popups($app.Id)

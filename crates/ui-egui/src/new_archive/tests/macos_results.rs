@@ -60,7 +60,8 @@ fn macos_save_preset_keeps_the_question_open_if_settings_are_read_only() {
         window.workspace.set_form_host(crate::FormHost::Modeless);
         window.start(&["Alpine.tiff"]);
         window.workspace.settings_from_newer_version = newer;
-        window.workspace.settings_unreadable = !newer;
+        window.workspace.settings_recovery =
+            (!newer).then_some(crate::preferences::SettingsRecovery::Unreadable);
         window.press(Step::Save, key::SAVE_PRESET);
         window.send(FormEvent::Press {
             row: key::CONFIRM_PRESET,

@@ -1,0 +1,355 @@
+{
+  "source_commit": "af0c15ab94425b55eceeea23fd7cc20a109a5ad9",
+  "source_dirty": false,
+  "binary_sha256": "8f5186c0835bfa2903b7ff3710740660a4c1d85f5c0db4092385ad16bf4c2857",
+  "target": "x86_64-pc-windows-msvc",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-pc-windows-msvc",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "625dca706222803ad3ad8040ce096d3f8ddb13858dfd0309a7eec5ff51e1ef57",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e",
+    "unchanged_after_capture": true
+  },
+  "status": "completed",
+  "run": 52519323640,
+  "os_version": "Microsoft Windows [Version 10.0.26100.34034]",
+  "frames": {
+    "05-staged-delete": {
+      "app_process_id": 8024,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "integrated_title_bar": true,
+      "native_caption_bounds_verified": true,
+      "native_caption_contrast": [
+        1,
+        1,
+        1
+      ],
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "native_menu_present": false,
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "png": "05-staged-delete-native-window.png",
+      "sha256": "944b0058c08fe94047fc8c01d94e61b9d99794e0245e896cc7606183ceeba917",
+      "status": "captured",
+      "window_title": "*workspace-demo.zip - ArcForge"
+    },
+    "29-saved-in-place": {
+      "app_process_id": 8024,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "integrated_title_bar": true,
+      "native_caption_bounds_verified": true,
+      "native_caption_contrast": [
+        1,
+        1,
+        1
+      ],
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "native_menu_present": false,
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "png": "29-saved-in-place-native-window.png",
+      "sha256": "92fa627f4bb45b4a56a5ebf2ca74ca8694c54c6a620f6d7ecc3bfcaaf37a2885",
+      "status": "captured",
+      "window_title": "workspace-save.zip - ArcForge"
+    },
+    "30-source-changed": {
+      "app_process_id": 8024,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "integrated_title_bar": true,
+      "native_caption_bounds_verified": true,
+      "native_caption_contrast": [
+        1,
+        1,
+        1
+      ],
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "native_menu_present": false,
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "png": "30-source-changed-native-window.png",
+      "sha256": "65e15a4ddb65c230ba4632fcd02efc58989f9e0ccc8c95b9a8288c9c0399a4a3",
+      "status": "captured",
+      "window_title": "*workspace-save.zip - ArcForge"
+    },
+    "31-archive-comment": {
+      "app_process_id": 8024,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "integrated_title_bar": true,
+      "native_caption_bounds_verified": true,
+      "native_caption_contrast": [
+        1,
+        1,
+        1
+      ],
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "native_menu_present": false,
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "png": "31-archive-comment-native-window.png",
+      "sha256": "56a1a6821d80732ae21d0e78c3b0a93e7ae2f16198c5e09efd3ca11c2a27f5df",
+      "status": "captured",
+      "window_title": "*workspace-demo.zip - ArcForge"
+    },
+    "32-move-drag": {
+      "app_process_id": 8024,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "integrated_title_bar": true,
+      "native_caption_bounds_verified": true,
+      "native_caption_contrast": [
+        1,
+        1,
+        1
+      ],
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "native_menu_present": false,
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "png": "32-move-drag-native-window.png",
+      "sha256": "7b20064edf1670f3e579f7360ac1ad335fa77779bef8053654ecb07152e23dbe",
+      "status": "captured",
+      "window_title": "workspace-demo.zip - ArcForge"
+    },
+    "33-moved-entries": {
+      "app_process_id": 8024,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "integrated_title_bar": true,
+      "native_caption_bounds_verified": true,
+      "native_caption_contrast": [
+        1,
+        1,
+        1
+      ],
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "native_menu_present": false,
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "png": "33-moved-entries-native-window.png",
+      "sha256": "aa5350dd6e15c308296208f89ebee1295494af29bf2fdb370e9959d5607307dd",
+      "status": "captured",
+      "window_title": "*workspace-demo.zip - ArcForge"
+    },
+    "34-new-folder": {
+      "app_process_id": 8024,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "integrated_title_bar": true,
+      "native_caption_bounds_verified": true,
+      "native_caption_contrast": [
+        1,
+        1,
+        1
+      ],
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "native_menu_present": false,
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "png": "34-new-folder-native-window.png",
+      "sha256": "f6bb1ccfc47f2a52fd4cd5d080bab42657c159df735158e1018e43a1f2236934",
+      "status": "captured",
+      "window_title": "*workspace-demo.zip - ArcForge"
+    },
+    "37-staged-copies": {
+      "app_process_id": 8024,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "integrated_title_bar": true,
+      "native_caption_bounds_verified": true,
+      "native_caption_contrast": [
+        1,
+        1,
+        1
+      ],
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "native_menu_present": false,
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "png": "37-staged-copies-native-window.png",
+      "sha256": "3baa45a04828bd41cb2bbf94c2970cb6f15b90e87a4d3359cb9c1ff24381716b",
+      "status": "captured",
+      "window_title": "*workspace-demo.zip - ArcForge"
+    },
+    "38-staged-changes": {
+      "app_process_id": 8024,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "integrated_title_bar": true,
+      "native_caption_bounds_verified": true,
+      "native_caption_contrast": [
+        1,
+        1,
+        1
+      ],
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "native_menu_present": false,
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "png": "38-staged-changes-native-window.png",
+      "sha256": "c95420f9ec35b3b9f88dbe46b7729e4cfa430d9b93f6e891eaf0998dae2fdc07",
+      "status": "captured",
+      "window_title": "*workspace-demo.zip - ArcForge"
+    },
+    "152-direct-mode-rename": {
+      "app_process_id": 8024,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "integrated_title_bar": true,
+      "native_caption_bounds_verified": true,
+      "native_caption_contrast": [
+        1,
+        1,
+        1
+      ],
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "native_menu_present": false,
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "png": "152-direct-mode-rename-native-window.png",
+      "sha256": "a277be01f2db87e3819c5c8e19561801d8614eb908a14e2f377ae41d60f738e6",
+      "status": "captured",
+      "window_title": "workspace-direct.zip - ArcForge"
+    }
+  }
+}

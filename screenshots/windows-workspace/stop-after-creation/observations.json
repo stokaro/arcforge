@@ -1,0 +1,85 @@
+{
+  "product": {
+    "application_sha256": "4a1561b90373a39e182d819318124f7a61c6307e2afa86e9e4e385100ae0a552",
+    "driver_commit": "65c0d612ba641fe48d3fef573381a4a8040c859c",
+    "product_commit": "65c0d612ba641fe48d3fef573381a4a8040c859c"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "B8344EB1C1D76FD572F3542B5F27D5FD6C6AFE2BCF7F810E89D0A4E461086EA8",
+  "frames": {
+    "source": {
+      "title": "New archive",
+      "dpi": 96,
+      "pixels": [
+        632,
+        366
+      ]
+    },
+    "parts": {
+      "title": "New archive",
+      "dpi": 96,
+      "pixels": [
+        842,
+        613
+      ]
+    },
+    "destination": {
+      "title": "New archive",
+      "dpi": 96,
+      "pixels": [
+        842,
+        613
+      ]
+    },
+    "writing": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1152,
+        871
+      ]
+    },
+    "opening": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        352,
+        149
+      ]
+    },
+    "result": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        352,
+        149
+      ]
+    }
+  },
+  "status": "observed",
+  "stage": "wait for both published parts",
+  "publishedMs": 27271,
+  "partsOnDisk": [
+    {
+      "name": "Field notes.z01",
+      "length": 100000000,
+      "sha256": "8194BF771F338B45CB862297FBF8447AD65041E2F044C25A156212B3A716990D"
+    },
+    {
+      "name": "Field notes.zip",
+      "length": 9436588,
+      "sha256": "0CB2AE089FA2F82E9C253A5C429A6BFAE63CB84A821A45D53EEB81AC9A61A748"
+    }
+  ]
+}

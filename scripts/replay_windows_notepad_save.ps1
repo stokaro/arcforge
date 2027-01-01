@@ -110,6 +110,13 @@ try {
                 $titleMatches = [ArcForgeDesktop]::Title($window).Contains($documentName, [StringComparison]::OrdinalIgnoreCase)
                 [void]$seen.Add("Notepad window $window has the document title: $titleMatches.")
                 if (-not $titleMatches) { continue }
+                # The optional full gallery raises ArcForge for the composited
+                # handoff frame. Restore the matching Notepad first so its native
+                # edit can be read. The unique text must still match before input.
+                if ($env:ARCFORGE_CAPTURE_ALL_WINDOWS -eq '1' -and
+                    [ArcForgeDesktop]::ProcessOf([ArcForgeDesktop]::GetForegroundWindow()) -eq $WorkspaceId) {
+                    [void][ArcForgeDesktop]::SetForegroundWindow($window)
+                }
                 if ($window.ToInt64() -eq [ArcForgeDesktop]::ForegroundHandle() -and
                     [ArcForgeDesktop]::ClassOf($window) -ceq 'Notepad') {
                     $nativeEdit = [ArcForgeNativeFocus]::FocusedEdit($window)

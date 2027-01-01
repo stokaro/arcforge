@@ -1,0 +1,112 @@
+{
+  "product": {
+    "application_sha256": "882e2282ba10444d31fd63789bc1396a86099c3f92ea93b0479c0438778cc4ea",
+    "driver_commit": "10aa7827629719732968a2a9e926e7d6c2f417f3",
+    "product_commit": "10aa7827629719732968a2a9e926e7d6c2f417f3"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "C2D07FD218C84FEA58D08FB50EF849123A9F068FC8EA74C3FA3D806569256A79",
+  "expected": "1F40954FC7A41FBE96084977D3C8CA789FA6B92941FBEE2039CCC8ED9DC23A51",
+  "frames": {
+    "plan": {
+      "title": "Postcards.7z - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "03-background": {
+      "title": "Postcards.7z - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "04-second": {
+      "title": "Local.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "waiting": {
+      "title": "Activity",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "password": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "cancelled": {
+      "title": "Activity",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "refused": {
+      "title": "Activity",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "retry": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "completed": {
+      "title": "Activity",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "second": {
+      "title": "Local.zip - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    }
+  },
+  "job": [
+    "2026-12-29 22:45",
+    "2026-12-29 22:45",
+    "2026-12-29 22:45"
+  ],
+  "status": "passed",
+  "stage": "verify job",
+  "outputHash": "1F40954FC7A41FBE96084977D3C8CA789FA6B92941FBEE2039CCC8ED9DC23A51",
+  "sourceUnchanged": true
+}

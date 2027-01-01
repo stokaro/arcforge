@@ -247,6 +247,7 @@ try {
     function Wait-Dismissed {
         $null = Wait-For 'no open menu' { [ArcForgeDesktop]::PopupLabels($app.Id).Length -eq 0 } 5
     }
+    Send-Chord $app.Id 'F10'
     $file = Get-HeadingPoint 'File'
     $edit = Get-HeadingPoint 'Edit'
     $report.headings = @{ file = $file; edit = $edit }
@@ -309,6 +310,9 @@ try {
     Move-MenuTo $app.Id 'Extract all'
     Send-Chord $app.Id 'Enter'
     $folder = (New-Item -ItemType Directory -Path (Join-Path $Output 'Extract here')).FullName
+    $null = Wait-For 'the South extraction pane' { Find-Named $second 'Browse…' }
+    $null = Move-FocusTo $app.Id @('Browse') -Maximum 80
+    Send-Chord $app.Id 'Space'
     $picker = Wait-For 'the extraction folder picker' {
         $handle = [ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true)
         if ($handle -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $handle) { $handle }
@@ -320,17 +324,15 @@ try {
         $null = Move-FocusTo $app.Id @('Select Folder')
         Send-Chord $app.Id 'Enter'
     }
-    $form = Wait-For 'the short Win32 extraction form' {
-        $handle = [ArcForgeDesktop]::GetForegroundWindow()
-        if ([ArcForgeDesktop]::Owner($handle) -eq $second -and
-            [ArcForgeDesktop]::ClassOf($handle) -eq '#32770' -and
-            (Find-Named $handle 'More options') -and (Find-Named $handle 'Extract')) { $handle }
+    $form = Wait-For 'the short extraction pane in South' {
+        if ([ArcForgeDesktop]::GetForegroundWindow() -eq $second -and
+            (Find-Named $second 'More options') -and (Find-Named $second 'Extract')) { $second }
     }
     Save-Frame $form '06-extract'
     $report.steps.Add($report.stage)
     $report.stage = 'Expand and collapse the extraction form and cancel without writing'
     foreach ($button in @('More options', 'Fewer options')) {
-        $null = Move-FocusTo $app.Id @($button)
+        $null = Move-FocusTo $app.Id @($button) -Maximum 80
         Send-Chord $app.Id 'Space'
         if ($button -eq 'More options') {
             $null = Wait-For 'the full form' { (Find-Named $form 'Fewer options') -and (Find-Named $form 'Continue…') }
@@ -340,7 +342,10 @@ try {
         }
     }
     Send-Chord $app.Id 'Escape'
-    $null = Wait-For 'return to the South archive' { [ArcForgeDesktop]::GetForegroundWindow() -eq $second }
+    $null = Wait-For 'return to the South archive' {
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $second -and
+            (Find-Row $second 'South.txt') -and -not (Find-Named $second 'Browse…')
+    }
     if (Get-ChildItem -LiteralPath $folder -Force) { throw 'Cancel wrote to the extraction destination.' }
     $report.steps.Add($report.stage)
 

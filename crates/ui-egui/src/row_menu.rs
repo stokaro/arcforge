@@ -173,7 +173,17 @@ pub(super) fn encoding_entries(
 pub enum MenuCommand {
     Workspace(WorkspaceCommand),
     RecentArchive(super::RecentArchiveChange),
+    /// Start a review at a Files destination, or retarget an existing draft.
+    ExtractTo(PathBuf),
+    /// Change a preset on the current draft. Never opens a new Extract All.
+    ReviewPreset(super::PresetChoice),
+    ExtractResults,
     OpenFolder(String),
+    /// A visit in this archive level, without opening another archive.
+    RevisitFolder {
+        from: usize,
+        to: usize,
+    },
     OpenItem(EntryId),
     OpenInDefaultApp(EntryId),
     /// Open Archive and Open as Archive: the entry in this window, as one
@@ -582,6 +592,11 @@ impl ArchiveWorkspace {
         let Some(pending) = self.context_menu.take() else {
             return;
         };
+        // A native row menu can take the release of Shift+F10. Forget the
+        // press on return so the next bare F10 can focus the File heading.
+        if self.windows_workspace && self.native_context_menus {
+            context.input_mut(|input| input.keys_down.remove(&egui::Key::F10));
+        }
         #[cfg(any(windows, test))]
         if pending.desktop_target.is_some() {
             // TrackPopupMenuEx can consume the release of the key which
@@ -962,7 +977,23 @@ impl ArchiveWorkspace {
         }
         match command {
             MenuCommand::Workspace(command) => self.dispatch_command(command, context),
+            MenuCommand::ExtractTo(path) => self.review_at_place(path),
+            MenuCommand::ReviewPreset(choice) => self.review_with_preset(choice),
+            MenuCommand::ExtractResults => self.review_filtered_results(),
             MenuCommand::OpenFolder(path) => self.navigate(Some(path), context),
+            MenuCommand::RevisitFolder { from, to } => {
+                // PendingMenu already guards the document generation. The
+                // user can also move within that document before we return.
+                if self.windows_workspace
+                    && self.can_browse_folders()
+                    && self.history.index() == from
+                    && self.history.current() == self.folder.as_deref()
+                    && let Some(folder) = self.history.revisit(to)
+                {
+                    self.folder = folder;
+                    self.filter(context);
+                }
+            }
             MenuCommand::OpenItem(entry) => self.open_file_in(
                 entry,
                 super::open_file::OpenTarget::PreferredEditor,
@@ -1112,6 +1143,14 @@ impl ArchiveWorkspace {
                         Action::RefreshFolder(path.clone()),
                     ),
                 ]);
+                if self.windows_workspace {
+                    entries.push(item(
+                        "Extract to This Folder…",
+                        self.inline_extraction() || self.primary_extraction().enabled,
+                        None,
+                        MenuCommand::ExtractTo(path.clone()),
+                    ));
+                }
                 let saved = self.favorite_places.iter().any(|place| place.path == path);
                 let root = self
                     .filesystem
@@ -1396,6 +1435,59 @@ impl ArchiveWorkspace {
                 keys::consume(input, egui::Modifiers::SHIFT, egui::Key::F10)
                     || keys::consume(input, egui::Modifiers::NONE, egui::Key::Menu)
             })
+    }
+
+    /// Right-click or Shift+F10 on a history arrow shows visits in that
+    /// direction, nearest first. Crossing an archive boundary still needs
+    /// the ordinary Back or Forward command and its own checks.
+    pub(super) fn windows_history_menu(
+        &mut self,
+        button: &egui::Response,
+        back: bool,
+        root: &str,
+        snapshot: &arcforge_core::archive::ArchiveSnapshot,
+    ) {
+        if !self.windows_workspace || !button.enabled() || !self.can_browse_folders() {
+            return;
+        }
+        // Never put protected member names in a history menu.
+        if snapshot.names_encrypted() || snapshot.inside_encrypted_layer() {
+            return;
+        }
+        let from = self.history.index();
+        let steps = self.history.steps();
+        let count = if back { from } else { steps.len() - from - 1 };
+        if count == 0 || self.menu_open() {
+            return;
+        }
+        let keyboard = button.has_focus() && self.keyboard_context_menu_pressed(&button.ctx);
+        if !keyboard && !button.secondary_clicked() {
+            return;
+        }
+        let entries = (1..=count)
+            .map(|distance| {
+                let to = if back {
+                    from - distance
+                } else {
+                    from + distance
+                };
+                let title = match &steps[to] {
+                    Some(folder) => super::bounded_display(folder.trim_end_matches('/')),
+                    None => root.to_owned(),
+                };
+                named_item(&title, true, None, MenuCommand::RevisitFolder { from, to })
+            })
+            .collect();
+        if keyboard {
+            self.open_keyboard_menu(entries, button.rect.left_bottom(), Some(button.id));
+        } else {
+            self.open_context_menu(
+                entries,
+                button
+                    .interact_pointer_pos()
+                    .unwrap_or(button.rect.left_bottom()),
+            );
+        }
     }
 
     /// Shift+F10 and the Menu key open the focused column header's menu,

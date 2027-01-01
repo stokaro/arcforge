@@ -1,0 +1,397 @@
+{
+  "source_commit": "6d1df90d4bf96ba97aba1d415799f00065d616eb",
+  "source_dirty": false,
+  "binary_sha256": "bad4ea2a0e0b9ef3e1520a3aae1737eec58f7ca1c116ba668e036043c393ac35",
+  "target": "x86_64-pc-windows-msvc",
+  "build": {
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--target",
+      "x86_64-pc-windows-msvc",
+      "-p",
+      "arcforge",
+      "--features",
+      "native-capture"
+    ],
+    "feature": "native-capture",
+    "profile": "debug",
+    "release_bundle": false
+  },
+  "fixture": {
+    "file": "workspace-demo.zip",
+    "generator": "scripts/generate_ui_fixture.py --images",
+    "generator_sha256": "625dca706222803ad3ad8040ce096d3f8ddb13858dfd0309a7eec5ff51e1ef57",
+    "original_content": true,
+    "sha256": "eef9fd6de48a3e465ab99dae9cdb5df13353e25056fe9365584d9e722d0da70e"
+  },
+  "error": "native GUI exited with exit code: 1; inspect app.stderr.log",
+  "os_version": "Microsoft Windows [Version 10.0.26100.34034]",
+  "run": 52505947638,
+  "frames": {
+    "00-fresh-start": {
+      "app_process_id": 10080,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "integrated_title_bar": true,
+      "native_caption_bounds_verified": true,
+      "native_caption_contrast": [
+        1,
+        1,
+        1
+      ],
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "native_menu_present": false,
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "png": "00-fresh-start-native-window.png",
+      "sha256": "7d92e3be04f25a129ffa03a4809efa68c25c72e73a9a29a42b7873b056ed8fb0",
+      "status": "captured",
+      "window_title": "ArcForge",
+      "client_metrics": {
+        "ui_zoom": 1.0,
+        "pane_widths_points": [
+          172.8125,
+          499.1875,
+          288.0
+        ],
+        "viewport": {
+          "focused": true,
+          "inner_rect_points": [
+            32.0,
+            24.0,
+            960.0,
+            640.0
+          ],
+          "minimized": false,
+          "native_pixels_per_point": 1.0,
+          "occluded": null,
+          "outer_rect_points": [
+            24.0,
+            24.0,
+            976.0,
+            648.0
+          ]
+        }
+      }
+    },
+    "01-text-preview": {
+      "app_process_id": 10080,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "integrated_title_bar": true,
+      "native_caption_bounds_verified": true,
+      "native_caption_contrast": [
+        1,
+        1,
+        1
+      ],
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "native_menu_present": false,
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "png": "01-text-preview-native-window.png",
+      "sha256": "11363db620d0eb6c3e28050ad6c5b4daf75ce34984c4e348c22238ae630d8c06",
+      "status": "captured",
+      "window_title": "workspace-demo.zip - ArcForge",
+      "client_metrics": {
+        "ui_zoom": 1.0,
+        "pane_widths_points": [
+          172.8125,
+          499.1875,
+          288.0
+        ],
+        "selected_entry_id": 1,
+        "selected_entry_name": "Documents/Guide.txt",
+        "preview_bytes": 170,
+        "viewport": {
+          "focused": true,
+          "inner_rect_points": [
+            32.0,
+            24.0,
+            960.0,
+            640.0
+          ],
+          "minimized": false,
+          "native_pixels_per_point": 1.0,
+          "occluded": null,
+          "outer_rect_points": [
+            24.0,
+            24.0,
+            976.0,
+            648.0
+          ]
+        }
+      }
+    },
+    "159-filtered-workspace": {
+      "app_process_id": 10080,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "integrated_title_bar": true,
+      "native_caption_bounds_verified": true,
+      "native_caption_contrast": [
+        1,
+        1,
+        1
+      ],
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "native_menu_present": false,
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "png": "159-filtered-workspace-native-window.png",
+      "sha256": "9bcfc9fbd7fac8e7c335d35bb2b89f208e417a12917d8a0fe5f20bdbf34847bd",
+      "status": "captured",
+      "window_title": "workspace-demo.zip - ArcForge",
+      "client_metrics": {
+        "ui_zoom": 1.0,
+        "pane_widths_points": [
+          172.8125,
+          499.1875,
+          288.0
+        ],
+        "selected_entry_id": 1,
+        "selected_entry_name": "Documents/Guide.txt",
+        "preview_bytes": 170,
+        "viewport": {
+          "focused": true,
+          "inner_rect_points": [
+            32.0,
+            24.0,
+            960.0,
+            640.0
+          ],
+          "minimized": false,
+          "native_pixels_per_point": 1.0,
+          "occluded": null,
+          "outer_rect_points": [
+            24.0,
+            24.0,
+            976.0,
+            648.0
+          ]
+        }
+      }
+    },
+    "61-compact-toolbar": {
+      "app_process_id": 10080,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "integrated_title_bar": true,
+      "native_caption_bounds_verified": true,
+      "native_caption_contrast": [
+        1,
+        1,
+        1
+      ],
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "native_menu_present": false,
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        902,
+        641
+      ],
+      "png": "61-compact-toolbar-native-window.png",
+      "sha256": "31438b3bf485ec06196f4caa0c0c4e1eae389204d2f709a81e4e25f931fdc7cc",
+      "status": "captured",
+      "window_title": "workspace-demo.zip - ArcForge",
+      "client_metrics": {
+        "ui_zoom": 1.0,
+        "pane_widths_points": [
+          172.8125,
+          439.1875,
+          288.0
+        ],
+        "selected_entry_id": 1,
+        "selected_entry_name": "Documents/Guide.txt",
+        "preview_bytes": 170,
+        "viewport": {
+          "focused": true,
+          "inner_rect_points": [
+            32.0,
+            24.0,
+            900.0,
+            640.0
+          ],
+          "minimized": false,
+          "native_pixels_per_point": 1.0,
+          "occluded": null,
+          "outer_rect_points": [
+            24.0,
+            24.0,
+            916.0,
+            648.0
+          ]
+        }
+      }
+    },
+    "62-zoomed-workspace": {
+      "app_process_id": 10080,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "integrated_title_bar": true,
+      "native_caption_bounds_verified": true,
+      "native_caption_contrast": [
+        1,
+        1,
+        1
+      ],
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "native_menu_present": false,
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        902,
+        641
+      ],
+      "png": "62-zoomed-workspace-native-window.png",
+      "sha256": "1fac5d8c155375482a1767d4e29dee68ebb28539f4863b20046c9d7927b37b39",
+      "status": "captured",
+      "window_title": "workspace-demo.zip - ArcForge",
+      "client_metrics": {
+        "ui_zoom": 2.0,
+        "pane_widths_points": [
+          0.0,
+          343.75,
+          106.25
+        ],
+        "selected_entry_id": 1,
+        "selected_entry_name": "Documents/Guide.txt",
+        "preview_bytes": 170,
+        "viewport": {
+          "focused": true,
+          "inner_rect_points": [
+            16.0,
+            12.0,
+            450.0,
+            320.0
+          ],
+          "minimized": false,
+          "native_pixels_per_point": 1.0,
+          "occluded": null,
+          "outer_rect_points": [
+            12.0,
+            12.0,
+            458.0,
+            324.0
+          ]
+        }
+      }
+    },
+    "63-restored-workspace": {
+      "app_process_id": 10080,
+      "capture_api": "System.Drawing.Graphics.CopyFromScreen (SRCCOPY)",
+      "capture_kind": "native-window",
+      "dpi": 96,
+      "helper": "scripts/capture_windows_workspace.ps1",
+      "helper_sha256": "43fe6b70821240abf1b5d4c6e8d0bcd2f89bea471649bc691a544720f7d9def3",
+      "integrated_title_bar": true,
+      "native_caption_bounds_verified": true,
+      "native_caption_contrast": [
+        1,
+        1,
+        1
+      ],
+      "native_caption_hit_tests": [
+        8,
+        9,
+        20
+      ],
+      "native_menu_present": false,
+      "native_window_chrome": true,
+      "os": "windows",
+      "ownership_verified": true,
+      "pixel_dimensions": [
+        962,
+        641
+      ],
+      "png": "63-restored-workspace-native-window.png",
+      "sha256": "11363db620d0eb6c3e28050ad6c5b4daf75ce34984c4e348c22238ae630d8c06",
+      "status": "captured",
+      "window_title": "workspace-demo.zip - ArcForge",
+      "client_metrics": {
+        "ui_zoom": 1.0,
+        "pane_widths_points": [
+          172.8125,
+          499.1875,
+          288.0
+        ],
+        "selected_entry_id": 1,
+        "selected_entry_name": "Documents/Guide.txt",
+        "preview_bytes": 170,
+        "viewport": {
+          "focused": true,
+          "inner_rect_points": [
+            32.0,
+            24.0,
+            960.0,
+            640.0
+          ],
+          "minimized": false,
+          "native_pixels_per_point": 1.0,
+          "occluded": null,
+          "outer_rect_points": [
+            24.0,
+            24.0,
+            976.0,
+            648.0
+          ]
+        }
+      }
+    }
+  }
+}

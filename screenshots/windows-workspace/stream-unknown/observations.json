@@ -1,0 +1,99 @@
+{
+  "product": {
+    "application_sha256": "9563d49e5292c97f70d2a601c98999a1501a0095fbdb1afbd3e923646e129d9d",
+    "driver_commit": "18dd1c40535e682c6c5794c2fdcbe0bf46a2ebf1",
+    "product_commit": "18dd1c40535e682c6c5794c2fdcbe0bf46a2ebf1"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "54B3A5034D021CE173353C095472AF2D853875B69C89B764D0E154D7ECE4271A",
+  "expected": "8a16027f8202b30596d45e368594e5063f42f2f8b494e18cdc65cfb7a1a83537",
+  "frames": {
+    "input": {
+      "title": "Field notes.bin.gz - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "plan": {
+      "title": "Field notes.bin.gz - ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "progress-1": {
+      "title": "Extract archive",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "progress-2": {
+      "title": "Extract archive",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "progress-3": {
+      "title": "Extract archive",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    },
+    "result": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1262,
+        966
+      ]
+    }
+  },
+  "status": "observed",
+  "stage": "verify",
+  "sample1": [
+    "Writing and checking files",
+    "0 of 1 entries · 75.3 MiB",
+    "Field notes.bin",
+    "Canceling retains output already written to this folder.",
+    "Continue in background",
+    "Cancel extraction"
+  ],
+  "sample2": [
+    "Writing and checking files",
+    "0 of 1 entries · 192.6 MiB",
+    "Field notes.bin",
+    "Canceling retains output already written to this folder.",
+    "Continue in background",
+    "Cancel extraction"
+  ],
+  "sample3": [
+    "Writing and checking files",
+    "0 of 1 entries · 286.8 MiB",
+    "Field notes.bin",
+    "Canceling retains output already written to this folder.",
+    "Continue in background",
+    "Cancel extraction"
+  ],
+  "outputBytes": 301989888,
+  "outputHash": "8A16027F8202B30596D45E368594E5063F42F2F8B494E18CDC65CFB7A1A83537"
+}

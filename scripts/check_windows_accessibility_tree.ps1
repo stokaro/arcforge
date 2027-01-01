@@ -88,10 +88,25 @@ function Get-FilesTree([string]$Scene, [object[]]$Elements, [IntPtr]$Window) {
     if (-not $items.Count) { $report.problems.Add("${Scene}: the Files tree has no items.") }
     $selected = @($items | Where-Object { $_.PSObject.Properties['selected'] -and $_.selected })
     if ($selected.Count -ne 1) { $report.problems.Add("${Scene}: $($selected.Count) Files items are selected.") }
-    $notice = @($Elements | Where-Object { $_.framework_id -eq 'AccessKit' -and $_.name -ceq 'No archives' })
-    if ($notice.Count -ne 1 -or $notice[0].control_type -ne 'Text' -or @($notice[0].patterns) -contains 'Invoke' -or
-        $notice[0].keyboard_focusable) {
-        $report.problems.Add("${Scene}: the notice No archives is not one plain text: $($notice | ForEach-Object { "$($_.control_type) [$(@($_.patterns) -join ' ')]" }).")
+    # Downloads starts expanded. Clicking Desktop in the focus test opens
+    # another empty location. Each empty parent gets its own static notice.
+    $notices = @{}
+    $parent = $null
+    foreach ($child in $children) {
+        if ($child.control_type -eq 'TreeItem') { $parent = $child; continue }
+        if ($child.name -cne 'No archives') { continue }
+        if (-not $parent -or $parent.expand_state -ne 'Expanded' -or
+            $child.control_type -ne 'Text' -or @($child.patterns) -contains 'Invoke' -or $child.keyboard_focusable) {
+            $report.problems.Add("${Scene}: No archives must be static text under an expanded folder.")
+            continue
+        }
+        if ($notices.ContainsKey($parent.name)) { $report.problems.Add("${Scene}: duplicate notice under $($parent.name).") }
+        $notices[$parent.name] = $true
+    }
+    foreach ($folder in $items) {
+        if ($folder.expand_state -eq 'Expanded' -and -not $notices.ContainsKey($folder.name)) {
+            $report.problems.Add("${Scene}: missing No archives under $($folder.name).")
+        }
     }
     [ordered]@{ control_type = 'Tree'; patterns = $Elements[$named[0]].patterns; items = $sets
         children = @($children | ForEach-Object {
@@ -129,7 +144,28 @@ function Audit-Window([string]$Scene, [IntPtr]$Window, [string]$Note) {
     })
     # The element that takes the focus also holds the rows, so the main
     # window has exactly one of that name (#703).
-    if ($Window -eq $workspace -and $named.Count -ne 1) {
+    $settingsPage = $Scene -ceq '03-settings'
+    if ($settingsPage) {
+        # The Settings page replaces the archive workspace in the same HWND.
+        if ($named.Count -or @($elements | Where-Object { $_.name -ceq 'Files' -and $_.control_type -eq 'Tree' }).Count) {
+            $report.problems.Add("${Scene}: hidden archive or Files tree exposed on the Settings page.")
+        }
+        foreach ($expected in @(@('Edit', 'Find a setting', 'Value'), @('Button', 'Back to archive', 'Invoke'))) {
+            $controls = @($elements | Where-Object {
+                $_.name -ceq $expected[1] -and $_.control_type -eq $expected[0] -and $_.keyboard_focusable -and
+                    @($_.patterns) -contains $expected[2]
+            })
+            if ($controls.Count -ne 1) { $report.problems.Add("${Scene}: expected one keyboard-accessible $($expected[1]).") }
+        }
+        $pages = @($elements | Where-Object { $_.control_type -eq 'TabItem' -and $_.keyboard_focusable -and
+            @($_.patterns) -contains 'SelectionItem' })
+        $expectedPages = @('General', 'Toolbar', 'Columns', 'Extracting', 'Creating and saving', 'Opening files',
+            'Formats', 'Places', 'Filters', 'Presets', 'Passwords', 'Advanced')
+        if (($pages.name -join '|') -cne ($expectedPages -join '|') -or
+            (@($pages | Where-Object { $_.selected } | ForEach-Object name) -join '|') -cne 'General') {
+            $report.problems.Add("${Scene}: Settings must expose each page and select only General on first open.")
+        }
+    } elseif ($Window -eq $workspace -and $named.Count -ne 1) {
         $types = @($named | ForEach-Object { $elements[$_].control_type })
         $report.problems.Add("${Scene}: $($named.Count) elements are named 'Archive contents': $($types -join ', ').")
     }
@@ -148,7 +184,7 @@ function Audit-Window([string]$Scene, [IntPtr]$Window, [string]$Note) {
             $report.problems.Add("${Scene}: archive rows are not keyboard focusable: $(@($blocked | ForEach-Object { $_.name }) -join ', ').")
         }
     }
-    if ($Window -eq $workspace) { $files = Get-FilesTree $Scene $elements $Window }
+    if ($Window -eq $workspace -and -not $settingsPage) { $files = Get-FilesTree $Scene $elements $Window }
     $file = "$Scene.json"
     [ordered]@{ scene = $Scene; window_title = [ArcForgeDesktop]::Title($Window)
         window_class = [ArcForgeDesktop]::ClassOf($Window); client = 'Windows PowerShell 5.1 System.Windows.Automation'
@@ -226,7 +262,7 @@ try {
     }
     Press 'Escape'
     Start-Sleep -Milliseconds 500
-    Audit-Window '01-main-window' $workspace 'Archive open, Guide.txt selected, Search shown, Inspector File tab'
+    Audit-Window '01-main-window' $workspace 'Archive open, Guide.txt selected, Search shown, Inspector Preview tab'
     Add-HitTests 'Outline' @(@('TreeItem', 'Guide.txt'), @('TreeItem', 'Docs'), @('Button', 'Expand Docs'))
 
     $report.stage = 'rename editor'
@@ -252,7 +288,7 @@ try {
         Audit-Window "02-inspector-$($tab.ToLowerInvariant())" $workspace "Inspector $tab tab reached with Tab and chosen with Space"
         $report.scenes[$report.scenes.Count - 1].focus_trail = $trail
     }
-    $trail = Move-FocusTo $app.Id @('File') -Maximum 10 -Chord 'Shift+Tab'
+    $trail = Move-FocusTo $app.Id @('Preview') -Maximum 10 -Chord 'Shift+Tab'
     Press 'Space'
     Start-Sleep -Milliseconds 400
 
@@ -267,7 +303,7 @@ try {
     Press 'Ctrl+2'
     $null = Wait-For 'the Outline again' { (Get-ContentsType $workspace) -eq 'Tree' }
     Start-Sleep -Milliseconds 600
-    # The round trip keeps the Inspector on Guide.txt (#701): the File tab
+    # The round trip keeps the Inspector on Guide.txt (#701): the Preview tab
     # does not ask for a selection, and Tab reaches the Info tab's checksum
     # pop-up button.
     $trip = [ordered]@{ file_tab_placeholder = @(Find-NamesContaining $workspace 'Select an item') }
@@ -280,12 +316,12 @@ try {
     $trip.tab_problems = @(Test-TabCycle $trip.tab_cycle 'Accessibility audit.zip')
     $trip.info_checksum = @(Find-NamesContaining $workspace 'Checksum algorithm')
     $trip.checksum_trail = Move-FocusTo $app.Id @('Checksum algorithm') -Maximum 40
-    $trip.file_trail = Move-FocusTo $app.Id @('File') -Maximum 20 -Chord 'Shift+Tab'
+    $trip.file_trail = Move-FocusTo $app.Id @('Preview') -Maximum 20 -Chord 'Shift+Tab'
     Press 'Space'
     Start-Sleep -Milliseconds 400
     $report.round_trip = $trip
     foreach ($problem in $trip.tab_problems) { $report.problems.Add("Tab cycle: $problem") }
-    if ($trip.file_tab_placeholder.Count) { throw 'After the view round trip the File tab asks to select an item.' }
+    if ($trip.file_tab_placeholder.Count) { throw 'After the view round trip the Preview tab asks to select an item.' }
     if (-not $trip.info_checksum.Count) { throw 'After the view round trip the Info tab has no checksum pop-up button.' }
 
     # After a click on a row no control has the focus, yet Tab and Shift+Tab
@@ -365,12 +401,11 @@ try {
 
     $report.stage = 'settings'
     Press 'Ctrl+Comma'
-    $settingsWindow = Wait-Workspace 'ArcForge Settings'
-    Start-Sleep -Milliseconds 600
-    Audit-Window '03-settings' $settingsWindow 'Settings opened with Ctrl+Comma'
-    Press 'Alt+F4'
+    $null = Wait-For 'Settings in the workspace' { Find-Named $workspace 'Find a setting' }
+    Audit-Window '03-settings' $workspace 'Settings opened with Ctrl+Comma'
+    Press 'Escape'
     $null = Wait-For 'Settings closed and the workspace focused' {
-        [ArcForgeDesktop]::Find($app.Id, 'ArcForge Settings', $true) -eq [IntPtr]::Zero -and
+        (Find-Row $workspace 'Guide.txt') -and -not (Find-Named $workspace 'Find a setting') -and
             [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace
     }
 
@@ -379,46 +414,37 @@ try {
     $null = Wait-For 'the native Archive menu' { [ArcForgeDesktop]::PopupContains($app.Id, 'Extract all') }
     Move-MenuTo $app.Id 'Extract all'
     Press 'Enter'
+    $null = Wait-For 'the extraction pane' { Find-Named $workspace 'Browse…' }
+    Audit-Window '04-extraction-pane' $workspace 'Current scope and destination beside the list'
+    $null = Move-FocusTo $app.Id @('Browse') -Maximum 80
+    Press 'Space'
     $picker = Wait-For 'the extraction folder picker' {
         $dialog = [ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true)
         if ($dialog -ne [IntPtr]::Zero -and [ArcForgeDesktop]::GetForegroundWindow() -eq $dialog) { $dialog }
     }
     Audit-Window '04-extraction-folder-picker' $picker 'System folder picker owned by the workspace'
-    for ($i = 0; $i -lt 16; $i++) {
-        $focused = Get-Focused $app.Id
-        if ($focused -and $focused.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit -and
-            $focused.Current.Name -in @('Folder:', 'File name:')) { break }
-        Press 'Tab'
-        Start-Sleep -Milliseconds 120
-    }
-    Press 'Ctrl+A'
-    [ArcForgeDesktop]::TypeText($app.Id, $destination)
+    # Verify both the actual edit (not the dialog's search field) and its
+    # value before committing. A dismissed picker alone proves neither.
+    $report.folder_input = Enter-DialogPath $app.Id $destination
     Press 'Enter'
     Start-Sleep -Milliseconds 1500
     if ([ArcForgeDesktop]::Find($app.Id, 'Choose a folder for extraction', $true) -ne [IntPtr]::Zero) {
         $null = Move-FocusTo $app.Id @('Select Folder')
         Press 'Enter'
     }
-    # Newer products show the options in a native Win32 dialog owned by the
-    # workspace; older ones draw an Extract window inside it.
-    $null = Wait-For 'simple extraction sheet' {
-        $foreground = [ArcForgeDesktop]::GetForegroundWindow()
-        [ArcForgeDesktop]::Owner($foreground) -eq $workspace -and (Find-Named $foreground 'More options')
+    $reviewed = Join-Path $destination 'Accessibility audit-extracted'
+    $null = Wait-For 'both output paths under the chosen folder' {
+        [ArcForgeDesktop]::GetForegroundWindow() -eq $workspace -and (Find-Named $workspace 'More options') -and
+            (Find-NamesContaining $workspace (Join-Path $reviewed 'Guide.txt')) -and
+            (Find-NamesContaining $workspace (Join-Path $reviewed 'Docs/Notes.txt'))
     } 20
-    $null = Move-FocusTo $app.Id @('More options') -Maximum 30
+    if (@(Get-ChildItem -LiteralPath $destination -Force).Count) { throw 'Review changed the destination.' }
+    $null = Move-FocusTo $app.Id @('More options') -Maximum 80
     Press 'Space'
-    $options = Wait-For 'the Extract window' {
-        $foreground = [ArcForgeDesktop]::GetForegroundWindow()
-        if ($foreground -ne $workspace -and [ArcForgeDesktop]::ProcessOf($foreground) -eq $app.Id -and
-            [ArcForgeDesktop]::Owner($foreground) -eq $workspace -and (Find-Named $foreground 'Continue…')) {
-            $foreground
-        } elseif ($foreground -eq $workspace -and (Find-Named $workspace 'Continue…')) {
-            $workspace
-        }
+    $null = Wait-For 'the advanced extraction pane' {
+        (Find-Named $workspace 'Fewer options') -and (Find-Named $workspace 'Continue…')
     } 20
-    Start-Sleep -Milliseconds 500
-    $kind = if ($options -eq $workspace) { 'drawn Extract window' } else { 'native Extract archive dialog' }
-    Audit-Window '05-extract-window' $options "Extract options for the whole archive ($kind)"
+    Audit-Window '05-extract-window' $workspace 'Advanced options for the whole archive'
 
     $report.stage = 'extraction alerts'
     $null = Move-FocusTo $app.Id @('Continue') -Maximum 80
@@ -454,6 +480,12 @@ try {
     $report.source_unchanged = $true
     $report.extracted = @(Get-ChildItem -LiteralPath $destination -Recurse -File |
         ForEach-Object { [IO.Path]::GetRelativePath($destination, $_.FullName) })
+    if ($report.extracted.Count -ne 2 -or
+        [IO.File]::ReadAllText((Join-Path $reviewed 'Guide.txt')) -cne $guide -or
+        [IO.File]::ReadAllText((Join-Path $reviewed 'Docs/Notes.txt')) -cne "Second entry in a folder.`n" -or
+        @(Get-ChildItem -LiteralPath $work -Recurse -File).Count -ne 3) {
+        throw 'Files on disk differ from the two reviewed paths and fixture bytes.'
+    }
     # #665: the Inspector checksum control is a collapsed pop-up button
     # whose name is its purpose and whose value is the chosen algorithm.
     # Record what it is; list the issue while it is anything else.

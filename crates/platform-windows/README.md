@@ -37,7 +37,10 @@ and COM interfaces on the same thread.
 
 - On composited Windows 11 windows, a UI-thread subclass extends the top frame
   into the client so the menu headings and title can share one row. DWM receives
-  caption hit tests first. The subclass preserves the DPI-scaled resize grip and
+  caption hit tests first. If the maximized frame reports client or title space
+  over the button group, the subclass checks the individual screen rectangles
+  and states from WM_GETTITLEBARINFOEX. Windows still draws the buttons and
+  handles their actions. The subclass preserves the DPI-scaled resize grip and
   reports the blank part of the row as the title bar for system window gestures.
   The client menu buttons share one Win32 menu tree per opening. A
   [message filter](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowshookexw)
@@ -47,6 +50,18 @@ and COM interfaces on the same thread.
   Context menus use the ordinary popup path without this filter.
   Windows 10 and windows where frame extension is unavailable use the standard
   title bar and attached Win32 menu. [Microsoft custom frame guidance](https://learn.microsoft.com/en-us/windows/win32/dwm/customframe)
+- Move to Recycle Bin uses the Windows shell with Undo and a warning before
+  permanent deletion. The shell can select Yes again after `WM_INITDIALOG`.
+  A thread-local `WH_CALLWNDPROCRET` callback sets the default and focus to
+  the negative button when the dialog is shown. Windows can use either
+  `IDCANCEL` or `IDNO` for that button. The callback never approves an action.
+  The guard spans only `SHFileOperationW`. If registration fails the archive
+  stays put. [Unattended actions](../platform-fs/README.md) always decline.
+- Both title bars let Windows open the system menu. While processing the
+  Alt+Space system command, a message filter on this window's UI thread
+  ends menu tracking at Escape. The editor can then receive the next key.
+  The desktop host drops a printable space paired with the original shortcut
+  while retaining ordinary typing, key releases and AltGr.
 - The native menu adapter keeps menu command IDs in order on the owner thread.
   The desktop host retains the corresponding command tree until it has applied
   the queued actions. Windows destroys an attached menu with its window.
@@ -245,6 +260,10 @@ and COM interfaces on the same thread.
   a selection notification. Escape restores the committed choice. Keep the requested
   samples visible while the worker is writing. No sample represents a mixed
   or unavailable installation.
+- At startup, before the event loop, `windows/contrast.rs` reads the current
+  user's Accessibility TextScaleFactor with `RegGetValueW`. Only a DWORD is
+  accepted. Missing and out-of-range values leave text at its default size.
+  The font settings apply to a new process. Monitor changes do not compound them.
 - File Explorer icon styles run on a worker. The private
   `windows/archive_icons.rs` adapter uses `RegOpenKeyExW`, `RegGetValueW`
   and `RegSetValueExW` on existing current-user ArcForge classes. Each

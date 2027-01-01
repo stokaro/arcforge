@@ -9,7 +9,7 @@ use windows_sys::Win32::UI::Controls::{
     BST_CHECKED, EM_GETPASSWORDCHAR, TBM_GETRANGEMAX, TBM_SETPOS,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    VK_CONTROL, VK_DELETE, VK_ESCAPE, VK_RETURN,
+    VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_UP,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BM_CLICK, BM_GETCHECK, DM_GETDEFID, WM_HSCROLL, WM_NEXTDLGCTL, WM_SETTEXT, WM_USER,
@@ -447,6 +447,32 @@ fn form_assistant_creates_from_every_page() {
 }
 
 #[test]
+fn form_arrows_enter_the_next_enabled_radio_choice_and_report_it_once() {
+    let shown = Shown::new(on(1));
+    let first = shown.named("Send it to anyone");
+    let small = shown.named("As small as possible");
+    shown.focus(first);
+    for (key, button, option) in [
+        (VK_DOWN, small, 1),
+        (VK_UP, first, 0),
+        // Wrap past the disabled third choice in each direction.
+        (VK_LEFT, small, 1),
+        (VK_RIGHT, first, 0),
+    ] {
+        shown.key(key);
+        assert_eq!(shown.focused(), button);
+        assert_eq!(send(button, BM_GETCHECK, 0, 0), BST_CHECKED as isize);
+        assert_eq!(
+            shown.only(),
+            FormEvent::Choose {
+                row: PURPOSE,
+                option
+            }
+        );
+    }
+}
+
+#[test]
 fn form_radio_buttons_report_a_choice_once() {
     let shown = Shown::new(on(1));
     let small = shown.named("As small as possible");
@@ -715,4 +741,48 @@ fn short_form_starts_with_the_name_and_goes_to_the_steps() {
     let again = super::client(shown.dialog);
     assert_eq!((again.right, again.bottom), (compact.right, compact.bottom));
     assert_eq!(text(shown.focused()), "Photos.zip");
+}
+
+#[test]
+fn short_form_reveals_both_protected_edits_without_moving_focus() {
+    let mut short = short_form();
+    let shown = Shown::new(short.clone());
+    let toggle = shown.named("Password");
+    shown.focus(toggle);
+    press(&shown, toggle);
+    assert_eq!(
+        shown.only(),
+        FormEvent::Toggle {
+            row: PASSWORD,
+            on: true
+        }
+    );
+
+    let rows = &mut short.pages[0].rows;
+    rows.last_mut().unwrap().control = Value::Toggle(true);
+    let mut protection = on(3).pages.remove(3).rows;
+    let mut fields = protection.pop().unwrap();
+    fields.key = 68;
+    rows.push(protection.pop().unwrap());
+    rows.push(fields);
+    shown.update(&short);
+    assert_eq!(shown.focused(), shown.named("Password"));
+
+    let pane = shown.pane();
+    let height = super::client(pane).bottom;
+    let masked: Vec<_> = shown
+        .of_class("Edit")
+        .into_iter()
+        .filter(|&field| visible(field) && send(field, EM_GETPASSWORDCHAR, 0, 0) != 0)
+        .collect();
+    assert_eq!(masked.len(), 2);
+    for control in masked.into_iter().chain([shown.focused()]) {
+        let bounds = super::rect(control, pane);
+        assert!(
+            bounds.top >= 0 && bounds.bottom <= height,
+            "control at {}..{} outside 0..{height}",
+            bounds.top,
+            bounds.bottom
+        );
+    }
 }

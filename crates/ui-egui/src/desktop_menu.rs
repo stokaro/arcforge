@@ -126,7 +126,7 @@ const GO_ITEMS: [(&str, egui::KeyboardShortcut, Command); 4] = [
     ),
 ];
 
-fn action(title: &str, enabled: bool, command: Command) -> MenuEntry {
+pub(super) fn action(title: &str, enabled: bool, command: Command) -> MenuEntry {
     super::row_menu::item(
         title,
         enabled,
@@ -562,10 +562,24 @@ impl ArchiveWorkspace {
         use egui::{Align, Button, Key, Layout, RichText, pos2, vec2};
 
         let entries = self.desktop_menus_for_input(ui.ctx());
-        let title = self.portable_window_title();
-        let scale = height / 32.0;
-        let font = super::typography::regular(12.0 * scale);
-        let enabled = !self.inline_filename_review();
+        self.caption_search = None;
+        let mut title = self.portable_window_title();
+        if self.windows_workspace && title.ends_with(" - ArcForge") {
+            title.truncate(title.len() - " - ArcForge".len());
+            title.push_str(" – ArcForge");
+        }
+        let scale = height / 48.0;
+        // The native caption buttons set a fixed physical height. Keep the
+        // title and menu inside it and move a taller search to the client.
+        let mut font = super::typography::regular(13.0 * scale);
+        let line = ui.fonts_mut(|fonts| fonts.row_height(&font));
+        let room = height - 8.0 * scale;
+        if line > room {
+            font.size *= room / line;
+        }
+        let search_fits = ui.text_style_height(&egui::TextStyle::Body) + 10.0 <= height;
+        let settings = self.windows_workspace && self.form_window_open(super::FormWindow::Settings);
+        let enabled = !settings && !self.inline_filename_review();
         let focused = ui.input(|input| input.focused);
         let alt =
             std::mem::take(&mut self.caption.toggle) && focused && self.caption.active.is_none();
@@ -580,6 +594,7 @@ impl ArchiveWorkspace {
             }
         });
         egui::Panel::top("windows_title_bar")
+            .show_separator_line(!self.windows_workspace)
             .exact_size(height)
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
@@ -588,9 +603,34 @@ impl ArchiveWorkspace {
                     vec2(ui.available_width(), height),
                 );
                 let menu_width = (band.width() - caption_buttons).max(0.0);
-                // Leave the entire backdrop to DWM so it matches the native
-                // caption controls in both themes.
+                if self.windows_workspace {
+                    let controls_height =
+                        self.windows_title_bar.map_or(height, |metrics| metrics[2]);
+                    super::windows_workspace::caption_surface(
+                        ui,
+                        band,
+                        vec2(caption_buttons, controls_height),
+                    );
+                }
                 let compact = menu_width < 206.0 * scale;
+                // Give Alt/F10 and the native popup tracker the complete heading
+                // row. The same hierarchy remains available in More at rest.
+                let menu_keys = ui.input(|input| {
+                    input.key_pressed(Key::F10)
+                        || input.events.iter().any(|event| {
+                            matches!(event, egui::Event::Key {
+                        modifiers, pressed: true, .. } if modifiers.alt)
+                        })
+                });
+                let menu_visible = !self.windows_workspace
+                    || alt
+                    || menu_keys
+                    || self.caption.active.is_some()
+                    || !self.show_desktop_toolbar
+                    || ui.memory(|m| {
+                        m.focused()
+                            .is_some_and(|id| self.menu_headings.contains(&id))
+                    });
                 let mut popup = None;
                 let mut menu_right = band.left();
                 let mut menu_point = band.left_bottom();
@@ -599,6 +639,9 @@ impl ArchiveWorkspace {
                     vec2(menu_width, height),
                     Layout::left_to_right(Align::Center),
                     |ui| {
+                        if !menu_visible {
+                            return;
+                        }
                         if let Some(color) = caption_text {
                             // Unframed headings sit on the DWM caption color.
                             // Active and hovered buttons keep their Highlight pair.
@@ -722,11 +765,97 @@ impl ArchiveWorkspace {
                     ui.ctx().data_mut(|data| data.remove::<MenuReturnFocus>(id));
                 }
 
-                let left = menu_right + 12.0 * scale;
-                let right = band.right() - caption_buttons - 8.0 * scale;
+                let mut left = menu_right + 13.0 * scale;
+                let mut right = band.right() - caption_buttons - 8.0 * scale;
+                if !menu_visible
+                    && right - left > 64.0 * scale
+                    && let Some(icon) = super::arcforge_page::icon(ui.ctx())
+                {
+                    let side = 25.0 * scale;
+                    ui.painter().image(
+                        icon,
+                        egui::Rect::from_center_size(
+                            pos2(left + side * 0.5, band.center().y),
+                            vec2(side, side),
+                        ),
+                        egui::Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
+                        egui::Color32::WHITE,
+                    );
+                    left += side + 8.0 * scale;
+                }
+                if self.windows_workspace
+                    && !settings
+                    && search_fits
+                    && right - left >= 350.0 * scale
+                {
+                    let width = (band.width() * 0.33)
+                        .clamp(170.0 * scale, 420.0 * scale)
+                        .min(right - left - 140.0 * scale);
+                    let x = (band.center().x - width / 2.0)
+                        .clamp(left + 90.0 * scale, right - width - 48.0 * scale);
+                    // Keep the search centred below the one-DIP frame edge,
+                    // rounded to a whole physical pixel at fractional scales.
+                    let pixels = ui.ctx().pixels_per_point();
+                    let inset = pixels.round() / pixels;
+                    let bounds = egui::Rect::from_min_size(
+                        pos2(x, band.top() + inset),
+                        vec2(width, height - inset),
+                    );
+                    self.caption_search = Some(bounds);
+                    ui.scope_builder(
+                        egui::UiBuilder::new()
+                            .max_rect(bounds)
+                            .layout(Layout::left_to_right(Align::Center)),
+                        |ui| {
+                            ui.set_clip_rect(bounds);
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            let clear = !self.query.is_empty();
+                            self.archive_search_field(
+                                ui,
+                                self.workspace_idle(),
+                                (width - if clear { 34.0 } else { 0.0 }).max(20.0),
+                            );
+                            if !clear {
+                                let icon = egui::Rect::from_center_size(
+                                    pos2(bounds.right() - 18.0 * scale, bounds.center().y),
+                                    vec2(14.0, 14.0) * scale,
+                                );
+                                super::paint_icon(
+                                    ui.painter(),
+                                    icon,
+                                    super::LineIcon::Search,
+                                    super::quiet_color(ui),
+                                );
+                            }
+                            if clear {
+                                let response = ui.add_enabled(
+                                    self.toolbar_state().can_search,
+                                    Button::new("×").min_size(vec2(24.0, 22.0)),
+                                );
+                                response.widget_info(|| {
+                                    egui::WidgetInfo::labeled(
+                                        egui::Role::Button,
+                                        response.enabled(),
+                                        "Clear search",
+                                    )
+                                });
+                                if response.on_hover_text("Clear search").clicked() {
+                                    self.dispatch_command(
+                                        Command::SearchQuery(String::new()),
+                                        ui.ctx(),
+                                    );
+                                    self.dispatch_command(Command::FocusSearch, ui.ctx());
+                                }
+                            }
+                        },
+                    );
+                    right = x - 12.0 * scale;
+                }
                 if right - left > 36.0 * scale {
                     let color = caption_text.unwrap_or_else(|| {
-                        if focused {
+                        if self.windows_workspace && focused && !ui.visuals().dark_mode {
+                            egui::Color32::from_rgb(48, 52, 58)
+                        } else if focused {
                             ui.visuals().text_color()
                         } else {
                             ui.visuals().weak_text_color()
@@ -739,10 +868,13 @@ impl ArchiveWorkspace {
                     layout.wrap.break_anywhere = true;
                     let title = ui.painter().layout_job(layout);
                     let half = title.size().x / 2.0;
-                    let x = band
-                        .center()
-                        .x
-                        .clamp(left + half, (right - half).max(left + half));
+                    let x = if self.windows_workspace {
+                        left + half
+                    } else {
+                        band.center()
+                            .x
+                            .clamp(left + half, (right - half).max(left + half))
+                    };
                     ui.painter().galley(
                         pos2(x - half, band.center().y - title.size().y / 2.0),
                         title,
@@ -1391,7 +1523,7 @@ impl ArchiveWorkspace {
         submenu(title, enabled, entries)
     }
 
-    fn file_menu(&self, state: &ToolbarState, settings: SettingsMenu) -> Vec<MenuEntry> {
+    pub(super) fn recent_menu(&self, state: &ToolbarState) -> Vec<MenuEntry> {
         let mut recent: Vec<_> = self
             .recent_archives
             .iter()
@@ -1430,6 +1562,11 @@ impl ArchiveWorkspace {
                 ),
             ]);
         }
+        recent
+    }
+
+    fn file_menu(&self, state: &ToolbarState, settings: SettingsMenu) -> Vec<MenuEntry> {
+        let recent = self.recent_menu(state);
         let mut menu = vec![
             action("New Archive…", state.can_open, Command::NewArchive),
             preset_menu(
@@ -1688,7 +1825,7 @@ impl ArchiveWorkspace {
 
 /// The saved presets for one operation, none of them where one is the
 /// default, and the page of Settings that edits them (#48).
-fn preset_menu(
+pub(super) fn preset_menu(
     title: &str,
     presets: &PresetMenu,
     enabled: bool,
@@ -1962,17 +2099,21 @@ pub(super) fn view(state: &ToolbarState) -> Vec<MenuEntry> {
         submenu(
             "Inspector Tab",
             state.inspector_has_archive,
-            [(0, "File"), (1, "Info"), (2, "Hex")]
-                .map(|(tab, title)| {
-                    marked(
-                        title,
-                        state.inspector_has_archive,
-                        state.inspector_tab == tab,
-                        true,
-                        Command::SelectInspectorTab(tab),
-                    )
-                })
-                .into(),
+            [
+                (0, if cfg!(windows) { "Preview" } else { "File" }),
+                (1, "Info"),
+                (2, "Hex"),
+            ]
+            .map(|(tab, title)| {
+                marked(
+                    title,
+                    state.inspector_has_archive,
+                    state.inspector_tab == tab,
+                    true,
+                    Command::SelectInspectorTab(tab),
+                )
+            })
+            .into(),
         ),
         marked(
             "Hidden Items",

@@ -1,0 +1,95 @@
+{
+  "product": {
+    "application_sha256": "fef4b14f296d616340ac716da6891e21788acd5b36376db17efb5abefda8a594",
+    "driver_commit": "4a631ea0f545f7a25947e09a9b0ea34a99d0de9c",
+    "product_commit": "4a631ea0f545f7a25947e09a9b0ea34a99d0de9c"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "original": "B8344EB1C1D76FD572F3542B5F27D5FD6C6AFE2BCF7F810E89D0A4E461086EA8",
+  "frames": {
+    "source": {
+      "title": "New archive",
+      "dpi": 96,
+      "pixels": [
+        632,
+        366
+      ]
+    },
+    "parts": {
+      "title": "New archive",
+      "dpi": 96,
+      "pixels": [
+        842,
+        613
+      ]
+    },
+    "destination": {
+      "title": "New archive",
+      "dpi": 96,
+      "pixels": [
+        842,
+        613
+      ]
+    },
+    "writing": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        1152,
+        871
+      ]
+    },
+    "opening": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        352,
+        149
+      ]
+    },
+    "result": {
+      "title": "ArcForge",
+      "dpi": 96,
+      "pixels": [
+        352,
+        149
+      ]
+    },
+    "activity": {
+      "title": "Activity",
+      "dpi": 96,
+      "pixels": [
+        825,
+        557
+      ]
+    }
+  },
+  "status": "observed",
+  "stage": "activity",
+  "publishedMs": 43300,
+  "partsOnDisk": [
+    {
+      "name": "Field notes.z01",
+      "length": 100000000,
+      "sha256": "3C6F340A3F1A6A8D1DD096259937A3D12B2464C3581099F87BFB5B088ABE8DEA"
+    },
+    {
+      "name": "Field notes.zip",
+      "length": 9436588,
+      "sha256": "1476C6DBB14E0A39F327A31B99077702920198B9489038DDFC12F62530E23E87"
+    }
+  ],
+  "selected": "Field notes.zip",
+  "verified": "Full set passed 7z t, Frames.bin digest matched"
+}

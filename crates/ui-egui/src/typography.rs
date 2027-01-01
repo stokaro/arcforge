@@ -63,14 +63,34 @@ struct SystemFace {
 /// Read the bounded platform candidates once, before starting the UI event loop.
 /// Missing or unusable system fonts leave the licensed embedded pair in place.
 pub fn prepare() {
+    prepare_with_text_size(100);
+}
+
+/// Load the user's text preference once at desktop startup. Monitor DPI
+/// and the application's zoom remain independent inputs to egui.
+pub fn prepare_with_text_size(percent: u32) {
     PREPARED.get_or_init(|| {
         let pair = system_pair();
         let monospace = system_monospace();
+        let selection = describe_selection(pair.as_ref(), monospace.as_ref());
+        let mut definitions = definitions(pair, monospace);
+        scale_text(&mut definitions, percent);
         PreparedFonts {
-            selection: describe_selection(pair.as_ref(), monospace.as_ref()),
-            definitions: definitions(pair, monospace),
+            selection,
+            definitions,
         }
     });
+}
+
+fn scale_text(fonts: &mut FontDefinitions, percent: u32) {
+    // Windows offers 100–225 percent. Ignore a corrupt value. FontTweak
+    // changes advances and line metrics as well as glyphs, including those
+    // of fallback and monospace faces used outside the standard text styles.
+    if (101..=225).contains(&percent) {
+        for face in fonts.font_data.values_mut() {
+            Arc::make_mut(face).tweak.scale *= percent as f32 / 100.0;
+        }
+    }
 }
 
 /// Apply the prepared fonts without doing filesystem I/O inside a UI frame.
@@ -143,23 +163,23 @@ pub const METRICS: Metrics = Metrics {
     indent: 13.0,
 };
 
-/// Windows: Segoe UI 9 pt, 12 px at 96 DPI, as Explorer's details view and
-/// the message font use. Explorer's compact rows are about 24 px with 16 px
-/// icons.
+/// Windows Body is 14 DIPs (10.5 pt). The archive list uses a 31 DIP
+/// row at normal width and grows with the font. Other compact lists use
+/// the base row height below.
 #[cfg(target_os = "windows")]
 pub const METRICS: Metrics = Metrics {
-    body: 12.0,
-    small: 11.0,
-    section: 12.0,
-    heading: 15.0,
+    body: 14.0,
+    small: 13.0,
+    section: 14.0,
+    heading: 16.0,
     title: 20.0,
     mono: 13.0,
-    header: 12.0,
+    header: 13.0,
     list_row: 24.0,
     list_icon: 16.0,
-    sidebar_row: 28.0,
+    sidebar_row: 33.0,
     sidebar_icon: 16.0,
-    indent: 16.0,
+    indent: 20.0,
 };
 
 /// GNOME: the interface font is 11 pt, 14.67 px at 96 DPI; captions are 9 pt
@@ -202,14 +222,15 @@ pub(crate) const INSPECTOR_SECTION: f32 = if cfg!(target_os = "macos") {
 /// macOS keeps raw coverage for dark text on a light surface; applying a gamma
 /// below one made the partially covered edge pixels too opaque next to
 /// CoreText. Light text on a dark surface still needs egui's coverage lift.
-/// DirectWrite follows the same light/dark split, while GTK draws both alike.
+/// At the Windows Body size, boosting partial coverage made gray stems
+/// heavier than the native ClearType list, especially on dark surfaces.
 pub fn color_transfer(dark: bool) -> egui::epaint::FontColorTransferFunction {
     use egui::epaint::FontColorTransferFunction as Transfer;
     match (cfg!(target_os = "macos"), cfg!(windows), dark) {
         (true, _, false) => Transfer::Off,
-        (true, _, true) | (_, true, true) => Transfer::DARK_MODE_DEFAULT,
-        (_, true, false) => Transfer::LIGHT_MODE_DEFAULT,
-        (false, false, _) => Transfer::Off,
+        (true, _, true) => Transfer::DARK_MODE_DEFAULT,
+        (_, true, false) => Transfer::Gamma(1.2),
+        (false, _, _) => Transfer::Off,
     }
 }
 
@@ -549,7 +570,10 @@ fn system_candidates() -> Vec<Vec<PathBuf>> {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
     let fonts = windows.join("Fonts");
-    vec![vec![fonts.join("segoeui.ttf"), fonts.join("seguisb.ttf")]]
+    vec![
+        vec![fonts.join("SegUIVar.ttf")],
+        vec![fonts.join("segoeui.ttf"), fonts.join("seguisb.ttf")],
+    ]
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -573,6 +597,34 @@ fn system_candidates() -> Vec<Vec<PathBuf>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_uses_both_weights_of_the_variable_system_font_when_available() {
+        let path =
+            PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into()))
+                .join("Fonts")
+                .join("SegUIVar.ttf");
+        let Some(bytes) = read_font(&path) else {
+            // The static pair remains available on older Windows systems.
+            return;
+        };
+        if select_face(bytes.clone(), 400.).is_none() || select_face(bytes, 600.).is_none() {
+            return;
+        }
+        let pair = system_pair().expect("a usable variable pair");
+        assert_eq!(pair.regular_path, path);
+        assert_eq!(pair.semibold_path, path);
+        for (face, expected) in [(pair.regular, 400.), (pair.semibold, 600.)] {
+            assert!(
+                face.tweak
+                    .coords
+                    .as_ref()
+                    .iter()
+                    .any(|(axis, weight)| { axis == b"wght" && *weight == expected })
+            );
+        }
+    }
 
     #[cfg(target_os = "macos")]
     #[test]
@@ -631,6 +683,28 @@ mod tests {
                 .iter()
                 .any(|(tag, value)| tag == b"wght" && *value == 590.0)
         );
+    }
+
+    #[test]
+    fn windows_text_size_scales_every_face_including_fallbacks() {
+        let baseline = definitions(None, None);
+        for (setting, expected) in [
+            (0, 1.0),
+            (100, 1.0),
+            (150, 1.5),
+            (225, 2.25),
+            (u32::MAX, 1.0),
+        ] {
+            let mut scaled = baseline.clone();
+            scale_text(&mut scaled, setting);
+            for (name, face) in &scaled.font_data {
+                assert_eq!(
+                    face.tweak.scale,
+                    baseline.font_data[name].tweak.scale * expected,
+                    "font {name} at {setting}%"
+                );
+            }
+        }
     }
 
     #[test]

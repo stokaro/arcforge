@@ -17,8 +17,12 @@ pub(super) struct CommentDraft {
     revealed_at: Option<u64>,
 }
 
-#[cfg(any(test, feature = "native-capture"))]
 impl CommentDraft {
+    pub(super) fn reveal_after_expansion(&mut self) {
+        self.revealed_at = None;
+    }
+
+    #[cfg(any(test, feature = "native-capture"))]
     pub(super) fn new(generation: u64, text: String) -> Self {
         Self {
             generation,

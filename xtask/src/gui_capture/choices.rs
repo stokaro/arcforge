@@ -75,6 +75,23 @@ fn fixture() -> Result<Vec<u8>> {
     ])
 }
 
+// Both Settings scenes now belong to the archive window on Windows.
+// Other forms, including Activity and New Archive, still need their own HWND.
+fn settings_host_matches(value: &Value) -> bool {
+    if value["os"] == "windows" {
+        return value["settings_in_workspace"] == true
+            && value["form_window_id"].is_null()
+            && value["window_title"]
+                .as_str()
+                .is_some_and(|title| !title.is_empty());
+    }
+    value["settings_in_workspace"] != true
+        && (!cfg!(any(windows, target_os = "macos"))
+            || value["form_window_id"]
+                .as_u64()
+                .is_some_and(|id| id != 0 && Some(id) != value["native_window_id"].as_u64()))
+}
+
 /// Scene 166: the text is in the search field, each row has it in one of
 /// its cells, and the names go from the last to the first. On macOS the
 /// app that opens a disk image can be the cell, as DiskImageMounter is.
@@ -92,11 +109,7 @@ pub(super) fn validate_formats(value: &Value) -> Result<()> {
                 .collect()
         })
         .collect();
-    let native = !cfg!(any(windows, target_os = "macos"))
-        || value["form_window_id"]
-            .as_u64()
-            .is_some_and(|id| id != 0 && Some(id) != value["native_window_id"].as_u64());
-    if !native
+    if !settings_host_matches(value)
         || list["window_title"].as_str().is_none_or(str::is_empty)
         || list["search"] != "image"
         || list["sorted_by"] != "Format"
@@ -161,11 +174,7 @@ pub(super) fn validate_metadata_setting(value: &Value) -> Result<()> {
         .collect();
     offered.sort_unstable();
     expected.sort_unstable();
-    let native = !cfg!(any(windows, target_os = "macos"))
-        || value["form_window_id"]
-            .as_u64()
-            .is_some_and(|id| id != 0 && Some(id) != value["native_window_id"].as_u64());
-    if !native
+    if !settings_host_matches(value)
         || setting["window_title"].as_str().is_none_or(str::is_empty)
         || setting["label"] != "macOS metadata in archives"
         || setting["selected"] != "Ask"
@@ -221,6 +230,12 @@ pub(super) fn capture_form(
     pid: u32,
     observed: &Value,
 ) -> Result<Value> {
+    if cfg!(windows) && matches!(scene, FORMATS_SCENE | METADATA_SETTING_SCENE) {
+        if observed["os"] != "windows" || !settings_host_matches(observed) {
+            return Err("Settings is missing from the archive window".into());
+        }
+        return super::native_workspace::capture_checked(root, directory, scene, pid, observed);
+    }
     let title = form_title(observed).ok_or("the title of the window is missing")?;
     let stem = format!("{scene}-native-window");
     let png = directory.join(format!("{stem}.png"));
@@ -333,6 +348,15 @@ mod tests {
                 "formats": FALLING,
             },
         });
+        let mut inline = ready.clone();
+        inline["os"] = json!("windows");
+        inline["form_window_id"] = Value::Null;
+        inline["window_title"] = json!("Demo.zip - ArcForge");
+        assert!(validate_formats(&inline).is_err());
+        inline["settings_in_workspace"] = json!(true);
+        validate_formats(&inline).unwrap();
+        inline["form_window_id"] = json!(9);
+        assert!(validate_formats(&inline).is_err());
         validate_formats(&ready).unwrap();
         for (field, wrong) in [
             ("window_title", json!("")),
@@ -438,7 +462,9 @@ mod tests {
             json!({
                 "os": os,
                 "native_window_id": 7,
-                "form_window_id": 9,
+                "window_title": "Demo.zip - ArcForge",
+                "settings_in_workspace": os == "windows",
+                "form_window_id": (os != "windows").then_some(9),
                 "metadata_setting": {
                     "window_title": "Settings",
                     "label": "macOS metadata in archives",

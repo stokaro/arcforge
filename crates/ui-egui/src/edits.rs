@@ -1019,7 +1019,9 @@ impl ArchiveWorkspace {
             return;
         }
         let state = self.toolbar_state();
-        if state.can_save {
+        if state.can_save && self.windows_workspace && self.direct_mode {
+            self.start_direct_save(context);
+        } else if state.can_save {
             self.start_save(SaveDestination::ReplaceSource, context);
         } else if state.can_save_as {
             self.request_save_as();

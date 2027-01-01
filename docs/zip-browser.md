@@ -4,6 +4,16 @@ ArcForge supports ZIP/ZIP64 browsing, reviewed filename interpretation, opt-in r
 
 ## Desktop use
 
+### Windows workspace
+
+Use the caption to search this archive. Files has its own search. At narrow widths the list takes priority over Files, and very narrow windows show the extraction plan on its own. Preview, Info and Hex share the selection. A staged edit adds an Undo and Save strip above the footer. Review deletions lists the removed source entries until the change is undone or saved.
+
+The Windows Extract split button opens a draft in the Inspector. The current folder or filtered results and the whole archive are distinct scopes. The draft can start at the archive parent, at a preset destination or at a folder chosen in Files. Nested archives may need a picker. Browse keeps the layout choices. For **Extract results**, the proposed placement comes from the matching archive entries after filtering, even if some other rows are selected. An explicit placement overrides the proposal. Create a subfolder controls the wrapper, while Keep folder structure controls paths inside the output. The sample shows up to three complete paths. **Show all** wraps small sets and gives larger lists a horizontal scrollbar so you can read the end of long paths. Expand More options to review existing files, folders, metadata and the download mark. **Output limits** shows the disk reserve and the maximum path depth and length. If the preset or Settings leaves out the download mark, the warning remains visible in the short form. In Settings under Extracting, **Show more options when extracting** starts each new review expanded. The default is off. Switching between forms in a review leaves the preference alone. Opening a draft, changing the destination or pressing Escape does not start a write.
+
+Under **More options**, choose **Filters…** to narrow just this extraction. Pick a saved filter or choose Custom and enter name patterns. For example, include `*.png` and exclude `First light.png`. The Inspector recalculates the count and size without changing which rows are selected. **Back** and Escape discard the draft filter. **Apply** returns to the preview, where the short form also shows the rule. Clear both custom fields and apply to remove it. Any preset filter still applies. Confirmation uses the exact entries from the checked plan.
+
+A changed selection invalidates a selected draft. A new search invalidates a results draft. Recheck the intended scope before continuing. Disappearing collisions still require an explicit write decision. The writer validates the source and destination again. Activity and the final report describe the actual operation. See the [live evidence](../screenshots/windows-workspace/README.md).
+
 Run `cargo run --locked -p arcforge -- archive.zip`, choose a file through native **Open** (`Ctrl+O` / `Cmd+O`), drop one archive into the workspace, or, on macOS, open it from Finder or the Dock ([below](#opening-files-from-the-system)). The normal Open flow is a system file panel parented to the application window. **Open by Path** remains a deliberate advanced fallback. Native panel selections, startup paths and dropped paths retain OS path bytes independently of display text. Cancelling the picker leaves the current document, selection and preview intact; stale results after another open/close are discarded.
 
 Dropping one recognized archive while an editable archive is open asks whether to **Open Archive** in this window or **Add to Archive** as a file in the open folder. Open uses the usual save prompt for staged edits. Add uses the input review before staging anything. **Cancel** or Escape leaves the current document open. On macOS the drop instruction ends with the first question. Canceling the save prompt preserves the edits and any newer status message. Dropping a folder, a regular file, or several items keeps the normal input review.
@@ -33,6 +43,11 @@ view in one point: Down there starts at the first row of the outline. File
 Explorer's tree selects the folder instead.
 
 **View > Appearance** chooses **System**, **Light** or **Dark** ("Use system setting" on Windows, "Follow System Style" on Linux, as Windows Terminal and GNOME apps label it). System is the default and follows the system as it changes: macOS and Windows tell the window, and on Linux ArcForge reads `color-scheme` from the desktop's Settings portal (`org.freedesktop.appearance`) and watches it. A chosen appearance also sets the native window's: on macOS the title bar, toolbar, menus and sheets, on Windows the title bar, the context menus and ArcForge's own dialogs (Windows 10 version 1903 and later). On Linux the unsaved-changes alert follows it through zenity's environment; the Windows task dialog stays light, because Windows has no dark task dialog. The choice is saved in `settings.json` in ArcForge's folder of the user configuration directory (`~/Library/Application Support/ArcForge` on macOS, `%APPDATA%\ArcForge` on Windows, `$XDG_CONFIG_HOME/ArcForge` on Linux). Setting `ARCFORGE_PORTABLE_HOME` to an absolute directory keeps the same bounded file there and never falls back to the user profile if the value is invalid. ArcForge replaces a supported settings file in one rename and preserves unknown keys. It reads the choices it understands from a newer schema and leaves the file byte for byte as it was. The status bar and Settings say that changes last until you quit. ArcForge leaves an unreadable file as it is and reports it in the status bar. Both appearances meet WCAG AA contrast: 4.5:1 for text and 3:1 for the staged-change markers.
+
+On Windows, restart ArcForge after changing **Accessibility > Text size**.
+This setting enlarges the text independently of the display scale and app
+zoom. When Search needs more height, it moves below the toolbar. Narrow
+Files panes keep folder names and expansion arrows visible ahead of counts.
 
 ArcForge opens the way it was left. The same file keeps whether Favorites and the Inspector are shown, their preferred logical widths, the ordered custom Favorites and their display-only labels, whichever command changed them (#212), and the archive view; the next archive, and a reverted one, opens in that view (#213). The current window always clamps the preferred widths so primary archive actions remain reachable, without replacing the saved preference at a narrow width or different display scale. On macOS AppKit keeps the window's size and place, and the toolbar's layout, label mode and visibility; **View > Customize Toolbar…** and the toolbar's context menu change them, and **View > Hide Toolbar** (Option-Command-T) hides it (#211, #214). **Find** brings back a hidden toolbar, and a search field removed by customization, since macOS has no other search field; the field stays in the toolbar afterwards. On Windows and Linux the settings file keeps the size of the normal window, in points at the default zoom, and whether it was maximized. An oversized window is reduced to fit when it opens or when the monitor size or native display scale changes (#214, #822). On Windows and X11 the window counts with its frame, and the space is what the taskbar and the panels leave free, so the status bar stays visible on a small display. A new window is also moved into that space (#974). Wayland does not tell a program about panels: there, a window as high as the monitor gets 90% of it. After a change the new monitor and scale must remain steady for 300 ms. On Windows this wait starts after the frame drag ends, including with a standard title bar. Linux uses the steady monitor and scale alone. On Windows a window that takes another monitor's scale goes to the place and size that Windows suggests, so it stays on that monitor and changes scale once per move (#683). The window manager places it so the app does not restore a position on a disconnected display.
 
@@ -234,6 +249,15 @@ No archive entry is treated as a path on disk. Click a
 folder once to navigate to it, or click the archive name to go to its root.
 The mouse's Back and Forward buttons follow the same folder history as the
 navigation arrows.
+
+On Windows, right-click **Back** or **Forward**, or focus the arrow and
+press **Shift+F10**, to see folders visited in that direction. The nearest
+visit comes first. Use the arrow keys and **Enter** to return to a visit,
+or **Escape** to stay here. Returning to an earlier visit keeps the later
+ones available through **Forward**. The list covers the current archive
+level only. Use the regular Back and Forward commands to cross levels.
+The menu stays hidden when names are encrypted or an enclosing layer
+protects them.
 
 On macOS, use Command-Down to open a selected folder and Command-Up
 to go to its parent. Command-[ and Command-] revisit earlier and later
@@ -584,7 +608,11 @@ For one selected local archive of any [registered type](release.md#application-i
 On Windows, the MSI installs the same File Explorer commands for a single
 selected file or folder. Extract and Test are available on archive types
 registered for those operations. On Windows 11, open **Show more options**
-to find the commands.
+to find the commands. **Extract with ArcForge** opens the system folder
+picker for the selected archive unless the preset supplies a destination.
+Choosing a folder opens the extraction plan for review in that archive's
+window. In the workspace, **Extract all** opens the plan directly with a
+suggested destination. Both routes wait for confirmation before writing.
 
 Choose **Help > Desktop Setup…** to check desktop integration. The report includes ZIP **Open With**, the desktop commands shipped for your platform, and completion notifications. It gives steps for missing or disabled integrations. Use **Copy Report** to share it. The check changes no associations, sends no notification, and leaves out file paths and account names. The CLI’s **doctor** command continues to report archive engine capabilities.
 
@@ -1158,6 +1186,10 @@ Settings has one page per task. On macOS and Linux it stays open beside the arch
 The search field finds a setting by its name, its explanation or a synonym, such as "quarantine" for the download mark, and shows the page with the result marked. Each setting says in one line what it does. Settings lists only what ArcForge can do now.
 
 **Reset Settings…** asks first. It returns every choice, the panes and the folders in Files to their defaults, removes the saved filters, and leaves archives and remembered passwords alone. The settings are in `settings.json`; Help > Show Settings File selects it. A damaged file, or one with values from a newer version, gives defaults for what cannot be read, and ArcForge does not overwrite a file it cannot read.
+
+On Windows, pressing Escape in the reset confirmation returns to Settings. Confirming returns to General. Reset is unavailable while the settings file cannot be read or belongs to a newer version.
+
+If the Settings page in ArcForge for Windows reports that it could not read `settings.json`, changes and Activity stay in memory. Choose **Open settings file location** to find the original. After repairing it, choose **Retry**. ArcForge reads the file again in the background. A failed read leaves the file alone. A successful read replaces temporary choices with the repaired preferences on the same page. **Back to archive** returns to the current document.
 
 #### Formats
 
@@ -2833,6 +2865,10 @@ one document. For folders and selections outside the app limit, drag into
 a Finder folder or use **Extract…** first. Finder extraction has progress
 and **Stop**.
 
+On Windows, ArcForge checks the source again when you release the mouse
+button. If another program replaced the archive during the drag, reopen
+the changed archive and select the files again.
+
 On Windows, a window other than File Explorer that takes files gets the copies when the button is released over it, and ArcForge's own window never takes the drop. The desktop counts as such a window: it copies the delivered copy, and a shortcut on it opens the copy in its app. File Explorer can also open a program or a shortcut inside its window. For a selection of regular files within the same 128 MiB limit, Explorer receives private copies on release with supported archived metadata. When it opens an app with them, ArcForge records and watches them. When Explorer reports a folder copy, ArcForge removes the private copies and leaves the files in their destination. Folders, larger selections, and files that can run as programs use temporary staging for drops into Explorer folders. To open those items in another app, drag directly to its window or extract the items first.
 
 On macOS, use the app window or its Dock icon to open a dragged file. A drop onto an app icon inside a Finder window can extract the entry next to the app. You can also drop the entry into a Finder folder first and then open the extracted file.
@@ -3832,8 +3868,11 @@ A wrong or missing password, a missing volume, an error of the disk, a full
 disk, a limit and Cancel still stop the extraction. 7z, RAR 4 and ZipCrypto
 cannot tell a wrong password from damage, so an encrypted file that fails there
 stops the extraction with the password error. For 7z, `afc` and the application
-on macOS and Linux find that out in a short read [before the first
-output](sevenz.md). With ZipCrypto and 7z this ends when
+on Windows, macOS and Linux check the first encrypted block they need
+[before the first output](sevenz.md). The Windows Inspector keeps the
+destination and options while you correct a stale password. Review the
+updated plan and choose Extract again. Canceling a background job’s
+password prompt leaves the job waiting in Activity. With ZipCrypto and 7z this ends when
 the password has opened another file. The blocks of a 7z archive can have
 different passwords, so for damage in another block the message says that too. An
 AES file in a ZIP has a value that checks the password. When that value is wrong,

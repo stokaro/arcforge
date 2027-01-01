@@ -2806,9 +2806,14 @@ fn validate_macos_toolbar_layout(
     Ok(toolbar_height.expect("checked above"))
 }
 
-fn validate_zoomed_archive_layout(panes: &Value, width: f64) -> Result<()> {
+fn validate_zoomed_archive_layout(panes: &Value, width: f64, files_folded: bool) -> Result<()> {
     let [favorites, archive, inspector]: [f64; 3] = serde_json::from_value(panes.clone())?;
-    if favorites > 0.0
+    let files_ok = if files_folded {
+        favorites == 0.0
+    } else {
+        favorites > 0.0
+    };
+    if files_ok
         && inspector > 0.0
         && archive >= 279.0
         && (favorites + archive + inspector - width).abs() < 1.0
@@ -2816,7 +2821,7 @@ fn validate_zoomed_archive_layout(panes: &Value, width: f64) -> Result<()> {
         Ok(())
     } else {
         Err(format!(
-            "the zoomed archive needs a usable central pane between two side panes, got {panes}"
+            "the zoomed archive needs room for its list and Inspector (Files folded = {files_folded}), got {panes}"
         )
         .into())
     }
@@ -2855,7 +2860,7 @@ fn validate_workspace_transition(scene: &str, observed: &Value, wide: &Value) ->
         return Err(format!("{scene} did not reach the expected workspace size and zoom").into());
     }
     if zoom == 2.0 {
-        validate_zoomed_archive_layout(&observed["pane_widths_points"], width)?;
+        validate_zoomed_archive_layout(&observed["pane_widths_points"], width, cfg!(windows))?;
     }
     Ok(())
 }
@@ -7146,6 +7151,23 @@ mod tests {
             .unwrap()
             .retain(|frame| frame["stage"] != "favorites-opening-again");
         assert!(validate_pane_motion(&missing_second_reopen, &baseline).is_err());
+    }
+
+    #[test]
+    fn zoomed_workspace_requires_the_platform_layout_and_an_intact_list() {
+        let windows = json!([0, 343.75, 106.25]);
+        let both = json!([60, 284, 106]);
+        assert!(validate_zoomed_archive_layout(&windows, 450., true).is_ok());
+        assert!(validate_zoomed_archive_layout(&windows, 450., false).is_err());
+        assert!(validate_zoomed_archive_layout(&both, 450., true).is_err());
+        assert!(validate_zoomed_archive_layout(&both, 450., false).is_ok());
+        for invalid in [
+            json!([0, 450, 0]),
+            json!([0, 260, 190]),
+            json!([0, 340, 90]),
+        ] {
+            assert!(validate_zoomed_archive_layout(&invalid, 450., true).is_err());
+        }
     }
 
     #[test]

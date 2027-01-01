@@ -1,0 +1,566 @@
+{
+  "status": "passed",
+  "product": {
+    "application_sha256": "21593cc7affd1b72b6d726180097f2f650b855a625300cd4075e6966cd18959d",
+    "driver_commit": "8fefe8e6a86a56a4649195ef309ad14f1397039b",
+    "product_commit": "8fefe8e6a86a56a4649195ef309ad14f1397039b"
+  },
+  "desktop": {
+    "product": "Windows 10 Enterprise",
+    "display_version": "25H2",
+    "build": "26200.10251",
+    "architecture": "Arm64",
+    "runner_image": "win11-vs2026-arm64",
+    "runner_image_version": "20261213.244.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "dpi": 96,
+  "client_pixels": [
+    920,
+    610
+  ],
+  "frame_pixels": [
+    922,
+    611
+  ],
+  "frames": [
+    {
+      "name": "00-empty-start.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "ArcForge"
+    },
+    {
+      "name": "01-system-open.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "ArcForge"
+    },
+    {
+      "name": "02-keyboard-browse.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke.zip - ArcForge"
+    },
+    {
+      "name": "03-system-menu.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke.zip - ArcForge"
+    },
+    {
+      "name": "03-search.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke.zip - ArcForge"
+    },
+    {
+      "name": "03-search-left.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke.zip - ArcForge"
+    },
+    {
+      "name": "04-rename-staged.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "*Desktop smoke.zip - ArcForge"
+    },
+    {
+      "name": "05-system-save-as.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "*Desktop smoke.zip - ArcForge"
+    },
+    {
+      "name": "06-saved-copy.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "07-extract-menu.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "08-extraction-folder.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "09-extraction-options.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "10-extract-confirmation.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "11-extraction-complete.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "11-sort-by-size-menu.png",
+      "pixels": [
+        922,
+        659
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "11-sorted-by-size.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "12-inspector-tab-menu.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "12-several-selected.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "12-menu-bar.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "12-menu-closed.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "13-files-folder.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "13-files-tree.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "13-files-item-menu.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "13-heading-after-context.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Desktop smoke edited.zip - ArcForge"
+    },
+    {
+      "name": "13-files-opened.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    },
+    {
+      "name": "13-files-moved-on.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    },
+    {
+      "name": "13-unpin-reason.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    },
+    {
+      "name": "13-pin-folder.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    },
+    {
+      "name": "13-pinned-folders.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    },
+    {
+      "name": "13-archive-with-pins.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "Files pane.zip - ArcForge"
+    },
+    {
+      "name": "14-closed.png",
+      "pixels": [
+        922,
+        611
+      ],
+      "title": "ArcForge"
+    }
+  ],
+  "problems": [],
+  "input": "1800fa6a7b2434124fe93f7388dd4bc693e6b16efee957b979c55c32e3b1b116",
+  "saved": "41a986d21e4e1f2b60a3289e1984797a55ada0aea21cf1d496b0584f3af61faf",
+  "verified": {
+    "Guide.txt": {
+      "length": 36,
+      "sha256": "778b3576a2cbd4a74dbe308472258462570b101112287a56c0d5296ba7f71c06"
+    },
+    "Notes renamed.txt": {
+      "length": 26,
+      "sha256": "c750df21fb7c260a37920272d3a5ea1be3db6f8bfc9b062f33ef764df87ef4ae"
+    }
+  },
+  "steps": [
+    {
+      "step": "empty start",
+      "keys": []
+    },
+    {
+      "step": "open archive",
+      "keys": [
+        "Ctrl+O",
+        "Tab until File name",
+        "Ctrl+A",
+        "type path",
+        "Enter"
+      ]
+    },
+    {
+      "step": "browse",
+      "keys": [
+        "Down",
+        "Down",
+        "Up"
+      ]
+    },
+    {
+      "step": "search",
+      "keys": [
+        "Ctrl+F",
+        "Alt+Space",
+        "Escape",
+        "type notes",
+        "Ctrl+A",
+        "Ctrl+C",
+        "Ctrl+X",
+        "Ctrl+V",
+        "Ctrl+A",
+        "Ctrl+V",
+        "Ctrl+A",
+        "Backspace",
+        "Escape"
+      ]
+    },
+    {
+      "step": "leave search with Enter",
+      "keys": [
+        "Ctrl+F",
+        "type notes",
+        "Enter",
+        "Ctrl+F",
+        "Ctrl+A",
+        "Backspace",
+        "Escape"
+      ]
+    },
+    {
+      "step": "rename",
+      "keys": [
+        "Down",
+        "F2",
+        "Ctrl+A",
+        "type Notes renamed.txt",
+        "Enter"
+      ]
+    },
+    {
+      "step": "keys with an extra Alt",
+      "keys": [
+        "Alt+Delete",
+        "Alt+Backspace",
+        "Alt+F2",
+        "Ctrl+Alt+S"
+      ]
+    },
+    {
+      "step": "save as",
+      "keys": [
+        "Ctrl+Shift+S",
+        "Tab until File name",
+        "Ctrl+A",
+        "type path",
+        "Enter"
+      ]
+    },
+    {
+      "step": "extract menu and folder",
+      "keys": [
+        "Alt+A",
+        "Down until Extract all",
+        "Enter",
+        "Tab until Browse",
+        "Space",
+        "Tab until Folder",
+        "Ctrl+A",
+        "type path",
+        "Enter"
+      ]
+    },
+    {
+      "step": "extraction options",
+      "keys": [
+        "Tab until Continue…",
+        "Enter"
+      ]
+    },
+    {
+      "step": "extract",
+      "keys": [
+        "Tab until Extract",
+        "Enter",
+        "Tab until Done",
+        "Enter"
+      ]
+    },
+    {
+      "step": "sort by size",
+      "keys": [
+        "Alt+V",
+        "Down until Sort by",
+        "Right",
+        "Down until Size",
+        "Enter"
+      ]
+    },
+    {
+      "step": "inspector tab",
+      "keys": [
+        "Alt+V",
+        "Down until Inspector tab",
+        "Right",
+        "Down until Info",
+        "Enter"
+      ]
+    },
+    {
+      "step": "focus a row",
+      "keys": [
+        "UI Automation SetFocus on Guide.txt"
+      ]
+    },
+    {
+      "step": "focus a row of a larger selection",
+      "keys": [
+        "Ctrl+A",
+        "UI Automation SetFocus on Notes renamed.txt, Guide.txt, Notes renamed.txt",
+        "Down"
+      ]
+    },
+    {
+      "step": "menu bar",
+      "keys": [
+        "F10",
+        "Right",
+        "F10",
+        "F10",
+        "Left",
+        "UI Automation SetFocus on Go",
+        "F10",
+        "F10",
+        "Down",
+        "Escape"
+      ]
+    },
+    {
+      "step": "menu access keys",
+      "keys": [
+        "Alt+F",
+        "Alt+E",
+        "Alt+V",
+        "Alt+G",
+        "Alt+A",
+        "Alt+H",
+        "Escape after each"
+      ]
+    },
+    {
+      "step": "files tree",
+      "keys": [
+        "Tab until the Files tree",
+        "F10",
+        "F10 to restore Downloads",
+        "Home",
+        "End",
+        "Home",
+        "Down",
+        "Right",
+        "Right",
+        "Down until ArcForge replay",
+        "Enter",
+        "Down until Files pane.zip",
+        "Shift+F10",
+        "Escape",
+        "F10",
+        "F10",
+        "Left",
+        "Left",
+        "Left",
+        "Down until ArcForge replay",
+        "Right",
+        "Down until Files pane.zip",
+        "Enter",
+        "Up"
+      ]
+    },
+    {
+      "step": "folder that is not pinned",
+      "keys": [
+        "Left",
+        "Left",
+        "pointer over the four buttons, then straight to the title bar",
+        "pointer from Help to the title bar",
+        "pointer from Add files to Minimize"
+      ]
+    },
+    {
+      "step": "pin folders",
+      "keys": [
+        "Shift+Tab until Pin Folder to Sidebar",
+        "Alt+Enter",
+        "Enter",
+        "choose ArcForge replay",
+        "Tab until Pin Folder to Sidebar",
+        "Enter",
+        "choose Inner",
+        "Tab until the Files tree",
+        "Home",
+        "Down until ArcForge replay",
+        "Right",
+        "Down until Files pane.zip"
+      ]
+    },
+    {
+      "step": "leave search files",
+      "keys": [
+        "Ctrl+Shift+F",
+        "Escape"
+      ]
+    },
+    {
+      "step": "history",
+      "keys": [
+        "Tab until the archive list",
+        "Enter on Folder",
+        "Alt+Up",
+        "Alt+Left",
+        "Alt+Right"
+      ]
+    },
+    {
+      "step": "close",
+      "keys": [
+        "Ctrl+W"
+      ]
+    }
+  ],
+  "search": {
+    "search_field": "Search archive",
+    "filtered_rows": "Notes.txt",
+    "clipboard": {
+      "after_copy": "notes",
+      "after_cut": "notes",
+      "pasted_back": "Notes.txt",
+      "pasted_over": "Guide.txt"
+    },
+    "after_escape": {
+      "focused": {
+        "name": "Archive contents",
+        "control_type": "Tree",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      },
+      "selected_rows": []
+    }
+  }
+}

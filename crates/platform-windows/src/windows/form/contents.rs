@@ -6,7 +6,6 @@ use std::rc::Rc;
 
 use arcforge_form::{Form, Page, Table};
 use windows_sys::Win32::Foundation::RECT;
-use windows_sys::Win32::Graphics::Gdi::{RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, RedrawWindow};
 use windows_sys::Win32::UI::Controls::{EM_SETCUEBANNER, SetScrollInfo};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetFocus, GetKeyState, VK_LBUTTON};
@@ -188,15 +187,11 @@ impl Session<'_> {
         if let Some(kept) = kept {
             self.restore(&kept);
             pane.hold(false);
-            // SAFETY: Paints the pane and its new controls once.
-            unsafe {
-                RedrawWindow(
-                    pane.0,
-                    null(),
-                    null_mut(),
-                    RDW_ERASE | RDW_INVALIDATE | RDW_ALLCHILDREN,
-                )
-            };
+        }
+        if moves && pane.exists() {
+            // Validation text can wrap or shrink without rebuilding any
+            // controls. Repaint the exposed background and the moved rows.
+            pane.repaint_all();
         }
         Ok(())
     }
@@ -692,6 +687,20 @@ impl Session<'_> {
                     let rect = part.rect(pane);
                     top = top.min(rect.top);
                     bottom = bottom.max(rect.bottom);
+                }
+            }
+            // The short form adds both edits below the focused checkbox.
+            // Keep the checkbox in view too, including on smaller displays.
+            if matches!(row.kind, Kind::Toggle(_))
+                && self.form().brief().is_some()
+                && let Some(last) = rows.controls.iter().find_map(|part| match &part.kind {
+                    Kind::Password(password) => Some(password.fields[1]),
+                    _ => None,
+                })
+            {
+                let end = last.rect(pane).bottom;
+                if end - top <= height {
+                    bottom = bottom.max(end);
                 }
             }
             if bottom - top > height {

@@ -1,0 +1,95 @@
+{
+  "status": "failed",
+  "stage": "reset the reset",
+  "appearance": "light",
+  "input": "SendInput keyboard events",
+  "focus": "Microsoft Active Accessibility in the Win32 windows, UI Automation in the archive window",
+  "product": {
+    "application_sha256": "d6523f1f256bf2138b9e09fd74d3795a09459df7f7ade38faa11a6fc0c26957f",
+    "driver_commit": "bc4ffe85aa012cb5b36974a5c8a8963b5cb0474a",
+    "product_commit": "bc4ffe85aa012cb5b36974a5c8a8963b5cb0474a"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "fixture_sha256": {
+    "Field report.zip": "d4c7b23481a6d998abd4ad80fa55dc1240db55a6b66ee49a4d5c60c14a6f9d25",
+    "Damaged report.zip": "fc471c22896da19a37a6158de4e678c43dc23b79c0428d7c419d8088d4c3cb58"
+  },
+  "steps": [
+    {
+      "step": "cancel the reset",
+      "keys": [
+        "Find a setting",
+        "Pages",
+        "For new archives",
+        "For extracting",
+        "Presets",
+        "New",
+        "Import",
+        "Reset settings"
+      ],
+      "focus": {
+        "name": "Reset settings…",
+        "control_type": "Button",
+        "automation_id": "",
+        "value": null,
+        "selected": null,
+        "keyboard_focus": true
+      }
+    }
+  ],
+  "frames": [
+    {
+      "name": "01-startup.png",
+      "pixels": [
+        1282,
+        801
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "02-search.png",
+      "pixels": [
+        1282,
+        801
+      ],
+      "title": "Field report.zip - ArcForge",
+      "dpi": 96
+    },
+    {
+      "name": "03-cancel.png",
+      "pixels": [
+        352,
+        209
+      ],
+      "title": "ArcForge",
+      "dpi": 96
+    }
+  ],
+  "damaged_sha256": "62AF79BDC08FCC74495FC96881ECD8E25C16A2A733AF9B0444512296BA9B4752",
+  "notice": [],
+  "cancel_unchanged": true,
+  "reason": "Could not reach Reset settings with Tab. Focus trail: Field report.zip - ArcForge > Search archive > Files > Open > Add files > Extract all > Extract options > Test > View > Inspector > More commands > Search Files > Refresh folder > Pin Folder to Sidebar > Downloads > Recent archives > Resize panel > Preview > Info > Hex > Comment > Archive metadata > Resize panel > Field report.zip > Archive contents > Search archive > Files > Open > Add files > Extract all > Extract options",
+  "position": "At D:\\a\\arcforge\\arcforge\\scripts\\windows_desktop_input.ps1:1168 char:5\r\n+     throw \"Could not reach $($Names -join ' or ') with $Chord. Focus  …\r\n+     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+  "visible_windows": [
+    "Window Class | Field report.zip - ArcForge | owner=0 | handle=524636 | foreground",
+    "Winit Thread Event Target |  | owner=0 | handle=197188"
+  ],
+  "popups": [],
+  "focused": {
+    "class": "Window Class",
+    "role": "window",
+    "name": "Field report.zip - ArcForge"
+  }
+}

@@ -425,7 +425,8 @@ public sealed class ArcForgeMarquee
 
     static int[] ReadPaneWidths(Bitmap bitmap, int row)
     {
-        const int Divider = unchecked((int)0xffbebebe);
+        // Light workspace separator in configure_style, including moving panes.
+        const int Divider = unchecked((int)0xffe0e2e7);
         int[] widths = new int[2];
         for (int x = 1; x < bitmap.Width - 1; x++)
         {
@@ -520,7 +521,8 @@ public sealed class ArcForgeMarquee
         Button(LeftUp);
         transition.Samples.Add(new[] { 0, start });
         int previous = start, previousTime = 0, maxGap = 0, intermediate = 0, endpoint = -1;
-        bool needsIntermediateFrame = enabled && closing && pane == 1, savedIntermediate = false;
+        bool needsIntermediateFrame = enabled && closing && pane == 1;
+        System.Threading.Tasks.Task<bool> picture = null;
         // The strip still holds the initial read.
         byte[] last = StripPixels(strip);
         while (clock.ElapsedMilliseconds < 550)
@@ -565,16 +567,30 @@ public sealed class ArcForgeMarquee
             if (width != previous)
             {
                 if (closing ? width < end || width > previous : width > end || width < previous)
-                    throw new InvalidOperationException($"The divider reversed or passed its endpoint during {label}: {previous} to {width}, target {end}.");
+                {
+                    SaveStrip(pixels, label + "-reversal");
+                    SaveStrip(last, label + "-immediate-repeat");
+                    Capture(label + "-unexpected");
+                    throw new InvalidOperationException($"The divider reversed or passed its endpoint during {label}: {previous} to {width} at {now} ms, target {end}. Samples: {string.Join("; ", transition.Samples.ConvertAll(s => $"{s[0]} ms = {s[1]} px"))}.");
+                }
                 transition.Samples.Add(new[] { now, width });
                 previous = width;
                 if (width == end && endpoint < 0)
+                {
                     endpoint = now;
+                    if (needsIntermediateFrame)
+                        SaveStrip(pixels, label + "-endpoint");
+                }
                 else if (width != start && width != end)
                 {
                     intermediate++;
-                    if (needsIntermediateFrame && !savedIntermediate && intermediate >= 2)
-                        savedIntermediate = Capture(label + "-intermediate", open);
+                    // On software-rendered desktops the second observed width
+                    // may already be the last one before the pane disappears.
+                    // Start on the first change. Keep measuring the strip while
+                    // the separate full-frame bitmap is copied and encoded.
+                    if (needsIntermediateFrame && (picture == null ||
+                        (picture.IsCompleted && !picture.GetAwaiter().GetResult())))
+                        picture = System.Threading.Tasks.Task.Run(() => Capture(label + "-intermediate", open));
                 }
             }
             Thread.Sleep(4);
@@ -591,7 +607,7 @@ public sealed class ArcForgeMarquee
             Capture(label + "-unexpected");
             throw new InvalidOperationException($"Unexpected motion for {label}. Click at ({toggle.X - frame.X}, {toggle.Y - frame.Y}) in the composed frame. End {previous}/{end} at {endpoint} ms, intermediate widths {intermediate}, largest sample gap {maxGap} ms, torn reads {transition.TornReads}. Samples: {string.Join("; ", transition.Samples.ConvertAll(s => $"{s[0]} ms = {s[1]} px"))}.");
         }
-        if (needsIntermediateFrame && !savedIntermediate)
+        if (needsIntermediateFrame && (picture == null || !picture.GetAwaiter().GetResult()))
             throw new InvalidOperationException($"Could not capture an intermediate desktop frame during {label}.");
         if (!enabled && closing && pane == 0)
             Capture(label + "-settled");
@@ -1048,7 +1064,9 @@ public sealed class ArcForgeMarquee
             }
             if (activationRequested && !app.HasExited)
                 return new Report { Status = "blocked", Reason = "The named ArcForge window did not gain a usable foreground frame." };
-            throw new InvalidOperationException("The app did not open the synthetic archive in an ordinary ArcForge window.");
+            throw new InvalidOperationException(app.HasExited
+                ? $"ArcForge exited with code {app.ExitCode} before opening the synthetic archive."
+                : $"No ordinary ArcForge window for the synthetic archive after {wait.ElapsedMilliseconds} ms. Title: {app.MainWindowTitle}");
         }
         catch (Exception error)
         {
@@ -1080,6 +1098,13 @@ $Start.WorkingDirectory = $Output
 $Start.Environment['ARCFORGE_PORTABLE_HOME'] = $PortableHome
 $Start.Environment['TMP'] = $PrivateTemp
 $Start.Environment['TEMP'] = $PrivateTemp
+# Match the Field notes capture driver. The default Mesa JIT can emit an
+# unsupported instruction before the emulated x64 window opens on ARM64.
+if ($env:TARGET -eq 'x86_64-pc-windows-msvc' -and
+    [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq [Runtime.InteropServices.Architecture]::Arm64) {
+    $Start.Environment['GALLIUM_OVERRIDE_CPU_CAPS'] = 'sse2'
+    $Start.Environment['LP_NATIVE_VECTOR_WIDTH'] = '128'
+}
 $Start.ArgumentList.Add($Fixture)
 $App = [Diagnostics.Process]::Start($Start)
 try {
