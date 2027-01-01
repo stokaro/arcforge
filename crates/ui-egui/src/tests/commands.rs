@@ -636,9 +636,10 @@ fn windows_document_commands_show_about_and_toggle_the_current_viewport() {
             .get_mut(&egui::ViewportId::ROOT)
             .unwrap()
             .fullscreen = Some(active);
-        let output = context.run_ui(input, |ui| {
+        let mut output = context.run_ui(input, |ui| {
             workspace.dispatch_command(full.clone(), ui.ctx());
         });
+        output.textures_delta.clear();
         assert!(
             output.viewport_output[&egui::ViewportId::ROOT]
                 .commands
