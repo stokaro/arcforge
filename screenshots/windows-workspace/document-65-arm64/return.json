@@ -1,0 +1,20 @@
+{
+  "before": {
+    "changed_pixels": 5138,
+    "bounds_inclusive": [
+      0,
+      0,
+      1424,
+      920
+    ]
+  },
+  "after": {
+    "changed_pixels": 1,
+    "bounds_inclusive": [
+      1424,
+      1,
+      1424,
+      1
+    ]
+  }
+}
