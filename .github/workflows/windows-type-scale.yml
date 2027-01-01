@@ -58,8 +58,39 @@ permissions:
   contents: read
 
 jobs:
+  mac-tests:
+    if: inputs.native_checks && inputs.keyboard_only && inputs.native_scenes
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/field-recheck.patch
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 43984a34152a38b52bfcc0e69c508dfc4ba50897
+          persist-credentials: false
+          path: application
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: application
+          key: mac-workspace-tests
+      - name: Check the search field at four DPI settings and the native app tests on macOS
+        working-directory: application
+        run: |
+          git apply --unidiff-zero ../scripts/field-recheck.patch
+          git diff --stat
+          cargo test --locked --target aarch64-apple-darwin -p arcforge-ui-egui --lib --all-features -- windows_review_keeps_imported windows_closing_settings windows_creation_preset_examples windows_show_extracted_files mac_archive_page_keys windows_page_keys windows_caption_search_keeps_the_control_height windows_text_size_moves_a_tall_search_field windows_title_band_keeps_the_menu_title
+
   icon-checks:
-    if: inputs.native_checks && inputs.keyboard_only
+    if: inputs.native_checks && inputs.keyboard_only && !inputs.native_scenes
     strategy:
       fail-fast: false
       matrix:
@@ -215,14 +246,7 @@ jobs:
         run: |
           $revision = git rev-parse HEAD
           if ($revision -cne '43984a34152a38b52bfcc0e69c508dfc4ba50897' -or (git status --porcelain)) { throw 'Unexpected application source.' }
-          git apply --unidiff-zero ../scripts/field-test.patch
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib --features native-capture --target-dir ../target windows_caption_search_keeps_the_control_height_below_the_frame -- --nocapture
-          $before = $LASTEXITCODE
-          Write-Host "Before the field experiment, test exited with $before"
-          git apply --unidiff-zero ../scripts/field-probe.patch
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "ARCFORGE_PRODUCT_COMMIT=$revision+field-experiment-$env:GITHUB_SHA" | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_ENV
+          "ARCFORGE_PRODUCT_COMMIT=$revision" | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_ENV
           cargo build --locked --target $env:TARGET -p arcforge --features native-capture --target-dir ../target
       - name: Prepare the DWM variants
         if: inputs.native_scenes && inputs.accessibility && !inputs.keyboard_only
@@ -285,7 +309,7 @@ jobs:
         if: always() && !cancelled() && !inputs.accessibility && !inputs.keyboard_only
         working-directory: application
         run: |
-          cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib --features native-capture --target-dir ../target -- windows_caption_search_keeps_the_control_height_below_the_frame windows_text_size_moves_a_tall_search_field extraction_sheet::stale_passwords
+          cargo test --locked --target $env:TARGET -p arcforge-ui-egui --lib --features native-capture --target-dir ../target extraction_sheet::stale_passwords
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test --locked --target $env:TARGET -p arcforge-platform-windows --lib --target-dir ../target file_icons::tests
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

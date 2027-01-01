@@ -1,0 +1,73 @@
+diff --git a/crates/ui-egui/src/desktop_menu.rs b/crates/ui-egui/src/desktop_menu.rs
+index 9b11ba0b..c9b2ae39 100644
+--- a/crates/ui-egui/src/desktop_menu.rs
++++ b/crates/ui-egui/src/desktop_menu.rs
+@@ -796,3 +796,4 @@ impl ArchiveWorkspace {
+-                    // The title area includes the single-pixel window edge.
+-                    // Center the edit below it at all display scales.
+-                    let inset = super::side_pane::hairline_width(ui.ctx().pixels_per_point());
++                    // Keep the search centred below the one-DIP frame edge,
++                    // rounded to a whole physical pixel at fractional scales.
++                    let pixels = ui.ctx().pixels_per_point();
++                    let inset = pixels.round() / pixels;
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index 723c9609..a20a5faa 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -10335 +10335,3 @@ impl ArchiveWorkspace {
+-            editor.frame(windows_workspace::search_frame())
++            editor
++                .min_size(egui::vec2(0., 31_f32.min(ui.available_height())))
++                .frame(windows_workspace::search_frame())
+diff --git a/crates/ui-egui/src/tests.rs b/crates/ui-egui/src/tests.rs
+index 853bf1fd..b779cbc5 100644
+--- a/crates/ui-egui/src/tests.rs
++++ b/crates/ui-egui/src/tests.rs
+@@ -9662,0 +9663,40 @@ fn windows_search_announces_the_settled_count_without_reading_every_keystroke()
++#[test]
++fn windows_caption_search_keeps_the_control_height_below_the_frame() {
++    let context = egui::Context::default();
++    configure_style(&context);
++    context.set_theme(egui::Theme::Light);
++    let mut workspace = ArchiveWorkspace::new(None);
++    workspace.windows_workspace = true;
++    workspace.set_native_context_menus(true);
++    for scale in [1.0, 1.25, 1.5, 2.0] {
++        let mut input = egui::RawInput {
++            screen_rect: Some(egui::Rect::from_min_size(
++                egui::Pos2::ZERO,
++                egui::vec2(1024., 614.),
++            )),
++            ..Default::default()
++        };
++        input
++            .viewports
++            .get_mut(&egui::ViewportId::ROOT)
++            .unwrap()
++            .native_pixels_per_point = Some(scale);
++        let mut output = context.run_ui(input, |ui| {
++            workspace.show_windows_title_bar(ui, 48., 144.);
++        });
++        output.textures_delta.clear();
++        let field = context
++            .read_response(egui::Id::unique("archive_search"))
++            .expect("search in the title")
++            .rect;
++        let bounds = workspace.caption_search.unwrap();
++        assert_eq!((bounds.top() * scale).round(), scale.round(), "{scale}x");
++        assert!(bounds.top() <= field.top() && field.bottom() <= bounds.bottom());
++        assert!(
++            field.height() * scale >= (31. * scale).floor(),
++            "at {scale}x the caption field is {field:?}"
++        );
++        assert!(((field.center().y - 24.5) * scale).abs() <= 0.51);
++    }
++}
++
+diff --git a/crates/ui-egui/src/windows_workspace.rs b/crates/ui-egui/src/windows_workspace.rs
+index 57d71d33..25900f68 100644
+--- a/crates/ui-egui/src/windows_workspace.rs
++++ b/crates/ui-egui/src/windows_workspace.rs
+@@ -84 +84 @@ pub(super) fn search_frame() -> Frame {
+-        .stroke(Stroke::new(1., Color32::from_rgb(220, 224, 231)))
++        .stroke(Stroke::new(1., Color32::from_rgb(221, 225, 232)))
