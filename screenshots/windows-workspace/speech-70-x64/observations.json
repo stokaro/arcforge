@@ -1,0 +1,406 @@
+{
+  "product": {
+    "application_sha256": "6520dbdbbc3cb73c0fd8592ef5eff067d5eea6a71e6e972371ed5686328f01d8",
+    "driver_commit": "468e83c8a6a8235a82c4e6b23db6d2240a481f8a",
+    "product_commit": "ad583b8a78bf6143a186f933117dba4bf4035cb2",
+    "source_dirty": false,
+    "target": "x86_64-pc-windows-msvc"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1024,
+      768
+    ]
+  },
+  "frames": {
+    "dark-open": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "keys-search": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "dark-preview": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "dark-three": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "dark-output": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "dark-options": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "dark-cancel": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "dark-complete": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "conflicts-cancel-plan": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "conflicts-partial": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "conflicts-resolve-plan": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "conflicts-ready-2": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "conflicts-late": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "conflicts-ready-1": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "conflicts-complete": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "keys-Info": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "keys-Hex": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "keys-Preview": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "keys-sorted": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "keys-undo": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "keys-redo": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "keys-saved": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    },
+    "keys-reopened": {
+      "pixels": [
+        960,
+        727
+      ],
+      "dpi": 96
+    }
+  },
+  "input_sha256": "F2A46999FBF5351426A037C0028ADD051AD8C3032A79A92022B0BDE0E511A7AD",
+  "written": {
+    "Alpine lake.png": "25C3E67F6302D037785A5E09632DFC60CFD51F07813FBCA366C1292E9BFBB6ED",
+    "Blue hour.png": "86B4832AEAAD326A3117EEC29F253F4413F84BE819717AC112977143D1441CFE",
+    "First light.png": "8C9A95467F168FAC41072A005867E124CE42435AF6F5BB7614D9A540C3FE99E4"
+  },
+  "keyboard_sha256": "757C54B644EBB31D40FA5AFBF9A4FF0C516C6FE8EB24A585594B4C210DFB7107",
+  "partial_conflict": "1 of 2 chosen, extraction disabled, third path still absent after cancel",
+  "late_conflict": "First light.png, 0 of 1 chosen, three unchanged files",
+  "save_path_input": "Ctrl+V",
+  "reads": {
+    "dark-three": [
+      {
+        "recap_window": "Speech recap",
+        "scans": 1,
+        "descendants": 3,
+        "fresh_client": false,
+        "window_number": 1,
+        "texts": 1
+      }
+    ],
+    "dark-options": [
+      {
+        "recap_window": "Speech recap",
+        "scans": 1,
+        "descendants": 3,
+        "fresh_client": false,
+        "window_number": 1,
+        "texts": 1
+      }
+    ],
+    "dark-complete": [
+      {
+        "recap_window": "Speech recap",
+        "scans": 1,
+        "descendants": 3,
+        "fresh_client": false,
+        "window_number": 1,
+        "texts": 1
+      }
+    ],
+    "conflicts-partial": [
+      {
+        "recap_window": "Speech recap",
+        "scans": 1,
+        "descendants": 3,
+        "fresh_client": false,
+        "window_number": 1,
+        "texts": 1
+      }
+    ],
+    "conflicts-late": [
+      {
+        "recap_window": "Speech recap",
+        "scans": 1,
+        "descendants": 3,
+        "fresh_client": false,
+        "window_number": 1,
+        "texts": 1
+      }
+    ],
+    "conflicts-complete": [
+      {
+        "recap_window": "Speech recap",
+        "scans": 1,
+        "descendants": 3,
+        "fresh_client": false,
+        "window_number": 1,
+        "texts": 1
+      }
+    ],
+    "keys-sorted": [
+      {
+        "recap_window": "Speech recap",
+        "scans": 1,
+        "descendants": 3,
+        "fresh_client": false,
+        "window_number": 1,
+        "texts": 1
+      }
+    ],
+    "keys-redo": [
+      {
+        "recap_window": "Speech recap",
+        "scans": 1,
+        "descendants": 3,
+        "fresh_client": false,
+        "window_number": 1,
+        "texts": 1
+      }
+    ],
+    "keys-reopened": [
+      {
+        "recap_window": "Speech recap",
+        "scans": 1,
+        "descendants": 3,
+        "fresh_client": false,
+        "window_number": 1,
+        "texts": 1
+      }
+    ]
+  },
+  "documents": {
+    "steps": [
+      "Send a relative hard link and a second archive from another launch",
+      "Stage a rename only in the North window",
+      "Filter the South archive independently",
+      "Reopening the hard link raises the existing dirty document",
+      "Cancel closing a dirty document",
+      "A minimized dirty document comes back to ask before it closes",
+      "Reopening the archive of a minimized second window restores it",
+      "Close a minimized clean window beside a minimized dirty one",
+      "Undo and close the first archive without clearing the second",
+      "Track the File and Edit headings in the Windows title bar",
+      "Change a menu by key, then click another heading once and again",
+      "Open File with Alt+F",
+      "Move from File to Edit and back with arrows",
+      "Use F10 then Down to reopen File",
+      "Use Alt then Down to reopen File",
+      "Use F10 then Down to reopen File",
+      "Wrap through Help to Archive and choose Extract all",
+      "Expand and collapse the extraction form and cancel without writing",
+      "Close the last archive and exit cleanly"
+    ],
+    "replay_sha256": "5271cfdec6d26a1b71ccfac88bca8637453b89d069208b31e27dc134e0cc66e9"
+  },
+  "keyboard": {
+    "steps": [
+      "empty start",
+      "open archive",
+      "browse",
+      "search",
+      "leave search with Enter",
+      "rename",
+      "keys with an extra Alt",
+      "save as",
+      "extract menu and folder",
+      "extraction options",
+      "extract",
+      "sort by size",
+      "inspector tab",
+      "focus a row",
+      "focus a row of a larger selection",
+      "menu bar",
+      "menu access keys",
+      "files tree",
+      "folder that is not pinned",
+      "pin folders",
+      "leave search files",
+      "history",
+      "independent searches",
+      "visit a folder from the native history list",
+      "close"
+    ],
+    "replay_sha256": "bad68ec92252a66053aa0247de26e1916023db4841a970431375161e3c4ff74e"
+  },
+  "source_reports": {
+    "field-notes.json": "ab58fe1cab32e7b1cafd8e5b954341fccdbb1fb0d0b48871aea631a87bb53bef",
+    "narrator.json": "6a05242a4980a319023ac4febef060c5df955f5363fe2e9ab8c9e52ad247605f"
+  },
+  "narrator_version": "10.0.26100.34029 (WinBuild.160101.0800)",
+  "speech": [
+    {
+      "recap": "dark-three",
+      "offset": 1425,
+      "excerpt": "First light.png, 4 of 5 level 2, selected"
+    },
+    {
+      "recap": "dark-options",
+      "offset": 2255,
+      "excerpt": "Extract 3 files, button"
+    },
+    {
+      "recap": "dark-complete",
+      "offset": 4006,
+      "excerpt": "Extracted 3 files · 7.6 MiB · Source archive unchanged"
+    },
+    {
+      "recap": "conflicts-partial",
+      "offset": 5526,
+      "excerpt": "2 items already exist"
+    },
+    {
+      "recap": "conflicts-late",
+      "offset": 8269,
+      "excerpt": "First light.png, 1 of 1, selected"
+    },
+    {
+      "recap": "conflicts-complete",
+      "offset": 8891,
+      "excerpt": "Extracted 3 files · 7.6 MiB · Source archive unchanged"
+    },
+    {
+      "recap": "keys-sorted",
+      "offset": 12157,
+      "excerpt": "Braies.png, Renamed from Alpine lake.png, 4 of 5 level 2, selected"
+    },
+    {
+      "recap": "keys-redo",
+      "offset": 12570,
+      "excerpt": "Braies.png, Renamed from Alpine lake.png, 4 of 5 level 2, selected"
+    },
+    {
+      "recap": "keys-reopened",
+      "offset": 13354,
+      "excerpt": "Saved Braies.zip"
+    }
+  ],
+  "independently_read_members": {
+    "Documents/Itinerary.txt": "61CEC470287596D11E045088E8BE399BBC1B1457997219F477BB77DB15C0A0B5",
+    "Illustrations/Blue hour.png": "86B4832AEAAD326A3117EEC29F253F4413F84BE819717AC112977143D1441CFE",
+    "Illustrations/First light.png": "8C9A95467F168FAC41072A005867E124CE42435AF6F5BB7614D9A540C3FE99E4",
+    "Illustrations/Pine valley.png": "8B441533816C515EB8A07E271055DD6C0BCAE7A25C7DBC9DD3EDDB563FA7A1A1",
+    "Maps/Trail.csv": "7B157B2AB4052664CBCF9BBB2479159571AC3A80AC755B8D27825973A67EF988",
+    "Photos/Captions.txt": "7EF573F538415E6E6BE2FF351C193AA5EF7007628C8E9CC39D4317046728D688",
+    "Research/雲.txt": "CD96F5B943CC6A11CA3FA002853846D046A373F6732E6008CC32B6FAFE43CFD8",
+    "Locations.csv": "B50C89D5BF5A6C52F91A6E80C48563D062EDC1BEB221E0860B7C3A61CBB8362D",
+    "Notes.txt": "28F6E040825DEFD24BED54064FB094E6FFB0FC4ADBCDD968B67577B2CD17B8BE",
+    "Overview.pdf": "664991BB56F4FBE35879681CF70361616377CD5A18112AEECF9D10D8F2976F0D",
+    "README.md": "6DEE00912E04967CBD753E929428D5844CD40A9A7122DF24484A0FD5CB4F4972",
+    "Illustrations/Braies.png": "25C3E67F6302D037785A5E09632DFC60CFD51F07813FBCA366C1292E9BFBB6ED"
+  }
+}
