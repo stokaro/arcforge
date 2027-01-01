@@ -1,0 +1,55 @@
+# Native Windows gallery on Windows 11 Enterprise ARM64
+
+[Run](https://github.com/stokaro/arcforge/actions/runs/53181682930) · [original artifact](https://github.com/stokaro/arcforge/actions/runs/53181682930/artifacts/18418988832) · [application](https://github.com/stokaro/arcforge/commit/38a7f03ce14f63b3bcb7bd1ca886043cdf2c93e6) · [verified index](index.json) · [selected file hashes](SHA256SUMS)
+
+Microsoft Windows [Version 10.0.26200.10251]. This is the clean 38a7f03c debug application with native capture and the About focus fix. The replay used an isolated Win32 desktop and the CI Mesa driver. The capture manifest recorded the same executable hash before and after the replay. The main workspace-demo.zip control archive retained its hash. The full report lists additional per-scene fixtures.
+
+The 175 gallery entries include 137 native captures and 129 client-area PNGs. The foreground check rejected 38 full-window attempts. Each of those states has a verified client image but lacks native chrome. The index marks each one individually. I downloaded the archive and verified every declared native PNG hash and size, each listed client hash and the associated metadata hashes. All verified native captures used 96 DPI. The index records dimensions and system caption hit tests where available. Below are 23 original native captures from the available states.
+
+These are named automation scenes. They are counted separately from the 191 design states in #1200. File checks cannot certify visual parity or all transitions between the designs.
+
+![00-fresh-start](00-fresh-start-native-window.png)
+
+![01-text-preview](01-text-preview-native-window.png)
+
+![61-compact-toolbar](61-compact-toolbar-native-window.png)
+
+![62-zoomed-workspace](62-zoomed-workspace-native-window.png)
+
+![63-restored-workspace](63-restored-workspace-native-window.png)
+
+![13-staged-rename](13-staged-rename-native-window.png)
+
+![02-image-preview](02-image-preview-native-window.png)
+
+![35-extract-options](35-extract-options-native-window.png)
+
+![36-extract-conflicts](36-extract-conflicts-native-window.png)
+
+![112-extract-progress](112-extract-progress-native-window.png)
+
+![45-open-failure-alert](45-open-failure-alert-native-window.png)
+
+![50-save-review](50-save-review-native-window.png)
+
+![192-new-archive-simple](192-new-archive-simple-native-window.png)
+
+![174-new-archive-compression](174-new-archive-compression-native-window.png)
+
+![60-new-archive-created](60-new-archive-created-native-window.png)
+
+![183-dark-new-archive-purpose](183-dark-new-archive-purpose-native-window.png)
+
+![187-dark-new-archive-save](187-dark-new-archive-save-native-window.png)
+
+![130-nested-child-staged](130-nested-child-staged-native-window.png)
+
+![131-nested-parent-saved](131-nested-parent-saved-native-window.png)
+
+![151-direct-mode-alert](151-direct-mode-alert-native-window.png)
+
+![152-direct-mode-rename](152-direct-mode-rename-native-window.png)
+
+![153-collect-mode](153-collect-mode-native-window.png)
+
+![154-archive-from-collection](154-archive-from-collection-native-window.png)
