@@ -2,16 +2,17 @@
 //! buttons under them.
 
 use arcforge_form::{Control, Form, FormEvent, PasswordEntry, Secret, Suggestion};
+use arcforge_platform_macos::FormWindow;
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{
     NSAccessibility, NSButton, NSControlStateValueOff, NSControlStateValueOn, NSSecureTextField,
     NSSlider, NSTableView, NSTextField,
 };
-use objc2_foundation::{NSRange, NSSize};
+use objc2_foundation::{NSObject, NSRange, NSSize, NSString};
 
 use super::Test;
-use super::drive::{Driven, labels, send, wait};
+use super::drive::{Driven, labels, send, wait, window};
 use super::forms::{
     self, ADVANCED, FILES, LEVEL, NAME, NO_NAMES, PASSWORD, PURPOSE, REMOVE, SUGGESTED,
 };
@@ -46,6 +47,10 @@ pub(crate) const TESTS: &[Test] = &[
     ("delete_removes_the_selected_file", delete),
     ("escape_leaves_an_assistant_once", escape),
     ("a_question_keeps_the_assistant_open", question),
+    (
+        "more_options_leave_the_size_of_the_brief_form",
+        more_options_leave_the_size_of_the_brief_form,
+    ),
 ];
 
 fn on(page: usize) -> Form {
@@ -61,6 +66,45 @@ fn name(key: u16) -> String {
 
 fn button(driven: &Driven, name: &str) -> Retained<NSButton> {
     driven.view(name)
+}
+
+/// The two forms share a window, and their title bars differ in height. With
+/// one saved frame for both, each More Options made the next window smaller.
+fn more_options_leave_the_size_of_the_brief_form(_: MainThreadMarker) {
+    const FRAME: &str = "FormWindowFrameTest";
+    let forget = || {
+        for kind in ["", "Brief", "Steps"] {
+            let key = NSString::from_str(&format!("NSWindow Frame {FRAME}{kind}"));
+            // SAFETY: Both methods have these signatures.
+            unsafe {
+                let defaults: Retained<NSObject> =
+                    objc2::msg_send![objc2::class!(NSUserDefaults), standardUserDefaults];
+                let _: () = objc2::msg_send![&*defaults, removeObjectForKey: &*key];
+            }
+        }
+    };
+    let full = on(0);
+    let mut brief = on(0);
+    brief.pages = vec![brief.pages.remove(4)];
+    brief.assistant.as_mut().unwrap().brief = Some(arcforge_form::Brief {
+        shown: true,
+        focus: NAME,
+        more: "More Options".into(),
+        fewer: "Fewer Options".into(),
+        ..Default::default()
+    });
+    forget();
+    let sizes = [(); 3].map(|()| {
+        let form = FormWindow::prepare(None, FRAME, brief.clone(), |_| {}).expect("a form window");
+        let window = window(&form);
+        let size = window.contentRectForFrameRect(window.frame()).size;
+        form.update(full.clone());
+        window.setContentSize(NSSize::new(size.width + 100.0, size.height + 50.0));
+        form.close();
+        (size.width, size.height)
+    });
+    forget();
+    assert_eq!(sizes, [sizes[0]; 3]);
 }
 
 fn an_assistant_has_steps(_: MainThreadMarker) {
