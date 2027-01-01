@@ -58,8 +58,43 @@ permissions:
   contents: read
 
 jobs:
+  icon-checks:
+    if: inputs.native_checks && inputs.keyboard_only
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: f678c6033a5273d14299f9d45f4455741017230d
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: shell-media
+      - name: Repeat cold Shell queries concurrently and serially
+        run: |
+          cargo test --locked -p arcforge-platform-windows --lib --no-run
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $failed=0
+          foreach ($threads in 2,1) {
+            foreach ($trial in 1..10) {
+              cargo test --locked -p arcforge-platform-windows --lib file_icons::tests -- --test-threads $threads
+              if ($LASTEXITCODE) { $failed++; Write-Host "Failure in attempt $trial with $threads threads" }
+            }
+          }
+          if ($failed) { throw "$failed rounds failed" }
+
   native-comparison:
-    if: inputs.native_checks
+    if: inputs.native_checks && !inputs.keyboard_only
     strategy:
       fail-fast: false
       matrix:
