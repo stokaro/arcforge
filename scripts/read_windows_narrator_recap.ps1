@@ -10,8 +10,17 @@ if ($FreshClient) {
     . "$PSScriptRoot/windows_desktop_input.ps1"
 }
 
+function Select-RecapText([string[]]$Lines) {
+    # The XAML host and its scroll bars can be ready before the transcript.
+    # Compare whole values so the history, including line endings, is intact.
+    $Lines | Where-Object {
+        -not [string]::IsNullOrWhiteSpace($_) -and
+            $_ -notin @('DesktopWindowXamlSource', 'Speech recap', 'Vertical', 'Horizontal')
+    } | Select-Object -Unique
+}
+
 function Read-Recap {
-    $result = [ordered]@{ recap_window = $null; text = @() }
+    $result = [ordered]@{ recap_window = $null; text = @(); scans = 0; descendants = 0 }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     while ($clock.Elapsed.TotalSeconds -lt 12) {
         $foreground = [ArcForgeDesktop]::GetForegroundWindow()
@@ -19,6 +28,7 @@ function Read-Recap {
         if (@(Get-Process -Name Narrator -ErrorAction SilentlyContinue | ForEach-Object Id) -contains $NarratorId -and
             [ArcForgeDesktop]::Title($foreground) -match 'Speech recap') {
             $result.recap_window = [ArcForgeDesktop]::Title($foreground)
+            $result.scans++
             Start-Sleep -Milliseconds 800
             $lines = [Collections.Generic.List[string]]::new()
             $root = $null
@@ -26,6 +36,7 @@ function Read-Recap {
                 $root = Get-Root $foreground
                 $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
                     [System.Windows.Automation.Condition]::TrueCondition)
+                $result.descendants = $all.Count
                 foreach ($node in $all) {
                     if ($node.Current.ProcessId -ne $NarratorId) { continue }
                     if ($node.Current.Name) { $lines.Add($node.Current.Name) }
@@ -49,16 +60,45 @@ function Read-Recap {
                 }
                 throw
             }
-            # A newly mounted XAML host can expose only its own name.
-            # That is window metadata, never a spoken phrase.
-            $result.text = @($lines | Where-Object { $_ -and $_ -ne 'DesktopWindowXamlSource' } |
-                Select-Object -Unique)
+            $result.text = @(Select-RecapText $lines)
             if ($result.text.Count) { return $result }
         }
         Start-Sleep -Milliseconds 150
     }
     $result.foreground = [ArcForgeDesktop]::Title([ArcForgeDesktop]::GetForegroundWindow())
     return $result
+}
+
+function Read-FreshRecap {
+    $json = & "$PSHOME/pwsh.exe" -NoLogo -NoProfile -NonInteractive -File $PSCommandPath -FreshClient
+    if ($LASTEXITCODE) { throw 'The fresh Speech recap reader failed.' }
+    $json | ConvertFrom-Json -AsHashtable
+}
+
+# Query the same open window with a fresh UIA client before disturbing
+# focus. Reopen at most once. A readable transcript, even if it is missing
+# an expected phrase, is final. No application action is repeated here.
+function Read-WorkspaceRecap([Collections.IDictionary]$Record, [scriptblock]$Open, [scriptblock]$Close) {
+    $Record.reads = [Collections.Generic.List[object]]::new()
+    $Record.attempts = 0
+    for ($window = 1; $window -le 2; $window++) {
+        & $Open
+        try {
+            do {
+                $fresh = $Record.attempts -gt 0
+                $read = if ($fresh) { Read-FreshRecap } else { Read-Recap }
+                $read.fresh_client = $fresh
+                $read.window_number = $window
+                $Record.reads.Add($read)
+                $Record.attempts++
+                $Record.recap_window = $read.recap_window
+                $Record.text = $read.text
+                if ($Record.recap_window -and $Record.text.Count) { return }
+            } while (-not $fresh -and $read.recap_window)
+        } finally {
+            & $Close
+        }
+    }
 }
 
 if ($FreshClient) {
