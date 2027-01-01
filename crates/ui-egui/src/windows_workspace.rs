@@ -31,11 +31,16 @@ pub(super) fn surface(ui: &Ui) -> Color32 {
     }
 }
 
-/// Only the light title region has the blue-to-lilac material. Keep the
-/// button group clear for either native DWM or the full-height controls.
+/// Paint a single document band, leaving any DWM controls unobscured.
 #[cfg(any(windows, test))]
 pub(super) fn caption_surface(ui: &Ui, band: Rect, controls: egui::Vec2) {
-    if ui.visuals().dark_mode || appearance::system_contrast(ui.ctx()).is_some() {
+    if appearance::system_contrast(ui.ctx()).is_some() {
+        return;
+    }
+    if ui.visuals().dark_mode {
+        if controls == egui::Vec2::ZERO {
+            ui.painter().rect_filled(band, 0, surface(ui));
+        }
         return;
     }
     // Keep the main stops relative to the window. Only the final transition
@@ -59,22 +64,28 @@ pub(super) fn caption_surface(ui: &Ui, band: Rect, controls: egui::Vec2) {
     let neutral = Color32::from_rgb(233, 237, 247);
     let center = Color32::from_rgb(232, 235, 246);
     let lilac = Color32::from_rgb(235, 237, 247);
+    let violet = Color32::from_rgb(237, 235, 247);
     let mut mesh = egui::epaint::Mesh::default();
     let stops = [
         (0., blue),
         (0.08, blue),
-        (0.125, cool),
+        (0.09, neutral),
+        (0.12, neutral),
+        (0.13, cool),
         (0.24, cool),
-        (0.27, neutral),
+        (0.26, neutral),
         (0.37, neutral),
         (0.42, center),
         (0.63, center),
-        (0.66, neutral),
+        (0.65, neutral),
+        (0.68, neutral),
         (0.70, lilac),
-        (0.78, lilac),
+        (0.79, lilac),
+        (0.82, violet),
+        (0.90, violet),
     ];
-    let end = (band.left() + 0.87 * band.width()).min(visible.right());
-    let fade = (band.width() * 0.05).min(visible.width() * 0.5);
+    let end = (band.left() + 0.93 * band.width()).min(visible.right());
+    let fade = (band.width() * 0.02).min(visible.width() * 0.5);
     let stops = stops
         .into_iter()
         .map(|(fraction, color)| (band.left() + band.width() * fraction, color))
@@ -109,12 +120,6 @@ pub(super) fn caption_buttons(ui: &Ui, area: Rect, state: CaptionButtons) {
     }
     let p = ui.painter().with_clip_rect(area);
     let dark = ui.visuals().dark_mode;
-    let bg = if dark {
-        super::chrome_color(ui)
-    } else {
-        Color32::from_rgb(239, 237, 247)
-    };
-    p.rect_filled(area, 0, bg);
     let unit = area.height() / 48.;
     let width = area.width() / 3.;
     let pixels = p.pixels_per_point();

@@ -733,6 +733,39 @@ fn windows_caption_glyphs_share_the_document_centre_and_leave_the_rest_of_the_ba
 }
 
 #[test]
+fn windows_idle_buttons_leave_the_document_material_visible_in_both_themes() {
+    use egui::{Rect, Shape, pos2, vec2};
+
+    let context = egui::Context::default();
+    let area = Rect::from_min_size(pos2(300., 0.), vec2(144., 48.));
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        context.set_theme(theme);
+        let mut out = context.run_ui(Default::default(), |ui| {
+            windows_workspace::caption_buttons(
+                ui,
+                area,
+                windows_workspace::CaptionButtons {
+                    hovered: None,
+                    pressed: false,
+                    maximized: false,
+                },
+            );
+        });
+        out.textures_delta.clear();
+        assert!(
+            out.shapes
+                .iter()
+                .any(|s| matches!(s.shape, Shape::LineSegment { .. }))
+        );
+        for s in &out.shapes {
+            if let Shape::Rect(r) = &s.shape {
+                assert_ne!(r.rect, area, "idle button background in {theme:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn windows_title_material_is_anchored_to_the_window_and_clear_of_native_buttons() {
     use egui::{Color32, Rect, pos2, vec2};
 
@@ -771,6 +804,18 @@ fn windows_title_material_is_anchored_to_the_window_and_clear_of_native_buttons(
             let area = mesh.calc_bounds().intersect(clip);
             assert!(area.right() <= band.right() - width);
             assert!(area.left() <= band.left());
+            if width == 0. {
+                // The material continues behind the full-height group.
+                for (fraction, color) in [
+                    (0.105, Color32::from_rgb(233, 237, 247)),
+                    (0.85, Color32::from_rgb(237, 235, 247)),
+                ] {
+                    let x = band.left() + fraction * band.width();
+                    let left = mesh.vertices.iter().rfind(|v| v.pos.x <= x).unwrap();
+                    let right = mesh.vertices.iter().find(|v| v.pos.x >= x).unwrap();
+                    assert_eq!((left.color, right.color), (color, color));
+                }
+            }
             if width > 0. {
                 let edge = mesh
                     .vertices

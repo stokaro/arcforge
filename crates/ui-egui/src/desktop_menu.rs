@@ -635,13 +635,17 @@ impl ArchiveWorkspace {
                 );
                 let menu_width = (band.width() - caption_buttons).max(0.0);
                 if self.windows_workspace {
-                    let controls_height =
-                        self.windows_title_bar.map_or(height, |metrics| metrics[2]);
-                    super::windows_workspace::caption_surface(
-                        ui,
-                        band,
-                        vec2(caption_buttons, controls_height),
-                    );
+                    // Skip the native rectangle only while DWM paints it.
+                    // Full-height controls share the document background.
+                    let native = if self.windows_caption_buttons.is_some() {
+                        egui::Vec2::ZERO
+                    } else {
+                        vec2(
+                            caption_buttons,
+                            self.windows_title_bar.map_or(height, |metrics| metrics[2]),
+                        )
+                    };
+                    super::windows_workspace::caption_surface(ui, band, native);
                     if let Some(state) = self.windows_caption_buttons {
                         let group = egui::Rect::from_min_max(
                             pos2(band.left() + menu_width, band.top()),
