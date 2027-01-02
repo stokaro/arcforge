@@ -29,6 +29,8 @@ class Distribution(unittest.TestCase):
                 continue
             self.assertIn("github.repository == 'stokaro/arcforge'", step)
             self.assertIn("github.ref == 'refs/heads/main'", step)
+            if "unsigned.dmg" in step:
+                self.assertIn("github.event_name == 'workflow_dispatch'", step)
             self.assertTrue("github.event_name != 'pull_request'" in step or "github.event_name == 'push'" in step)
         for name in ("ci.yml", "release.yml"):
             self.assertTrue(any("pattern: sealed-*\n" in step for step in steps(name)))

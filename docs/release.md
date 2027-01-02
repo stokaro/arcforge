@@ -1832,7 +1832,7 @@ Only Linux, the Windows SDK and macOS Free are distributed openly by the
 native jobs. Pull requests get verification records for Windows Full.
 They never need an Apple identity to verify the Windows installer.
 
-On a push to main, download `sealed-x86_64-pc-windows-msvc`,
+After a push or manual CI run on main, download `sealed-x86_64-pc-windows-msvc`,
 `sealed-aarch64-pc-windows-msvc` or `sealed-aarch64-apple-darwin` from Actions.
 Extract the outer ZIP. The Windows file holds the MSI and portable ZIP. The
 Mac file holds an ad hoc Full build and its disk image. The test copies
