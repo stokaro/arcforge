@@ -99,6 +99,61 @@
     <SetProperty Id="ADD_CLI_TO_PATH" Value="1" Before="CostInitialize" Sequence="both"
                  Condition="NOT ADD_CLI_TO_PATH AND ((NOT ALLUSERS AND ARCFORGE_SAVED_USER_PATH = &quot;#1&quot;) OR (ALLUSERS = 1 AND ARCFORGE_SAVED_MACHINE_PATH = &quot;#1&quot;))" />
 
+    <!-- Keep an explicit 0 for an unchecked shortcut. The MSI client passes
+         both choices to the server even when the previous install used 1. -->
+    <Property Id="START_MENU_SHORTCUT" Secure="yes" />
+    <Property Id="DESKTOP_SHORTCUT" Secure="yes" />
+    <Property Id="PREVIOUS_USER_START">
+      <RegistrySearch Id="PreviousUserStart" Root="HKCU" Key="Software\Stokaro\ArcForge" Name="AddStartMenuShortcut" Type="raw" />
+    </Property>
+    <Property Id="PREVIOUS_MACHINE_START">
+      <RegistrySearch Id="PreviousMachineStart" Root="HKLM" Key="Software\Stokaro\ArcForge" Name="AddStartMenuShortcut" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="PREVIOUS_USER_DESKTOP">
+      <RegistrySearch Id="PreviousUserDesktop" Root="HKCU" Key="Software\Stokaro\ArcForge" Name="AddDesktopShortcut" Type="raw" />
+    </Property>
+    <Property Id="PREVIOUS_MACHINE_DESKTOP">
+      <RegistrySearch Id="PreviousMachineDesktop" Root="HKLM" Key="Software\Stokaro\ArcForge" Name="AddDesktopShortcut" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="START_MENU_SHORTCUT" Action="RestoreStart" Value="0" Sequence="both" After="AppSearch"
+                 Condition="NOT START_MENU_SHORTCUT AND ((NOT ALLUSERS AND PREVIOUS_USER_START = &quot;0&quot;) OR (ALLUSERS = 1 AND PREVIOUS_MACHINE_START = &quot;0&quot;))" />
+    <SetProperty Id="START_MENU_SHORTCUT" Action="DefaultStart" Value="1" Sequence="both" After="RestoreStart" Condition="NOT START_MENU_SHORTCUT" />
+    <SetProperty Id="DESKTOP_SHORTCUT" Action="RestoreDesktop" Value="1" Sequence="both" After="DefaultStart"
+                 Condition="NOT DESKTOP_SHORTCUT AND ((NOT ALLUSERS AND PREVIOUS_USER_DESKTOP = &quot;1&quot;) OR (ALLUSERS = 1 AND PREVIOUS_MACHINE_DESKTOP = &quot;1&quot;))" />
+    <SetProperty Id="DESKTOP_SHORTCUT" Action="DefaultDesktop" Value="0" Sequence="both" After="RestoreDesktop" Condition="NOT DESKTOP_SHORTCUT" />
+    <SetProperty Id="StartChecked" Action="InitStartCheck" Value="1" Sequence="ui" After="DefaultDesktop" Condition="START_MENU_SHORTCUT = &quot;1&quot;" />
+    <SetProperty Id="DesktopChecked" Action="InitDesktopCheck" Value="1" Sequence="ui" After="InitStartCheck" Condition="DESKTOP_SHORTCUT = &quot;1&quot;" />
+
+    <Property Id="DefaultUIFont" Value="ArcBody" />
+    <UI>
+      <TextStyle Id="ArcBody" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="ArcTitle" FaceName="Segoe UI" Size="13" Bold="yes" />
+      <Dialog Id="ShortcutOptions" Width="305" Height="155" Title="ArcForge Setup">
+        <Control Id="Heading" Type="Text" X="16" Y="12" Width="275" Height="22" Transparent="yes"
+                 Text="{\ArcTitle}Install ArcForge" />
+        <Control Id="Prompt" Type="Text" X="16" Y="41" Width="275" Height="15"
+                 Text="Where would you like to add shortcuts?" />
+        <Control Id="StartMenu" Type="CheckBox" X="17" Y="61" Width="270" Height="15" Property="StartChecked"
+                 CheckBoxValue="1" Text="Start &amp;menu" Default="no" />
+        <Control Id="Desktop" Type="CheckBox" X="17" Y="82" Width="270" Height="15" Property="DesktopChecked"
+                 CheckBoxValue="1" Text="&amp;Desktop" />
+        <Control Id="Rule" Type="Line" X="0" Y="111" Width="305" Height="0" />
+        <Control Id="Install" Type="PushButton" X="158" Y="122" Width="62" Height="21" Default="yes" Text="&amp;Install">
+          <Publish Property="START_MENU_SHORTCUT" Value="1" Condition="StartChecked" />
+          <Publish Property="START_MENU_SHORTCUT" Value="0" Condition="NOT StartChecked" />
+          <Publish Property="DESKTOP_SHORTCUT" Value="1" Condition="DesktopChecked" />
+          <Publish Property="DESKTOP_SHORTCUT" Value="0" Condition="NOT DesktopChecked" />
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="227" Y="122" Width="62" Height="21" Cancel="yes" Text="Cancel">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+    </UI>
+    <InstallUISequence>
+      <Show Dialog="ShortcutOptions" After="InitDesktopCheck" Condition="UILevel = 5 AND NOT Installed AND NOT REMOVE" />
+    </InstallUISequence>
+
     <!-- INSTALLFOLDER may name another folder. Windows Installer moves a
          per-user installation's folders to the user's profile in
          CostFinalize and drops that choice, so it is kept here and set
@@ -140,6 +195,7 @@
     <Feature Id="ArcForge" Title="ArcForge" AllowAbsent="no">
       <ComponentGroupRef Id="Payload" />
       <ComponentGroupRef Id="StartMenu" />
+      <ComponentGroupRef Id="Desktop" />
       <ComponentGroupRef Id="Associations" />
       <ComponentGroupRef Id="CommandLinePath" />
 <?ifdef ArcForgeTestOlder ?>
@@ -197,7 +253,7 @@
   <Fragment>
     <!-- One shortcut directly in Programs, as Windows 11 recommends. -->
     <ComponentGroup Id="StartMenu" Directory="ProgramMenuFolder">
-      <Component Id="StartMenuShortcut">
+      <Component Id="StartMenuShortcut" Condition="START_MENU_SHORTCUT = 1" Transitive="yes">
         <Shortcut Id="ArcForgeShortcut"
                   Name="ArcForge"
                   Description="Browse, preview, create and extract archives"
@@ -205,10 +261,29 @@
                   WorkingDirectory="INSTALLFOLDER" />
         <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge" Name="StartMenuShortcut"
                        Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <!-- Preserve installation state even if both shortcuts are disabled. -->
+      <Component Id="ShortcutPreferences">
+        <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge" Name="AddStartMenuShortcut"
+                       Type="string" Value="[START_MENU_SHORTCUT]" KeyPath="yes" />
+        <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge" Name="AddDesktopShortcut"
+                       Type="string" Value="[DESKTOP_SHORTCUT]" />
         <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge"
                        Name="ArchiveIconStyles" Type="string" Value="v1" />
         <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge" Name="InstallFolder"
                        Type="string" Value="[INSTALLFOLDER]" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+
+  <Fragment>
+    <ComponentGroup Id="Desktop" Directory="DesktopFolder">
+      <Component Id="DesktopShortcut" Condition="DESKTOP_SHORTCUT = 1" Transitive="yes">
+        <Shortcut Id="ArcForgeDesktopShortcut" Name="ArcForge"
+                  Description="Browse, preview, create and extract archives"
+                  Target="[INSTALLFOLDER]arcforge.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge" Name="DesktopShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </ComponentGroup>
   </Fragment>
