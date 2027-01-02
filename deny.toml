@@ -13,14 +13,8 @@ unsound = "all"
 yanked = "warn"
 # Each exception says why ArcForge can live with the notice, after the day on
 # which it ends. After that day the check fails until someone looked again.
-ignore = [
-    { id = "RUSTSEC-2026-0724", reason = "2027-03-01: accesskit_unix and atspi have no release with zbus 6 (AccessKit/accesskit#881, odilia-app/atspi#391). A program of the same session can cut screen readers off from ArcForge until it starts again. No file is in danger." },
-]
+ignore = []
 
 [bans]
 multiple-versions = "allow"
 wildcards = "allow"
-deny = [
-    # The exception above is for these crates only.
-    { crate = "zbus@5", wrappers = ["accesskit_unix", "atspi-common", "atspi-proxies"] },
-]

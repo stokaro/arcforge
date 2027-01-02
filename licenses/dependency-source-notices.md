@@ -11272,7 +11272,7 @@ SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
 
 [Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
 
-## zbus@5.19.0
+## zbus@5.19.3
 
 Declared license: `MIT`.
 
@@ -11286,7 +11286,7 @@ SHA-256: `260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad`.
 
 [Full notice](#notice-260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad).
 
-## zbus@6.9.0
+## zbus@6.12.0
 
 Declared license: `MIT`.
 
@@ -11300,7 +11300,7 @@ SHA-256: `260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad`.
 
 [Full notice](#notice-260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad).
 
-## zbus_macros@5.19.0
+## zbus_macros@5.19.3
 
 Declared license: `MIT`.
 
@@ -11314,7 +11314,7 @@ SHA-256: `260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad`.
 
 [Full notice](#notice-260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad).
 
-## zbus_macros@6.9.0
+## zbus_macros@6.12.0
 
 Declared license: `MIT`.
 
@@ -11342,13 +11342,13 @@ SHA-256: `260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad`.
 
 [Full notice](#notice-260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad).
 
-## zbus_utils@6.2.0
+## zbus_utils@6.3.0
 
 Declared license: `MIT`.
 
 Upstream: <https://github.com/z-galaxy/zbus/>.
 
-Manifest authors (not a substituted copyright notice): Zeeshan Ali Khan <zeeshanak@gnome.org>; turbocooler <turbocooler@cocaine.ninja>.
+Manifest authors (not a substituted copyright notice): Zeeshan Ali Khan <zeenix@z-gala.xyz>; turbocooler <turbocooler@cocaine.ninja>.
 
 ### Packaged source: LICENSE
 
@@ -11526,7 +11526,7 @@ SHA-256: `23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3`.
 
 [Full notice](#notice-23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3).
 
-## zocket@0.2.2
+## zocket@0.3.0
 
 Declared license: `MIT`.
 
@@ -11540,19 +11540,19 @@ SHA-256: `b4c00db7dba80e6f08a72c5343bb560a21318f561b742fff9597ba168e3f8171`.
 
 [Full notice](#notice-b4c00db7dba80e6f08a72c5343bb560a21318f561b742fff9597ba168e3f8171).
 
-## zruntime@0.2.5
+## zruntime@0.3.1
 
 Declared license: `MIT`.
 
 Upstream: <https://github.com/z-galaxy/zruntime>.
 
-Manifest authors (not a substituted copyright notice): Zeeshan Ali Khan <zeeshanak@gnome.org>.
+Manifest authors (not a substituted copyright notice): Zeeshan Ali Khan <zeenix@z-gala.xyz>.
 
 ### Packaged source: LICENSE
 
-SHA-256: `ec2e030f7cd75edbe3e981d10b458a100a90a6c6056334538ab933f8db71654e`.
+SHA-256: `37b53ea2c31ebb1b841bbf250b2b945eaff91dfbdbe340164eb3f92cb5e1140a`.
 
-[Full notice](#notice-ec2e030f7cd75edbe3e981d10b458a100a90a6c6056334538ab933f8db71654e).
+[Full notice](#notice-37b53ea2c31ebb1b841bbf250b2b945eaff91dfbdbe340164eb3f92cb5e1140a).
 
 ## zstd-codec@0.10.2
 
@@ -11636,7 +11636,7 @@ SHA-256: `d201d14804d3bcd3b944147173175e4abfbd838b7c8069b6bd3452496bf13e6c`.
 
 [Full notice](#notice-d201d14804d3bcd3b944147173175e4abfbd838b7c8069b6bd3452496bf13e6c).
 
-## zvariant@5.15.1
+## zvariant@5.15.3
 
 Declared license: `MIT`.
 
@@ -11664,7 +11664,7 @@ SHA-256: `260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad`.
 
 [Full notice](#notice-260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad).
 
-## zvariant_utils@4.2.0
+## zvariant_utils@4.2.2
 
 Declared license: `MIT`.
 
@@ -16995,6 +16995,43 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+````
+
+## Notice 37b53ea2c31ebb1b841bbf250b2b945eaff91dfbdbe340164eb3f92cb5e1140a
+
+````text
+Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+The broadcast channel (`src/broadcast/` and `src/sync/broadcast.rs`), its tests
+(`src/tests/broadcast.rs`) and its benchmark (`benches/broadcast.rs`) come from the
+async-broadcast crate (https://github.com/smol-rs/async-broadcast), under the license above and
+this notice:
+
+Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 ````
 
 ## Notice 37c6125a6f8e5e4d05b64d3d8c437be0a62bdaf48f3e27c2774a537f45ca98a6
@@ -33724,42 +33761,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-````
-
-## Notice ec2e030f7cd75edbe3e981d10b458a100a90a6c6056334538ab933f8db71654e
-
-````text
-Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-The broadcast channel (`src/broadcast.rs`), its tests (`src/tests/broadcast.rs`) and its
-benchmark (`benches/broadcast.rs`) come from the async-broadcast crate
-(https://github.com/smol-rs/async-broadcast), under the license above and this notice:
-
-Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 ````
 
 ## Notice ec353d4fecf7963b4c054384557e5dbc3c7a717997eb4a3815b315721a6aa75a

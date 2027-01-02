@@ -55,9 +55,10 @@ clap_complete = { version = "=4.6.12", default-features = false }
 anstyle-query = "=1.1.6"
 terminal_size = "=0.4.4"
 # D-Bus on Linux: the portals, notifications, the credential store and the
-# requests of file managers. Before 6.9, one message could end a connection
-# (RUSTSEC-2026-0724). accesskit_unix and atspi still bring version 5.
-zbus = { version = "6.9.0", default-features = false, features = ["default-rt", "proxy"] }
+# requests of file managers. Before 6.12, one message could end a connection or
+# use up memory, and a service could stop to answer (RUSTSEC-2026-0724, -0740
+# and -0752). accesskit_unix and atspi still bring version 5.
+zbus = { version = "6.12.0", default-features = false, features = ["default-rt", "proxy"] }
 async-io = "2.6.0"
 # The exported handle of a Wayland window (xdg-foreign), for a dialog of
 # another process to be transient for it.
