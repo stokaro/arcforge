@@ -14,8 +14,12 @@ pub(super) struct Marquee {
     request: u64,
     selection: Vec<RowKey>,
     extend: bool,
+    /// The selection that the last frame drew, and the one before it, which
+    /// the path bar shows.
     #[cfg(target_os = "macos")]
-    pub(super) painted_selection: Option<(usize, Option<String>)>,
+    painted_selection: Option<(usize, Option<String>)>,
+    #[cfg(target_os = "macos")]
+    pub(super) path_bar_selection: Option<(usize, Option<String>)>,
 }
 
 /// The geometry of every item in one scroll area, including unpainted rows.
@@ -140,7 +144,9 @@ impl ArchiveWorkspace {
             selection: self.selected_keys(),
             extend: modifiers.shift || modifiers.command || modifiers.ctrl,
             #[cfg(target_os = "macos")]
-            painted_selection: None,
+            painted_selection: self.current_selection_summary(),
+            #[cfg(target_os = "macos")]
+            path_bar_selection: self.current_selection_summary(),
         });
         true
     }
@@ -246,12 +252,18 @@ impl ArchiveWorkspace {
             drag.pointer = position;
         }
         let complete = released || !down;
-        // The Inspector and rows have already drawn this frame. AppKit
-        // updates the path bar after layout, when the next frame's range
-        // can already be larger. Keep the two captions on the same range.
+        // The Inspector and rows have already drawn this frame. AppKit shows
+        // a new text of the path bar one frame before the picture that was
+        // drawn with it (#1216), so it gets the selection of the last frame.
         #[cfg(target_os = "macos")]
         if !complete {
-            drag.painted_selection = self.current_selection_summary();
+            drag.path_bar_selection = std::mem::replace(
+                &mut drag.painted_selection,
+                self.current_selection_summary(),
+            );
+            if drag.path_bar_selection != drag.painted_selection {
+                ui.ctx().request_repaint();
+            }
         }
         let Some((lane, viewport)) = self.marquee_lanes.iter().find_map(|lane| {
             let bounds = lane.viewport.intersect(ui.clip_rect());

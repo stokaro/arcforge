@@ -217,6 +217,7 @@ pub use forms::{
 };
 pub use help::{Desktop, HelpItem, TrashFile};
 pub use keys::shortcut_text;
+pub use keys_after_click::CommandsAfterClick;
 pub use open_path::{
     OpenPathAnswer, OpenPathFuture, OpenPathPresenter, OpenPathRequest, OpenPathResult,
 };
@@ -12642,7 +12643,7 @@ impl ArchiveWorkspace {
     #[cfg(target_os = "macos")]
     pub fn native_archive_selection(&self) -> Option<(usize, Option<String>)> {
         if let Some(drag) = &self.marquee {
-            return drag.painted_selection.clone();
+            return drag.path_bar_selection.clone();
         }
         self.current_selection_summary()
     }
