@@ -14268,6 +14268,7 @@ mod archive_passwords;
 mod change_warning;
 mod collect;
 mod commands;
+mod commands_after_click;
 mod context_menus;
 mod copying;
 mod damaged_images;

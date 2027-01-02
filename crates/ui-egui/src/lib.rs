@@ -217,6 +217,7 @@ pub use forms::{
 };
 pub use help::{Desktop, HelpItem, TrashFile};
 pub use keys::shortcut_text;
+pub use keys_after_click::CommandsAfterClick;
 pub use open_path::{
     OpenPathAnswer, OpenPathFuture, OpenPathPresenter, OpenPathRequest, OpenPathResult,
 };
