@@ -1,0 +1,35 @@
+{
+  "status": "failed",
+  "product": {
+    "application_sha256": "9ce014b44576a3b78762b1a757fe036ec34f92d4c46a90643f00408aab68ba3c",
+    "driver_commit": "48a033a192cea63780967037c19b5cc658e8a24e",
+    "product_commit": "48a033a192cea63780967037c19b5cc658e8a24e"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "fixture": "Live display scale.zip",
+  "reason": "Timed out waiting for View to close on a second click.",
+  "frames": {
+    "01-original-100": {
+      "dpi": 96,
+      "client_pixels": [
+        1848,
+        980
+      ],
+      "view_open": [
+        1860,
+        981
+      ]
+    }
+  }
+}
