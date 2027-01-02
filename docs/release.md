@@ -1036,6 +1036,7 @@ console subsystem of each extraction program.
 msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi                          # current user, no elevation
 msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi MSIINSTALLPERUSER=""     # all users, as administrator
 msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi INSTALLFOLDER="D:\Tools\ArcForge"
+msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi /qn START_MENU_SHORTCUT=0 DESKTOP_SHORTCUT=1
 msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi ADD_CLI_TO_PATH=1         # afc on PATH
 msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi ADDLOCAL=ArcForge         # install without archive previews in File Explorer
 msiexec /i arcforge-0.1.0-x86_64-pc-windows-msvc.msi REMOVE=ExplorerPreview    # turn the previews of an installed ArcForge off
@@ -1046,11 +1047,20 @@ msiexec /x arcforge-0.1.0-x86_64-pc-windows-msvc.msi                          # 
 | | Per user (default) | Per machine |
 | --- | --- | --- |
 | Files | `%LOCALAPPDATA%\Programs\ArcForge` | `%ProgramFiles%\ArcForge` |
-| Start menu | the user's Programs folder | all users' Programs folder |
+| Start menu (default on) | the user's Programs folder | all users' Programs folder |
+| Desktop (default off) | the user's desktop | public desktop |
 | Registry | HKCU | HKLM |
 | PATH, with `ADD_CLI_TO_PATH=1` | user PATH | system PATH |
 
-The registry entries are ArcForge's ProgID for every readable format and one
+Interactive setup offers both shortcuts and remembers either choice across
+upgrades. On the first successful installation, **Choose file types** opens
+Windows Settings for ArcForge. Choose the extensions there or select **Close**
+to leave defaults alone. Later, run `arcforge --choose-file-types` to return.
+The MSI and Explorer preview DLL both skip the
+[reserved extensions](../release/windows/reserved-types.txt), including
+Windows Installer packages, executables and Windows disk images.
+
+The registry entries are ArcForge's ProgID for each eligible archive format and one
 for Android packages, an `OpenWithProgids` value for each extension that has
 no default program, the name, icon and types under
 `Applications\arcforge.exe` (without an open command: Windows uses that key
@@ -1120,7 +1130,9 @@ bundle, an older version with an extra file and a version whose last step
 fails, and runs [check_windows_msi.ps1](../scripts/check_windows_msi.ps1).
 In order, the checks are:
 
-1. The package runs no custom action code, embeds no binaries, defaults to
+1. The only executable action launches the installed ArcForge with a
+   fixed argument from the first setup's finish button. The package has
+   no scheduled executable action, embeds no helper binaries, defaults to
    per user, writes no extension default, `UserChoice` or `FileExts` key, no
    open command under `Applications\arcforge.exe`, makes no property that
    chooses the folder Secure, and targets this architecture.
@@ -1132,7 +1144,9 @@ In order, the checks are:
 4. A failing installation rolls back completely. Here and in the other
    checks, a shortcut that another program has open may wait for the next
    restart, if Windows has it on its list.
-5. A per-user installation, at the full UI level a double click uses,
+5. A desktop-only installation keeps its choices across upgrade and
+   removes the link on uninstall. The effective `.msi` handler stays intact.
+   A per-user installation, at the full UI level a double click uses,
    installs exactly the bundle's files, the shortcut and the HKCU entries,
    and changes no default or user choice. Every type that had a program
    keeps it with its type name and icon; the types without one open in

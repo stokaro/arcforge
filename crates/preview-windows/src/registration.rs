@@ -21,12 +21,15 @@ pub const PREVIEW_HANDLER_SHELLEX: &str = "{8895b1c6-b41f-4c1c-a562-0d564250836f
 pub const DISPLAY_NAME: &str = "ArcForge archive preview";
 
 /// The extensions the handler previews, as Explorer spells them: every
-/// extension of a format this build lists, and those of the packages that
+/// eligible extension of a format this build lists, and those of the packages that
 /// hold one, such as an APK (#1053), lowercase, with its dot,
 /// sorted and without repeats. `afc formats` shows the same
 /// formats as readable. Explorer looks a file up by its last extension
 /// only, so `.tar.gz` is `.gz`; the format records list single extensions.
 pub fn extensions() -> Vec<String> {
+    // Keep regsvr32 and the MSI aligned. Opening a document from inside
+    // ArcForge gives us no ownership of its Windows shell integration.
+    let reserved = include_str!("../../../release/windows/reserved-types.txt");
     let report = support_report();
     let previewed: Vec<_> = report
         .formats
@@ -55,6 +58,9 @@ pub fn extensions() -> Vec<String> {
         .chain(packages)
         .filter(|extension| {
             !extension.is_empty()
+                && !reserved
+                    .lines()
+                    .any(|name| extension.eq_ignore_ascii_case(name))
                 && extension
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
@@ -202,12 +208,12 @@ mod tests {
     }
 
     #[test]
-    fn every_listed_format_is_associated_and_nothing_else() {
+    fn only_eligible_listed_formats_get_explorer_previews() {
         let extensions = extensions();
         for listed in [
             ".zip", ".7z", ".rar", ".tar", ".tgz", ".txz", ".gz", ".bz2", ".xz", ".zst", ".cab",
-            ".iso", ".cue", ".nrg", ".mds", ".isz", ".lha", ".lzh", ".arj", ".chm", ".apk",
-            ".xapk", ".apks", ".apkm",
+            ".cue", ".nrg", ".mds", ".isz", ".lha", ".lzh", ".arj", ".apk", ".xapk", ".apks",
+            ".apkm",
         ] {
             assert!(
                 extensions.iter().any(|extension| extension == listed),
@@ -218,7 +224,8 @@ mod tests {
         // and the BIN and MDF files a CUE sheet or MDS descriptor reads,
         // keep the previews their own programs give.
         for absent in [
-            ".bin", ".mdf", ".docx", ".jar", ".aab", ".rar5", ".txt", ".",
+            ".msi", ".msm", ".iso", ".vhd", ".vhdx", ".chm", ".eml", ".mhtml", ".bin", ".mdf",
+            ".docx", ".jar", ".aab", ".rar5", ".txt", ".",
         ] {
             assert!(
                 !extensions.iter().any(|extension| extension == absent),

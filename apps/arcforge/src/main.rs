@@ -50,6 +50,8 @@ mod winui_trial;
 enum Startup {
     Help,
     Version,
+    #[cfg(windows)]
+    ChooseFileTypes,
     Desktop(Vec<PathBuf>),
     #[cfg(any(windows, target_os = "linux"))]
     FileManager(open_requests::Intent, Vec<PathBuf>),
@@ -129,6 +131,8 @@ fn parse_args(args: Vec<OsString>) -> Result<Startup, &'static str> {
                 archive: archive.into(),
             }))
         }
+        #[cfg(windows)]
+        [arg] if arg == "--choose-file-types" => Ok(Startup::ChooseFileTypes),
         [arg] if arg == "--help" || arg == "-h" => Ok(Startup::Help),
         [arg] if arg == "--version" || arg == "-V" => Ok(Startup::Version),
         args => {
@@ -177,6 +181,21 @@ fn main() -> ExitCode {
         Startup::TypeCapture(options) => return type_capture::run(options),
         #[cfg(feature = "native-capture")]
         Startup::AlertReplay(options) => return alert_replay::run(options),
+        #[cfg(windows)]
+        Startup::ChooseFileTypes => {
+            // The MSI's finish page also works on desktops without OpenGL.
+            return match arcforge_platform_windows::open_default_apps("ArcForge") {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    platform::report_startup_failure(&startup_failure::Report {
+                        instruction: "ArcForge could not open Default apps.",
+                        content: "In Windows Settings, go to Apps > Default apps and search for ArcForge to choose which file types to open.",
+                        details: error,
+                    });
+                    ExitCode::FAILURE
+                }
+            };
+        }
         Startup::Version => {
             attach_command_line_console();
             let info = application_info();
@@ -194,6 +213,8 @@ fn main() -> ExitCode {
             );
             #[cfg(any(windows, target_os = "linux"))]
             println!("Use arcforge --open-as-folder -- ARCHIVE to browse a read-only folder.");
+            #[cfg(windows)]
+            println!("Use arcforge --choose-file-types to open Default apps in Windows Settings.");
             return ExitCode::SUCCESS;
         }
         Startup::Desktop(paths) => open_requests::SystemRequest {
@@ -643,6 +664,18 @@ mod tests {
 
     fn arguments(values: &[&str]) -> Vec<OsString> {
         values.iter().map(OsString::from).collect()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn file_type_setup_only_accepts_a_standalone_switch() {
+        let flag = "--choose-file-types";
+        assert_eq!(parse_args(arguments(&[flag])), Ok(Startup::ChooseFileTypes));
+        assert!(parse_args(arguments(&[flag, "extra"])).is_err());
+        assert_eq!(
+            parse_args(arguments(&["--", flag])),
+            Ok(Startup::Desktop(vec![flag.into()]))
+        );
     }
 
     #[test]

@@ -622,6 +622,22 @@ public static class ArcForgeWindows
     public static void Close(IntPtr window) { PostMessageW(window, 0x0010, IntPtr.Zero, IntPtr.Zero); }
     public static IntPtr Owner(IntPtr window) { return GetWindow(window, 4); }
 
+    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr window);
+
+    public static IntPtr Button(IntPtr window, string label) {
+        var control = FindWindowExW(window, IntPtr.Zero, "Button", label);
+        return IsWindowVisible(control) && IsWindowEnabled(control) ? control : IntPtr.Zero;
+    }
+
+    public static bool Checked(IntPtr button) {
+        return SendMessageW(button, 0x00F0, IntPtr.Zero, IntPtr.Zero).ToInt32() == 1;
+    }
+
+    public static void ClickButton(IntPtr button) {
+        if (button == IntPtr.Zero || !PostMessageW(button, 0x00F5, IntPtr.Zero, IntPtr.Zero))
+            throw new InvalidOperationException("Cannot press the installer button.");
+    }
+
     public static bool HasVisibleChild(IntPtr window, string className) {
         IntPtr child = FindWindowExW(window, IntPtr.Zero, className, null);
         return child != IntPtr.Zero && IsWindowVisible(child);
@@ -705,7 +721,7 @@ $PreviewKey = '{8895b1c6-b41f-4c1c-a562-0d564250836f}'
 # program's handler holds the extension.
 $Rows = [ArcForgeMsi]::Query($Msi, 'SELECT `Root`, `Key`, `Name`, `Value`, `Component_` FROM `Registry`')
 foreach ($row in $Rows) { $row[1] = $row[1] -replace '\[ArcForgePreviewKey_\w+\]$', $PreviewKey }
-$Optional = @('UserCommandLinePath', 'MachineCommandLinePath')
+$Optional = @('UserCommandLinePath', 'MachineCommandLinePath', 'DesktopShortcut')
 # Names +, - and * without data only mark a key to create or delete.
 $Owned = @($Rows | Where-Object {
     $_[0] -eq '-1' -and $Optional -notcontains $_[4] -and -not ($_[2] -in @('+', '-', '*') -and [string]::IsNullOrEmpty($_[3]))
@@ -778,7 +794,7 @@ $script:Step = 0
 $Msiexec = Join-Path $env:SystemRoot 'System32\msiexec.exe'
 # With -Capture, msiexec runs at the full UI level, as after double-clicking
 # the MSI: its user interface sequence runs, and the progress window
-# Windows Installer shows is captured. The package authors no dialogs.
+# Windows Installer shows is captured along with its shortcut choices.
 function Invoke-Msiexec([string]$Arguments, [string]$Name, [string]$Capture) {
     $script:Step++
     $log = Join-Path $Logs ('{0:d2}-{1}.log' -f $script:Step, $Name)
@@ -787,7 +803,33 @@ function Invoke-Msiexec([string]$Arguments, [string]$Name, [string]$Capture) {
     $command = "$Arguments $ui /l*v `"$log`""
     $process = Start-Process -FilePath $Msiexec -ArgumentList $command -PassThru
     $null = $process.Handle  # keeps the exit code readable
-    if ($Capture) { Save-InstallerProgress $process $Capture }
+    if ($Capture) {
+        try {
+            $setup = Wait-Window $process.Id { $_[3] -eq 'ArcForge Setup' -and [ArcForgeWindows]::Button($_[0], '&Install') -ne [IntPtr]::Zero }
+            Assert $setup 'Windows Installer did not offer shortcuts.'
+            Assert ([ArcForgeWindows]::Checked([ArcForgeWindows]::Button($setup[0], 'Start &menu'))) 'Start menu should be selected.'
+            $desktopButton = [ArcForgeWindows]::Button($setup[0], '&Desktop')
+            Assert ($desktopButton -ne [IntPtr]::Zero -and -not [ArcForgeWindows]::Checked($desktopButton)) 'Desktop should be optional.'
+            Save-Capture $setup[0] '00-shortcut-options' 'Default shortcut choices before any installation changes'
+            [ArcForgeWindows]::ClickButton([ArcForgeWindows]::Button($setup[0], '&Install'))
+            Save-InstallerProgress $process $Capture
+            $done = Wait-Window $process.Id { $_[3] -eq 'ArcForge Setup' -and [ArcForgeWindows]::Button($_[0], 'Close') -ne [IntPtr]::Zero }
+            Assert $done 'Setup did not reach its result dialog.'
+            Assert ([ArcForgeWindows]::Button($done[0], 'Choose &file types…') -ne [IntPtr]::Zero) 'Setup did not offer to choose file types.'
+            Save-Capture $done[0] '01b-setup-result' 'Windows Installer result after installing for the current user'
+            [ArcForgeWindows]::ClickButton([ArcForgeWindows]::Button($done[0], 'Close'))
+        } catch {
+            # Never leave this client waiting for input during cleanup.
+            if (-not $process.HasExited) {
+                $null = $process.CloseMainWindow()
+                if (-not $process.WaitForExit(3000)) {
+                    $process.Kill()
+                    $process.WaitForExit()
+                }
+            }
+            throw
+        }
+    }
     # A full UI error waits for a click; nothing else takes this long.
     if (-not $process.WaitForExit(600000)) {
         $process.Kill()
@@ -943,7 +985,7 @@ function Assert-DefaultsKept($Before, $After, [string]$Stage, [switch]$Exact) {
 function Resolve-Data([string]$Value, [string]$Folder, [int]$IconSeries) {
     if ($null -eq $Value) { return '' }
     if ($Value -match '^#(\d+)$') { return [int]$Matches[1] }
-    $Value.Replace('[INSTALLFOLDER]', $Folder).Replace('[IconSeries]', [string]$IconSeries)
+    $Value.Replace('[INSTALLFOLDER]', $Folder).Replace('[IconSeries]', [string]$IconSeries).Replace('[START_MENU_SHORTCUT]', '1').Replace('[DESKTOP_SHORTCUT]', '0')
 }
 function Get-OwnedState([string]$Hive, [string]$Folder, $Expected = $Owned, [int]$IconSeries = 2) {
     $present = @(); $missing = @(); $wrong = @()
@@ -1070,6 +1112,8 @@ function Test-ExplorerPreview([string]$Hive, [string]$Folder, [string]$Upgrade) 
 $UserPrograms = Join-Path $env:LOCALAPPDATA 'Programs\ArcForge'
 $MachinePrograms = Join-Path $env:ProgramFiles 'ArcForge'
 $UserShortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'ArcForge.lnk'
+$UserDesktopLink = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'ArcForge.lnk'
+$MachineDesktopLink = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'ArcForge.lnk'
 $MachineShortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'ArcForge.lnk'
 # Shell.Application reads the Unicode target; WScript.Shell returns the
 # ANSI one, with ? for Cyrillic and Chinese.
@@ -1129,6 +1173,8 @@ function Assert-Removed([string]$Folder, [string]$Shortcut) {
     Assert-NotInstalled
     Assert (-not (Test-Path -LiteralPath $Folder)) "The installation folder remains: $Folder"
     Assert-ShortcutRemoved $Shortcut
+    Assert-ShortcutRemoved $UserDesktopLink
+    Assert-ShortcutRemoved $MachineDesktopLink
     Assert-Unregistered
     foreach ($scope in 'User', 'Machine') {
         $entry = @(Get-PathEntries $scope | Where-Object { $_.TrimEnd('\') -eq $Folder.TrimEnd('\') })
@@ -1321,6 +1367,7 @@ function Save-InstallerProgress($Process, [string]$Name) {
                 try { $size = [ArcForgeWindows]::Capture($window[0], $file) } catch { Note "Could not capture the installer window: $($_.Exception.Message)" }
             }
         }
+        if (-not $window -and (Find-Windows $Process.Id | Where-Object { $_[3] -eq 'ArcForge Setup' -and [ArcForgeWindows]::Button($_[0], 'Close') -ne [IntPtr]::Zero })) { break }
         Start-Sleep -Milliseconds 100
     }
     if (-not $size) { Note 'The installer showed no window to capture.'; return }
@@ -1418,15 +1465,29 @@ try {
 $Baseline = Get-Associations
 $UnknownType = '.arcforge-unregistered-fixture'
 $UnknownDefault = Get-EffectiveDefaultCommand $UnknownType
+$InstallerCommand = Get-EffectiveDefaultCommand '.msi'
+function Assert-InstallerHandler {
+    Assert ((Get-EffectiveDefaultCommand '.msi') -eq $InstallerCommand) 'ArcForge changed the effective Windows Installer command.'
+}
 Save-Json $Baseline 'associations-before.json'
 # The reference of the checks once the competitor is set up.
 $Before = $Baseline
 
 Invoke-Check 'package-contents' {
-    $actions = [ArcForgeMsi]::Query($Msi, 'SELECT `Action`, `Type` FROM `CustomAction`')
-    # Types 1, 2, 17, 18, 34 and 50 run code; 51 only sets a property.
+    $actions = [ArcForgeMsi]::Query($Msi, 'SELECT `Action`, `Type`, `Source`, `Target` FROM `CustomAction`')
+    # Only the finish-page button may launch an EXE. Type 18 + 64 runs
+    # the installed file immediately as the user, ignoring its exit code.
     $code = @($actions | Where-Object { ([int]$_[1] -band 0x3F) -notin @(19, 35, 51) })
-    Assert ($code.Count -eq 0) "The release package runs custom action code: $(($code | ForEach-Object { $_ -join ':' }) -join ', ')"
+    Assert ($code.Count -eq 1 -and $code[0][0] -eq 'ChooseFileTypes' -and [int]$code[0][1] -eq 82 -and
+        $code[0][2] -eq 'ArcForgeExe' -and $code[0][3] -ceq '--choose-file-types') 'Unexpected executable custom action.'
+    $events = @([ArcForgeMsi]::Query($Msi, 'SELECT `Dialog_`, `Control_`, `Event`, `Argument`, `Condition` FROM `ControlEvent`') |
+        Where-Object { $_[2] -eq 'DoAction' })
+    Assert ($events.Count -eq 1 -and ($events[0] -join '/') -eq 'ExitDialog/Choose/DoAction/ChooseFileTypes/FirstSetup') 'Only the first setup may offer file types.'
+    foreach ($table in 'InstallExecuteSequence', 'InstallUISequence', 'AdminExecuteSequence', 'AdminUISequence', 'AdvtExecuteSequence') {
+        if (-not [ArcForgeMsi]::Query($Msi, "SELECT ``Name`` FROM ``_Tables`` WHERE ``Name`` = '$table'").Count) { continue }
+        $scheduled = @([ArcForgeMsi]::Query($Msi, "SELECT ``Action`` FROM ``$table`` WHERE ``Action`` = 'ChooseFileTypes'"))
+        Assert ($scheduled.Count -eq 0) "File type selection is scheduled in $table."
+    }
     $hasBinary = @([ArcForgeMsi]::Query($Msi, "SELECT ``Name`` FROM ``_Tables`` WHERE ``Name`` = 'Binary'")).Count -gt 0
     $binaries = @(if ($hasBinary) { [ArcForgeMsi]::Query($Msi, 'SELECT `Name` FROM `Binary`') })
     Assert ($binaries.Count -eq 0) "The package embeds binaries: $(($binaries | ForEach-Object { $_[0] }) -join ', ')"
@@ -1448,6 +1509,11 @@ Invoke-Check 'package-contents' {
     Assert ($applications.Count -gt 0 -and $intrusive.Count -eq 0) "Applications\arcforge.exe rows: $(($applications | ForEach-Object { "$($_[1])\$($_[2])" }) -join ', ')"
     Assert ($Extensions.Count -gt 0 -and $ProgIds.Count -gt 0) 'The package registers no archive type.'
     Assert (($Previewed -join ' ') -eq ($Extensions -join ' ')) "The package previews $($Previewed -join ' '), not $($Extensions -join ' ')."
+    foreach ($extension in Get-Content -LiteralPath "$PSScriptRoot/../release/windows/reserved-types.txt") {
+        $suffix = ".$extension"
+        Assert ($Extensions -notcontains $suffix -and $Previewed -notcontains $suffix) "Installer claims $suffix."
+        Assert (-not ($Rows | Where-Object { $_[2] -eq $suffix -or $_[1] -like "*\$suffix\*" })) "Registry rows claim $suffix."
+    }
     $template = $Report.msi.template
     $expected = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'Arm64;1033' } else { 'x64;1033' }
     Assert ($template -eq $expected) "The package targets $template on a $($env:PROCESSOR_ARCHITECTURE) machine."
@@ -1538,6 +1604,22 @@ Invoke-Check 'failed-install-rollback' {
     [ordered]@{ install = $run }
 }
 
+Invoke-Check 'shortcut-options' {
+    $steps = [ordered]@{}
+    $steps.install = Invoke-Msiexec "/i `"$OlderMsi`" START_MENU_SHORTCUT=0 DESKTOP_SHORTCUT=1" 'desktop-only'
+    Assert ($steps.install.exit_code -eq 0) 'Desktop-only installation failed.'
+    $steps.upgrade = Invoke-Msiexec "/i `"$Msi`"" 'keep-desktop-only'
+    Assert ($steps.upgrade.exit_code -eq 0) 'Desktop-only upgrade failed.'
+    Assert-InstallerHandler
+    Assert (-not (Test-Path -LiteralPath $UserShortcut)) 'Upgrade created an unwanted Start menu shortcut.'
+    Assert ((Get-ShortcutTarget $UserDesktopLink) -eq (Join-Path $UserPrograms 'arcforge.exe')) 'Desktop shortcut is missing or wrong.'
+    $steps.remove = Invoke-Msiexec "/x `"$Msi`"" 'remove-desktop-only'
+    Assert ($steps.remove.exit_code -eq 0) 'Desktop-only uninstall failed.'
+    Assert-Removed $UserPrograms $UserShortcut
+    Assert-InstallerHandler
+    $steps
+}
+
 Invoke-Check 'per-user-install' {
     $capture = ''
     if (-not $NoDesktop) { $capture = '01-installer-progress' }
@@ -1550,6 +1632,8 @@ Invoke-Check 'per-user-install' {
     Compare-Inventory $inventory $BundleInventory
     $Report.inventory = $inventory
     Assert ((Get-ShortcutTarget $UserShortcut) -eq (Join-Path $UserPrograms 'arcforge.exe')) 'The Start menu shortcut is missing or wrong.'
+    Assert-InstallerHandler
+    Assert (-not (Test-Path -LiteralPath $UserDesktopLink)) 'A default installation added a desktop shortcut.'
     Assert (-not (Test-Path -LiteralPath $MachineShortcut)) 'A per-user installation added an all-users shortcut.'
     $values = Assert-Registered 'user' ($UserPrograms + '\')
     $after = Get-Associations
@@ -2194,6 +2278,7 @@ Invoke-Check 'per-machine-install' {
     Assert ($product.assignment -eq '1') "Assignment type $($product.assignment), not per-machine."
     Assert ($product.location.TrimEnd('\') -eq $MachinePrograms) "Installed to $($product.location)."
     Compare-Inventory (Get-Inventory $MachinePrograms) $BundleInventory
+    Assert-InstallerHandler
     Assert ((Get-ShortcutTarget $MachineShortcut) -eq (Join-Path $MachinePrograms 'arcforge.exe')) 'The all-users shortcut is missing or wrong.'
     Assert (-not (Test-Path -LiteralPath $UserShortcut)) 'A per-machine installation added a per-user shortcut.'
     $values = Assert-Registered 'machine' ($MachinePrograms + '\')
