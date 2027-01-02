@@ -107,6 +107,9 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     {
         dmg::create(root, &target_dir, &staging, target, &dist.join(image))?;
     }
+    if options.sign_macos {
+        super::remove_signed_staging(&staging)?;
+    }
     Ok(())
 }
 

@@ -342,7 +342,15 @@ func checkServices() throws {
     let (_, test) = try finderServices([archive], "Test with ArcForge")
     try capture("01-finder-archive-services")
     try click(test)
-    let process = try wait("The Finder service did not launch the packaged ArcForge") { running() }
+    let process: NSRunningApplication
+    do {
+        process = try wait("The Finder service did not launch the packaged ArcForge") { running() }
+    } catch {
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .compactMap { $0.bundleURL?.path }
+        throw others.isEmpty ? error
+            : Failure("Finder launched another copy of ArcForge: \(others.joined(separator: ", "))")
+    }
     let app = AXUIElementCreateApplication(process.processIdentifier)
     let verified = "The entry in “\(archive.lastPathComponent)” is intact."
     let closeTest = try wait("The cold Finder command did not verify the selected archive") {
