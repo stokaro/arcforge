@@ -1837,7 +1837,7 @@ fn packaged_doctor_requires_filename_operations_and_zip_decryption() -> Result<(
             "name":"disk-images-rs",
             "operations":["list","info","preview","reinterpret_names","extract","test","hash"],
             "write":false,
-            "encrypted_content":false,
+            "encrypted_content":true,
         }, {
             "name":"lha-rs",
             "operations":["list","info","preview","extract","test","hash"],

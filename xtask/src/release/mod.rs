@@ -1656,7 +1656,7 @@ fn validate_smoke_output(index: usize, stdout: &[u8]) -> Result<()> {
                 || value["data"]["providers"][14]["operations"]
                     != json!(["list", "info", "preview", "reinterpret_names", "extract", "test", "hash"])
                 || value["data"]["providers"][14]["write"] != false
-                || value["data"]["providers"][14]["encrypted_content"] != false
+                || value["data"]["providers"][14]["encrypted_content"] != true
                 || value["data"]["providers"][15]["name"] != "lha-rs"
                 || value["data"]["providers"][15]["operations"]
                     != json!(["list", "info", "preview", "extract", "test", "hash"])
