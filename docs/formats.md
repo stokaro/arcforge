@@ -39,7 +39,7 @@ The [levels](levels.md) of ArcForge for the Mac open these formats, each also th
 | `package-rs` | 0.4.0-dev | native Rust | bundled | `ferrosys-lzfse 0.9.0`, `lz4_flex 0.14.2` (std, safe-encode, safe-decode, checked-decode), `quick-xml 0.41.0`, `md-5 0.11.0`, `sha1 0.11.0`, `sha2 0.10.9`, `sha3 0.10.8` | all six release targets | registered: opening a file that starts with the RPM signature or an old DEB's version line, an ar archive whose first member is debian-binary, or a XAR whose table of contents names PackageInfo or Distribution |
 | `cab-rs` | 0.4.0-dev | native Rust | bundled | `flate2 1.1.11` (zlib-rs, runtime_detection), `zlib-rs 0.6.9`, `lzxd 0.2.7` | all six release targets | registered: opening a file that starts with MSCF and four zero bytes |
 | `wim-rs` | 0.4.0-dev | native Rust | bundled | `sha1 0.11.0`, `quick-xml 0.41.0` | all six release targets | registered: opening a file whose first bytes are the MSWIM signature |
-| `disk-images-rs` | 0.4.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `flate2 1.1.11` (zlib-rs, runtime_detection), `bzip2 0.6.1` (default), `arcforge-lzma-rust2 0.27.1+arcforge` (std, xz), `lz4_flex 0.14.2` (std, safe-decode, checked-decode), `zstd-codec 0.10.2` (std), `ferrosys-lzfse 0.9.0`, `encoding_rs 0.8.44` | all six release targets | registered: checked disk signatures and an explicit raw disk view |
+| `disk-images-rs` | 0.4.0-dev | native Rust | bundled | `aes 0.9.4`, `cbc 0.2.1`, `des 0.9.0`, `sha1 0.11.0`, `crc32fast 1.5.6`, `flate2 1.1.11` (zlib-rs, runtime_detection), `bzip2 0.6.1` (default), `arcforge-lzma-rust2 0.27.1+arcforge` (std, xz), `lz4_flex 0.14.2` (std, safe-decode, checked-decode), `zstd-codec 0.10.2` (std), `ferrosys-lzfse 0.9.0`, `encoding_rs 0.8.44` | all six release targets | registered: checked disk signatures and an explicit raw disk view |
 | `object-views-rs` | 0.4.0-dev | native Rust | bundled | `arcforge-lzma-rust2 0.27.1+arcforge` (std, xz), `flate2 1.1.11` (zlib-rs, runtime_detection), `aes 0.9.4`, `cbc 0.2.1`, `md-5 0.11.0`, `sha2 0.10.9` | all six release targets | registered: object headers, game resource directories, Intel HEX lines and UEFI file or volume headers, or explicit PDF contents |
 | `mail-rs` | 0.4.0-dev | native Rust | bundled | `crc32fast 1.5.6`, `encoding_rs 0.8.44`, `jiff 1.0.3` | all six release targets | registered: a mail header block, a mailbox From line, the signature of a TNEF stream or a message base of The Bat!, or a .eml, .mht, .mbox or .tbb name |
 | `mac-files-rs` | 0.4.0-dev | native Rust | bundled | `jiff 1.0.3` | all six release targets | registered: the BinHex line, the AppleSingle or AppleDouble signature, a MacBinary header, or a .hqx name |
@@ -2146,7 +2146,7 @@ Epic #6 row: Raw/VDI/VMDK/VHD-VHDX/QCOW-QCOW2/XVA. Provider: `disk-images-rs`. T
 
 ### DMG (UDIF) (`dmg`)
 
-Epic #6 row: DMG/UDIF compressed/encrypted. Provider: `disk-images-rs`. Read single-segment UDIF v4 with XML block maps and CRC-32. No encrypted, multi-part or legacy resource forks. The [file system](disk-images.md) has its own support limits.
+Epic #6 row: DMG/UDIF compressed/encrypted. Provider: `disk-images-rs`. Read single-segment UDIF v4 with XML block maps and CRC-32, and encrypted images with their password. No multi-part, sparse or legacy resource forks. The [file system](disk-images.md) has its own support limits.
 
 | Operation | Status | Evidence or issue | Note |
 | --- | --- | --- | --- |
@@ -2163,8 +2163,8 @@ Epic #6 row: DMG/UDIF compressed/encrypted. Provider: `disk-images-rs`. Read sin
 
 | Feature | Status | Issue | Note |
 | --- | --- | --- | --- |
-| content_encryption | unsupported |  | Opaque bytes only. |
-| header_encryption | unsupported |  | No header password. |
+| content_encryption | partial |  | Images encrypted with AES-128 or AES-256 open with their password, which the key in the header checks. An image that only a certificate opens is refused. ArcForge does not write encrypted images. |
+| header_encryption | partial |  | The whole image is encrypted, so nothing in it is listed without the password. |
 | solid_streams | unsupported |  | Independent file ranges. |
 | volumes | unsupported |  | A single file. |
 | comments | unsupported |  | The format has no comments. |

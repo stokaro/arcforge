@@ -719,6 +719,28 @@ const OBJECT_DEPENDENCIES: &[Dependency] = &[
 /// partition tables, and the compressed blocks of file systems, virtual disks
 /// and DMG images. The LZO decoder is in ArcForge.
 const DISK_DEPENDENCIES: &[Dependency] = &[
+    // Encrypted DMG images: the data, the key that the password opens, and
+    // the hash of both.
+    Dependency {
+        name: "aes",
+        version: "0.9.4",
+        features: &[],
+    },
+    Dependency {
+        name: "cbc",
+        version: "0.2.1",
+        features: &[],
+    },
+    Dependency {
+        name: "des",
+        version: "0.9.0",
+        features: &[],
+    },
+    Dependency {
+        name: "sha1",
+        version: "0.11.0",
+        features: &[],
+    },
     Dependency {
         name: "crc32fast",
         version: "1.5.6",
@@ -1838,6 +1860,25 @@ const fn partition(
         boundary,
     }
 }
+
+const DMG_FEATURES: &[FeatureRecord] = &[
+    feature(
+        F::ContentEncryption,
+        S::Partial,
+        &[],
+        "Images encrypted with AES-128 or AES-256 open with their password, which the key in the header checks. An image that only a certificate opens is refused. ArcForge does not write encrypted images.",
+    ),
+    feature(
+        F::HeaderEncryption,
+        S::Partial,
+        &[],
+        "The whole image is encrypted, so nothing in it is listed without the password.",
+    ),
+    OBJECT_FEATURES[2],
+    OBJECT_FEATURES[3],
+    OBJECT_FEATURES[4],
+    OBJECT_FEATURES[5],
+];
 
 const IMAGE_OPERATIONS: &[OperationRecord] = &[
     offered(
@@ -5657,12 +5698,13 @@ pub const RECORDS: &[FormatRecord] = &[
             package_codec("lzfse", "ULFO with LZFSE v2, LZVN or literal blocks."),
             package_codec("lzma2", "ULMO with XZ streams."),
         ],
+        features: DMG_FEATURES,
         ..partition(
             Level::Pro,
             "dmg",
             "DMG (UDIF)",
             &["dmg", "udif"],
-            "Read single-segment UDIF v4 with XML block maps and CRC-32. No encrypted, multi-part or legacy resource forks. The [file system](disk-images.md) has its own support limits.",
+            "Read single-segment UDIF v4 with XML block maps and CRC-32, and encrypted images with their password. No multi-part, sparse or legacy resource forks. The [file system](disk-images.md) has its own support limits.",
         )
     },
     volume(

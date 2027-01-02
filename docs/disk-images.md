@@ -686,7 +686,7 @@ them, and zero runs (type 0) appear next to free sectors (type 2). Such
 an image opens when no two chunks share a byte; the block checksums still
 cover every chunk and every zero run, and free sectors stay outside them.
 
-Segmented images, encrypted images, ADC, legacy resource forks and
+Segmented images, sparse images, ADC, legacy resource forks and
 unsupported layouts remain outside this subset. ArcForge never guesses
 a password or opens a neighboring segment. An HFS+ or APFS partition
 opens as described in [Apple file systems](#apple-file-systems-117); an
@@ -694,6 +694,50 @@ unsupported inner file system still allows exporting the logical disk or
 a recognized partition. [File system coverage](#file-systems-108) is
 tracked separately in [#6](https://github.com/stokaro/arcforge/issues/6).
 Building release DMGs is a separate [packaging step](decisions/macos-dmg.md).
+
+### Encrypted images (#1230)
+
+An encrypted DMG asks for its password and then opens like any other. Info
+shows the cipher. `afc` takes the password with `--ask-password` or
+`--password-stdin`. A wrong one is refused before any of the data is read,
+because the key in the header has a mark that only the right password gives.
+
+| Part | Accepted |
+| --- | --- |
+| Data | AES-128 or AES-256 in CBC mode. Each block of 512 bytes to 32 KiB has a vector of its own, the HMAC-SHA-1 of its number. |
+| Key | Derived from the password with PBKDF2 and HMAC-SHA-1. It protects the key of the data with AES-192 (macOS 26 and later) or Triple DES (macOS 15 and earlier). |
+| Inside | A UDIF image as above, or the disk itself, which is what an image that can be written has. |
+
+ArcForge decrypts the blocks that it reads, when it reads them. Partitions of
+an image that can be written are read where they are. Opening the disk of a
+compressed image keeps its allocated sectors in a private temporary file, as
+without encryption.
+
+An image that can be written has no checksum. AES-CBC does not show a change
+of the data either, so ArcForge cannot tell whether such an image is damaged.
+
+An image that only a certificate opens and a sparse image are refused. So is a
+key that takes more than 67 million iterations, which would be over a hundred
+times what `hdiutil` uses. Sparse bundles and the first version of the format
+(Mac OS X 10.3) are not recognized.
+
+The tests read images of `hdiutil` from macOS 15 and macOS 27, with generated
+files in them:
+
+```sh
+mkdir -p src/Documents && printf 'Field notes\n' > "src/Documents/Field notes.txt"
+seq 1 2000 > src/numbers.txt
+# encrypted-des-zlib.dmg.gz, macOS 15
+printf 'Field-Notes-1' | hdiutil create -stdinpass -srcfolder src -volname Field \
+  -layout NONE -fs HFS+ -format UDZO -encryption AES-128 des-zlib.dmg
+# encrypted-aes-lzfse.dmg.gz, macOS 27
+printf 'Пароль é ключ' | hdiutil create -stdinpass -srcfolder src -volname Field \
+  -layout NONE -fs HFS+ -format ULFO -encryption AES-256 aes-lzfse.dmg
+# encrypted-certificate.dmg.gz, macOS 15, with a certificate made for it
+hdiutil create -srcfolder src -volname Field -layout NONE -fs HFS+ -format UDZO \
+  -encryption AES-256 -certificate cert.cer certificate.dmg
+cargo test --locked -p arcforge-core --all-features --lib -- encrypted_dmg
+```
 
 ### Reproduce the DMG checks
 

@@ -225,6 +225,8 @@ pub(super) struct Index<'a> {
     /// Bytes that were read ahead, and where they are: see
     /// [`Self::read_in_order`].
     ahead: Option<(u64, Vec<u8>)>,
+    /// What the password opened: see [`Self::decrypt`].
+    unlocked: Option<super::disk::Unlocked>,
 }
 
 /// What [`Index::read_in_order`] reads at a time.
@@ -276,6 +278,7 @@ impl<'a> Index<'a> {
             policy: FilenamePolicy::default(),
             names: Names::default(),
             ahead: None,
+            unlocked: None,
         }
     }
 
@@ -341,6 +344,20 @@ impl<'a> Index<'a> {
     pub(super) fn replace_source(&mut self, source: Arc<dyn ReadSource>) {
         self.hash.update(source.len().to_le_bytes());
         self.source = source;
+    }
+
+    /// Report how far the key of the password is derived.
+    pub(super) fn deriving(&self, done: u64, total: u64) {
+        let progress = OpenProgress::steps(OpenPhase::Password, done, Some(total));
+        self.progress.report(progress);
+    }
+
+    /// Go on with the bytes that an encrypted image protects.
+    pub(super) fn decrypt(&mut self, unlocked: super::disk::Unlocked) -> Span {
+        let source = unlocked.volume.source(Arc::clone(&self.source));
+        self.use_payload(source, size_of_val(&*unlocked.volume) as u64);
+        self.unlocked = Some(unlocked);
+        Span::whole(self.source.len())
     }
 
     pub(super) fn disc_input(&self) -> Arc<dyn ReadSource> {
@@ -979,6 +996,7 @@ impl<'a> Index<'a> {
                 notes: self.notes,
                 damage: self.damage,
                 doubt: self.doubt,
+                unlocked: self.unlocked,
             }),
         })
     }

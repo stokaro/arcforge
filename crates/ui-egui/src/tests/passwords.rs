@@ -261,6 +261,37 @@ fn encrypted_headers_ask_for_the_password_and_ask_again_after_a_wrong_one() {
     assert_no_sentinel(&workspace, &asked);
 }
 
+/// An encrypted DMG asks as an archive with encrypted headers does (#1230).
+#[test]
+fn an_encrypted_dmg_asks_for_its_password_and_opens() {
+    let packed = fixture_copy("disk/encrypted-aes-lzfse.dmg.gz", "Field.dmg");
+    let mut image = Vec::new();
+    let input = fs::File::open(&packed.path).unwrap();
+    std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(input), &mut image).unwrap();
+    fs::write(&packed.path, image).unwrap();
+    let context = egui::Context::default();
+    let mut workspace = ArchiveWorkspace::default();
+    let asked = prompt_answers(&mut workspace, &[Some(SENTINEL), Some("Пароль é ключ")]);
+
+    workspace.open(packed.path.clone(), &context);
+    finish_job(&mut workspace);
+    assert!(workspace.open_failure.is_none());
+    settle(&mut workspace, &context);
+    let asked = asked.lock().unwrap();
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert_eq!(asked[0].heading, "Enter the password for “Field.dmg”.");
+    assert!(asked[1].retry);
+    let document = workspace.document.as_ref().expect("the image opened");
+    let names: Vec<_> = document
+        .snapshot
+        .entries
+        .iter()
+        .map(|entry| &entry.name.display)
+        .collect();
+    assert_eq!(names, ["Logical disk.img"]);
+    assert_no_sentinel(&workspace, &asked);
+}
+
 #[test]
 #[cfg(target_os = "macos")]
 fn macos_replacement_preserves_the_integrity_report_until_success() {
