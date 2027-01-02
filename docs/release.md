@@ -10,7 +10,7 @@ paid direct download from the owner's site and the free GitHub build. The free
 build is the ad hoc signed artifact of the CI run, packaged as the
 [free variant](#free-variant). The release workflow signs both macOS targets of
 the full variant with Developer ID, keeps them as Actions artifacts for the
-direct download and attaches Windows and Linux files only to the public GitHub
+direct download and attaches Linux files and the Windows SDK to the public GitHub
 release. Whether a release also gets the free build, and the site's delivery, is
 #641. All six targets build and pass the complete verification gate in both
 cases.
@@ -1816,24 +1816,41 @@ cargo xtask verify-release --directory dist --commit FULL_SOURCE_COMMIT_SHA
 
 The source commit is required and must identify the checkout used to produce all bundles. PR builds may use GitHub's merge commit rather than the PR branch head; record both when reporting CI results. A version string or a passing check for an older commit is insufficient. Evidence is a consistency record from trusted native CI, not a signature or independent supply-chain attestation.
 
-CI selects a Rust host toolchain matching each native target, runs the per-target package verification before upload, then downloads all six jobs' assets and runs the complete-set verifier. On main and in a signed build it waits for the universal bundle and its checks first; a pull request verifies the six targets alone. This exercises the release inventory on pull requests as well as on the main branch and tag builds.
+Unsigned CI checks the Windows ZIP, MSI and SDK on the runner that built
+them. After the MSI lifecycle test, `cargo xtask verify-ci --target TARGET
+--commit SHA --report NEW_DIR` runs the same package and evidence checks as
+the complete release. The new directory receives only the SDK, checksums,
+evidence and a receipt binding them to the clean build and its source commit.
+The aggregate `verify-ci` checks both receipts and all six conformance reports,
+and still inspects the Linux and Free macOS packages. A receipt never satisfies
+`verify-release`. Signed runs still require every original file.
 
 ### Signed packages in a public repository
 
-Everybody with a GitHub account can download the artifacts of a public
-repository. The signed macOS packages are the paid full edition, so a signed
-run encrypts them with [sealed_artifact.py](../scripts/sealed_artifact.py)
-before the upload. Its artifacts are `sealed-{target}` for the two macOS
-targets and for `universal-apple-darwin`; there is no `arcforge-{target}` for
-macOS in such a run. The jobs that merge and check the packages open them
-again. The evidence of the GUI checks leaves out the app that they ran.
+Everybody with a GitHub account can download public workflow artifacts.
+Only Linux, the Windows SDK and macOS Free are distributed openly by the
+native jobs. Pull requests get verification records for Windows Full.
+They never need an Apple identity to verify the Windows installer.
+
+On a push to main, download `sealed-x86_64-pc-windows-msvc`,
+`sealed-aarch64-pc-windows-msvc` or `sealed-aarch64-apple-darwin` from Actions.
+Extract the outer ZIP. The Windows file holds the MSI and portable ZIP. The
+Mac file holds an ad hoc Full build and its disk image. The test copies
+expire in 14 days. The native Windows job gets the identity only in its
+encryption step on main or a signed run. It receives no certificate password.
+The Windows executables remain unsigned.
+
+Signed runs also seal both Mac architectures and the universal app. The
+jobs that merge and check the packages open them again. GUI evidence
+excludes the unpacked application. Encryption failure has no plaintext
+fallback.
 
 The key is derived from `APPLE_CERTIFICATE_BASE64`, which every signed run
 has. To open a file outside CI, use the same signing identity:
 
 ```sh
 APPLE_CERTIFICATE_BASE64="$(base64 < identity.p12)" \
-  python3 scripts/sealed_artifact.py open --directory out aarch64-apple-darwin.sealed
+  python3 scripts/sealed_artifact.py open --directory out x86_64-pc-windows-msvc.sealed
 ```
 
 `test_sealed_artifact.py` fails if a workflow uploads a macOS package of a
@@ -1847,8 +1864,8 @@ the artifacts, and verifies all 46 against the checked-out tag commit again with
 `verify-release --sign-macos`.
 
 Only after that gate, [release_assets.py](../scripts/release_assets.py)
-partitions the exact manifest inventory into 30 Windows/Linux files for GitHub
-and 16 macOS files for the direct channel, four of them for the universal
+partitions the exact manifest inventory into 18 Linux and Windows SDK files for GitHub,
+12 Windows Full files kept out of the draft and 16 macOS files for the direct channel, four of them for the universal
 bundle. The macOS library packages go with the macOS bundles. It rejects missing, additional or symlinked assets and requires fresh
 output directories. GitHub release creation receives an explicit NUL-delimited
 public file list rather than the complete `dist/*`. The macOS handoff is an
@@ -1866,7 +1883,8 @@ publication; it is not replaced with a reduced target matrix.
 ```mermaid
 flowchart TD
     C["Verify all 46 build assets"] --> P{"Distribution destination"}
-    P --> G["30 Windows/Linux assets"]
+    P --> G["18 Linux and Windows SDK assets"]
+    P --> W["12 Windows Full assets kept private"]
     P --> M["16 signed macOS assets"]
     G --> R["GitHub draft: download and compare"]
     M --> A["Encrypted Actions handoff for website work"]
