@@ -137,7 +137,7 @@ fn hand_over(file: &std::path::Path, controller: MainThreadBound<Weak<PreviewCon
     let Some(app) = containing_app() else {
         return fail(
             "Open in ArcForge failed: the extension is not inside ArcForge.app",
-            "The preview is not inside ArcForge.",
+            why_not_inside(NSBundle::mainBundle().bundleURL().to_file_path().as_deref()),
             controller,
         );
     };
@@ -214,6 +214,25 @@ fn app_around(extension: &std::path::Path) -> Option<&std::path::Path> {
         .then_some(app)
 }
 
+/// Why [`containing_app`] found no application for `extension`, and what the
+/// user can do about it.
+fn why_not_inside(extension: Option<&std::path::Path>) -> &'static str {
+    // macOS starts a downloaded application from a random read-only folder
+    // until the user moves it in Finder (App Translocation). The extension
+    // then runs from there too, and Launch Services knows only the original.
+    let temporary = extension.is_some_and(|extension| {
+        app_around(extension).is_some()
+            && extension
+                .components()
+                .any(|part| part.as_os_str() == "AppTranslocation")
+    });
+    if temporary {
+        "macOS runs ArcForge from a temporary copy. In Finder, drag ArcForge to the Applications folder, and open it again."
+    } else {
+        "This Quick Look extension is not inside ArcForge.app."
+    }
+}
+
 /// Whether Launch Services knows `app` as ArcForge. Launch Services read
 /// the application's Info.plist when it registered it; a build that read
 /// that file from the extension's sandbox opened nothing on a click in the
@@ -243,15 +262,42 @@ fn enable_open(button: &NSButton) {
     let inside = containing_app().is_some();
     button.setEnabled(inside);
     if !inside {
-        button.setToolTip(Some(&NSString::from_str(
-            "This Quick Look extension is not inside ArcForge.app.",
-        )));
+        let extension = NSBundle::mainBundle().bundleURL().to_file_path();
+        button.setToolTip(Some(&NSString::from_str(why_not_inside(
+            extension.as_deref(),
+        ))));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_temporary_copy_of_the_app_says_what_to_do() {
+        let extension = "ArcForge.app/Contents/PlugIns/ArcForgeQuickLook.appex";
+        let why =
+            |folder: &str| why_not_inside(Some(&std::path::Path::new(folder).join(extension)));
+        let moved = why("/private/var/folders/6s/x/T/AppTranslocation/0A1B/d");
+        assert!(
+            moved.contains("drag ArcForge to the Applications folder"),
+            "{moved}"
+        );
+        // The name alone, or a copy of the extension elsewhere, is not that.
+        for other in [
+            why("/Applications"),
+            why("/Users/me/AppTranslocation notes"),
+            why_not_inside(Some(std::path::Path::new(
+                "/T/AppTranslocation/0A1B/d/ArcForgeQuickLook.appex",
+            ))),
+            why_not_inside(None),
+        ] {
+            assert_eq!(
+                other,
+                "This Quick Look extension is not inside ArcForge.app."
+            );
+        }
+    }
 
     #[test]
     fn an_error_chain_is_domains_and_codes_without_values() {
