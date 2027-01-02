@@ -11,11 +11,11 @@ These frames demonstrate the installer, not Explorer registration or the Setting
 | --- | --- |
 | ![Initial choice](install.png) | ![Restored choice](upgrade.png) |
 
-Both windows are 412 × 232 pixels. After cancelling once, uncheck Start menu, check Desktop and install.
+Both windows are 412 × 235 pixels. After cancelling once, uncheck Start menu, check Desktop and install.
 Only the desktop link appears. On upgrade the previous choice is already selected. Uninstall removes the link.
 
 ![Choose file types or close](install-complete.png)
 
-The 412 × 184 pixel finish page offers the file type choice on first install.
+The 412 × 186 pixel finish page offers the file type choice on first install.
 Selecting it passes the single fixed argument `--choose-file-types` to the installed EXE.
 The upgrade has only Close. No Windows dialog applies to macOS or Linux.
