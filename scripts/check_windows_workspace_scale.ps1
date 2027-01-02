@@ -111,6 +111,25 @@ function Observe-Workspace([string]$Step, [int]$Dpi) {
     if (($report.frames[$Step].workspace_pixels -join ',') -ne ([ArcForgeDesktop]::FrameSize($workspace) -join ',')) {
         throw 'A popup or owned window expanded the workspace capture.'
     }
+    # Use real pointer input so the native popup can replay an outside
+    # click to its owner. Checking just the first empty frame misses a reopen.
+    $view = (Find-Typed $workspace 'View' ([System.Windows.Automation.ControlType]::Button)).Current.BoundingRectangle
+    $x = [int]($view.Left + $view.Width / 2)
+    $y = [int]($view.Top + $view.Height / 2)
+    [ArcForgeDesktop]::ClickAt($workspace, $x, $y)
+    $null = Wait-For 'View to open' { [ArcForgeDesktop]::Popups($app.Id).Count -gt 0 } 5
+    $report.frames[$Step].view_open = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output "$Step-view-open.png"))
+    [ArcForgeDesktop]::ClickAt($workspace, $x, $y)
+    $null = Wait-For 'View to close on a second click' { [ArcForgeDesktop]::Popups($app.Id).Count -eq 0 } 5
+    for ($i = 0; $i -lt 12; $i++) {
+        Start-Sleep -Milliseconds 50
+        if ([ArcForgeDesktop]::Popups($app.Id).Count -ne 0) { throw 'View reopened on the dismissal click.' }
+    }
+    $report.frames[$Step].view_closed = [ArcForgeDesktop]::Capture($workspace, $app.Id, (Join-Path $Output "$Step-view-closed.png"))
+    [ArcForgeDesktop]::ClickAt($workspace, $x, $y)
+    $null = Wait-For 'View to open on a third click' { [ArcForgeDesktop]::Popups($app.Id).Count -gt 0 } 5
+    Send-Chord $app.Id 'Escape'
+    $null = Wait-For 'Escape to close View' { [ArcForgeDesktop]::Popups($app.Id).Count -eq 0 } 5
     foreach ($menu in @(@('Alt+F', 'Open archive'), @('Alt+E', 'Select all'), @('Alt+V', 'Sort by'))) {
         Send-Chord $app.Id $menu[0]
         $report.frames[$Step].menus[$menu[0]] = Wait-For "the menu containing $($menu[1])" {
