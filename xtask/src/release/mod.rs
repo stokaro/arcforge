@@ -3,11 +3,13 @@
 pub(crate) mod appimage;
 pub(crate) mod backends;
 pub(crate) mod bench;
+mod ci;
 pub(crate) mod conformance;
 pub(crate) mod debian;
 pub(crate) mod disk_image;
 pub(crate) mod exclusions;
 pub(crate) mod extensions;
+pub(crate) use ci::verify_ci;
 mod library;
 mod linux_package;
 pub(crate) mod macos_signing;
@@ -473,6 +475,10 @@ fn sevenz_write_checks(version: &[u8], payload: &[u8], archive: &[u8]) -> Result
 }
 
 pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
+    verify_set(root, options, false)
+}
+
+fn verify_set(root: &Path, options: &Options, public_ci: bool) -> Result<()> {
     let commit = options
         .commit
         .as_deref()
@@ -491,9 +497,13 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
     // release only; Developer ID signing delivers its own image (#61).
     let disk_images = !options.sign_macos;
     let with_universal = !options.without_universal;
-    let assets = verify_inventory(&manifest, &dist, disk_images, with_universal)?;
+    let assets = verify_inventory(&manifest, &dist, disk_images, with_universal, public_ci)?;
     let mut parts = Vec::new();
     for target in &manifest.targets {
+        if public_ci && target.installer.is_some() {
+            ci::check_report(root, &dist, &manifest, target, commit)?;
+            continue;
+        }
         let delivery = inspect(root, &dist, &manifest, target, Some(commit), false)?;
         verify_delivery(&dist, target, &delivery, options)?;
         library::validate(root, &dist, target, &delivery.build)?;
@@ -546,7 +556,12 @@ pub fn verify_release(root: &Path, options: &Options) -> Result<()> {
         .filter(|target| target.installer.is_some())
         .count();
     println!(
-        "Verified complete release: {} native bundles, {}, {installers} installers, {assets} exact assets, {reports}, source {commit}",
+        "Verified {}: {} native targets, {}, {installers} installers, {assets} exact assets, {reports}, source {commit}",
+        if public_ci {
+            "public CI set with native Windows reports"
+        } else {
+            "complete release"
+        },
         manifest.targets.len(),
         if with_universal {
             "the universal macOS bundle"
@@ -613,6 +628,7 @@ fn verify_inventory(
     dist: &Path,
     disk_images: bool,
     with_universal: bool,
+    public_ci: bool,
 ) -> Result<usize> {
     let mut expected = BTreeSet::new();
     for target in manifest
@@ -620,7 +636,12 @@ fn verify_inventory(
         .iter()
         .chain(with_universal.then_some(&manifest.universal))
     {
-        expected.extend(target.asset_names());
+        if public_ci && target.installer.is_some() {
+            expected.extend(ci::report_files(target));
+            expected.insert(ci::receipt(target));
+        } else {
+            expected.extend(target.asset_names());
+        }
         expected.extend(target.library_asset_names());
         if disk_images {
             expected.extend(target.disk_image_asset_names());

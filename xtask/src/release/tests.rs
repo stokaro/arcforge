@@ -1114,7 +1114,7 @@ fn inspection_refuses_the_other_variant() -> Result<()> {
         assert!(error.contains(named), "{error}");
     }
     // The release gate reads `dist` and expects no such file there.
-    let error = verify_inventory(&manifest, &dist, true, true)
+    let error = verify_inventory(&manifest, &dist, true, true, false)
         .unwrap_err()
         .to_string();
     assert!(
@@ -3161,5 +3161,61 @@ fn the_bundled_helpers_report_the_installed_file_names() -> Result<()> {
         "#!/bin/sh\necho 'arcforge-sfx: wrong name' >&2\nexit 2\n",
     )?;
     assert!(check_helpers(&folder.0, target).is_err());
+    Ok(())
+}
+
+#[test]
+fn public_ci_checks_windows_on_the_native_host_only_and_binds_the_reports() -> Result<()> {
+    let directory = Directory::new()?;
+    let root = directory.0.join("source");
+    let dist = directory.0.join("dist");
+    let manifest = release_fixture(&root, &dist)?;
+    let mut options = Options {
+        directory: Some(dist.clone()),
+        commit: Some(COMMIT.to_owned()),
+        ..Options::default()
+    };
+    let mut reports = Vec::new();
+    for target in manifest.targets.iter().filter(|t| t.installer.is_some()) {
+        let folder = directory.0.join(&target.target);
+        options.target = Some(target.target.clone());
+        options.report = Some(folder.clone());
+        let installer = dist.join(target.installer_filename().unwrap());
+        let original = fs::read(&installer)?;
+        fs::write(&installer, b"wrong bytes")?;
+        assert!(verify_ci(&root, &options).is_err());
+        assert!(!folder.exists());
+        fs::write(&installer, original)?;
+        verify_ci(&root, &options)?;
+        for name in target
+            .asset_names()
+            .into_iter()
+            .chain(target.library_asset_names())
+        {
+            fs::remove_file(dist.join(name))?;
+        }
+        assert!(!folder.join(target.filename()).exists());
+        assert!(!folder.join(target.installer_filename().unwrap()).exists());
+        reports.push(dist.join(target.installer_evidence_filename().unwrap()));
+        for file in fs::read_dir(folder)? {
+            let file = file?;
+            fs::rename(file.path(), dist.join(file.file_name()))?;
+        }
+    }
+    assert_eq!(reports.len(), 2);
+    options.target = None;
+    options.report = None;
+    verify_ci(&root, &options)?;
+    assert!(verify_release(&root, &options).is_err());
+    fs::write(dist.join("surprise.msi"), b"unexpected")?;
+    assert!(verify_ci(&root, &options).is_err());
+    fs::remove_file(dist.join("surprise.msi"))?;
+    fs::write(&reports[0], b"{}")?;
+    assert!(
+        verify_ci(&root, &options)
+            .unwrap_err()
+            .to_string()
+            .contains("changed Windows")
+    );
     Ok(())
 }

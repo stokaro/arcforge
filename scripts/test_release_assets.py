@@ -40,19 +40,21 @@ class ReleaseAssetTests(unittest.TestCase):
         shutil.copytree(self.output / "github", downloaded)
         return downloaded
 
-    def test_partition_keeps_all_sources_and_only_windows_linux_go_public(self):
+    def test_partition_keeps_all_sources_and_only_linux_and_sdks_go_public(self):
         self.prepare()
         public = self.output / "github"
         direct = self.output / "macos-direct"
-        # Three assets per bundle, three per C library package and three
-        # more per Windows MSI.
-        self.assertEqual(len(list(public.iterdir())), 30)
+        windows = self.output / "windows-full"
+        self.assertEqual(len(list(public.iterdir())), 18)
+        self.assertEqual(len(list(windows.iterdir())), 12)
+        self.assertTrue(all(f.name.startswith("arcforge-library-") or "-unknown-linux-gnu." in f.name
+                            for f in public.iterdir()))
         # Six assets per macOS architecture, and the universal bundle with
         # its checksum and the native evidence of each architecture.
         self.assertEqual(len(list(direct.iterdir())), 16)
         universal = sorted(file.name.split("-apple-darwin.")[1] for file in direct.iterdir() if "-universal-" in file.name)
         self.assertEqual(universal, ["aarch64.evidence.json", "x86_64.evidence.json", "zip", "zip.sha256"])
-        installers = sorted(file.name for file in public.iterdir() if ".msi" in file.name)
+        installers = sorted(file.name for file in windows.iterdir() if ".msi" in file.name)
         self.assertEqual(len(installers), 6)
         libraries = sorted(file.name for file in public.iterdir() if file.name.startswith("arcforge-library-"))
         self.assertEqual(len(libraries), 12)
@@ -60,10 +62,10 @@ class ReleaseAssetTests(unittest.TestCase):
         self.assertTrue(all("-pc-windows-msvc.msi" in name for name in installers))
         self.assertTrue(all("-pc-windows-msvc." in file.name or "-unknown-linux-gnu." in file.name for file in public.iterdir()))
         self.assertTrue(all("-apple-darwin." in file.name for file in direct.iterdir()))
-        self.assertEqual({file.name for file in public.iterdir()} | {file.name for file in direct.iterdir()}, set(self.original))
+        self.assertEqual({file.name for file in public.iterdir()} | {file.name for file in direct.iterdir()} | {file.name for file in windows.iterdir()}, set(self.original))
         for name, content in self.original.items():
             self.assertEqual((self.source / name).read_bytes(), content)
-            copied = direct / name if "-apple-darwin." in name else public / name
+            copied = next(folder / name for folder in (direct, windows, public) if (folder / name).is_file())
             self.assertEqual(copied.read_bytes(), content)
         paths = (self.output / "github-assets.nul").read_bytes().split(b"\0")
         self.assertEqual(paths[-1], b"")

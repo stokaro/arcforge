@@ -56,6 +56,7 @@ Usage: cargo xtask <command> [options]
   verify-library  Build a C and a Rust program against the C library package and run them
   bench-package  Time the packaged CLI on a fixed corpus and write a report (report only)
   verify-dmg  Inspect a macOS development disk image and record native evidence (macOS)
+  verify-ci       Check local Windows packages or the public CI set with Windows reports
   verify-release  Check the exact complete release assets and native evidence
   verify-msi  Install, upgrade and remove the Windows MSI on a disposable native machine
   gui-capture  Capture real workspace and first-use scenes with provenance (developer feature)
@@ -86,6 +87,7 @@ package-store-installer-dev: --variant app-store|unpacker-free --store-version X
                 --store-build BUILD --report NEW_DIR [--directory BUNDLE_DIR] (macOS)
 package-store-installer: the same and --store-signing FILE, which names the identities,
                 their keychain and the provisioning profile
+verify-ci: --commit FULL_SHA [--directory DIR] (--target WINDOWS_TARGET --report NEW_DIR | --conformance-reports DIR [--without-universal])
 verify-release: --commit FULL_SHA [--directory DIR] [--sign-macos] (default: dist)
                 [--conformance-reports DIR] (each target's TARGET.json from the provider
                                              conformance harness; required in CI)
@@ -228,6 +230,7 @@ fn execute() -> Result<()> {
         Some("verify-library") => release::verify_library(&root, &options),
         Some("bench-package") => release::bench::bench_package(&root, &options),
         Some("verify-dmg") => release::disk_image::verify(&root, &options),
+        Some("verify-ci") => release::verify_ci(&root, &options),
         Some("verify-release") => release::verify_release(&root, &options),
         Some("verify-msi") => release::msi::verify_msi(&root, &options),
         Some("gui-capture") => gui_capture::run(&root, &options),
@@ -430,7 +433,8 @@ fn parse_options(args: impl Iterator<Item = OsString>) -> Result<Options> {
 fn validate_options(command: &str, options: &Options) -> Result<()> {
     let supports_target = matches!(
         command,
-        "check"
+        "verify-ci"
+            | "check"
             | "build"
             | "test"
             | "package"
@@ -448,7 +452,8 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
     let supports_release = matches!(command, "check" | "build" | "test" | "package");
     let supports_directory = matches!(
         command,
-        "verify-package"
+        "verify-ci"
+            | "verify-package"
             | "verify-library"
             | "package-deb"
             | "package-rpm"
@@ -482,18 +487,21 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
         command,
         "package-store-installer-dev" | "package-store-installer"
     );
+    let aggregate =
+        command == "verify-release" || (command == "verify-ci" && options.target.is_none());
+    let windows_ci = command == "verify-ci" && options.target.is_some();
     if (options.target.is_some() && !supports_target)
         || (options.variant.is_some() && !supports_variant)
         || (options.release && !supports_release)
         || (options.directory.is_some() && !supports_directory)
         || (options.appimage_inputs.is_some() && command != "package-appimage")
-        || (options.commit.is_some() && command != "verify-release")
+        || (options.commit.is_some() && !aggregate && !windows_ci)
         || (options.sign_macos
             && !matches!(
                 command,
                 "package" | "package-universal" | "verify-package" | "verify-release"
             ))
-        || (options.without_universal && command != "verify-release")
+        || (options.without_universal && !aggregate)
         || ((options.zip_write_evidence.is_some()
             || options.sevenz_write_evidence.is_some()
             || options.conformance_evidence.is_some()
@@ -501,10 +509,13 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
             && command != "verify-package")
         || ((options.msi_evidence.is_some() || options.opengl.is_some() || options.no_desktop)
             && command != "verify-msi")
-        || (options.report.is_some() && command != "bench-package" && !store_installer)
+        || (options.report.is_some()
+            && command != "bench-package"
+            && !store_installer
+            && !windows_ci)
         || ((options.store_version.is_some() || options.store_build.is_some()) && !store_installer)
         || (options.store_signing.is_some() && command != "package-store-installer")
-        || (options.conformance_reports.is_some() && command != "verify-release")
+        || (options.conformance_reports.is_some() && !aggregate)
     {
         return Err(format!("unsupported option for {command}; use cargo xtask --help").into());
     }
@@ -537,14 +548,17 @@ fn validate_options(command: &str, options: &Options) -> Result<()> {
     if command == "bench-package" && options.report.is_none() {
         return Err("bench-package requires --report NEW_DIR".into());
     }
-    if command == "verify-release"
+    if windows_ci && options.report.is_none() {
+        return Err("verify-ci --target requires --report NEW_DIR".into());
+    }
+    if aggregate
         && options.conformance_reports.is_none()
         && reports_required(std::env::var("CI").ok().as_deref())
     {
         return Err("in CI, verify-release requires --conformance-reports DIR with every target's provider conformance report".into());
     }
-    if command == "verify-release" && options.commit.is_none() {
-        return Err("verify-release requires --commit FULL_SHA".into());
+    if (aggregate || windows_ci) && options.commit.is_none() {
+        return Err(format!("{command} requires --commit FULL_SHA").into());
     }
     if options.sign_macos && options.without_universal {
         return Err(

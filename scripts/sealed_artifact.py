@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Seal the signed macOS packages before a workflow uploads them.
+"""Seal the Windows and macOS Full packages before a workflow uploads them.
 
 The repository is public, so everybody with a GitHub account can download the
-artifacts of its workflow runs. The signed macOS packages are the paid full
-edition (docs/decisions/macos-distribution.md). `seal` packs them into one
+artifacts of its workflow runs. Full applications must stay private. `seal` packs them into one
 encrypted file, `open` restores them in a later job of the run.
 
 The key comes from APPLE_CERTIFICATE_BASE64, the signing identity that every
