@@ -232,6 +232,7 @@ No version has been released yet. Development bundles contain the following.
 
 ### Desktop
 
+- On the Mac, ArcForge no longer says that a dragged file is open in another app when the other app was a helper that ArcForge itself was starting at that moment.
 - On a slow Mac, Cut, Copy, Delete and the other menu commands take the row that was just clicked. When the click and the command came together, they could take the row that was selected before (#1215).
 - While you drag a selection rectangle on a Mac, the path bar and the Inspector show the same number of items. Before, the path bar was ahead in about one frame of three (#1216).
 - When macOS runs a downloaded ArcForge from a temporary copy, the disabled **Open in ArcForge** button in the Finder preview says what to do: drag ArcForge to the Applications folder, and open it again (#1222).

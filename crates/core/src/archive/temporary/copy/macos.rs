@@ -145,13 +145,39 @@ pub(in crate::archive::temporary) fn recheck_all(
 
 // An editor need not take an advisory lock. Request PIDs and descriptors
 // only. Refer to each open inode through /.vol to keep names private.
+//
+// A program that ArcForge starts has copies of all its open files until it
+// runs, so for that moment it is an owner too. Look again then, and refuse
+// only if it stays.
 fn check_owners(files: &[File], started: Instant) -> Result<(), RemoveFailure> {
+    const LOOKS: u32 = 5;
     let deadline = (started + Duration::from_secs(8)).min(Instant::now() + Duration::from_secs(4));
+    for _ in 1..LOOKS {
+        if find_owners(files, deadline)? == Owners::ArcForge {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    match find_owners(files, deadline)? {
+        Owners::ArcForge => Ok(()),
+        Owners::WithChild => Err(RemoveFailure::Locked),
+    }
+}
+
+/// Who has the files open. Any other process is an error.
+#[derive(Debug, PartialEq)]
+enum Owners {
+    ArcForge,
+    /// A process that ArcForge started has them, too.
+    WithChild,
+}
+
+fn find_owners(files: &[File], deadline: Instant) -> Result<Owners, RemoveFailure> {
     if Instant::now() >= deadline {
         return Err(unknown());
     }
     let mut command = Command::new("/usr/sbin/lsof");
-    command.args(["-n", "-P", "-w", "-Fpf", "--"]);
+    command.args(["-n", "-P", "-w", "-R", "-FpRf", "--"]);
     for file in files {
         let meta = file.metadata().map_err(|_| unknown())?;
         command.arg(format!("/.vol/{}/{}", meta.dev(), meta.ino()));
@@ -191,25 +217,38 @@ fn confirm_owners(
     list: &str,
     owner: u32,
     mut pending: std::collections::BTreeSet<i32>,
-) -> Result<(), RemoveFailure> {
+) -> Result<Owners, RemoveFailure> {
+    let number = |text: &str| text.parse::<u32>().map_err(|_| unknown());
+    // The process of the lines that follow, and the one that started it.
+    let mut process = None;
+    let mut parent = None;
+    let mut found = Owners::ArcForge;
     let mut saw_owner = false;
     for line in list.lines() {
         if let Some(pid) = line.strip_prefix('p') {
-            if pid.parse::<u32>().map_err(|_| unknown())? != owner {
+            (process, parent) = (Some(number(pid)?), None);
+            saw_owner |= process == Some(owner);
+        } else if let Some(pid) = line.strip_prefix('R')
+            && process.is_some()
+        {
+            parent = Some(number(pid)?);
+        } else if let Some(fd) = line.strip_prefix('f')
+            && process.is_some()
+        {
+            if process == Some(owner) {
+                pending.remove(&fd.parse::<i32>().map_err(|_| unknown())?);
+            } else if parent == Some(owner) {
+                found = Owners::WithChild;
+            } else {
                 return Err(RemoveFailure::Locked);
             }
-            saw_owner = true;
-        } else if let Some(fd) = line.strip_prefix('f')
-            && saw_owner
-        {
-            pending.remove(&fd.parse::<i32>().map_err(|_| unknown())?);
         } else {
             return Err(unknown());
         }
     }
     // Each descriptor is a separate positive control for its lookup.
     if saw_owner && pending.is_empty() {
-        Ok(())
+        Ok(found)
     } else {
         Err(unknown())
     }
@@ -218,7 +257,19 @@ fn confirm_owners(
 #[test]
 fn owner_results_need_every_descriptor_and_no_other_process() {
     let check = |list| confirm_owners(list, 42, [4, 17].into());
-    assert!(check("p42\nf17\nf4\n").is_ok());
+    assert!(matches!(check("p42\nf17\nf4\n"), Ok(Owners::ArcForge)));
+    assert!(matches!(check("p42\nR1\nf17\nf4\n"), Ok(Owners::ArcForge)));
+    // A program that ArcForge is starting, and one of somebody else.
+    for child in [
+        "p42\nR1\nf4\nf17\np99\nR42\nf4\nf17\n",
+        "p9\nR42\nf4\np42\nR1\nf4\nf17\n",
+    ] {
+        assert!(matches!(check(child), Ok(Owners::WithChild)));
+    }
+    assert!(matches!(
+        check("p42\nR1\nf4\nf17\np99\nR42\nf4\np13\nR1\nf4\n"),
+        Err(RemoveFailure::Locked)
+    ));
     assert!(matches!(
         check("p42\nf4\nf17\np13\nf4\n"),
         Err(RemoveFailure::Locked)
@@ -229,6 +280,7 @@ fn owner_results_need_every_descriptor_and_no_other_process() {
         "p42\nf17\nf17\n",
         "f4\np42\nf17\n",
         "p42\nf4\nf17\n?",
+        "p42\nR1\nf4\np99\nR42\nf17\n",
     ] {
         assert!(matches!(check(incomplete), Err(RemoveFailure::Failed(_))));
     }
