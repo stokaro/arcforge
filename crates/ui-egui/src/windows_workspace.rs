@@ -31,50 +31,174 @@ pub(super) fn surface(ui: &Ui) -> Color32 {
     }
 }
 
-/// Only the light title region has the blue-to-lilac material. Native
-/// caption buttons, system menus and non-client hit tests stay with DWM.
+/// Paint a single document band, leaving any DWM controls unobscured.
 #[cfg(any(windows, test))]
-pub(super) fn caption_surface(ui: &Ui, mut band: Rect, controls: egui::Vec2) {
-    if ui.visuals().dark_mode || appearance::system_contrast(ui.ctx()).is_some() {
+pub(super) fn caption_surface(ui: &Ui, band: Rect, controls: egui::Vec2) {
+    if appearance::system_contrast(ui.ctx()).is_some() {
         return;
     }
-    // The DWM caption controls live *under* the transparent client
-    // surface. Leave every pixel of their hover and hit region clear.
-    let tint = Color32::from_rgb(237, 235, 247);
-    let button_left = (band.right() - controls.x.max(0.)).max(band.left());
-    let below = Rect::from_min_max(pos2(button_left, band.top() + controls.y.max(0.)), band.max);
+    if ui.visuals().dark_mode {
+        if controls == egui::Vec2::ZERO {
+            ui.painter().rect_filled(band, 0, surface(ui));
+        }
+        return;
+    }
+    // Keep the main stops relative to the window. Only the final transition
+    // shortens when the reserved group reaches further into a narrow band.
+    let mut visible = band;
+    visible.max.x = (band.right() - controls.x.max(0.)).max(band.left());
+    let tint = Color32::from_rgb(239, 237, 247);
+    let below = Rect::from_min_max(
+        pos2(visible.right(), band.top() + controls.y.max(0.)),
+        band.max,
+    );
     if below.is_positive() {
         ui.painter().rect_filled(below, 0, tint);
     }
-    band.max.x = button_left;
-    if !band.is_positive() {
+    if !visible.is_positive() {
         return;
     }
+
+    let blue = Color32::from_rgb(233, 239, 249);
+    let cool = Color32::from_rgb(231, 237, 248);
+    let neutral = Color32::from_rgb(233, 237, 247);
+    let center = Color32::from_rgb(232, 235, 246);
+    let lilac = Color32::from_rgb(235, 237, 247);
+    let violet = Color32::from_rgb(237, 235, 247);
     let mut mesh = egui::epaint::Mesh::default();
-    for (x, color) in [
-        (band.left(), Color32::from_rgb(233, 239, 249)),
-        (
-            band.left() + band.width() * 0.16,
-            Color32::from_rgb(231, 237, 248),
-        ),
-        (
-            band.left() + band.width() * 0.48,
-            Color32::from_rgb(232, 235, 246),
-        ),
-        (
-            band.left() + band.width() * 0.74,
-            Color32::from_rgb(232, 235, 246),
-        ),
-        (band.right(), tint),
-    ] {
+    let stops = [
+        (0., blue),
+        (0.08, blue),
+        (0.09, neutral),
+        (0.12, neutral),
+        (0.13, cool),
+        (0.24, cool),
+        (0.26, neutral),
+        (0.37, neutral),
+        (0.42, center),
+        (0.63, center),
+        (0.65, neutral),
+        (0.68, neutral),
+        (0.70, lilac),
+        (0.79, lilac),
+        (0.82, violet),
+        (0.90, violet),
+    ];
+    let end = (band.left() + 0.93 * band.width()).min(visible.right());
+    let fade = (band.width() * 0.02).min(visible.width() * 0.5);
+    let stops = stops
+        .into_iter()
+        .map(|(fraction, color)| (band.left() + band.width() * fraction, color))
+        .take_while(|(x, _)| *x <= end - fade)
+        .chain([(end, tint), (band.right(), tint)]);
+    for (x, color) in stops {
+        let i = mesh.vertices.len() as u32;
         mesh.colored_vertex(pos2(x, band.top()), color);
         mesh.colored_vertex(pos2(x, band.bottom()), color);
+        if i > 0 {
+            mesh.add_triangle(i - 2, i - 1, i);
+            mesh.add_triangle(i - 1, i + 1, i);
+        }
     }
-    for i in [0, 2, 4, 6] {
-        mesh.add_triangle(i, i + 1, i + 2);
-        mesh.add_triangle(i + 1, i + 3, i + 2);
+    ui.painter().with_clip_rect(visible).add(mesh);
+}
+
+/// Only the visual state crosses into the workspace. Native hit testing,
+/// accessibility bounds and the complete pointer gesture stay with Win32.
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy)]
+pub(super) struct CaptionButtons {
+    pub maximized: bool,
+    pub hovered: Option<usize>,
+    pub pressed: bool,
+}
+
+#[cfg(any(windows, test))]
+pub(super) fn caption_buttons(ui: &Ui, area: Rect, state: CaptionButtons) {
+    if !area.is_positive() || appearance::system_contrast(ui.ctx()).is_some() {
+        return;
     }
-    ui.painter().add(mesh);
+    let p = ui.painter().with_clip_rect(area);
+    let dark = ui.visuals().dark_mode;
+    let unit = area.height() / 48.;
+    let width = area.width() / 3.;
+    let pixels = p.pixels_per_point();
+    let edge = |i: usize| ((area.left() + width * i as f32) * pixels).round() / pixels;
+    let y = p.round_to_pixel_center(area.center().y + unit);
+    let hairline = (unit * pixels).floor().max(1.) / pixels;
+    // Keep the 48 DIP document metrics independent of the variable extra
+    // inset Windows reports on the left of the group. When the reserved
+    // width is smaller, centre each glyph inside its own hit target.
+    for (i, inset) in [118., 72., 24.].into_iter().enumerate() {
+        let slot = Rect::from_min_max(pos2(edge(i), area.top()), pos2(edge(i + 1), area.bottom()));
+        let mut ink = if ui.input(|input| input.focused) {
+            appearance::strong_color(ui)
+        } else {
+            quiet_color(ui)
+        };
+        if state.hovered == Some(i) {
+            let hover = if i == 2 {
+                ink = Color32::WHITE;
+                if state.pressed {
+                    Color32::from_rgb(177, 29, 44)
+                } else {
+                    Color32::from_rgb(196, 43, 28)
+                }
+            } else if dark {
+                Color32::from_white_alpha(if state.pressed { 16 } else { 25 })
+            } else {
+                Color32::from_black_alpha(if state.pressed { 24 } else { 16 })
+            };
+            p.rect_filled(slot, 0, hover);
+        }
+        let pen = Stroke::new(if i == 2 { unit } else { hairline }, ink);
+        let x = if (144. * unit..=150. * unit).contains(&area.width()) {
+            area.right() - inset * unit
+        } else {
+            slot.center().x
+        };
+        let c = pos2(p.round_to_pixel_center(x), y);
+        let half = 4. * unit;
+        match i {
+            0 => {
+                let left = ((x - half) * pixels).round() / pixels;
+                let top = ((area.center().y + unit - hairline * 0.5) * pixels).round() / pixels;
+                p.rect_filled(
+                    Rect::from_min_size(pos2(left, top), vec2(2. * half, hairline)),
+                    0,
+                    ink,
+                )
+            }
+            1 if state.maximized => {
+                let d = vec2(1., -1.) * unit;
+                let front = Rect::from_center_size(c - d, vec2(7., 7.) * unit);
+                let back = front.translate(d * 2.);
+                p.add(egui::Shape::line(
+                    vec![
+                        pos2(back.left(), front.top()),
+                        back.left_top(),
+                        back.right_top(),
+                        back.right_bottom(),
+                        pos2(front.right(), back.bottom()),
+                    ],
+                    pen,
+                ));
+                p.rect_stroke(front, 1, pen, egui::StrokeKind::Middle)
+            }
+            1 => p.rect_stroke(
+                Rect::from_center_size(c, vec2(9., 9.) * unit),
+                1,
+                pen,
+                egui::StrokeKind::Middle,
+            ),
+            _ => {
+                let a = vec2(half, half);
+                let b = vec2(half, -half);
+                p.line_segment([c - a, c + a], pen);
+                p.line_segment([c - b, c + b], pen)
+            }
+        };
+    }
 }
 
 pub(super) fn search_frame() -> Frame {
@@ -126,11 +250,15 @@ fn positive(ui: &Ui) -> Color32 {
 
 fn check(ui: &mut Ui) {
     let (r, _) = ui.allocate_exact_size(vec2(16., 16.), Sense::hover());
-    let stroke = Stroke::new(1.35, positive(ui));
+    let stroke = Stroke::new(1., positive(ui));
     let c = r.center();
-    ui.painter().circle_stroke(c, 6.6, stroke);
+    ui.painter().circle_stroke(c, 6.4, stroke);
     ui.painter().add(egui::Shape::line(
-        vec![c + vec2(-3., 0.), c + vec2(-1., 2.), c + vec2(3., -2.)],
+        vec![
+            c + vec2(-2.25, 0.),
+            c + vec2(-0.75, 1.5),
+            c + vec2(2.25, -1.5),
+        ],
         stroke,
     ));
 }
@@ -213,17 +341,20 @@ fn zip_icon(ui: &Ui, rect: Rect) {
     };
     p.add(egui::Shape::convex_polygon(
         vec![
-            pt(2., 1.),
+            pt(2.5, 2.),
+            pt(3.5, 1.),
             pt(10., 1.),
-            pt(14., 5.),
-            pt(14., 15.),
-            pt(2., 15.),
+            pt(13.5, 4.5),
+            pt(13.5, 14.),
+            pt(12.5, 15.),
+            pt(3.5, 15.),
+            pt(2.5, 14.),
         ],
         bg,
         stroke,
     ));
     p.add(egui::Shape::line(
-        vec![pt(10., 1.), pt(10., 5.), pt(14., 5.)],
+        vec![pt(10., 1.), pt(10., 4.5), pt(13.5, 4.5)],
         stroke,
     ));
     for y in [2., 5., 8.] {
@@ -285,8 +416,8 @@ pub(super) fn tabs(ui: &mut Ui, current: &mut u8) -> bool {
         if selected {
             let r = response.rect;
             let mark = Rect::from_min_max(
-                pos2(r.left() + 0.5, r.bottom() + 1.5),
-                pos2(r.right() - 0.5, r.bottom() + 4.),
+                pos2(r.left() + 0.5, r.bottom() + 2.5),
+                pos2(r.right() - 0.5, r.bottom() + 4.5),
             );
             ui.painter().rect_filled(mark, 2., accent(ui));
         }
@@ -409,8 +540,10 @@ impl ArchiveWorkspace {
                             5.,
                             if ui.visuals().dark_mode {
                                 Color32::from_white_alpha(17)
-                            } else {
+                            } else if appearance::system_contrast(ui.ctx()).is_some() {
                                 Color32::from_black_alpha(9)
+                            } else {
+                                Color32::from_rgb(235, 237, 241)
                             },
                         );
                     }
@@ -422,7 +555,7 @@ impl ArchiveWorkspace {
                     ui.painter()
                         .with_clip_rect(rect.intersect(ui.clip_rect()))
                         .text(
-                            rect.left_center() + vec2(33., 0.),
+                            rect.left_center() + vec2(34., 0.),
                             Align2::LEFT_CENTER,
                             label,
                             typography::regular(14.),
@@ -677,9 +810,14 @@ impl ArchiveWorkspace {
         );
         crumbs.set_clip_rect(bounds.intersect(ui.clip_rect()));
         crumbs.spacing_mut().item_spacing.x = 9.;
-        if !ui.visuals().dark_mode && appearance::system_contrast(ui.ctx()).is_none() {
-            crumbs.visuals_mut().override_text_color = Some(Color32::from_rgb(73, 78, 87));
-        }
+        let footer_text =
+            if !ui.visuals().dark_mode && appearance::system_contrast(ui.ctx()).is_none() {
+                let ink = Color32::from_rgb(73, 78, 87);
+                crumbs.visuals_mut().override_text_color = Some(ink);
+                ink
+            } else {
+                quiet_color(ui)
+            };
         self.portable_archive_path(&mut crumbs, &document);
         if self.direct_mode
             || self.current.is_some()
@@ -711,7 +849,7 @@ impl ArchiveWorkspace {
                     egui::Label::new(
                         RichText::new(summary)
                             .font(typography::regular(13.))
-                            .color(quiet_color(ui)),
+                            .color(footer_text),
                     )
                     .truncate(),
                 )
@@ -740,7 +878,7 @@ impl ArchiveWorkspace {
                     egui::Label::new(
                         RichText::new(format!("1 file selected · {}", format_bytes(size)))
                             .font(typography::regular(13.))
-                            .color(quiet_color(ui)),
+                            .color(footer_text),
                     )
                     .truncate(),
                 )
@@ -770,7 +908,7 @@ impl ArchiveWorkspace {
                 egui::Label::new(
                     RichText::new(summary)
                         .font(typography::regular(13.))
-                        .color(quiet_color(ui)),
+                        .color(footer_text),
                 )
                 .truncate(),
             )
@@ -1071,16 +1209,17 @@ impl ArchiveWorkspace {
                 .as_ref()
                 .is_some_and(|p| p.preview.entry_id == entry.id && p.preview.crc32_verified)
         {
-            ui.add_space(6.);
+            ui.add_space(9.);
             ui.horizontal(|ui| {
                 check(ui);
+                let label = if entry.recorded_crc32().is_some() {
+                    "CRC32 verified"
+                } else {
+                    "Data verified"
+                };
                 ui.colored_label(
                     positive(ui),
-                    if entry.recorded_crc32().is_some() {
-                        "CRC32 verified"
-                    } else {
-                        "Data verified"
-                    },
+                    RichText::new(label).font(typography::regular(13.)),
                 );
             });
         }

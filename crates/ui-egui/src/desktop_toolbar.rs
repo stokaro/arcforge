@@ -57,8 +57,8 @@ impl ArchiveWorkspace {
                     Frame::NONE
                         .inner_margin(if self.windows_workspace {
                             Margin {
-                                left: 10,
-                                right: 5,
+                                left: 9,
+                                right: 4,
                                 top: 9,
                                 bottom: 7,
                             }
@@ -549,6 +549,9 @@ struct Tool {
 }
 
 impl Tool {
+    const ICON: f32 = if cfg!(windows) { 16. } else { 17. };
+    const GAP: f32 = if cfg!(windows) { 8. } else { 6. };
+
     fn new(icon: LineIcon, label: &'static str, enabled: bool) -> Self {
         Self {
             icon,
@@ -598,19 +601,24 @@ impl Tool {
         let icon = if mode == ToolbarLabels::Text {
             0.0
         } else {
-            17.0
+            Self::ICON
         };
         let text = label.map_or(0.0, |label| {
-            label.size().x + if icon > 0.0 { 6.0 } else { 0.0 }
+            label.size().x + if icon > 0.0 { Self::GAP } else { 0.0 }
         });
-        icon + text + if self.dropdown { 12.0 } else { 0.0 }
+        let menu = match (self.dropdown, cfg!(windows)) {
+            (false, _) => 0.,
+            (true, true) => 18.,
+            (true, false) => 12.,
+        };
+        icon + text + menu
     }
 
     fn show(self, ui: &mut Ui, mode: ToolbarLabels) -> Response {
         let dark = ui.visuals().dark_mode;
         let contrast = appearance::system_contrast(ui.ctx());
         let label = self.label(ui, mode != ToolbarLabels::Icons);
-        let icon_size = if cfg!(windows) { 16. } else { 17. };
+        let icon_size = Self::ICON;
         let content_width = self.content_width(mode, label.as_deref());
         let selected = self.selected == Some(true);
         let response = ui
@@ -647,7 +655,7 @@ impl Tool {
                         (content_width + 16.0).ceil().max(34.0),
                         button_height(ui, if cfg!(windows) { 31.0 } else { 34.0 }),
                     ))
-                    .corner_radius(5)
+                    .corner_radius(if cfg!(windows) { 4 } else { 5 })
                     .frame_when_inactive(selected);
                 // A selected state, even false, makes a screen reader announce
                 // a toggle; commands are plain buttons (#677).
@@ -704,21 +712,25 @@ impl Tool {
                     color
                 },
             );
-            left + icon_size + 6.0
+            left + icon_size + Self::GAP
         };
         if let Some(label) = label {
             ui.painter().galley(
-                pos2(text_start, center.y - label.size().y / 2.0),
+                pos2(
+                    text_start,
+                    label_center(ui, center.y) - label.size().y / 2.0,
+                ),
                 label,
                 color,
             );
         }
         if self.dropdown {
-            let x = left + content_width - 3.0;
+            let x = left + content_width - if cfg!(windows) { 1. } else { 3. };
+            let half = if cfg!(windows) { 3.5 } else { 2.5 };
             ui.painter().add(egui::Shape::line(
                 vec![
-                    pos2(x - 5.0, center.y - 1.5),
-                    pos2(x - 2.5, center.y + 1.0),
+                    pos2(x - 2. * half, center.y - 1.5),
+                    pos2(x - half, center.y - 1.5 + half),
                     pos2(x, center.y - 1.5),
                 ],
                 egui::Stroke::new(1.0, color),
@@ -744,6 +756,16 @@ impl Tool {
                 _ => self.label,
             })
             .on_disabled_hover_text(self.label)
+    }
+}
+
+// Align the optical centre of Windows button text with the 16 DIP symbols.
+// At fractional scales the line box can round down to the next pixel.
+fn label_center(ui: &Ui, y: f32) -> f32 {
+    if cfg!(windows) {
+        y - 0.5 * side_pane::hairline_width(ui.ctx().pixels_per_point())
+    } else {
+        y
     }
 }
 
@@ -774,19 +796,48 @@ fn command_icon(painter: &egui::Painter, rect: Rect, icon: LineIcon, color: Colo
         }
         LineIcon::Folder => {
             line(&[
-                (1.5, 13.5),
-                (1.5, 2.5),
-                (6., 2.5),
+                (1.5, 12.5),
+                (1.5, 3.25),
+                (2., 2.5),
+                (2.75, 2.25),
+                (5.75, 2.25),
                 (8., 4.5),
-                (13., 4.5),
-                (13., 6.5),
+                (12., 4.5),
+                (13., 5.),
+                (13.5, 6.5),
             ]);
             line(&[
-                (1.5, 13.5),
-                (4., 6.5),
-                (15., 6.5),
-                (12.5, 13.5),
-                (1.5, 13.5),
+                (4., 9.),
+                (4.75, 7.5),
+                (5.5, 7.),
+                (14., 7.),
+                (14.75, 7.5),
+                (15., 8.25),
+                (13.5, 12.75),
+                (13., 13.5),
+                (12., 13.75),
+                (2.75, 13.75),
+                (1.75, 13.25),
+                (1.5, 12.5),
+            ]);
+        }
+        LineIcon::More => {
+            for x in [3.25, 8., 12.75] {
+                painter.circle_filled(pt(x, 8.), 1.15, color);
+            }
+        }
+        LineIcon::Undo => {
+            line(&[(6., 2.5), (2.5, 6.), (6., 9.5)]);
+            line(&[
+                (2.5, 6.),
+                (10.5, 6.),
+                (12., 6.5),
+                (13.25, 7.75),
+                (13.75, 9.75),
+                (13.25, 11.5),
+                (12., 12.75),
+                (10.5, 13.25),
+                (8., 13.25),
             ]);
         }
         LineIcon::Add => {
@@ -805,16 +856,23 @@ fn command_icon(painter: &egui::Painter, rect: Rect, icon: LineIcon, color: Colo
         LineIcon::Extract => {
             line(&[
                 (1.5, 5.),
-                (1.5, 1.5),
-                (6., 1.5),
-                (8., 3.5),
-                (14.5, 3.5),
-                (14.5, 13.5),
-                (1.5, 13.5),
-                (1.5, 11.5),
+                (1.5, 3.),
+                (2., 2.25),
+                (2.75, 2.),
+                (6., 2.),
+                (8., 4.),
+                (13.25, 4.),
+                (14., 4.25),
+                (14.5, 5.),
+                (14.5, 12.5),
+                (14., 13.25),
+                (13.25, 13.5),
+                (2.75, 13.5),
+                (2., 13.25),
+                (1.5, 12.),
             ]);
-            line(&[(5., 5.5), (2., 8.5), (5., 11.5)]);
-            line(&[(2., 8.5), (10., 8.5)]);
+            line(&[(4., 6.5), (1.5, 9.), (4., 11.5)]);
+            line(&[(1.5, 9.), (8.5, 9.)]);
         }
         LineIcon::Save => {
             line(&[
@@ -829,7 +887,7 @@ fn command_icon(painter: &egui::Painter, rect: Rect, icon: LineIcon, color: Colo
             line(&[(4., 14.5), (4., 9.), (12., 9.), (12., 14.5)]);
         }
         LineIcon::Sidebar | LineIcon::SidebarRight => {
-            painter.rect_stroke(rect.shrink(2.), 1.8, stroke, egui::StrokeKind::Middle);
+            painter.rect_stroke(rect.shrink(2.), 1., stroke, egui::StrokeKind::Middle);
             let x = if matches!(icon, LineIcon::Sidebar) {
                 5.8
             } else {
@@ -929,7 +987,8 @@ fn split_extract(
                 .layout_no_wrap(name.into(), font.clone(), fg)
                 .size()
                 .x;
-            let x = rect.left() + ((rect.width() - label_width - 23.) * 0.5).max(7.);
+            let label_start = Tool::ICON + Tool::GAP;
+            let x = rect.left() + ((rect.width() - label_width - label_start) * 0.5).max(7.);
             command_icon(
                 ui.painter(),
                 Rect::from_center_size(pos2(x + 8., center.y), vec2(16.0, 16.0)),
@@ -937,7 +996,7 @@ fn split_extract(
                 fg,
             );
             ui.painter().text(
-                pos2(x + 23.0, center.y),
+                pos2(x + label_start, label_center(ui, center.y)),
                 egui::Align2::LEFT_CENTER,
                 name,
                 font,

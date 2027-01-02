@@ -1246,6 +1246,8 @@ pub struct ArchiveWorkspace {
     windows_full_screen: bool,
     #[cfg(any(windows, test))]
     windows_title_bar: Option<[f32; 3]>,
+    #[cfg(any(windows, test))]
+    windows_caption_buttons: Option<windows_workspace::CaptionButtons>,
     #[cfg(windows)]
     windows_title_menu_right: f32,
     caption_search: Option<egui::Rect>,
@@ -1855,6 +1857,8 @@ impl ArchiveWorkspace {
             windows_full_screen: false,
             #[cfg(any(windows, test))]
             windows_title_bar: None,
+            #[cfg(any(windows, test))]
+            windows_caption_buttons: None,
             #[cfg(windows)]
             windows_title_menu_right: 0.0,
             caption_search: None,
@@ -3186,7 +3190,24 @@ impl ArchiveWorkspace {
     pub fn set_windows_title_bar(&mut self, metrics: Option<[f32; 3]>) {
         self.windows_workspace = true;
         self.windows_title_bar = metrics;
+        self.windows_caption_buttons = None;
         self.caption_search = None;
+    }
+
+    /// Draw Windows 11 window controls with the full document band height.
+    /// The native adapter continues to manage their input and commands.
+    #[cfg(windows)]
+    pub fn set_windows_caption_buttons(
+        &mut self,
+        maximized: bool,
+        hovered: Option<usize>,
+        pressed: bool,
+    ) {
+        self.windows_caption_buttons = Some(windows_workspace::CaptionButtons {
+            maximized,
+            hovered,
+            pressed,
+        });
     }
 
     #[cfg(windows)]
@@ -13024,8 +13045,9 @@ impl ArchiveWorkspace {
                         ui.painter().rect_filled(header, 0, content_color(ui));
                         side_pane::paint_horizontal_hairline(
                             ui,
-                            header.bottom(),
-                            header.x_range(),
+                            header.bottom()
+                                - side_pane::hairline_width(ui.ctx().pixels_per_point()),
+                            ui.clip_rect().x_range(),
                             true,
                         );
                     } else {
@@ -13337,12 +13359,12 @@ impl ArchiveWorkspace {
                                         }
                                         let bounds = egui::Rect::from_center_size(
                                             egui::pos2(fill_rect.left() + 2.0, rect.center().y),
-                                            egui::vec2(1.5, (rect.height() - 14.0).max(4.0)),
+                                            egui::vec2(1.3, (rect.height() - 14.0).max(4.0)),
                                         );
                                         ui.painter().rect_filled(
                                             bounds,
                                             2,
-                                            workspace_selection_color(ui),
+                                            windows_workspace::accent(ui),
                                         );
                                     } else {
                                         ui.painter().rect_filled(fill_rect, 0, fill);
@@ -13447,7 +13469,9 @@ impl ArchiveWorkspace {
                                                 node.add_action(action);
                                             }
                                         });
-                                        let disclosure_color = if selected {
+                                        let disclosure_color = if accent_row {
+                                            quiet_color(ui)
+                                        } else if selected {
                                             color
                                         } else {
                                             native_colors.map_or(color, |colors| colors.disclosure)
@@ -17415,7 +17439,7 @@ fn paint_disclosure(
         };
         painter.add(egui::Shape::line(
             chevron.map(|offset| center + offset).into(),
-            egui::Stroke::new(1.2, color),
+            egui::Stroke::new(1., color),
         ));
         return;
     }

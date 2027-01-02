@@ -1,4 +1,7 @@
-//! Extend the top frame of the archive window. DWM owns the caption buttons.
+//! Extend the top frame of the archive window. On eligible desktops the
+//! workspace draws the caption glyphs, while Win32 owns non-client input.
+mod buttons;
+pub use buttons::CaptionButtons;
 
 use std::cell::Cell;
 use std::mem::size_of;
@@ -56,6 +59,7 @@ struct State {
     bare_alt: Cell<bool>,
     alt_tap: Cell<bool>,
     buttons: Cell<i32>,
+    controls: buttons::Buttons,
     /// Inside the system's move or size loop on the frame.
     moving: Cell<bool>,
     repaint: Box<dyn Fn()>,
@@ -190,6 +194,7 @@ impl TitleBar {
             bare_alt: Cell::new(false),
             alt_tap: Cell::new(false),
             buttons: Cell::new(size.caption_buttons_px),
+            controls: buttons::Buttons::default(),
             moving: Cell::new(false),
             repaint: Box::new(repaint),
         });
@@ -245,15 +250,14 @@ impl TitleBar {
         correct_maximized_restore_bounds(self.window)
     }
 
-    /// Match the edge of the light document band without painting over
-    /// any part of the window controls. DWM owns the entire button group.
+    /// Match the edge of the light document band on the DWM fallback.
     pub fn set_light_caption(&self, light: bool) {
         if !self.state.live.get() || self.tinted.replace(light) == light {
             return;
         }
         // DWM expects a COLORREF in 0x00bbggrr order.
         let color = if light {
-            0x00f7_ebed
+            0x00f7_edef
         } else {
             DWMWA_COLOR_DEFAULT
         };
@@ -283,6 +287,15 @@ impl TitleBar {
             caption_buttons_px: self.state.buttons.get(),
             caption_height_px: self.state.height.get(),
         }
+    }
+
+    /// Use the full band for the caption only when the workspace can draw it.
+    /// Fallback frames keep the unmodified DWM controls and hit testing.
+    pub fn caption_buttons(&self, enabled: bool) -> Option<CaptionButtons> {
+        if !self.state.live.get() {
+            return None;
+        }
+        self.state.controls.configure(self.window, enabled)
     }
 
     /// Whether the user is moving or resizing the window by its frame.
@@ -362,6 +375,7 @@ fn set_backdrop(window: HWND, backdrop: i32) {
 impl Drop for TitleBar {
     fn drop(&mut self) {
         if self.state.live.get() {
+            self.state.controls.cancel(self.window);
             self.set_light_caption(false);
             set_backdrop(self.window, DWMSBT_AUTO);
             // SAFETY: Remove the callback before releasing its borrowed state.
@@ -449,7 +463,7 @@ fn metrics(window: HWND) -> TitleBarMetrics {
             size_of::<RECT>() as u32,
         );
         // Reserve 48 logical pixels for the document and search field. DWM
-        // still owns and hit-tests the actual caption buttons.
+        // supplies the group width and the fallback control height.
         let minimum = i32::try_from(dpi).unwrap_or(96) / 2;
         let width = bounds.right - bounds.left;
         TitleBarMetrics {
@@ -523,6 +537,10 @@ unsafe extern "system" fn window_message(
     {
         // SAFETY: Pass the unmodified message to the owning window.
         return unsafe { DefSubclassProc(window, message, wparam, lparam) };
+    }
+    // SAFETY: Forward original window messages with the live subclass state.
+    if let Some(result) = unsafe { buttons::handle(window, message, wparam, lparam, state) } {
+        return result;
     }
     if matches!(
         message,

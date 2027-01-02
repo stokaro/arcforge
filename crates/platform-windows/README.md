@@ -36,12 +36,18 @@ and COM interfaces on the same thread.
 [Shell icon lookup](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shgetfileinfow) · [Windows Imaging Component](https://learn.microsoft.com/en-us/windows/win32/api/wincodec/nn-wincodec-iwicimagingfactory)
 
 - On composited Windows 11 windows, a UI-thread subclass extends the top frame
-  into the client so the menu headings and title can share one row. DWM receives
-  caption hit tests first. If the maximized frame reports client or title space
-  over the button group, the subclass checks the individual screen rectangles
-  and states from WM_GETTITLEBARINFOEX. Windows still draws the buttons and
-  handles their actions. The subclass preserves the DPI-scaled resize grip and
-  reports the blank part of the row as the title bar for system window gestures.
+  into the client so the menu headings and title can share one row. The
+  48 DIP document band needs a taller control group than DWM supplies.
+  On the local desktop, the workspace paints the three faces over that group.
+  The subclass returns HTMINBUTTON, HTMAXBUTTON and HTCLOSE and reports the
+  same screen rectangles to WM_GETTITLEBARINFOEX. It leaves the upper edge
+  available for resizing. A non-client press captures the pointer until it is
+  released or cancelled. Release over the same button posts WM_SYSCOMMAND.
+  The normal Close route still handles unsaved changes. Non-client hover and
+  the system menu remain available to Windows. Blank title space is draggable.
+  In contrast themes and remote sessions, DWM draws and handles the controls.
+  For a maximized DWM frame the subclass checks the individual system button
+  rectangles when the initial hit test reports client or title space.
   The client menu buttons share one Win32 menu tree per opening. A
   [message filter](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowshookexw)
   runs only on the owning UI thread during caption popup tracking. It switches

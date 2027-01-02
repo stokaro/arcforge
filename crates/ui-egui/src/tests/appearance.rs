@@ -680,6 +680,162 @@ fn windows_inspector_only_reports_a_test_for_the_current_saved_archive() {
 }
 
 #[test]
+fn windows_caption_glyphs_share_the_document_centre_and_leave_the_rest_of_the_band_clear() {
+    use egui::{Color32, Rect, Shape, pos2, vec2};
+
+    for dpi_scale in [1., 1.25, 1.5, 2.] {
+        let context = egui::Context::default();
+        context.set_theme(egui::Theme::Light);
+        let mut input = egui::RawInput::default();
+        input
+            .viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .native_pixels_per_point = Some(dpi_scale);
+        let area = Rect::from_min_size(pos2(300., 0.), vec2(144., 48.));
+        let mut out = context.run_ui(input, |ui| {
+            windows_workspace::caption_buttons(
+                ui,
+                area,
+                windows_workspace::CaptionButtons {
+                    hovered: Some(2),
+                    pressed: false,
+                    maximized: false,
+                },
+            );
+        });
+        out.textures_delta.clear();
+        let mut glyphs = Vec::new();
+        let mut hover = None;
+        for paint in &out.shapes {
+            match &paint.shape {
+                Shape::LineSegment { points, .. } => glyphs.push(points[0].lerp(points[1], 0.5)),
+                Shape::Rect(r) if r.stroke.width > 0. || r.rect.height() <= 1. => {
+                    glyphs.push(r.rect.center())
+                }
+                Shape::Rect(r) if r.fill == Color32::from_rgb(196, 43, 28) => hover = Some(r.rect),
+                _ => continue,
+            }
+            assert!(area.contains_rect(paint.clip_rect));
+        }
+        let close = hover.unwrap();
+        assert_eq!(close.right(), area.right());
+        assert_eq!(close.width(), 48.);
+        assert_eq!(glyphs.len(), 4);
+        for (c, x) in glyphs.iter().zip([326., 372., 420., 420.]) {
+            assert!((c.x - x).abs() * dpi_scale <= 0.51);
+            assert!((c.y - 25.).abs() * dpi_scale <= 0.51);
+            if dpi_scale == 1.5 {
+                assert_eq!((c.y * dpi_scale).floor(), 37.);
+            }
+        }
+    }
+}
+
+#[test]
+fn windows_idle_buttons_leave_the_document_material_visible_in_both_themes() {
+    use egui::{Rect, Shape, pos2, vec2};
+
+    let context = egui::Context::default();
+    let area = Rect::from_min_size(pos2(300., 0.), vec2(144., 48.));
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        context.set_theme(theme);
+        let mut out = context.run_ui(Default::default(), |ui| {
+            windows_workspace::caption_buttons(
+                ui,
+                area,
+                windows_workspace::CaptionButtons {
+                    hovered: None,
+                    pressed: false,
+                    maximized: false,
+                },
+            );
+        });
+        out.textures_delta.clear();
+        assert!(
+            out.shapes
+                .iter()
+                .any(|s| matches!(s.shape, Shape::LineSegment { .. }))
+        );
+        for s in &out.shapes {
+            if let Shape::Rect(r) = &s.shape {
+                assert_ne!(r.rect, area, "idle button background in {theme:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn windows_title_material_is_anchored_to_the_window_and_clear_of_native_buttons() {
+    use egui::{Color32, Rect, pos2, vec2};
+
+    let context = egui::Context::default();
+    let band = Rect::from_min_size(pos2(7., 8.), vec2(1024., 48.));
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        context.set_theme(theme);
+        for width in [0., 144., 176., 256., 1060.] {
+            let mut output = context.run_ui(Default::default(), |ui| {
+                windows_workspace::caption_surface(ui, band, vec2(width, 30.));
+            });
+            output.textures_delta.clear();
+            let buttons =
+                Rect::from_min_size(pos2(band.right() - width, band.top()), vec2(width, 30.));
+            if width > 0. {
+                for shape in &output.shapes {
+                    let paint = shape
+                        .shape
+                        .visual_bounding_rect()
+                        .intersect(shape.clip_rect);
+                    assert!(
+                        !paint.intersect(buttons).is_positive(),
+                        "{paint:?} over {buttons:?}"
+                    );
+                }
+            }
+            let layer = output.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Mesh(mesh) => Some((mesh, s.clip_rect)),
+                _ => None,
+            });
+            if theme == egui::Theme::Dark || width > band.width() {
+                assert!(layer.is_none());
+                continue;
+            }
+            let (mesh, clip) = layer.unwrap();
+            let area = mesh.calc_bounds().intersect(clip);
+            assert!(area.right() <= band.right() - width);
+            assert!(area.left() <= band.left());
+            if width == 0. {
+                // The material continues behind the full-height group.
+                for (fraction, color) in [
+                    (0.105, Color32::from_rgb(233, 237, 247)),
+                    (0.85, Color32::from_rgb(237, 235, 247)),
+                ] {
+                    let x = band.left() + fraction * band.width();
+                    let left = mesh.vertices.iter().rfind(|v| v.pos.x <= x).unwrap();
+                    let right = mesh.vertices.iter().find(|v| v.pos.x >= x).unwrap();
+                    assert_eq!((left.color, right.color), (color, color));
+                }
+            }
+            if width > 0. {
+                let edge = mesh
+                    .vertices
+                    .iter()
+                    .rfind(|v| v.pos.x <= area.right())
+                    .unwrap();
+                assert_eq!(edge.color, Color32::from_rgb(239, 237, 247));
+            }
+            let center = band.center().x;
+            let central = Color32::from_rgb(232, 235, 246);
+            for x in [center - 64., center + 96.] {
+                let left = mesh.vertices.iter().rfind(|v| v.pos.x <= x).unwrap();
+                let right = mesh.vertices.iter().find(|v| v.pos.x >= x).unwrap();
+                assert_eq!((left.color, right.color), (central, central));
+            }
+        }
+    }
+}
+
+#[test]
 #[cfg(not(target_os = "macos"))]
 fn windows_light_archive_uses_the_design_selection_and_strip_rule() {
     let fixture = Fixture::new(b"guide.txt");

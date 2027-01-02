@@ -635,13 +635,24 @@ impl ArchiveWorkspace {
                 );
                 let menu_width = (band.width() - caption_buttons).max(0.0);
                 if self.windows_workspace {
-                    let controls_height =
-                        self.windows_title_bar.map_or(height, |metrics| metrics[2]);
-                    super::windows_workspace::caption_surface(
-                        ui,
-                        band,
-                        vec2(caption_buttons, controls_height),
-                    );
+                    // Skip the native rectangle only while DWM paints it.
+                    // Full-height controls share the document background.
+                    let native = if self.windows_caption_buttons.is_some() {
+                        egui::Vec2::ZERO
+                    } else {
+                        vec2(
+                            caption_buttons,
+                            self.windows_title_bar.map_or(height, |metrics| metrics[2]),
+                        )
+                    };
+                    super::windows_workspace::caption_surface(ui, band, native);
+                    if let Some(state) = self.windows_caption_buttons {
+                        let group = egui::Rect::from_min_max(
+                            pos2(band.left() + menu_width, band.top()),
+                            band.max,
+                        );
+                        super::windows_workspace::caption_buttons(ui, group, state);
+                    }
                 }
                 let compact = menu_width < 206.0 * scale;
                 // Give Alt/F10 and the native popup tracker the complete heading
@@ -802,17 +813,17 @@ impl ArchiveWorkspace {
                     && right - left > 64.0 * scale
                     && let Some(icon) = super::arcforge_page::icon(ui.ctx())
                 {
-                    let side = 25.0 * scale;
+                    let side = 26.0 * scale;
                     ui.painter().image(
                         icon,
                         egui::Rect::from_center_size(
-                            pos2(left + side * 0.5, band.center().y),
+                            pos2(left + side * 0.5, band.center().y + scale),
                             vec2(side, side),
                         ),
                         egui::Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
                         egui::Color32::WHITE,
                     );
-                    left += side + 8.0 * scale;
+                    left += side + 7.0 * scale;
                 }
                 if self.windows_workspace
                     && !settings
@@ -848,8 +859,8 @@ impl ArchiveWorkspace {
                             );
                             if !clear {
                                 let icon = egui::Rect::from_center_size(
-                                    pos2(bounds.right() - 18.0 * scale, bounds.center().y),
-                                    vec2(14.0, 14.0) * scale,
+                                    pos2(bounds.right() - 18.75 * scale, bounds.center().y),
+                                    vec2(13.0, 13.0) * scale,
                                 );
                                 super::paint_icon(
                                     ui.painter(),
