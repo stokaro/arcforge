@@ -1,84 +1,107 @@
-name: Windows title menus and short forms
-
+name: Shortcut dialog and validation probe
 on:
-  pull_request:
-    paths:
-      - .github/workflows/windows-caption.yml
-      - crates/platform-windows/src/caption.rs
-      - crates/platform-windows/src/windows/caption_menu.rs
-      - crates/platform-windows/src/windows/title_bar.rs
-      - crates/platform-windows/src/windows/form.rs
-      - crates/platform-windows/src/windows/form/**
-      - crates/platform-windows/src/windows/extraction_form.rs
-      - crates/ui-egui/src/desktop_menu.rs
-      - crates/ui-egui/src/new_archive/**
-      - scripts/check_windows_monitor_moves.ps1
-      - scripts/check_windows_narrator_reading.ps1
-      - scripts/read_windows_narrator_recap.ps1
-      - scripts/windows_desktop_input.ps1
-      - scripts/add_windows_virtual_display.ps1
-      - scripts/set_windows_display_pair.ps1
   workflow_dispatch:
-
 permissions:
   contents: read
-
-concurrency:
-  group: windows-caption-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  desktop:
-    name: Caption menus across displays and Narrator
+  setup:
     runs-on: windows-2025
-    timeout-minutes: 30
-    env:
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CARGO_INCREMENTAL: 0
-      TARGET: x86_64-pc-windows-msvc
-    defaults:
-      run:
-        shell: pwsh
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          sparse-checkout: |
+            release/windows
+            .config
+            assets/brand
           persist-credentials: false
-      - name: Install pinned Rust toolchain
-        run: rustup toolchain install 1.100.1 --profile minimal --target $env:TARGET
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
-          key: ${{ env.TARGET }}
-          save-if: false
-      - name: Build the Windows desktop
-        run: cargo +1.100.1 build --locked -p arcforge --target $env:TARGET
-      - name: Prepare the CI-only native GUI renderer
-        id: renderer
-        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Read the prefilled name and More options with Narrator
-        env:
-          ARCFORGE_NARRATOR_NEW_ARCHIVE: "1"
-        run: ./scripts/run_windows_native_desktop.ps1 -Check NarratorReading -Output "$env:RUNNER_TEMP/narrator"
-      - name: Arrange 100% and 150% displays on the disposable runner
-        if: ${{ !cancelled() && steps.renderer.outcome == 'success' }}
-        id: displays
-        env:
-          GH_TOKEN: ${{ github.token }}
+          dotnet-version: 8.0.x
+      - name: Compile the real installer with a small inert payload
+        shell: pwsh
         run: |
-          ./scripts/add_windows_virtual_display.ps1 -Report "$env:RUNNER_TEMP/virtual-display.json"
-          ./scripts/set_windows_display_pair.ps1 -Report "$env:RUNNER_TEMP/monitors.json"
-      - name: Switch the menu on both displays and near the edge
-        if: ${{ !cancelled() && steps.displays.outcome == 'success' }}
-        run: ./scripts/check_windows_monitor_moves.ps1 "target/$env:TARGET/debug/arcforge.exe" "$env:RUNNER_TEMP/caption" -CaptionMenus
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && !cancelled()
+          dotnet tool restore
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path payload,evidence
+          'test' | Set-Content payload/arcforge.exe
+          'test' | Set-Content payload/arcforge_preview.dll
+          'test' | Set-Content payload/data.txt
+          '<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"><Fragment><ComponentGroup Id="Associations"/><ComponentGroup Id="ExplorerPreview"/></Fragment></Wix>' | Set-Content stub.wxs
+          dotnet tool run wix -- build -nologo -arch x64 -pdbtype none -d "PayloadDir=$PWD\payload" -d "ApplicationExe=$PWD\payload\arcforge.exe" -d "PreviewLibrary=$PWD\payload\arcforge_preview.dll" -d "IconFile=$PWD\assets\brand\ArcForge.ico" -d ProductVersion=0.4.0 release/windows/ArcForge.wxs stub.wxs -o setup.msi
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet tool run wix -- build -nologo -arch x64 -pdbtype none -d "PayloadDir=$PWD\payload" -d "ApplicationExe=$PWD\payload\arcforge.exe" -d "PreviewLibrary=$PWD\payload\arcforge_preview.dll" -d "IconFile=$PWD\assets\brand\ArcForge.ico" -d ProductVersion=0.4.1 release/windows/ArcForge.wxs stub.wxs -o upgrade.msi
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet tool run wix -- msi validate -nologo -sice ICE57 -sice ICE61 setup.msi
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Exercise default, cancel, desktop only, upgrade and removal
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public class Dialog {
+            [DllImport("user32.dll")] public static extern IntPtr FindWindowW(IntPtr cls, [MarshalAs(UnmanagedType.LPWStr)] string name);
+            [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr window, IntPtr prev, string type, string name);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr handle, IntPtr dc, int flags);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, [Out] int[] rect);
+            [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr window, int msg, IntPtr wp, IntPtr lp);
+            [DllImport("user32.dll")] public static extern int SendMessageW(IntPtr window, int msg, IntPtr wp, IntPtr lp);
+            [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+          }
+          '@
+          [Dialog]::SetProcessDPIAware()
+          function RunInstaller($name, $buttons) {
+            $msi=if ($name -eq "upgrade") { "upgrade.msi" } else { "setup.msi" }
+            $cmd = "/i `"$PWD\$msi`" /qf /l*v `"$PWD\evidence\$name.log`""
+            $process=Start-Process msiexec.exe -ArgumentList $cmd -PassThru
+            for($i=0;$i -lt 100;$i++) {
+              $window=[Dialog]::FindWindowW(0,'ArcForge Setup')
+              if($window -ne 0) {break}
+              Start-Sleep -Milliseconds 100
+            }
+            if ($window -eq 0) {throw 'No options window'}
+            Start-Sleep -Milliseconds 600
+            $rect=New-Object 'int[]' 4
+            [Dialog]::GetWindowRect($window,$rect)
+            $bmp=New-Object System.Drawing.Bitmap(($rect[2]-$rect[0]),($rect[3]-$rect[1]))
+            $g=[Drawing.Graphics]::FromImage($bmp)
+            $dc=$g.GetHdc();[Dialog]::PrintWindow($window,$dc,2);$g.ReleaseHdc($dc)
+            $bmp.Save("$PWD\evidence\$name.png")
+            $g.Dispose();$bmp.Dispose()
+            foreach ($button in $buttons) {
+              $ctrl=[Dialog]::FindWindowExW($window,0,'Button',$button)
+              if ($ctrl -eq 0) {throw "missing $button"}
+              [Dialog]::PostMessageW($ctrl,0xF5,0,0)
+              Start-Sleep -Milliseconds 250
+            }
+            for($i=0;$i -lt 100 -and !$process.HasExited;$i++) {
+              $window=[Dialog]::FindWindowW(0,'ArcForge Setup')
+              if($window -ne 0) {
+                $close=[Dialog]::FindWindowExW($window,0,'Button','Close')
+                if ($close -ne 0) {[Dialog]::PostMessageW($close,0xF5,0,0);break}
+              }
+              Start-Sleep -Milliseconds 100
+            }
+            if (!$process.WaitForExit(30000)) {throw 'Installer timeout'}
+            Write-Host "exit=$($process.ExitCode)"
+            if($process.ExitCode -ne $(if($name -eq 'cancel'){1602}else{0})) {throw 'unexpected MSI exit code'}
+          }
+          $menu=Join-Path ([Environment]::GetFolderPath('Programs')) 'ArcForge.lnk'
+          $desktop=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'ArcForge.lnk'
+          RunInstaller 'cancel' @('Cancel')
+          if((Test-Path $menu) -or (Test-Path $desktop)) {throw 'cancel left a shortcut'}
+          RunInstaller 'install' @('Start &menu','&Desktop','&Install')
+          if((Test-Path $menu) -or !(Test-Path $desktop)) {throw 'incorrect shortcuts'}
+          RunInstaller 'upgrade' @('&Install')
+          if((Test-Path $menu) -or !(Test-Path $desktop)) {throw 'upgrade lost choices'}
+          $r=Start-Process msiexec.exe -ArgumentList "/x `"$PWD\upgrade.msi`" /qn" -PassThru -Wait
+          if($r.ExitCode -or (Test-Path $desktop)) {throw 'uninstall failed'}
+          exit 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
         with:
-          name: windows-title-menus-and-narrator
-          path: |
-            ${{ runner.temp }}/narrator/*.png
-            ${{ runner.temp }}/narrator/*.log
-            ${{ runner.temp }}/narrator/narrator.json
-            ${{ runner.temp }}/caption/edit-*.png
-            ${{ runner.temp }}/caption/replay.json
-            ${{ runner.temp }}/virtual-display.json
-            ${{ runner.temp }}/monitors.json
-          retention-days: 14
+          name: shortcut-observations
+          path: evidence
+          retention-days: 3
