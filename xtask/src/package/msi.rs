@@ -1333,3 +1333,13 @@ mod tests {
         Ok(())
     }
 }
+
+#[test]
+fn build_smoke_installer() -> Result<()> {
+    let root = crate::workspace_root()?;
+    let payload = root.join("payload");
+    for (name,version,older,failure) in [("setup.msi","0.0.1",true,false), ("upgrade.msi","0.4.0",false,false), ("fail.msi","0.4.0",false,true)] {
+        build(&root, &std::env::var("TARGET")?, &payload, &payload.join("afc.exe"), Variant { older, failure }, version, &root.join(name))?;
+    }
+    Ok(())
+}
