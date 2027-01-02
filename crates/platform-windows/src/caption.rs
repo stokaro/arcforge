@@ -64,6 +64,22 @@ mod tests {
     }
 
     #[test]
+    fn only_a_second_press_inside_the_single_trigger_closes_a_button_popup() {
+        let mut button = Strip {
+            bounds: vec![[-80, 10, -20, 42]],
+            current: 0,
+            pointer: Some((-50, 20)),
+        };
+        assert_eq!(button.pointer((-50, 20), false), Action::Native);
+        assert_eq!(button.pointer((-50, 20), true), Action::Close);
+        assert_eq!(button.pointer((-80, 10), true), Action::Close);
+        assert_eq!(button.pointer((-20, 20), true), Action::Native);
+        assert_eq!(button.pointer((-51, 42), true), Action::Native);
+        assert_eq!(button.arrow(true, false, false), Action::Native);
+        assert_eq!(button.arrow(false, false, false), Action::Native);
+    }
+
+    #[test]
     fn hover_click_and_arrow_share_the_open_heading() {
         let mut bar = strip();
         assert_eq!(bar.pointer((10, 12), false), Action::Native);

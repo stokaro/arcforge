@@ -821,7 +821,7 @@ pub(super) enum ConflictStep {
     Stay,
     ShowChoices {
         row: usize,
-        anchor: egui::Pos2,
+        bounds: egui::Rect,
         button: egui::Id,
     },
     Extract,
@@ -910,7 +910,7 @@ pub(super) fn conflicts_ui(
                             if button.clicked() {
                                 step = ConflictStep::ShowChoices {
                                     row,
-                                    anchor: button.rect.left_bottom(),
+                                    bounds: button.rect,
                                     button: button.id,
                                 };
                             }

@@ -261,7 +261,7 @@ fn open_pending_menu() {
             });
         });
         // Keep a moving caption highlight within one 60 Hz frame.
-        let interval = if request.caption.is_some() {
+        let interval = if matches!(request.trigger, Some(super::MenuTrigger::Headings(_))) {
             16
         } else {
             MENU_POLL_MS
@@ -274,7 +274,7 @@ fn open_pending_menu() {
         request.owner,
         &request.items,
         request.point,
-        request.caption,
+        request.trigger,
         #[cfg(feature = "native-capture")]
         request.inspect_open_with.as_deref(),
     );
@@ -567,7 +567,7 @@ fn show_menu(
     owner: OwnerWindow,
     items: &[MenuItem],
     point: (i32, i32),
-    caption: Option<super::CaptionMenu>,
+    trigger: Option<super::MenuTrigger>,
     #[cfg(feature = "native-capture")] inspect_open_with: Option<
         &dyn Fn(super::MenuBitmapEvidence),
     >,
@@ -599,8 +599,8 @@ fn show_menu(
     // SAFETY: `menu` is live and owned here, `hwnd` is the calling thread's
     // window, and TPMPARAMS is optional. With TPM_RETURNCMD the result is
     // the chosen ID, or 0; TPM_NONOTIFY sends no WM_COMMAND to the window.
-    let chosen = if let Some(caption) = caption {
-        caption_menu::track(hwnd, menu, caption, align)
+    let chosen = if let Some(trigger) = trigger {
+        caption_menu::track(hwnd, menu, trigger, align)
     } else {
         unsafe {
             TrackPopupMenuEx(

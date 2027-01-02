@@ -582,14 +582,21 @@ pub struct CaptionMenu {
     pub changed: Box<dyn Fn(Option<usize>)>,
 }
 
+/// The control that owns a native popup. A right-click menu has none.
+pub enum MenuTrigger {
+    /// Each caption heading opens a submenu of the parent.
+    Headings(CaptionMenu),
+    /// A single button opens the entire menu. Bounds are in client pixels.
+    Button([i32; 4]),
+}
+
 /// A popup menu to open with [`open_menu`].
 pub struct MenuRequest {
     pub owner: OwnerWindow,
     pub items: Vec<MenuItem>,
     /// Where the menu opens, in client pixels of `owner`.
     pub point: (i32, i32),
-    /// For an expanded caption, `items` contains all top-level submenus.
-    pub caption: Option<CaptionMenu>,
+    pub trigger: Option<MenuTrigger>,
     /// Polled every 50 ms (16 ms for a caption). The menu closes as
     /// dismissed once it returns true. The capture harness closes the menu
     /// this way after taking its picture.

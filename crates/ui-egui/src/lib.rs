@@ -9192,7 +9192,7 @@ impl ArchiveWorkspace {
             extract_into::ConflictStep::Stay => {}
             extract_into::ConflictStep::ShowChoices {
                 row,
-                anchor,
+                bounds,
                 button,
             } => {
                 if self.extraction.open
@@ -9216,7 +9216,7 @@ impl ArchiveWorkspace {
                             },
                         })
                         .collect();
-                    self.open_choice_menu_in(context.viewport_id(), entries, anchor, button);
+                    self.open_choice_menu_in(context.viewport_id(), entries, bounds, button);
                 }
             }
             extract_into::ConflictStep::Extract => self.extract_with_choices(context),
@@ -10188,7 +10188,7 @@ impl ArchiveWorkspace {
                             if response.clicked() {
                                 // The platform's own menu where it has one.
                                 let entries = self.move_menu();
-                                self.open_context_menu(entries, response.rect.left_bottom());
+                                self.open_button_menu(entries, response.rect);
                             }
                         }
                     });
@@ -11448,7 +11448,7 @@ impl ArchiveWorkspace {
                                 search,
                             );
                             if actions.clicked() {
-                                self.open_compact_files_menu(actions.rect.left_bottom());
+                                self.open_compact_files_menu(actions.rect);
                             }
                             return;
                         }
