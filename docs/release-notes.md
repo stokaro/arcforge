@@ -232,6 +232,7 @@ No version has been released yet. Development bundles contain the following.
 ### Desktop
 
 - On a slow Mac, Cut, Copy, Delete and the other menu commands take the row that was just clicked. When the click and the command came together, they could take the row that was selected before (#1215).
+- While you drag a selection rectangle on a Mac, the path bar and the Inspector show the same number of items. Before, the path bar was ahead in about one frame of three (#1216).
 - When macOS runs a downloaded ArcForge from a temporary copy, the disabled **Open in ArcForge** button in the Finder preview says what to do: drag ArcForge to the Applications folder, and open it again (#1222).
 - The Mac app can have more than 50 archives open at once (#1167). macOS gives a program that the Finder starts 256 open files, and each window keeps its archive open. ArcForge raises the limit for itself, and a program that a preset runs gets the usual one. When no more files can be opened, the message asks to close some windows. Before, it was "Too many open files (os error 24)", or even that another application is writing the archive.
 - In the app from the Mac App Store, an archive that has data in files beside it asks for their folder once (#639): Valve archives, MSI files with loose cabinets, ARJ sets, ASAR archives and others that open with their list alone. Before, it said that the files are missing. **Help > Privacy Policy** opens the policy.

@@ -1776,9 +1776,10 @@ the native windows, motion preference and keyboard in both appearances.
   to the build revision. Check the motion setting in `marquee.json`
   and compare the ZIP with the input after exit.
   In a held drag the Inspector and rows draw before the rectangle updates
-  the range for the next frame. The native path bar updates after layout.
-  Keep the count and size of the drawn selection for that update. After
-  mouse-up the committed range is authoritative. The
+  the range for the next frame. ArcForge sets the native path bar in the
+  same pass, but macOS shows its new text one frame before the picture of
+  that pass. So a held drag gives the path bar the count and size that the
+  last frame drew. After mouse-up the committed range is authoritative. The
   [marquee test](../../crates/ui-egui/src/tests.rs) checks the count over
   70 frames in each direction and immediately after release. Also
   compare the two counts in the captured window. egui applies an animated
@@ -1787,8 +1788,11 @@ the native windows, motion preference and keyboard in both appearances.
   A second test in the same file releases the button at several frame
   rates in every view and requires the list to stay in place. The
   [moving frame](../../screenshots/macos-workspace/M11-bottom-held.png)
-  on macOS 27.3 still shows a difference of one despite the model test
-  passing. Both counts agree again [after release](../../screenshots/macos-workspace/M11-bottom-release.png).
+  on macOS 27.3 shows the difference of one that this removed. Both counts
+  agree again [after release](../../screenshots/macos-workspace/M11-bottom-release.png).
+  [measure_macos_marquee_counts.swift](../../scripts/measure_macos_marquee_counts.swift)
+  reads both counts from every frame of the window
+  ([results](../../screenshots/macos-workspace/README.md#counts-during-a-held-marquee)).
   The keyboard trace samples the native path control
   and selection label during a reversal. Read the moving origin first
   and reverse as soon as it travels two points. Reaching the endpoint

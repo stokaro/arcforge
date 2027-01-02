@@ -12622,7 +12622,7 @@ impl ArchiveWorkspace {
     #[cfg(target_os = "macos")]
     pub fn native_archive_selection(&self) -> Option<(usize, Option<String>)> {
         if let Some(drag) = &self.marquee {
-            return drag.painted_selection.clone();
+            return drag.path_bar_selection.clone();
         }
         self.current_selection_summary()
     }
