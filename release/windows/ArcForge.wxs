@@ -99,6 +99,139 @@
     <SetProperty Id="ADD_CLI_TO_PATH" Value="1" Before="CostInitialize" Sequence="both"
                  Condition="NOT ADD_CLI_TO_PATH AND ((NOT ALLUSERS AND ARCFORGE_SAVED_USER_PATH = &quot;#1&quot;) OR (ALLUSERS = 1 AND ARCFORGE_SAVED_MACHINE_PATH = &quot;#1&quot;))" />
 
+    <!-- Keep an explicit 0 for an unchecked shortcut. The MSI client passes
+         both choices to the server even when the previous install used 1. -->
+    <Property Id="START_MENU_SHORTCUT" Secure="yes" />
+    <Property Id="DESKTOP_SHORTCUT" Secure="yes" />
+    <Property Id="PREVIOUS_USER_START">
+      <RegistrySearch Id="PreviousUserStart" Root="HKCU" Key="Software\Stokaro\ArcForge" Name="AddStartMenuShortcut" Type="raw" />
+    </Property>
+    <Property Id="PREVIOUS_MACHINE_START">
+      <RegistrySearch Id="PreviousMachineStart" Root="HKLM" Key="Software\Stokaro\ArcForge" Name="AddStartMenuShortcut" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="PREVIOUS_USER_DESKTOP">
+      <RegistrySearch Id="PreviousUserDesktop" Root="HKCU" Key="Software\Stokaro\ArcForge" Name="AddDesktopShortcut" Type="raw" />
+    </Property>
+    <Property Id="PREVIOUS_MACHINE_DESKTOP">
+      <RegistrySearch Id="PreviousMachineDesktop" Root="HKLM" Key="Software\Stokaro\ArcForge" Name="AddDesktopShortcut" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="START_MENU_SHORTCUT" Action="RestoreStart" Value="0" Sequence="both" After="AppSearch"
+                 Condition="NOT START_MENU_SHORTCUT AND ((NOT ALLUSERS AND PREVIOUS_USER_START = &quot;0&quot;) OR (ALLUSERS = 1 AND PREVIOUS_MACHINE_START = &quot;0&quot;))" />
+    <SetProperty Id="START_MENU_SHORTCUT" Action="DefaultStart" Value="1" Sequence="both" After="RestoreStart" Condition="NOT START_MENU_SHORTCUT" />
+    <SetProperty Id="DESKTOP_SHORTCUT" Action="RestoreDesktop" Value="1" Sequence="both" After="DefaultStart"
+                 Condition="NOT DESKTOP_SHORTCUT AND ((NOT ALLUSERS AND PREVIOUS_USER_DESKTOP = &quot;1&quot;) OR (ALLUSERS = 1 AND PREVIOUS_MACHINE_DESKTOP = &quot;1&quot;))" />
+    <SetProperty Id="DESKTOP_SHORTCUT" Action="DefaultDesktop" Value="0" Sequence="both" After="RestoreDesktop" Condition="NOT DESKTOP_SHORTCUT" />
+    <SetProperty Id="StartChecked" Action="InitStartCheck" Value="1" Sequence="ui" After="DefaultDesktop" Condition="START_MENU_SHORTCUT = &quot;1&quot;" />
+    <SetProperty Id="DesktopChecked" Action="InitDesktopCheck" Value="1" Sequence="ui" After="InitStartCheck" Condition="DESKTOP_SHORTCUT = &quot;1&quot;" />
+
+    <Property Id="DefaultUIFont" Value="ArcBody" />
+    <UI>
+      <TextStyle Id="ArcBody" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="ArcTitle" FaceName="Segoe UI" Size="13" Bold="yes" />
+      <Dialog Id="ShortcutOptions" Width="305" Height="155" Title="ArcForge Setup">
+        <Control Id="Heading" Type="Text" X="16" Y="12" Width="275" Height="22" Transparent="yes"
+                 Text="{\ArcTitle}Install ArcForge" />
+        <Control Id="Prompt" Type="Text" X="16" Y="41" Width="275" Height="15"
+                 Text="Where would you like to add shortcuts?" />
+        <Control Id="StartMenu" Type="CheckBox" X="17" Y="61" Width="270" Height="15" Property="StartChecked"
+                 CheckBoxValue="1" Text="Start &amp;menu" Default="no" />
+        <Control Id="Desktop" Type="CheckBox" X="17" Y="82" Width="270" Height="15" Property="DesktopChecked"
+                 CheckBoxValue="1" Text="&amp;Desktop" />
+        <Control Id="Rule" Type="Line" X="0" Y="111" Width="305" Height="0" />
+        <Control Id="Install" Type="PushButton" X="158" Y="122" Width="62" Height="21" Default="yes" Text="&amp;Install">
+          <Publish Property="START_MENU_SHORTCUT" Value="1" Condition="StartChecked" />
+          <Publish Property="START_MENU_SHORTCUT" Value="0" Condition="NOT StartChecked" />
+          <Publish Property="DESKTOP_SHORTCUT" Value="1" Condition="DesktopChecked" />
+          <Publish Property="DESKTOP_SHORTCUT" Value="0" Condition="NOT DesktopChecked" />
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="227" Y="122" Width="62" Height="21" Cancel="yes" Text="Cancel">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+      <!-- Windows Installer requires the standard errors and exit paths
+           for both the installation UI and administrative installation. -->
+      <Dialog Id="FilesInUse" Width="320" Height="178" Title="ArcForge Setup">
+        <Control Id="Prompt" Type="Text" X="15" Y="14" Width="290" Height="32"
+                 Text="Close the applications using ArcForge files, then select Retry." />
+        <Control Id="List" Type="ListBox" X="15" Y="48" Width="290" Height="80" Property="FileInUseProcess" />
+        <Control Id="Retry" Type="PushButton" X="95" Y="144" Width="65" Height="21" Default="yes" Text="&amp;Retry">
+          <Publish Event="EndDialog" Value="Retry" />
+        </Control>
+        <Control Id="Ignore" Type="PushButton" X="167" Y="144" Width="65" Height="21" Text="&amp;Ignore">
+          <Publish Event="EndDialog" Value="Ignore" />
+        </Control>
+        <Control Id="Exit" Type="PushButton" X="239" Y="144" Width="65" Height="21" Cancel="yes" Text="Cancel">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+      <Dialog Id="ErrorDlg" Width="330" Height="145" Title="ArcForge Setup" ErrorDialog="yes">
+        <Control Id="ErrorText" Type="Text" X="15" Y="14" Width="300" Height="90" Text=" " />
+        <Control Id="Yes" Type="PushButton" X="5" Y="111" Width="44" Height="21" Text="Yes">
+          <Publish Event="EndDialog" Value="Yes" />
+        </Control>
+        <Control Id="No" Type="PushButton" X="51" Y="111" Width="44" Height="21" Text="No">
+          <Publish Event="EndDialog" Value="No" />
+        </Control>
+        <Control Id="Abort" Type="PushButton" X="97" Y="111" Width="44" Height="21" Text="Abort">
+          <Publish Event="EndDialog" Value="Abort" />
+        </Control>
+        <Control Id="Retry" Type="PushButton" X="143" Y="111" Width="44" Height="21" Text="Retry">
+          <Publish Event="EndDialog" Value="Retry" />
+        </Control>
+        <Control Id="Ignore" Type="PushButton" X="189" Y="111" Width="44" Height="21" Text="Ignore">
+          <Publish Event="EndDialog" Value="Ignore" />
+        </Control>
+        <Control Id="OK" Type="PushButton" X="235" Y="111" Width="44" Height="21" Default="yes" Text="OK">
+          <Publish Event="EndDialog" Value="OK" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="281" Y="111" Width="44" Height="21" Cancel="yes" Text="Cancel">
+          <Publish Event="EndDialog" Value="Cancel" />
+        </Control>
+      </Dialog>
+      <Dialog Id="ExitDialog" Width="305" Height="118" Title="ArcForge Setup">
+        <Control Id="Heading" Type="Text" X="16" Y="12" Width="275" Height="22" Text="{\ArcTitle}Setup complete" />
+        <Control Id="Detail" Type="Text" X="16" Y="38" Width="275" Height="36" Text="Windows Installer finished updating ArcForge." />
+        <Control Id="Close" Type="PushButton" X="227" Y="83" Width="62" Height="21" Default="yes" Cancel="yes" Text="Close">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+      </Dialog>
+      <Dialog Id="UserExit" Width="305" Height="118" Title="ArcForge Setup">
+        <Control Id="Heading" Type="Text" X="16" Y="12" Width="275" Height="22" Text="{\ArcTitle}Setup cancelled" />
+        <Control Id="Detail" Type="Text" X="16" Y="38" Width="275" Height="36" Text="ArcForge setup was cancelled." />
+        <Control Id="Close" Type="PushButton" X="227" Y="83" Width="62" Height="21" Default="yes" Cancel="yes" Text="Close">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+      </Dialog>
+      <Dialog Id="FatalError" Width="305" Height="118" Title="ArcForge Setup">
+        <Control Id="Heading" Type="Text" X="16" Y="12" Width="275" Height="22" Text="{\ArcTitle}Setup failed" />
+        <Control Id="Detail" Type="Text" X="16" Y="38" Width="275" Height="36" Text="Windows Installer could not complete the operation. Check the installation log for details." />
+        <Control Id="Close" Type="PushButton" X="227" Y="83" Width="62" Height="21" Default="yes" Cancel="yes" Text="Close">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+      </Dialog>
+      <Dialog Id="ProgressDlg" Width="305" Height="86" Title="ArcForge" Modeless="yes">
+        <Control Id="ProgressText" Type="Text" TabSkip="no" X="16" Y="16" Width="274" Height="25" Text="Updating ArcForge…">
+          <Subscribe Event="ActionText" Attribute="Text" />
+        </Control>
+        <Control Id="Progress" Type="ProgressBar" X="16" Y="52" Width="274" Height="12" ProgressBlocks="yes">
+          <Subscribe Event="SetProgress" Attribute="Progress" />
+        </Control>
+      </Dialog>
+    </UI>
+    <AdminUISequence>
+      <Show Dialog="ExitDialog" OnExit="success" />
+      <Show Dialog="UserExit" OnExit="cancel" />
+      <Show Dialog="FatalError" OnExit="error" />
+    </AdminUISequence>
+    <InstallUISequence>
+      <Show Dialog="ExitDialog" OnExit="success" />
+      <Show Dialog="UserExit" OnExit="cancel" />
+      <Show Dialog="FatalError" OnExit="error" />
+      <Show Dialog="ProgressDlg" Before="ExecuteAction" />
+      <Show Dialog="ShortcutOptions" After="InitDesktopCheck" Condition="UILevel = 5 AND NOT Installed AND NOT REMOVE" />
+    </InstallUISequence>
+
     <!-- INSTALLFOLDER may name another folder. Windows Installer moves a
          per-user installation's folders to the user's profile in
          CostFinalize and drops that choice, so it is kept here and set
@@ -140,6 +273,7 @@
     <Feature Id="ArcForge" Title="ArcForge" AllowAbsent="no">
       <ComponentGroupRef Id="Payload" />
       <ComponentGroupRef Id="StartMenu" />
+      <ComponentGroupRef Id="Desktop" />
       <ComponentGroupRef Id="Associations" />
       <ComponentGroupRef Id="CommandLinePath" />
 <?ifdef ArcForgeTestOlder ?>
@@ -197,7 +331,7 @@
   <Fragment>
     <!-- One shortcut directly in Programs, as Windows 11 recommends. -->
     <ComponentGroup Id="StartMenu" Directory="ProgramMenuFolder">
-      <Component Id="StartMenuShortcut">
+      <Component Id="StartMenuShortcut" Condition="START_MENU_SHORTCUT = 1" Transitive="yes">
         <Shortcut Id="ArcForgeShortcut"
                   Name="ArcForge"
                   Description="Browse, preview, create and extract archives"
@@ -205,10 +339,29 @@
                   WorkingDirectory="INSTALLFOLDER" />
         <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge" Name="StartMenuShortcut"
                        Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <!-- Preserve installation state even if both shortcuts are disabled. -->
+      <Component Id="ShortcutPreferences">
+        <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge" Name="AddStartMenuShortcut"
+                       Type="string" Value="[START_MENU_SHORTCUT]" KeyPath="yes" />
+        <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge" Name="AddDesktopShortcut"
+                       Type="string" Value="[DESKTOP_SHORTCUT]" />
         <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge"
                        Name="ArchiveIconStyles" Type="string" Value="v1" />
         <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge" Name="InstallFolder"
                        Type="string" Value="[INSTALLFOLDER]" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+
+  <Fragment>
+    <ComponentGroup Id="Desktop" Directory="DesktopFolder">
+      <Component Id="DesktopShortcut" Condition="DESKTOP_SHORTCUT = 1" Transitive="yes">
+        <Shortcut Id="ArcForgeDesktopShortcut" Name="ArcForge"
+                  Description="Browse, preview, create and extract archives"
+                  Target="[INSTALLFOLDER]arcforge.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge" Name="DesktopShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </ComponentGroup>
   </Fragment>
