@@ -72,6 +72,7 @@ sevenz-rust2 = { version = "0.30.0", default-features = false }
 # encrypts with the same two crates.
 aes = { version = "0.9", default-features = false }
 cbc = { version = "0.2", default-features = false }
+des = { version = "0.9", default-features = false }
 # Deflate for ZIP, gzip and zlib on zlib-rs, which compresses and decompresses
 # faster than miniz_oxide (#875), choosing AVX2, PCLMULQDQ or the Arm CRC
 # instructions when the processor has them.
@@ -150,6 +151,10 @@ todo = "deny"
 # The conformance corpus hashes full guest disks several times per variant.
 # Keep the same digest implementation and assertions in local builds and tests.
 [profile.dev.package.sha2]
+opt-level = 2
+
+# Hundreds of thousands of rounds give the key of an encrypted DMG.
+[profile.dev.package.sha1]
 opt-level = 2
 
 [profile.release]

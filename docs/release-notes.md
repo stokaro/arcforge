@@ -13,6 +13,7 @@ No version has been released yet. Development bundles contain the following.
 
 ### Browsing and previews
 
+- An encrypted DMG asks for its password and opens, in the app and with `afc` (#1230). Before, ArcForge said that such images are not supported. Images that only a certificate opens, sparse images and sparse bundles are still not read.
 - ArcForge Unpacker now names the ArcForge level that reads a recognized format and omits the store link for unsupported formats. When a PDF inside a ZIP is encrypted, choose View in Hex or extract the original PDF.
 - On the Mac, the Inspector offers View in Hex if the PDF preview cannot open a document.
 - On the Mac, a Quick Look preview that keeps spinning is opened again without a click. macOS sometimes never loads the document, and before you had to choose Reload Quick Look.
