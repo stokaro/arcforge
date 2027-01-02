@@ -1061,8 +1061,7 @@ The MSI and Explorer preview DLL both skip the
 Windows Installer packages, executables and Windows disk images.
 
 The registry entries are ArcForge's ProgID for each eligible archive format and one
-for Android packages, an `OpenWithProgids` value for each extension that has
-no default program, the name, icon and types under
+for Android packages, the name, icon and types under
 `Applications\arcforge.exe` (without an open command: Windows uses that key
 for a portable copy too), `App Paths`, `Software\Stokaro\ArcForge` with its
 `Capabilities`, the `RegisteredApplications` value, and the Explorer preview
@@ -1072,8 +1071,8 @@ program's handler previews stays with that program, also when it took the
 extension after the installation. The package never changes an extension's
 default or the user's choice. A type that Windows or another program opens
 by default keeps that program, its name and its icon, and Open with offers
-ArcForge beside it. A type without a default, such as `.lz`, opens in
-ArcForge.
+ArcForge beside it. A type without a default, such as `.lz`, stays unassigned.
+The installer does not write `OpenWithProgids` entries.
 
 The MSI also installs File Explorer actions for a single selected item.
 **Compress with ArcForge…** opens the normal creation review for a file or
@@ -1148,12 +1147,11 @@ In order, the checks are:
    removes the link on uninstall. The effective `.msi` handler stays intact.
    A per-user installation, at the full UI level a double click uses,
    installs exactly the bundle's files, the shortcut and the HKCU entries,
-   and changes no default or user choice. Every type that had a program
-   keeps it with its type name and icon; the types without one open in
-   ArcForge, and the report lists them.
-6. Open with lists ArcForge for every registered extension. A default that
-   `.lz` gets later survives a repair, which takes ArcForge out of that
-   type's list, and the next repair without it puts ArcForge back.
+   and changes no default or user choice. Names, icons and handlers
+   stay intact, including for previously unassigned types.
+6. Open with lists ArcForge for every eligible extension. A default that
+   `.lz` gets later survives repair. A second repair after removing the
+   default leaves it unassigned.
 7. The installed CLI creates, lists, tests and extracts an archive with a
    non-ASCII name and returns 2 for a usage error and 4 for a missing file.
 8. Without OpenGL 2.0 the installed application shows its startup failure

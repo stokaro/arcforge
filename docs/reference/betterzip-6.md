@@ -1616,20 +1616,17 @@ that has not been made.
 
 BetterZip has no Windows version, so the comparison is with archive managers
 users install on Windows and with Windows' own rules. ArcForge ships one MSI
-per architecture (#59). Double-clicking it shows Windows Installer's own
-progress window and installs for the current user without questions or
-elevation; per-machine installation, another folder and `afc` on
-PATH are msiexec properties. WixUI's wizard dialogs were declined: they
-look like Windows 2000, their bitmaps blur at high DPI, and their folder
-check would add an MS-RL custom action DLL. ArcForge registers its ProgIDs
-under `OpenWithProgids` and never becomes the default program; Windows asks
-the user when a type has no chosen program. The
-[decision record](../decisions/windows-installer.md) has the details and the
-rejected alternatives, and the
-[installer captures](../../screenshots/windows-msi/README.md) show both
-architectures. Open gap: a small signed bootstrapper with a task dialog
-(for me or for everyone, PATH) would be a better first run than Windows
-Installer's own progress window; it waits for signing in #61.
+per architecture (#59). Double-clicking it offers a Start menu link and a desktop
+link in a native Windows Installer dialog. Per-user setup needs no elevation.
+Administrators can select a machine installation, another folder or `afc`
+on PATH with msiexec properties. The first successful setup offers
+**Choose file types** to open the ArcForge page in Windows Settings.
+Capabilities and SupportedTypes advertise eligible archive formats.
+Only the user chooses the default application. See the
+[decision record](../decisions/windows-installer.md) and
+[shortcut and file type captures](../../screenshots/windows-installer-shortcuts/README.md).
+The [older installer captures](../../screenshots/windows-msi/README.md)
+document both architectures before the shortcut choices.
 
 ### Compound streams and installer paths
 

@@ -726,8 +726,13 @@ $Optional = @('UserCommandLinePath', 'MachineCommandLinePath', 'DesktopShortcut'
 $Owned = @($Rows | Where-Object {
     $_[0] -eq '-1' -and $Optional -notcontains $_[4] -and -not ($_[2] -in @('+', '-', '*') -and [string]::IsNullOrEmpty($_[3]))
 })
-$Extensions = @($Owned | Where-Object { $_[1] -match '^Software\\Classes\\(\.[^\\]+)\\OpenWithProgids$' } |
-    ForEach-Object { $Matches[1] } | Sort-Object -Unique)
+$FileTypes = @{}
+foreach ($row in $Owned) {
+    if ($row[1] -eq 'Software\Stokaro\ArcForge\Capabilities\FileAssociations') {
+        $FileTypes[$row[2]] = $row[3]
+    }
+}
+$Extensions = @($FileTypes.Keys | Sort-Object)
 $ProgIds = @($Owned | Where-Object { $_[1] -match '^Software\\Classes\\(ArcForge\.[^\\]+)$' } |
     ForEach-Object { $Matches[1] } | Sort-Object -Unique)
 $Previewed = @($Owned | Where-Object { $_[1] -match '^Software\\Classes\\SystemFileAssociations\\(\.[^\\]+)\\shellex\\' } |
@@ -900,12 +905,6 @@ function Get-ValueNames([string]$Key) {
 # not the installer's.
 $Registered = @('user_default', 'machine_default', 'user_open_with_progids', 'machine_open_with_progids',
     'user_choice', 'user_choice_hash', 'user_choice_latest')
-# Whether a type has a class default, the user's or the machine's. The
-# package then leaves ArcForge out of the type's OpenWithProgids, because
-# Windows would drop the default with its name and icon (#748).
-function Test-ClassDefault([string]$Extension) {
-    [bool]((Get-Value "HKCU:\Software\Classes\$Extension" '') -or (Get-Value "HKLM:\Software\Classes\$Extension" ''))
-}
 # Run a script with the shell queries in a new process, which starts
 # without what this one has cached; it returns the JSON the script writes.
 function Invoke-NewShell([string]$Script, [string[]]$Arguments) {
@@ -950,35 +949,22 @@ $shown | ConvertTo-Json -Depth 4 -Compress
 function Save-Json($Value, [string]$Name) {
     $Value | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $Output $Name) -Encoding utf8
 }
-# Compare with the state before any installation, ArcForge's ProgIDs aside.
-# A type that had a program keeps it, with its name and icon (#748). A type
-# without one may now open in ArcForge; those extensions are returned.
-# -Exact, after an uninstallation or a rollback, requires the earlier
-# behavior everywhere.
-function Test-Asks($State) {
-    $State.progid -in @('', 'Unknown') -or $State.progid -like '<0x*' -or $State.command -match '\\OpenWith\.exe"? '
-}
-function Assert-DefaultsKept($Before, $After, [string]$Stage, [switch]$Exact) {
+# Require the exact baseline, even when Windows had no handler (#748).
+function Assert-DefaultsKept($Before, $After, [string]$Stage) {
     $changes = @()
-    $decided = @()
     foreach ($extension in $Extensions) {
         $old = $Before[$extension]
         $new = $After[$extension]
         foreach ($field in $Registered) {
             $was = @($old[$field]) -join '|'
-            $is = @(@($new[$field]) | Where-Object { $_ -notlike 'ArcForge.*' }) -join '|'
+            $is = @($new[$field]) -join '|'
             if ($was -ne $is) { $changes += "$extension $field '$was' -> '$is'" }
         }
         $differs = @('progid', 'command', 'type_name', 'icon' | Where-Object { $old[$_] -ne $new[$_] })
         if ($differs.Count -eq 0) { continue }
-        if (-not $Exact -and (Test-Asks $old) -and $new.progid -like 'ArcForge.*') {
-            $decided += "$extension $($old.progid) -> $($new.progid)"
-            continue
-        }
         $changes += "$extension $(($differs | ForEach-Object { "$_ '$($old[$_])' -> '$($new[$_])'" }) -join ', ')"
     }
     Assert ($changes.Count -eq 0) "$Stage changed how files open: $($changes -join '; ')"
-    $decided
 }
 
 # The expected data of an MSI registry value, resolved for a folder.
@@ -996,13 +982,11 @@ function Get-OwnedState([string]$Hive, [string]$Folder, $Expected = $Owned, [int
         $key = "$($Hives[$Hive])\$($row[1])"
         $name = if ($null -eq $row[2]) { '' } else { $row[2] }
         $actual = Get-Value $key $name
-        $withheld = $row[4] -like 'OpenWith_*' -and $row[1] -match '\\Classes\\(\.[^\\]+)\\OpenWithProgids$' -and (Test-ClassDefault $Matches[1])
         if ($null -eq $actual) {
-            if (-not $withheld) { $missing += "$($row[1])\$name" }
+            $missing += "$($row[1])\$name"
             continue
         }
         $present += "$($row[1])\$name"
-        if ($Folder -and $withheld) { $wrong += "$($row[1])\$name beside the type's default" }
         if ($Folder) {
             $expected = Resolve-Data $row[3] $Folder $IconSeries
             if ("$actual" -ne "$expected") { $wrong += "$($row[1])\$name = '$actual', expected '$expected'" }
@@ -1500,8 +1484,8 @@ Invoke-Check 'package-contents' {
     $folderChoices = @('ARCFORGE_FOLDER', 'ARCFORGE_SAVED_USER_FOLDER', 'ARCFORGE_SAVED_MACHINE_FOLDER', 'ARCFORGE_SAVED_USER_PATH', 'ARCFORGE_SAVED_MACHINE_PATH')
     $redirecting = @($secure | Where-Object { $_ -in $folderChoices })
     Assert ($redirecting.Count -eq 0) "Secure properties choose the installation folder: $($redirecting -join ', ')"
-    $classes = @($Rows | Where-Object { $_[1] -like 'Software\Classes\.*' -and $_[1] -notmatch '^Software\\Classes\\\.[^\\]+\\OpenWithProgids$' })
-    Assert ($classes.Count -eq 0) "The package writes an extension key beyond OpenWithProgids: $(($classes | ForEach-Object { $_[1] }) -join ', ')"
+    $classes = @($Rows | Where-Object { $_[1] -like 'Software\Classes\.*' })
+    Assert ($classes.Count -eq 0) "The package writes an extension key: $(($classes | ForEach-Object { $_[1] }) -join ', ')"
     Assert (-not ($Rows | Where-Object { $_[1] -match 'UserChoice|FileExts' })) 'The package writes UserChoice or FileExts.'
     # Windows' own key for a portable arcforge.exe: no command, no deletion.
     $applications = @($Rows | Where-Object { $_[1] -like 'Software\Classes\Applications\arcforge.exe*' })
@@ -1584,7 +1568,7 @@ Invoke-Check 'portable-copy-registers-nothing' {
     foreach ($scope in 'User', 'Machine') {
         Assert (@(Get-PathEntries $scope | Where-Object { $_.StartsWith($folder, [StringComparison]::OrdinalIgnoreCase) }).Count -eq 0) "The $scope PATH lists the portable copy."
     }
-    Assert-DefaultsKept $Before (Get-Associations) 'The portable copy' -Exact | Out-Null
+    Assert-DefaultsKept $Before (Get-Associations) 'The portable copy' | Out-Null
     Compare-Previews $PreviewsBefore 'The portable copy'
     $result.settings = Test-Path -LiteralPath $Settings
     # The first launch after the installation starts without settings.
@@ -1597,7 +1581,7 @@ Invoke-Check 'failed-install-rollback' {
     $run = Invoke-Msiexec "/i `"$FailingMsi`"" 'failing-install'
     Assert ($run.exit_code -eq 1603) "The failing package returned $($run.exit_code), not 1603."
     Assert-Removed $UserPrograms $UserShortcut
-    Assert-DefaultsKept $Before (Get-Associations) 'A rolled-back installation' -Exact | Out-Null
+    Assert-DefaultsKept $Before (Get-Associations) 'A rolled-back installation' | Out-Null
     $log = Get-Content -LiteralPath (Join-Path $Output $run.log) -Raw
     Assert ($log -match 'Rollback') 'The log shows no rollback.'
     Compare-Previews $PreviewsBefore 'A rolled-back installation'
@@ -1638,20 +1622,7 @@ Invoke-Check 'per-user-install' {
     $values = Assert-Registered 'user' ($UserPrograms + '\')
     $after = Get-Associations
     Save-Json $after 'associations-installed.json'
-    $decided = @(Assert-DefaultsKept $Before $after 'The installation')
-    $listed = @()
-    foreach ($extension in $Extensions) {
-        $progId = @($Owned | Where-Object { $_[1] -eq "Software\Classes\$extension\OpenWithProgids" })[0][2]
-        $has = $after[$extension].user_open_with_progids -contains $progId
-        if (Test-ClassDefault $extension) {
-            Assert (-not $has) "$extension has a default and lists $progId in OpenWithProgids."
-        } else {
-            Assert $has "$extension lacks $progId in OpenWithProgids."
-            Assert ($after[$extension].progid -eq $progId) "$extension had no program and opens with '$($after[$extension].progid)'."
-            $listed += $extension
-        }
-    }
-    Assert ($listed.Count -gt 0 -and $listed.Count -lt $Extensions.Count) "ArcForge listed itself for $($listed.Count) of $($Extensions.Count) types."
+    Assert-DefaultsKept $Before $after 'The installation'
     if (-not $NoDesktop) { Save-ProgramsAndFeatures '02-programs-and-features' }
     $gui = Get-Machine (Join-Path $UserPrograms 'arcforge.exe')
     $cli = Get-Machine (Join-Path $UserPrograms 'afc.exe')
@@ -1667,7 +1638,7 @@ Invoke-Check 'per-user-install' {
     } else {
         Assert (-not (Test-Path -LiteralPath $x64Path)) 'Only the Arm64 installer includes a second extraction program.'
     }
-    [ordered]@{ install = $run; product = $product; files = $inventory.Count; registry_values = $values; arcforge = $gui; afc = $cli; arcforge_sfx = $sfx; arcforge_sfx_x64 = $x64; opens_in_arcforge = $decided }
+    [ordered]@{ install = $run; product = $product; files = $inventory.Count; registry_values = $values; arcforge = $gui; afc = $cli; arcforge_sfx = $sfx; arcforge_sfx_x64 = $x64 }
 }
 
 Invoke-Check 'open-with-lists-arcforge' {
@@ -1680,14 +1651,17 @@ Invoke-Check 'open-with-lists-arcforge' {
     [ordered]@{ extensions = $Extensions.Count; zip = $listed['.zip'] }
 } -KeepInstalled
 
-# A type gets a default after the installation, as when Windows 11 replaces
-# Windows 10: a repair takes ArcForge out of its list again.
+# A later choice must survive repair. Removing that choice and repairing
+# again must not assign ArcForge to the now unclaimed type.
 Invoke-Check 'a-later-default-is-kept' {
     $lz = 'HKCU:\Software\Classes\.lz'
-    $progId = @($Owned | Where-Object { $_[1] -eq 'Software\Classes\.lz\OpenWithProgids' })[0][2]
-    Assert (-not (Test-ClassDefault '.lz')) '.lz has a default before the check.'
-    Assert ([ArcForgeShell]::Query('.lz', 20) -eq $progId) ".lz opens with '$([ArcForgeShell]::Query('.lz', 20))'."
+    $original = $Before['.lz'].progid
+    Assert ($original -notlike 'ArcForge.*') '.lz starts with ArcForge as its default.'
+    Assert ([ArcForgeShell]::Query('.lz', 20) -eq $original) 'Installation changed the .lz handler.'
     $steps = [ordered]@{}
+    $created = -not (Test-Path -LiteralPath $lz)
+    if ($created) { New-Item -Path $lz | Out-Null }
+    $previous = Get-Value $lz ''
     try {
         Set-Item -LiteralPath $lz -Value 'ArcForgeProbe.Competitor'
         $steps.repair_with_default = Invoke-Msiexec "/i `"$Msi`" REINSTALL=ALL REINSTALLMODE=omus" 'repair-with-later-default'
@@ -1698,13 +1672,14 @@ Invoke-Check 'a-later-default-is-kept' {
     } finally {
         # Remove-ItemProperty does not find a key's default value.
         $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Classes\.lz', $true)
-        $key.DeleteValue('')
+        if ($null -eq $previous) { $key.DeleteValue('', $false) } else { $key.SetValue('', $previous) }
         $key.Dispose()
+        if ($created) { Remove-Item -LiteralPath $lz }
     }
     $steps.repair_without_default = Invoke-Msiexec "/i `"$Msi`" REINSTALL=ALL REINSTALLMODE=omus" 'repair-without-later-default'
     Assert ($steps.repair_without_default.exit_code -eq 0) "The repair returned $($steps.repair_without_default.exit_code)."
     Assert-Registered 'user' ($UserPrograms + '\') | Out-Null
-    Assert ([ArcForgeShell]::Query('.lz', 20) -eq $progId) 'ArcForge did not return to .lz.'
+    Assert ([ArcForgeShell]::Query('.lz', 20) -eq $original) 'Repair changed the restored .lz handler.'
     $steps
 } -KeepInstalled
 
@@ -1757,7 +1732,7 @@ Invoke-Check 'first-launch-without-console' {
 
 Invoke-Check 'open-archive-through-registration' {
     if ($NoDesktop) { return [ordered]@{ skipped = 'no interactive desktop' } }
-    $progId = @($Owned | Where-Object { $_[1] -eq 'Software\Classes\.zip\OpenWithProgids' })[0][2]
+    $progId = $FileTypes['.zip']
     $command = Get-Value "HKCU:\Software\Classes\$progId\shell\open\command" ''
     Assert ($command -match '^"([^"]+)" -- "%1"$') "Unexpected open command: $command"
     $since = Get-Date
@@ -1919,7 +1894,7 @@ Invoke-Check 'per-user-uninstall' {
     Assert-Removed $UserPrograms $UserShortcut
     $after = Get-Associations
     Save-Json $after 'associations-uninstalled.json'
-    Assert-DefaultsKept $Before $after 'Uninstallation' -Exact | Out-Null
+    Assert-DefaultsKept $Before $after 'Uninstallation' | Out-Null
     foreach ($extension in $Extensions) {
         Assert (-not (@($after[$extension].user_open_with_progids) -like 'ArcForge.*')) "$extension keeps an ArcForge ProgID."
     }
@@ -2282,15 +2257,15 @@ Invoke-Check 'per-machine-install' {
     Assert ((Get-ShortcutTarget $MachineShortcut) -eq (Join-Path $MachinePrograms 'arcforge.exe')) 'The all-users shortcut is missing or wrong.'
     Assert (-not (Test-Path -LiteralPath $UserShortcut)) 'A per-machine installation added a per-user shortcut.'
     $values = Assert-Registered 'machine' ($MachinePrograms + '\')
-    $decided = @(Assert-DefaultsKept $Before (Get-Associations) 'The per-machine installation')
+    Assert-DefaultsKept $Before (Get-Associations) 'The per-machine installation'
     $cli = Test-ArchiveWorkflow $MachinePrograms
     $explorer = if ($NoDesktop) { $null } else { Test-ExplorerPreview 'machine' $MachinePrograms }
     $remove = Invoke-Msiexec "/x `"$Msi`"" 'per-machine-uninstall'
     Assert ($remove.exit_code -eq 0) "Uninstallation returned $($remove.exit_code)."
     Assert-Removed $MachinePrograms $MachineShortcut
-    Assert-DefaultsKept $Before (Get-Associations) 'The per-machine uninstallation' -Exact | Out-Null
+    Assert-DefaultsKept $Before (Get-Associations) 'The per-machine uninstallation' | Out-Null
     Compare-Previews $PreviewsBefore 'The per-machine uninstallation'
-    [ordered]@{ install = $run; product = $product; registry_values = $values; opens_in_arcforge = $decided; cli = $cli; explorer = $explorer; uninstall = $remove }
+    [ordered]@{ install = $run; product = $product; registry_values = $values; cli = $cli; explorer = $explorer; uninstall = $remove }
 }
 
 # Windows Installer upgrades only within one context, so a per-user
@@ -2416,7 +2391,7 @@ Invoke-Check 'standard-user-no-elevation' {
 Invoke-Check 'machine-state-restored' {
     $after = Get-Associations
     Save-Json $after 'associations-final.json'
-    Assert-DefaultsKept $Before $after 'The whole run' -Exact | Out-Null
+    Assert-DefaultsKept $Before $after 'The whole run' | Out-Null
     Assert-Unregistered
     Compare-Previews $PreviewsBefore 'The whole run'
     $problems = @(Restore-SavedState)
@@ -2424,7 +2399,7 @@ Invoke-Check 'machine-state-restored' {
     Assert ($problems.Count -eq 0) "Restoring the saved state failed: $($problems -join '; ')"
     $restored = Get-Associations
     Save-Json $restored 'associations-restored.json'
-    Assert-DefaultsKept $Baseline $restored 'Restoring the saved keys' -Exact | Out-Null
+    Assert-DefaultsKept $Baseline $restored 'Restoring the saved keys' | Out-Null
     [ordered]@{ zip_progid_with_competitor = $after['.zip'].progid; zip_progid_restored = $restored['.zip'].progid; keys = @($SavedKeys.Keys) }
 }
 } finally {

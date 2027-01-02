@@ -87,26 +87,13 @@ Contract: [Windows installer](../release.md#windows-installer).
    such as `.msi`, `.exe`, `.iso` and `.chm`. Users may still inspect those
    files inside ArcForge. Uninstallation
    removes all of these keys and values; another application's default and
-   `OpenWithProgids` entries stay as they were. An extension lists its
-   ProgID under `OpenWithProgids` only when it has no class default, the
-   user's or the machine's, at the time of the installation. ArcForge then
-   opens the type, such as `.lz`, with its name and icon. Where a default
-   exists and the user never confirmed it, a second ProgID in that list
-   makes Windows drop the default: the type loses its name and icon, and the
-   next double click asks for a program (#748). On Windows 11 and Windows
-   Server 2025 that would happen to `.7z`, `.rar`, `.tar`, `.gz` and the
-   other types Windows opens itself (`ArchiveFolder`). A probe compared the
-   ways to register on both: `SupportedTypes` and `Capabilities` change no
-   default, `OpenWithProgids` does, and neither `NeverDefault` on the class
-   nor listing `ArchiveFolder` again prevents it. A repair and an upgrade
-   look for a default again. Windows Installer cannot list the values of a
-   key, so a type that another program claims only under `OpenWithProgids`,
-   without a class default, still makes Windows ask once. Where the user
-   chose a program (`UserChoice`), files keep opening with it. After
-   uninstallation every type opens as before. The installer sends no shell
-   change notification, because that takes custom action code; a program
-   that read the Open with lists before the installation may show ArcForge
-   only after it restarts.
+   `OpenWithProgids` entries stay as they were. The installer writes no
+   `OpenWithProgids` entries at all. An entry there can make ArcForge the
+   implicit default for an unclaimed extension such as `.lz`. Adding a
+   second entry can also displace a Windows default, losing the type name
+   and icon (#748). Instead, `SupportedTypes` and `Capabilities` make the
+   application available in Open with and Default apps. Applications with a
+   cached list may need to restart before they show ArcForge.
    In File Explorer, archives associated with ArcForge use yellow zipped
    folders by default. **Settings → Formats → File Explorer icons** switches
    the current user's installed ArcForge classes to **Documents** or back.
