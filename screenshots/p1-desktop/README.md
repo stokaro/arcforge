@@ -141,6 +141,24 @@ A subsequent, separate outline-scroll check stopped when WindowServer
 did not return an image at the lower edge. These four frames predate that
 failure. They do not establish VoiceOver speech or large-text behavior.
 
+## New Archive on a Mac display with few points
+
+AppKit does not enlarge the text of a window, so large text on a Mac means
+a display with fewer points. A disposable Apple silicon Mac with macOS
+27.3 (26C62) had its display set to 1024 × 576 at 1×, in Light. That is
+lower than the 1024 × 640 points of a small MacBook at its largest text.
+The app was the Free package of
+[run 53240486658](https://github.com/stokaro/arcforge/actions/runs/53240486658),
+commit `db904af82`. Choose File > New Archive…, then More Options.
+
+| Short form | Full form |
+| --- | --- |
+| ![Files, name, More Options and Create above the Dock](forms-small-mac-display/new-archive-short.png) | ![The Files page with Fewer Options, Continue and Create](forms-small-mac-display/new-archive-full.png) |
+
+Accessibility reported every button of both footers inside the part of the
+screen that the menu bar and the Dock leave free. The pages scroll above
+the footer. The lower edge of the full form is behind the Dock by 4 points.
+
 ## Unpacker listing at 2×
 
 The [listing rehearsal](https://github.com/stokaro/arcforge/actions/runs/52298443637/job/161749062538)

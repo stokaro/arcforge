@@ -2058,14 +2058,39 @@ on a disposable Apple silicon Mac running macOS 27.3 (26C62), Light,
   have blue backgrounds. Both counts read 11.
 - [Hold above the window](M11-bottom-held.png). The visible selection
   starts at 133. The Inspector lists 63 items while the path bar shows
-  64. This discrepancy during motion remains open. It also occurred
-  with Reduce Motion on.
+  64. It also occurred with Reduce Motion on.
+  [Counts during a held marquee](#counts-during-a-held-marquee) has the
+  cause and the fix.
 - [Release outside](M11-bottom-release.png). Both counts read 66
   and the rectangle is gone. The row positions, selected rows and
   status count stayed fixed for six samples over 2.29 seconds.
   With Reduce Motion on, five samples covered 2.01 seconds. The
   downward releases held 82 and 83 items respectively for over
   two seconds. Both ZIPs matched the input after exit.
+
+## Counts during a held marquee
+
+[measure_macos_marquee_counts.swift](../../scripts/measure_macos_marquee_counts.swift)
+recorded the window with ScreenCaptureKit on a disposable Apple silicon
+Mac with macOS 27.3 (26C62), 1920 × 1080 at 1×, 1120 × 700 window, and read
+the count of the Inspector and of the path bar in each frame. It drags from
+the top of the 200-row Outline to below the window and holds there.
+
+| Build | Run | Frames with both counts | Path bar ahead |
+| --- | ---: | ---: | ---: |
+| `db904af82`, Free package | 1 | 256 | 97 ([frames](marquee-counts/before.tsv)) |
+| With the fix, release build | 1 | 254 | 4 ([frames](marquee-counts/after.tsv)) |
+| With the fix, release build | 2 | 265 | 6 |
+
+Before, the path bar had each new count one frame, about 16 ms, before the
+rows and the Inspector. A log of the app showed that it sets both to the same
+count in one pass, so macOS shows the new text of the AppKit label before the
+Metal picture of that pass. The position of the AppKit controls is not early:
+the Inspector tabs followed a dragged divider with no lag.
+
+With the fix both counts are equal while the list scrolls, for 170 and 180
+frames in a row. The frames that are left are the first jumps of the pointer,
+when several passes fall into one frame of the display, and the release.
 
 ## Mac divider drags and compact columns
 
