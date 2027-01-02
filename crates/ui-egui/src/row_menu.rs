@@ -646,6 +646,16 @@ impl ArchiveWorkspace {
         self.open_menu(entries, anchor, false);
     }
 
+    /// Keep a button's hit area for the native menu loop. A context
+    /// menu at the pointer has no trigger and takes the ordinary path.
+    pub(super) fn open_button_menu(&mut self, entries: Vec<MenuEntry>, bounds: egui::Rect) {
+        self.open_context_menu(entries, bounds.left_bottom());
+        #[cfg(any(windows, test))]
+        if let Some(pending) = &mut self.context_menu {
+            pending.trigger = Some(bounds);
+        }
+    }
+
     pub(super) fn can_edit_inspector_filename(&self) -> bool {
         !self.source_changed && !self.blocks_selection && self.workspace_idle()
     }
@@ -716,7 +726,7 @@ impl ArchiveWorkspace {
         button: egui::Id,
     ) {
         let first = entries.iter().position(selectable);
-        self.open_context_menu(entries, bounds.left_bottom());
+        self.open_button_menu(entries, bounds);
         if viewport != egui::ViewportId::ROOT
             && let Some(pending) = self.context_menu.take()
         {
@@ -730,10 +740,6 @@ impl ArchiveWorkspace {
         if let Some(pending) = pending {
             pending.focus = first;
             pending.return_focus = Some(button);
-            #[cfg(any(windows, test))]
-            {
-                pending.trigger = Some(bounds);
-            }
             pending.pointer_focus = false;
             pending.reveal_focus = first.is_some();
             pending.viewport = viewport;
@@ -1290,7 +1296,7 @@ impl ArchiveWorkspace {
         }
     }
 
-    pub(super) fn open_compact_files_menu(&mut self, anchor: egui::Pos2) {
+    pub(super) fn open_compact_files_menu(&mut self, bounds: egui::Rect) {
         use FilesAction as Action;
 
         let selected = self.selected_favorite_index();
@@ -1323,14 +1329,14 @@ impl ArchiveWorkspace {
                 Action::MoveSelectedLocation(1),
             ),
         ];
-        self.open_context_menu(
+        self.open_button_menu(
             actions
                 .into_iter()
                 .map(|(title, enabled, action)| {
                     item(title, enabled, None, MenuCommand::Files(action))
                 })
                 .collect(),
-            anchor,
+            bounds,
         );
     }
 

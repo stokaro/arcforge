@@ -4648,7 +4648,7 @@ fn windows_menu_buttons_only_intercept_clicks_on_their_own_trigger() {
         egui::ViewportId::ROOT,
         workspace.background_menu(),
         bounds,
-        egui::Id::new("view"),
+        egui::Id::unique("view"),
     );
     assert_eq!(workspace.windows_menu_trigger(), None);
     assert_eq!(

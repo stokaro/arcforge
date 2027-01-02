@@ -1604,6 +1604,7 @@ fn compact_files_keeps_rows_above_search_and_puts_actions_in_the_menu() {
         );
     }
     let menu = workspace.take_context_menu().expect("compact Files menu");
+    assert!(workspace.windows_menu_trigger().unwrap().contains(button));
     let actions = menu
         .entries
         .iter()
@@ -1632,7 +1633,7 @@ fn compact_files_keeps_rows_above_search_and_puts_actions_in_the_menu() {
     ));
 
     workspace.selected_place = Some(PathBuf::from("Desk"));
-    workspace.open_compact_files_menu(button);
+    workspace.open_compact_files_menu(egui::Rect::from_center_size(button, egui::vec2(20., 20.)));
     let busy_menu = workspace
         .take_context_menu()
         .expect("compact Files menu while busy");

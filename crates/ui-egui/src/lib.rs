@@ -10188,7 +10188,7 @@ impl ArchiveWorkspace {
                             if response.clicked() {
                                 // The platform's own menu where it has one.
                                 let entries = self.move_menu();
-                                self.open_context_menu(entries, response.rect.left_bottom());
+                                self.open_button_menu(entries, response.rect);
                             }
                         }
                     });
@@ -11448,7 +11448,7 @@ impl ArchiveWorkspace {
                                 search,
                             );
                             if actions.clicked() {
-                                self.open_compact_files_menu(actions.rect.left_bottom());
+                                self.open_compact_files_menu(actions.rect);
                             }
                             return;
                         }
