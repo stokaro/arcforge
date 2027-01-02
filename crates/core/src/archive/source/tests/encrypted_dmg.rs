@@ -269,6 +269,7 @@ fn an_image_that_no_password_can_open_is_refused_before_one_is_asked_for() {
         (SLOT + 3, 1, true),
         (SLOT + 7, 1, true),
         (SLOT + 11, 0, false),
+        (SLOT + 8, 4, true),
         (SLOT + 15, 33, false),
         (SLOT + 51, 20, false),
         (SLOT + 87, 1, true),
@@ -287,6 +288,9 @@ fn an_image_that_no_password_can_open_is_refused_before_one_is_asked_for() {
             error => panic!("byte {at}: {error}"),
         }
     }
+    let mut large = good.clone();
+    large[52..56].copy_from_slice(&(64_u32 << 10).to_be_bytes());
+    assert!(matches!(refusal(&large), ArchiveError::InvalidArchive(_)));
     assert!(matches!(
         refusal(&good[..good.len() - 1]),
         ArchiveError::InvalidArchive(_)
@@ -299,12 +303,44 @@ fn an_image_that_no_password_can_open_is_refused_before_one_is_asked_for() {
     );
 }
 
+/// A password can belong to a key that ArcForge cannot read. Then it is not
+/// called wrong, and the disk in an image can end with the letters of a trailer.
+#[test]
+fn an_unknown_key_and_data_like_a_trailer_are_told_apart() {
+    let t = Folder::new();
+    let mut bytes = seal(UDZO, PLAIN);
+    // A second key, of which only the derivation is unknown.
+    let record = bytes[SLOT..SLOT + 616].to_vec();
+    bytes[75] = 2;
+    let second = SLOT + 20 + 616;
+    bytes.copy_within(SLOT..SLOT + 616, SLOT + 20);
+    bytes[second..second + 616].copy_from_slice(&record);
+    bytes[second + 3] = 1;
+    for (slot, place) in [(76, SLOT + 20), (96, second)] {
+        bytes[slot..slot + 4].copy_from_slice(&1_u32.to_be_bytes());
+        bytes[slot + 4..slot + 12].copy_from_slice(&(place as u64).to_be_bytes());
+        bytes[slot + 12..slot + 20].copy_from_slice(&616_u64.to_be_bytes());
+    }
+    let path = t.write("two.dmg", &bytes);
+    assert!(unlock(&path, Some("open")).is_ok());
+    assert!(matches!(
+        unlock(&path, Some("another")),
+        Err(ArchiveError::Unsupported(_))
+    ));
+
+    let mut disk = image(JOURNAL);
+    let last = disk.len() - 512;
+    disk[last..last + 8].copy_from_slice(b"koly\0\0\0\x05");
+    let doc = unlock(&t.write("disk.dmg", &seal(&disk, PLAIN)), Some("open")).unwrap();
+    assert!(read_entry(&doc, 0).unwrap() == disk);
+}
+
 /// The image says how long the key takes, so the limit must stop it.
 #[test]
 fn deriving_the_key_stops_at_the_time_limit() {
     let t = Folder::new();
     let mut bytes = seal(UDZO, PLAIN);
-    bytes[SLOT + 8..SLOT + 12].fill(0xff);
+    bytes[SLOT + 8..SLOT + 12].copy_from_slice(&(1_u32 << 26).to_be_bytes());
     let path = t.write("slow.dmg", &bytes);
     let password = ArchivePassword::new("open".into()).unwrap();
     let limits = ArchiveLimits {

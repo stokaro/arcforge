@@ -209,6 +209,15 @@ pub(super) fn is_encrypted(head: &[u8]) -> bool {
     head.starts_with(encrypted::MAGIC)
 }
 
+/// Whether the last sector of an image is the trailer of a DMG, and not data
+/// that starts with the same letters.
+pub(super) fn is_trailer(sector: &[u8]) -> bool {
+    sector.len() >= 12
+        && sector.starts_with(b"koly")
+        && be32(sector, 4) == 4
+        && be32(sector, 8) == SECTOR
+}
+
 pub(super) fn read(
     ix: &mut Index<'_>,
     image: Span,
@@ -223,10 +232,10 @@ pub(super) fn read(
     let image = ix.decrypt(unlocked);
     // An image that can be written has no trailer: it is the disk itself.
     let trailer = match image.len.checked_sub(SECTOR) {
-        Some(at) => ix.read(image.part(at, 4)?)?,
+        Some(at) => ix.read(image.part(at, 12)?)?,
         None => Vec::new(),
     };
-    if trailer == b"koly" {
+    if is_trailer(&trailer) {
         return read_plain(ix, image);
     }
     if ix.read(image.part(0, image.len.min(4))?)? == b"sprs" {

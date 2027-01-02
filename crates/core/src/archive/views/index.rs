@@ -346,6 +346,12 @@ impl<'a> Index<'a> {
         self.source = source;
     }
 
+    /// Report how far the key of the password is derived.
+    pub(super) fn deriving(&self, done: u64, total: u64) {
+        let progress = OpenProgress::steps(OpenPhase::Password, done, Some(total));
+        self.progress.report(progress);
+    }
+
     /// Go on with the bytes that an encrypted image protects.
     pub(super) fn decrypt(&mut self, unlocked: super::disk::Unlocked) -> Span {
         let source = unlocked.volume.source(Arc::clone(&self.source));

@@ -24,6 +24,12 @@ const MAX_SLOTS: u64 = 64;
 /// A key's record up to its encrypted bytes, and the most of it that is read.
 const RECORD: usize = 104;
 const MAX_RECORD: u64 = 4096;
+/// `hdiutil` takes some hundred thousand iterations. This many, for all keys of
+/// an image together, take about ten seconds.
+const MAX_ITERATIONS: u64 = 1 << 26;
+/// `hdiutil` writes blocks of 512 bytes. A read of 32 KiB, as the copies do,
+/// then never decrypts a block twice.
+const MAX_BLOCK: u64 = 32 << 10;
 /// The number that the header gives AES, and the one of Triple DES.
 const AES: u64 = 0x8000_0001;
 const TRIPLE_DES: u64 = 17;
@@ -35,6 +41,8 @@ const MAC_KEY: usize = 20;
 const MARK: &[u8] = b"CKIE\0";
 /// The bytes of the key that the password gives.
 const WRAP_KEY: usize = 24;
+/// How many iterations pass between two looks at a cancel.
+const POLL: u64 = 1024;
 
 fn unsupported(reason: &str) -> ArchiveError {
     ArchiveError::Unsupported(reason.into())
@@ -97,12 +105,12 @@ fn hmac((inner, outer): (&Sha1, &Sha1), text: &[&[u8]]) -> [u8; MAC_KEY] {
 }
 
 /// PBKDF2 with HMAC-SHA-1. The image says how many iterations there are, so
-/// `poll` can stop it.
+/// `poll` can stop it. It gets how many were done since the last call.
 fn derive(
     password: &[u8],
     salt: &[u8],
     iterations: u64,
-    mut poll: impl FnMut() -> Result<(), ArchiveError>,
+    mut poll: impl FnMut(u64) -> Result<(), ArchiveError>,
 ) -> Result<Zeroizing<[u8; WRAP_KEY]>, ArchiveError> {
     let (inner, outer) = pads(password);
     let keyed = (&inner, &outer);
@@ -111,8 +119,8 @@ fn derive(
         let mut last = Zeroizing::new(hmac(keyed, &[salt, &number.to_be_bytes()]));
         let mut sum = last.clone();
         for round in 1..iterations {
-            if round.is_multiple_of(1024) {
-                poll()?;
+            if round.is_multiple_of(POLL) {
+                poll(POLL)?;
             }
             *last = hmac(keyed, &[last.as_slice()]);
             for (byte, next) in sum.iter_mut().zip(last.iter()) {
@@ -236,7 +244,7 @@ impl Volume {
         }
         let block = be32(&head, 52);
         let (length, start, slots) = (be64(&head, 56), be64(&head, 64), be32(&head, 72));
-        if !(512..=1 << 20).contains(&block) || !block.is_power_of_two() {
+        if !(512..=MAX_BLOCK).contains(&block) || !block.is_power_of_two() {
             return Err(bad("invalid block size in an encrypted DMG"));
         }
         if slots == 0 || slots > MAX_SLOTS {
@@ -282,9 +290,19 @@ impl Volume {
                 )
             }));
         }
+        let rounds: u64 = found.iter().map(|slot| slot.iterations).sum();
+        if rounds > MAX_ITERATIONS {
+            return Err(unsupported(
+                "The key of this encrypted DMG would take too long to derive.",
+            ));
+        }
         let password = password.ok_or(ArchiveError::PasswordRequired { entry_id: None })?;
+        // The key has two parts, each of which takes all the iterations.
+        let (mut done, total) = (0, 2 * rounds);
         for slot in &found {
-            let key = derive(password.expose(), &slot.salt, slot.iterations, || {
+            let key = derive(password.expose(), &slot.salt, slot.iterations, |count| {
+                done += count;
+                ix.deriving(done, total);
                 ix.check()
             })?;
             let size = bits as usize / 8;
@@ -309,10 +327,11 @@ impl Volume {
                 }),
             });
         }
-        Err(ArchiveError::WrongPassword {
+        // The password can belong to a key that ArcForge cannot read.
+        Err(problem.unwrap_or(ArchiveError::WrongPassword {
             entry_id: None,
             evidence: PasswordEvidence::CheckValue,
-        })
+        }))
     }
 
     pub(super) fn cipher(&self) -> &'static str {
@@ -407,9 +426,19 @@ impl ReadSource for Decrypted {
         buffer[..count].copy_from_slice(&block[skip..][..count]);
         Ok(count)
     }
+    /// Whole blocks are read, also for a part of one.
     fn stored_bytes(&self, offset: u64, length: u64) -> u64 {
-        let at = self.volume.data.at.saturating_add(offset);
-        self.parent.stored_bytes(at, length)
+        if length == 0 {
+            return 0;
+        }
+        let size = self.volume.block;
+        let start = offset / size * size;
+        let end = offset
+            .saturating_add(length)
+            .div_ceil(size)
+            .saturating_mul(size);
+        let at = self.volume.data.at.saturating_add(start);
+        self.parent.stored_bytes(at, end - start)
     }
     fn identity(&self) -> &SourceIdentity {
         self.parent.identity()
@@ -441,7 +470,7 @@ mod tests {
             (1, "0c60c80f961f0e71f3a9b524af6012062fe037a6"),
             (4096, "4b007901b765489abead49d926f721d065a429c1"),
         ] {
-            let found = derive(b"password", b"salt", iterations, || Ok(())).unwrap();
+            let found = derive(b"password", b"salt", iterations, |_| Ok(())).unwrap();
             let found: String = found[..20].iter().map(|b| format!("{b:02x}")).collect();
             assert_eq!(found, key);
         }
@@ -478,6 +507,9 @@ mod tests {
         });
         let source = volume.source(Arc::new(HostFile::open_selected(&path).unwrap()));
         assert_eq!(source.len(), plain.len() as u64);
+        for (offset, length, stored) in [(0, 0, 0), (0, 512, 512), (511, 2, 1024), (2600, 1, 512)] {
+            assert_eq!(source.stored_bytes(offset, length), stored);
+        }
         for start in [
             0, 1, 511, 512, 513, 1024, 2559, 2560, 2600, 2659, 2660, 9000,
         ] {

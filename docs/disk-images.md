@@ -704,7 +704,7 @@ because the key in the header has a mark that only the right password gives.
 
 | Part | Accepted |
 | --- | --- |
-| Data | AES-128 or AES-256 in CBC mode. Each block of 512 bytes or more has a vector of its own, the HMAC-SHA-1 of its number. |
+| Data | AES-128 or AES-256 in CBC mode. Each block of 512 bytes to 32 KiB has a vector of its own, the HMAC-SHA-1 of its number. |
 | Key | Derived from the password with PBKDF2 and HMAC-SHA-1. It protects the key of the data with AES-192 (macOS 26 and later) or Triple DES (macOS 15 and earlier). |
 | Inside | A UDIF image as above, or the disk itself, which is what an image that can be written has. |
 
@@ -716,8 +716,10 @@ without encryption.
 An image that can be written has no checksum. AES-CBC does not show a change
 of the data either, so ArcForge cannot tell whether such an image is damaged.
 
-An image that only a certificate opens, a sparse image or sparse bundle, and
-the first version of the format (Mac OS X 10.3) are refused.
+An image that only a certificate opens and a sparse image are refused. So is a
+key that takes more than 67 million iterations, which would be over a hundred
+times what `hdiutil` uses. Sparse bundles and the first version of the format
+(Mac OS X 10.3) are not recognized.
 
 The tests read images of `hdiutil` from macOS 15 and macOS 27, with generated
 files in them:

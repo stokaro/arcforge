@@ -682,7 +682,7 @@ impl ArchiveProvider for DiskProvider {
             // A guest's final sector may begin with the cookie. Only
             // a plausible VHD header should take precedence over it.
             identify: |b| {
-                if b.starts_with(b"koly") && be32(b, 4) == 4 && be32(b, 8) == 512 {
+                if udif::is_trailer(b) {
                     return Some(DMG);
                 }
                 if disc::nrg::trailer(b) {
