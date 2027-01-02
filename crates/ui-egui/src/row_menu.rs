@@ -347,6 +347,8 @@ pub(super) struct PendingMenu {
     pub menu: ContextMenu,
     #[cfg(any(windows, test))]
     desktop_target: Option<DesktopMenuTarget>,
+    #[cfg(any(windows, test))]
+    trigger: Option<egui::Rect>,
     pub generation: u64,
     pub shown: bool,
     /// The drawn menu's highlighted item, moved by the pointer and the
@@ -644,6 +646,16 @@ impl ArchiveWorkspace {
         self.open_menu(entries, anchor, false);
     }
 
+    /// Keep a button's hit area for the native menu loop. A context
+    /// menu at the pointer has no trigger and takes the ordinary path.
+    pub(super) fn open_button_menu(&mut self, entries: Vec<MenuEntry>, bounds: egui::Rect) {
+        self.open_context_menu(entries, bounds.left_bottom());
+        #[cfg(any(windows, test))]
+        if let Some(pending) = &mut self.context_menu {
+            pending.trigger = Some(bounds);
+        }
+    }
+
     pub(super) fn can_edit_inspector_filename(&self) -> bool {
         !self.source_changed && !self.blocks_selection && self.workspace_idle()
     }
@@ -701,12 +713,7 @@ impl ArchiveWorkspace {
     /// shell places its menus over the archive window only, so a button in
     /// another egui window, the Linux Settings window, draws its menu there.
     pub(super) fn open_choice_menu(&mut self, entries: Vec<MenuEntry>, button: &egui::Response) {
-        self.open_choice_menu_in(
-            button.ctx.viewport_id(),
-            entries,
-            button.rect.left_bottom(),
-            button.id,
-        );
+        self.open_choice_menu_in(button.ctx.viewport_id(), entries, button.rect, button.id);
     }
 
     /// The same for a button in the egui window `viewport`. The context of
@@ -715,11 +722,11 @@ impl ArchiveWorkspace {
         &mut self,
         viewport: egui::ViewportId,
         entries: Vec<MenuEntry>,
-        anchor: egui::Pos2,
+        bounds: egui::Rect,
         button: egui::Id,
     ) {
         let first = entries.iter().position(selectable);
-        self.open_context_menu(entries, anchor);
+        self.open_button_menu(entries, bounds);
         if viewport != egui::ViewportId::ROOT
             && let Some(pending) = self.context_menu.take()
         {
@@ -807,6 +814,15 @@ impl ArchiveWorkspace {
     }
 
     #[cfg(any(windows, test))]
+    pub fn windows_menu_trigger(&self) -> Option<egui::Rect> {
+        let pending = self.context_menu.as_ref().filter(|menu| menu.shown)?;
+        match (pending.desktop_target, self.caption.headings.as_slice()) {
+            (Some(_), [button]) => Some(*button),
+            _ => pending.trigger,
+        }
+    }
+
+    #[cfg(any(windows, test))]
     pub fn windows_menu_heading(&self) -> Option<(usize, &[egui::Rect])> {
         let pending = self.context_menu.as_ref()?;
         let DesktopMenuTarget::Heading(index) = pending.desktop_target? else {
@@ -879,6 +895,8 @@ impl ArchiveWorkspace {
             menu,
             #[cfg(any(windows, test))]
             desktop_target: None,
+            #[cfg(any(windows, test))]
+            trigger: None,
             generation: self.generation,
             shown: false,
             focus: None,
@@ -1278,7 +1296,7 @@ impl ArchiveWorkspace {
         }
     }
 
-    pub(super) fn open_compact_files_menu(&mut self, anchor: egui::Pos2) {
+    pub(super) fn open_compact_files_menu(&mut self, bounds: egui::Rect) {
         use FilesAction as Action;
 
         let selected = self.selected_favorite_index();
@@ -1311,14 +1329,14 @@ impl ArchiveWorkspace {
                 Action::MoveSelectedLocation(1),
             ),
         ];
-        self.open_context_menu(
+        self.open_button_menu(
             actions
                 .into_iter()
                 .map(|(title, enabled, action)| {
                     item(title, enabled, None, MenuCommand::Files(action))
                 })
                 .collect(),
-            anchor,
+            bounds,
         );
     }
 

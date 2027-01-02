@@ -1698,7 +1698,7 @@ fn every_windows_menu_is_in_sentence_case() {
                 .entries,
         );
     }
-    workspace.open_compact_files_menu(egui::Pos2::ZERO);
+    workspace.open_compact_files_menu(egui::Rect::ZERO);
     menus.push(
         workspace
             .take_context_menu()

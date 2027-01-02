@@ -1,0 +1,128 @@
+{
+  "status": "passed",
+  "product": {
+    "application_sha256": "6f2c9bf5a95d8538c88ee14de212bb6a4dfd367aefed65f0d5e92751a4b1a475",
+    "driver_commit": "22a55c4d4f8d1c6441c5e8ed98dcd8639a5333a1",
+    "product_commit": "22a55c4d4f8d1c6441c5e8ed98dcd8639a5333a1"
+  },
+  "desktop": {
+    "product": "Windows Server 2025 Datacenter",
+    "display_version": "24H2",
+    "build": "26100.34034",
+    "architecture": "X64",
+    "runner_image": "win25-vs2026",
+    "runner_image_version": "20261213.340.1",
+    "screen": [
+      1920,
+      1080
+    ]
+  },
+  "fixture": "Live display scale.zip",
+  "frames": {
+    "01-original-100": {
+      "dpi": 96,
+      "client_pixels": [
+        1848,
+        980
+      ],
+      "view_open": [
+        1860,
+        981
+      ],
+      "view_closed": [
+        1850,
+        981
+      ]
+    },
+    "02-scaled-150": {
+      "dpi": 144,
+      "client_pixels": [
+        1896,
+        995
+      ],
+      "view_open": [
+        1900,
+        997
+      ],
+      "view_closed": [
+        1900,
+        997
+      ]
+    },
+    "03-restored-100": {
+      "dpi": 96,
+      "client_pixels": [
+        1848,
+        980
+      ],
+      "view_open": [
+        1860,
+        981
+      ],
+      "view_closed": [
+        1850,
+        981
+      ]
+    },
+    "04-scaled-125": {
+      "dpi": 120,
+      "client_pixels": [
+        1900,
+        1009
+      ],
+      "view_open": [
+        1905,
+        1010
+      ],
+      "view_closed": [
+        1902,
+        1010
+      ]
+    },
+    "05-restored-100": {
+      "dpi": 96,
+      "client_pixels": [
+        1848,
+        980
+      ],
+      "view_open": [
+        1860,
+        981
+      ],
+      "view_closed": [
+        1850,
+        981
+      ]
+    },
+    "06-narrow": {
+      "dpi": 96,
+      "client_pixels": [
+        704,
+        562
+      ],
+      "view_open": [
+        780,
+        563
+      ],
+      "view_closed": [
+        706,
+        563
+      ]
+    },
+    "07-contrast": {
+      "dpi": 96,
+      "client_pixels": [
+        704,
+        562
+      ],
+      "view_open": [
+        787,
+        570
+      ],
+      "view_closed": [
+        720,
+        570
+      ]
+    }
+  }
+}

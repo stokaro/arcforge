@@ -11,15 +11,15 @@ use windows_sys::Win32::{
         WindowsAndMessaging::{
             CallNextHookEx, EndMenu, GetCursorPos, GetSubMenu, HMENU, MF_DISABLED, MF_GRAYED,
             MF_POPUP, MSG, MSGF_MENU, SetWindowsHookExW, TPM_NOANIMATION, TPM_RETURNCMD,
-            TPM_RIGHTALIGN, TPM_VERTICAL, TPMPARAMS, TrackPopupMenuEx, UnhookWindowsHookEx,
-            WH_MSGFILTER, WM_ENTERIDLE, WM_INITMENUPOPUP, WM_KEYDOWN, WM_LBUTTONDBLCLK,
-            WM_LBUTTONDOWN, WM_MENUSELECT, WM_MOUSEMOVE, WM_UNINITMENUPOPUP,
+            TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TPM_VERTICAL, TPMPARAMS, TrackPopupMenuEx,
+            UnhookWindowsHookEx, WH_MSGFILTER, WM_ENTERIDLE, WM_INITMENUPOPUP, WM_KEYDOWN,
+            WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MENUSELECT, WM_MOUSEMOVE, WM_UNINITMENUPOPUP,
         },
     },
 };
 
 use crate::{
-    CaptionMenu,
+    CaptionMenu, MenuTrigger,
     caption::{Action, Strip},
 };
 
@@ -120,12 +120,15 @@ fn cursor_position() -> Option<(i32, i32)> {
     (unsafe { GetCursorPos(&mut cursor) } != 0).then_some((cursor.x, cursor.y))
 }
 
-pub(super) fn track(owner: HWND, parent: HMENU, caption: CaptionMenu, align: u32) -> i32 {
-    let CaptionMenu {
-        initial,
-        mut headings,
-        changed,
-    } = caption;
+pub(super) fn track(owner: HWND, parent: HMENU, trigger: MenuTrigger, align: u32) -> i32 {
+    let (initial, mut headings, changed) = match trigger {
+        MenuTrigger::Headings(CaptionMenu {
+            initial,
+            headings,
+            changed,
+        }) => (initial, headings, Some(changed)),
+        MenuTrigger::Button(bounds) => (0, vec![bounds], None),
+    };
     if initial >= headings.len() || TRACKING.with_borrow(Option::is_some) {
         return 0;
     }
@@ -154,8 +157,13 @@ pub(super) fn track(owner: HWND, parent: HMENU, caption: CaptionMenu, align: u32
     let result = loop {
         let index = strip.current;
         let [left, top, right, bottom] = strip.bounds[index];
-        // SAFETY: The parent owns every submenu through the tracking loop.
-        let root = unsafe { GetSubMenu(parent, index as i32) };
+        let (root, flags) = if changed.is_some() {
+            // SAFETY: The parent owns its submenus throughout tracking.
+            (unsafe { GetSubMenu(parent, index as i32) }, TPM_NOANIMATION)
+        } else {
+            // This button owns the whole menu, including its first item.
+            (parent, TPM_RIGHTBUTTON)
+        };
         if root.is_null() {
             break 0;
         }
@@ -177,14 +185,16 @@ pub(super) fn track(owner: HWND, parent: HMENU, caption: CaptionMenu, align: u32
             next: None,
             opening,
         }));
-        changed(Some(index));
+        if let Some(changed) = &changed {
+            changed(Some(index));
+        }
         // SAFETY: The owner and submenu remain live. TPM_RETURNCMD returns
         // the ID from the whole tree. Windows handles edge placement while
         // excluding the caption, Escape, access keys and child menus.
         let chosen = unsafe {
             TrackPopupMenuEx(
                 root,
-                align | TPM_RETURNCMD | TPM_VERTICAL | TPM_NOANIMATION,
+                align | TPM_RETURNCMD | TPM_VERTICAL | flags,
                 if align == TPM_RIGHTALIGN { right } else { left },
                 bottom,
                 owner,
@@ -205,6 +215,8 @@ pub(super) fn track(owner: HWND, parent: HMENU, caption: CaptionMenu, align: u32
         // SAFETY: This is the UI thread's matching filter registration.
         unsafe { UnhookWindowsHookEx(hook) };
     }
-    changed(None);
+    if let Some(changed) = changed {
+        changed(None);
+    }
     result
 }

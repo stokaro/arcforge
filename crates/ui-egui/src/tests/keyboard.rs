@@ -375,7 +375,7 @@ fn pinned_folder_commands_need_a_selected_pinned_folder() {
             let node = &named(&update, name).1;
             (!node.is_disabled(), node.description().map(str::to_owned))
         });
-        window.workspace.open_compact_files_menu(egui::Pos2::ZERO);
+        window.workspace.open_compact_files_menu(egui::Rect::ZERO);
         let menu = window.workspace.take_context_menu().unwrap();
         let in_menu = |name: &str| {
             let title = crate::new_archive::platform_case(name);
