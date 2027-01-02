@@ -316,6 +316,19 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
             dmg::create(root, &target_dir, &staging, delivery, &image)?;
         }
     }
+    if options.sign_macos {
+        remove_signed_staging(&staging)?;
+    }
+    Ok(())
+}
+
+/// Delete the staged copy of a signed bundle once its archive is written.
+///
+/// macOS has registered that copy by the time signing is verified. It has the
+/// identifier of the bundle that is installed from the archive, so it would
+/// open files and answer Finder Services in its place.
+fn remove_signed_staging(staging: &Path) -> Result<()> {
+    fs::remove_dir_all(staging)?;
     Ok(())
 }
 
