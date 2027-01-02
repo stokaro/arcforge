@@ -103,6 +103,35 @@ fn encrypted_headers_need_the_password_and_a_wrong_one_exits_14() {
     assert!(tested.status.success(), "{}", text(&tested));
 }
 
+/// An encrypted DMG (#1230) takes the password once for all of its layers.
+#[test]
+fn an_encrypted_dmg_needs_its_password_and_gives_the_files_in_it() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("Field.dmg");
+    let packed = include_bytes!("../../../../tests/fixtures/disk/encrypted-des-zlib.dmg.gz");
+    let mut image = Vec::new();
+    std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&packed[..]), &mut image).unwrap();
+    fs::write(&path, &image).unwrap();
+
+    let missing = cli("list", &path, &[]);
+    assert_eq!(missing.status.code(), Some(15), "{}", text(&missing));
+    let out = fixture.0.join("out");
+    let flags = ["--password-stdin", "--inner", "0", "--output"];
+    let flags = [&flags[..], &[out.to_str().unwrap()]].concat();
+    let wrong = archive_command("extract", &path, &flags, "wrong\n");
+    assert_eq!(wrong.status.code(), Some(14), "{}", text(&wrong));
+    assert!(!out.exists(), "a wrong password wrote something");
+
+    let extracted = archive_command("extract", &path, &flags, "Field-Notes-1\n");
+    assert!(extracted.status.success(), "{}", text(&extracted));
+    let notes = fs::read(out.join("Documents/Field notes.txt")).unwrap();
+    assert_eq!(notes, b"Field notes\n");
+    let info = archive_command("info", &path, &["--password-stdin"], "Field-Notes-1\n");
+    assert!(info.status.success(), "{}", text(&info));
+    assert!(text(&info).contains("AES-128"), "{}", text(&info));
+    assert_eq!(fs::read(&path).unwrap(), image);
+}
+
 /// `--password-stdin` gives one password to the archive and to every
 /// `--inner` archive in it (#458).
 #[test]

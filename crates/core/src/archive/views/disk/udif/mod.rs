@@ -1,11 +1,14 @@
 //! Single-segment UDIF version 4. Every allocated byte belongs to one
 //! run and each sector has exactly one description. The end record does
 //! not own data. A skip run advances only the logical address.
+mod encrypted;
 mod plist;
 mod transfer;
 use super::super::index::Piece;
 use super::{ArchiveError, FormatDetail, Index, Mapping, Span, bad, be32, be64};
+use crate::archive::ArchivePassword;
 use crate::archive::stream::StreamFormat;
+pub(in crate::archive::views) use encrypted::Unlocked;
 use std::sync::Arc;
 
 const SECTOR: u64 = 512;
@@ -200,12 +203,62 @@ impl Builder {
     }
 }
 
-pub(super) fn read(ix: &mut Index<'_>, image: Span, head: &[u8]) -> Result<(), ArchiveError> {
-    if head.starts_with(b"encrcdsa") {
+const DISK: &str = "Logical disk.img";
+
+pub(super) fn is_encrypted(head: &[u8]) -> bool {
+    head.starts_with(encrypted::MAGIC)
+}
+
+/// Whether the last sector of an image is the trailer of a DMG, and not data
+/// that starts with the same letters.
+pub(super) fn is_trailer(sector: &[u8]) -> bool {
+    sector.len() >= 12
+        && sector.starts_with(b"koly")
+        && be32(sector, 4) == 4
+        && be32(sector, 8) == SECTOR
+}
+
+pub(super) fn read(
+    ix: &mut Index<'_>,
+    image: Span,
+    head: &[u8],
+    password: Option<&ArchivePassword>,
+) -> Result<(), ArchiveError> {
+    if !is_encrypted(head) {
+        return read_plain(ix, image);
+    }
+    let unlocked = encrypted::Volume::unlock(ix, image, password)?;
+    ix.fact("Encryption", unlocked.volume.cipher());
+    let image = ix.decrypt(unlocked);
+    // An image that can be written has no trailer: it is the disk itself.
+    let trailer = match image.len.checked_sub(SECTOR) {
+        Some(at) => ix.read(image.part(at, 12)?)?,
+        None => Vec::new(),
+    };
+    if is_trailer(&trailer) {
+        return read_plain(ix, image);
+    }
+    if ix.read(image.part(0, image.len.min(4))?)? == b"sprs" {
         return Err(ArchiveError::Unsupported(
-            "Encrypted DMG images are not supported.".into(),
+            "Sparse disk images are not supported.".into(),
         ));
     }
+    let format = "DMG (read/write)";
+    ix.fact("Disk format", format);
+    ix.fact("Logical bytes", image.len.to_string());
+    let mut disk = Mapping::with_sector(SECTOR);
+    disk.data(ix, image)?;
+    ix.add(
+        DISK.into(),
+        b"",
+        0,
+        vec![Piece::Disk(Arc::new(disk))],
+        vec![FormatDetail::new("Disk format", format.into())],
+    )?;
+    Ok(())
+}
+
+fn read_plain(ix: &mut Index<'_>, image: Span) -> Result<(), ArchiveError> {
     let footer = image
         .len
         .checked_sub(512)
@@ -303,7 +356,7 @@ pub(super) fn read(ix: &mut Index<'_>, image: Span, head: &[u8]) -> Result<(), A
         checksum: checksum_data,
     };
     ix.add(
-        "Logical disk.img".into(),
+        DISK.into(),
         b"",
         0,
         vec![Piece::Udif(Arc::new(data))],

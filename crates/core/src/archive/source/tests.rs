@@ -31,6 +31,8 @@ mod arj_chm;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod asar;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
+mod encrypted_dmg;
+#[cfg(not(arcforge_variant = "unpacker-free"))]
 mod engines;
 #[cfg(not(arcforge_variant = "unpacker-free"))]
 mod games;

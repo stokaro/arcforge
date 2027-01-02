@@ -4,10 +4,10 @@ use super::super::registry::{ArchiveSession, EntryAccess};
 use super::super::source::SourceWindow;
 use super::super::source::{ImageOrigin, ReadSource, SourceIdentity, SourceSlice};
 use super::super::{
-    ArchiveEntry, ArchiveError, ArchiveLimits, ArchiveStream, CancellationToken, DownloadMark,
-    EntryId, EntryStream, FilenamePolicy, FormatDetail, OpenPhase, OpenProgress, OpenProgressSink,
-    ProviderMetadataProperties, SkipReason, StreamLimits, StreamProgress, StreamTotals,
-    StreamedEntry,
+    ArchiveEntry, ArchiveError, ArchiveLimits, ArchivePassword, ArchiveStream, CancellationToken,
+    DownloadMark, EntryId, EntryStream, FilenamePolicy, FormatDetail, OpenPhase, OpenProgress,
+    OpenProgressSink, PasswordStatus, ProviderMetadataProperties, SkipReason, StreamLimits,
+    StreamProgress, StreamTotals, StreamedEntry,
 };
 use super::index::{Item, Piece, bad, note_repeated};
 use super::names::Names;
@@ -33,6 +33,8 @@ pub(super) struct Session {
     pub damage: Option<String>,
     /// See [`super::index::Index::doubt`].
     pub doubt: bool,
+    /// What the password opened: see [`super::index::Index::decrypt`].
+    pub unlocked: Option<super::disk::Unlocked>,
 }
 
 /// The entries as they were listed, and the names among them that need an
@@ -128,6 +130,11 @@ impl ArchiveSession for Session {
         identity: &SourceIdentity,
         request: &super::super::source::OpenRequest<'_>,
     ) -> Result<Option<Arc<dyn ReadSource>>, ArchiveError> {
+        // An entry of an encrypted image is a range of the decrypted bytes.
+        let parent = &match &self.unlocked {
+            Some(unlocked) => unlocked.volume.source(Arc::clone(parent)),
+            None => Arc::clone(parent),
+        };
         if let [Piece::Udif(image)] = self.item(id)?.parts.as_slice() {
             self.check()?;
             return image
@@ -224,6 +231,16 @@ impl ArchiveSession for Session {
                 .then(|| "the exported views do not contain the whole original file".into())
         })
     }
+    fn password_status(&self) -> PasswordStatus {
+        match self.unlocked {
+            Some(_) => PasswordStatus::Checked,
+            None => PasswordStatus::NotNeeded,
+        }
+    }
+    fn password_for_reopen(&self) -> Option<ArchivePassword> {
+        let unlocked = self.unlocked.as_ref()?;
+        Some(unlocked.password.share())
+    }
     fn source_length(&self) -> Option<u64> {
         Some(self.input.len())
     }
@@ -258,6 +275,9 @@ impl ArchiveSession for Session {
             }
             super::disk::ISZ => {
                 "The chunk table was checked on open. Reading checks each zlib chunk's Adler-32 and each bzip2 chunk's CRCs; stored chunks and the ISZ checksums are not checked."
+            }
+            super::disk::DMG if matches!(self.items.as_slice(), [Item { parts, .. }] if matches!(parts.as_slice(), [Piece::Disk(_)])) => {
+                "Opening checks the password. The image has no checksum of the disk in it."
             }
             super::disk::DMG => {
                 "Reading the disk checks the data fork and the CRC-32 of each allocated region. The checks do not cover skipped sectors."
@@ -352,7 +372,7 @@ impl ArchiveSession for Session {
             info.push(FormatDetail::new("Checks", self.checks().join(" ")))
         }
         ProviderMetadataProperties {
-            header_encrypted: entry.is_none().then_some(false),
+            header_encrypted: entry.is_none().then_some(self.unlocked.is_some()),
             format_details: info,
             ..Default::default()
         }

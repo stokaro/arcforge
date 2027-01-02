@@ -17,7 +17,7 @@ pub(super) use ahead::{Blocks, Work};
 pub(super) use packed::Block;
 pub(super) const CRAMFS: &str = "cramfs";
 mod udif;
-pub(super) use udif::Image as Udif;
+pub(super) use udif::{Image as Udif, Unlocked};
 pub(super) const DMG: &str = "dmg";
 mod areas;
 mod clusters;
@@ -247,7 +247,7 @@ fn signature(prefix: &[u8]) -> Option<&'static str> {
     if cramfs::recognizes(prefix) {
         return Some(CRAMFS);
     }
-    if prefix.starts_with(b"encrcdsa") {
+    if udif::is_encrypted(prefix) {
         return Some(DMG);
     }
     if apfs::identify(prefix) {
@@ -380,8 +380,8 @@ fn variant(id: &str, label: &str) -> FormatCapabilities {
         extraction_compression: codecs,
         write_compression: Vec::new(),
         write_encryption: Vec::new(),
-        encrypted_content: false,
-        encrypted_headers: false,
+        encrypted_content: id == DMG,
+        encrypted_headers: id == DMG,
         // Descriptors, split images and overlays can read neighboring files.
         multi_disk: disc::is_set(id) || id == ISZ || uses_partitions(id) || is_linked(id),
         solid_streams: false,
@@ -428,6 +428,7 @@ impl DiskProvider {
         names: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
+        password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
         cancel.check()?;
@@ -467,7 +468,7 @@ impl DiskProvider {
             }
             None => Beside::Alone,
         };
-        self.open_index(ix, whole, origin, head, beside)
+        self.open_index(ix, whole, origin, head, beside, password)
     }
     fn open_index(
         &self,
@@ -476,6 +477,7 @@ impl DiskProvider {
         origin: Arc<ImageOrigin>,
         head: Vec<u8>,
         beside: Beside<'_>,
+        password: Option<&ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
         let format = if self.view == View::Snapshots {
             apfs::read_snapshots(&mut ix, whole)?;
@@ -595,7 +597,7 @@ impl DiskProvider {
                     ix.book_scratch();
                     cramfs::read(&mut ix, whole, &head)?
                 }
-                DMG => udif::read(&mut ix, whole, &head)?,
+                DMG => udif::read(&mut ix, whole, &head, password)?,
                 VDI => vdi::read(&mut ix, whole, &head)?.publish(&mut ix)?,
                 VHD => vhd::read(&mut ix, whole, &head)?.publish(&mut ix)?,
                 VHDX => vhdx::read(&mut ix, whole)?.publish(&mut ix)?,
@@ -680,7 +682,7 @@ impl ArchiveProvider for DiskProvider {
             // A guest's final sector may begin with the cookie. Only
             // a plausible VHD header should take precedence over it.
             identify: |b| {
-                if b.starts_with(b"koly") && be32(b, 4) == 4 && be32(b, 8) == 512 {
+                if udif::is_trailer(b) {
                     return Some(DMG);
                 }
                 if disc::nrg::trailer(b) {
@@ -850,7 +852,14 @@ impl ArchiveProvider for DiskProvider {
         );
         ix.policy = names.clone();
         let head = self.head(&mut ix, whole)?;
-        self.open_index(ix, whole, origin, head, Beside::Alone)
+        // No password comes with a mapped source, so asking for one would
+        // not end.
+        if udif::is_encrypted(&head) {
+            return Err(ArchiveError::Unsupported(
+                "Extract this encrypted DMG, and open the copy.".into(),
+            ));
+        }
+        self.open_index(ix, whole, origin, head, Beside::Alone, None)
     }
     fn reads_windows(&self) -> bool {
         true
@@ -871,7 +880,7 @@ impl ArchiveProvider for DiskProvider {
         names: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
-        _: Option<&ArchivePassword>,
+        password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
         let origin = SetSource::new(&source)?
@@ -893,7 +902,7 @@ impl ArchiveProvider for DiskProvider {
         );
         ix.policy = names.clone();
         let head = self.head(&mut ix, whole)?;
-        self.open_index(ix, whole, origin, head, Beside::Archive(siblings))
+        self.open_index(ix, whole, origin, head, Beside::Archive(siblings), password)
     }
     fn open(
         &self,
@@ -901,10 +910,12 @@ impl ArchiveProvider for DiskProvider {
         names: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
-        _: Option<&ArchivePassword>,
+        password: Option<&ArchivePassword>,
     ) -> Result<OpenedArchive, ArchiveError> {
         let progress = OpenProgressSink::default();
-        self.open_region(source, None, None, names, limits, cancel, &progress)
+        self.open_region(
+            source, None, None, names, limits, cancel, password, &progress,
+        )
     }
     /// Disc descriptors and split ISZ images resolve neighbors through `sidecars`.
     fn open_with_sidecars(
@@ -915,7 +926,7 @@ impl ArchiveProvider for DiskProvider {
         names: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
-        _: Option<&ArchivePassword>,
+        password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<Option<OpenedArchive>, ArchiveError> {
         let window = match placement {
@@ -929,8 +940,10 @@ impl ArchiveProvider for DiskProvider {
                 Some(SourceWindow::new(start, rest)?)
             }
         };
-        self.open_region(source, window, sidecars, names, limits, cancel, progress)
-            .map(Some)
+        self.open_region(
+            source, window, sidecars, names, limits, cancel, password, progress,
+        )
+        .map(Some)
     }
     fn open_window(
         &self,
@@ -940,11 +953,20 @@ impl ArchiveProvider for DiskProvider {
         names: &FilenamePolicy,
         limits: &ArchiveLimits,
         cancel: &CancellationToken,
-        _: Option<&ArchivePassword>,
+        password: Option<&ArchivePassword>,
         progress: &OpenProgressSink,
     ) -> Result<OpenedArchive, ArchiveError> {
         source.meter = meter.clone();
-        self.open_region(source, Some(window), None, names, limits, cancel, progress)
+        self.open_region(
+            source,
+            Some(window),
+            None,
+            names,
+            limits,
+            cancel,
+            password,
+            progress,
+        )
     }
 }
 

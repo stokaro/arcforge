@@ -55,9 +55,10 @@ clap_complete = { version = "=4.6.12", default-features = false }
 anstyle-query = "=1.1.6"
 terminal_size = "=0.4.4"
 # D-Bus on Linux: the portals, notifications, the credential store and the
-# requests of file managers. Before 6.9, one message could end a connection
-# (RUSTSEC-2026-0724). accesskit_unix and atspi still bring version 5.
-zbus = { version = "6.9.0", default-features = false, features = ["default-rt", "proxy"] }
+# requests of file managers. Before 6.12, one message could end a connection or
+# use up memory, and a service could stop to answer (RUSTSEC-2026-0724, -0740
+# and -0752). accesskit_unix and atspi still bring version 5.
+zbus = { version = "6.12.0", default-features = false, features = ["default-rt", "proxy"] }
 async-io = "2.6.0"
 # The exported handle of a Wayland window (xdg-foreign), for a dialog of
 # another process to be transient for it.
@@ -72,6 +73,7 @@ sevenz-rust2 = { version = "0.30.0", default-features = false }
 # encrypts with the same two crates.
 aes = { version = "0.9", default-features = false }
 cbc = { version = "0.2", default-features = false }
+des = { version = "0.9", default-features = false }
 # Deflate for ZIP, gzip and zlib on zlib-rs, which compresses and decompresses
 # faster than miniz_oxide (#875), choosing AVX2, PCLMULQDQ or the Arm CRC
 # instructions when the processor has them.
@@ -150,6 +152,10 @@ todo = "deny"
 # The conformance corpus hashes full guest disks several times per variant.
 # Keep the same digest implementation and assertions in local builds and tests.
 [profile.dev.package.sha2]
+opt-level = 2
+
+# Hundreds of thousands of rounds give the key of an encrypted DMG.
+[profile.dev.package.sha1]
 opt-level = 2
 
 [profile.release]
