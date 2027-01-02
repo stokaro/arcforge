@@ -52,6 +52,16 @@ jobs:
           pattern: arcforge-*
           path: dist
           merge-multiple: true
+      - name: Download the sealed macOS packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sealed-*-apple-darwin
+          path: sealed
+          merge-multiple: true
+      - name: Open the sealed macOS packages
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+        run: python3 -B scripts/sealed_artifact.py open --directory dist sealed/*.sealed
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: conformance-*
@@ -61,11 +71,19 @@ jobs:
         run: cargo xtask verify-release --sign-macos --directory dist --commit "$(git rev-parse HEAD)" --conformance-reports conformance-reports
       - name: Separate GitHub assets from macOS direct-delivery assets
         run: python3 -B scripts/release_assets.py prepare --directory dist --output "$RUNNER_TEMP/arcforge-delivery"
-      - name: Retain verified macOS assets for direct delivery
+      # An artifact of this public repository is a public download, so the paid
+      # edition is encrypted. docs/release.md says how to open it.
+      - name: Seal the verified macOS assets
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+        run: |
+          python3 -B scripts/sealed_artifact.py seal --output "$RUNNER_TEMP/macos-direct.sealed" \
+            "$RUNNER_TEMP"/arcforge-delivery/macos-direct/*
+      - name: Retain the sealed macOS assets for direct delivery
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-direct-delivery-${{ github.ref_name }}
-          path: ${{ runner.temp }}/arcforge-delivery/macos-direct/
+          path: ${{ runner.temp }}/macos-direct.sealed
           if-no-files-found: error
           retention-days: 14
       - name: Create draft release
