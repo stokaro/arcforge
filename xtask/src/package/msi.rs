@@ -64,6 +64,11 @@ const PACKAGES: &[(&str, &str)] = &[
 /// Statuses of an operation ArcForge ships (docs/format-matrix.md).
 const SHIPPED: &[&str] = &["verified", "partial", "experimental"];
 
+/// Windows opens these through the installer, executable loader, mount,
+/// help, browser or mail handlers. Reading them inside an archive manager
+/// is separate from registering a handler for a double click in Explorer.
+const RESERVED_TYPES: &str = include_str!("../../../release/windows/reserved-types.txt");
+
 /// The formats ArcForge can list, from `afc formats --json`.
 /// Only shipped formats are associated: a planned format never appears
 /// in Open with.
@@ -164,8 +169,18 @@ pub(crate) fn associations(formats: &Value) -> Result<Vec<Association>> {
         }
         associations.push(association);
     }
+    // Filter after validating both ordinary formats and package aliases.
+    // The same list drives capabilities, verbs, Open With and previews.
+    associations.retain_mut(|association| {
+        association.extensions.retain(|extension| {
+            !RESERVED_TYPES
+                .lines()
+                .any(|name| extension.eq_ignore_ascii_case(name))
+        });
+        !association.extensions.is_empty()
+    });
     if associations.is_empty() {
-        return Err("afc lists no readable format".into());
+        return Err("afc lists no format suitable for Explorer".into());
     }
     Ok(associations)
 }
@@ -900,6 +915,24 @@ mod tests {
     }
 
     #[test]
+    fn listing_a_windows_package_or_document_does_not_claim_its_type() -> Result<()> {
+        let formats = listing(vec![
+            format("zip", "ZIP", &["zip", "MSI", "msix"], "verified"),
+            format("msi", "Installer", &["msm", "msp"], "verified"),
+            format("iso", "ISO", &["iso", "img", "vhd", "vhdx"], "partial"),
+            format("chm", "Help", &["chm", "eml", "mhtml", "mht"], "verified"),
+        ]);
+        let items = associations(&formats)?;
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].extensions, ["zip"]);
+        let xml = associations_source(&items)?.to_ascii_lowercase();
+        assert!(xml.contains(r"classes\.zip\openwithprogids"));
+        assert!(!xml.contains(".msi"));
+        assert!(!xml.contains("arcforge.msi"));
+        Ok(())
+    }
+
+    #[test]
     fn associations_reject_ambiguous_or_unsafe_registrations() {
         for formats in [
             vec![
@@ -1050,7 +1083,7 @@ mod tests {
             json!({"operation": "raw_extract", "status": "verified"}),
             json!({"operation": "test", "status": "verified"}),
         ]);
-        let mut iso = format("iso9660", "ISO", &["iso"], "verified");
+        let mut iso = format("iso9660", "ISO", &["isz"], "verified");
         iso["operations"].as_array_mut().unwrap().extend([
             json!({"operation": "raw_extract", "status": "partial"}),
             json!({"operation": "test", "status": "planned"}),
@@ -1084,7 +1117,7 @@ mod tests {
                 "--test-archive",
             ),
             (
-                "SystemFileAssociations\\.iso\\shell\\ArcForge.Extract",
+                "SystemFileAssociations\\.isz\\shell\\ArcForge.Extract",
                 "--extract-archive",
             ),
         ] {
@@ -1100,8 +1133,8 @@ mod tests {
                 "&quot;[INSTALLFOLDER]arcforge.exe&quot; {flag} -- &quot;%1&quot;"
             )));
         }
-        assert!(!source.contains("SystemFileAssociations\\.iso\\shell\\ArcForge.Test"));
-        assert!(!source.contains("SystemFileAssociations\\.iso\\shell\\ArcForge.OpenAsFolder"));
+        assert!(!source.contains("SystemFileAssociations\\.isz\\shell\\ArcForge.Test"));
+        assert!(!source.contains("SystemFileAssociations\\.isz\\shell\\ArcForge.OpenAsFolder"));
         Ok(())
     }
 
@@ -1265,6 +1298,26 @@ mod tests {
     }
 
     #[test]
+    fn only_a_successful_first_setup_offers_windows_file_defaults() {
+        let template =
+            std::fs::read_to_string(crate::workspace_root().unwrap().join(SOURCE)).unwrap();
+        let success = template
+            .split_once(r#"<Dialog Id="ExitDialog""#)
+            .unwrap()
+            .1
+            .split_once("</Dialog>")
+            .unwrap()
+            .0;
+        assert!(
+            success.contains(r#"Event="DoAction" Value="ChooseFileTypes" Condition="FirstSetup""#)
+        );
+        assert_eq!(template.matches(r#"Event="DoAction""#).count(), 1);
+        assert!(template.contains(r#"FileRef="ArcForgeExe" ExeCommand="--choose-file-types""#));
+        assert!(!template.contains(r#"<Custom Action="ChooseFileTypes""#));
+        assert!(template.contains("NOT WIX_UPGRADE_DETECTED AND NOT Installed AND NOT REMOVE"));
+    }
+
+    #[test]
     fn the_package_source_keeps_the_recorded_upgrade_code() {
         let template = std::fs::read_to_string(crate::workspace_root().unwrap().join(SOURCE))
             .expect("read the WiX source");
@@ -1333,4 +1386,14 @@ mod tests {
         assert!(arguments("x86_64-unknown-linux-gnu", Variant::default()).is_err());
         Ok(())
     }
+}
+
+#[test]
+fn build_smoke_installer() -> Result<()> {
+    let root = crate::workspace_root()?;
+    let payload = root.join("payload");
+    for (name, version) in [("setup.msi","0.4.0"), ("upgrade.msi","0.4.1")] {
+        build(&root, &std::env::var("TARGET")?, &payload, &payload.join("afc.exe"), Variant::default(), version, &root.join(name))?;
+    }
+    Ok(())
 }
