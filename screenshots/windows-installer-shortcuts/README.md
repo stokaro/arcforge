@@ -1,21 +1,44 @@
 # Shortcut choices and Windows defaults
 
-[Native installer replay](https://github.com/stokaro/arcforge/actions/runs/53285916213/job/165019237371) at
-[06966a7e](https://github.com/stokaro/arcforge/tree/06966a7e6703e2950920e891f8bf4bdb4b45b7b0) on
-Windows Server 2025 x64, default light theme, 1024 × 768, 100%.
-The disposable runner builds the shipping WiX source with an inert test EXE that records its argument.
-It opens the two packages with msiexec at full UI level and captures native dialog frames with PrintWindow.
-These frames demonstrate the installer, not Explorer registration or the Settings destination.
+The [x64](https://github.com/stokaro/arcforge/actions/runs/53287439068/job/165024002660)
+and [ARM64](https://github.com/stokaro/arcforge/actions/runs/53287439068/job/165024003002)
+jobs ran [ed4bcebe](https://github.com/stokaro/arcforge/tree/ed4bcebe8510a423031339460fb5941c86d25ff1).
+The probe adds a test entry point to build two versions of the shipping WiX package.
+It builds real debug binaries using Rust 1.100.1, with no release signing.
 
-| Fresh install, 0.4.0 | Upgrade to 0.4.1 |
-| --- | --- |
-| ![Initial choice](install.png) | ![Restored choice](upgrade.png) |
+```sh
+cargo build --locked --target $TARGET -p arcforge -p arcforge-cli -p arcforge-preview-windows
+cargo test --locked -p xtask build_smoke_installer -- --nocapture
+```
 
-Both windows are 412 × 235 pixels. After cancelling once, uncheck Start menu, check Desktop and install.
-Only the desktop link appears. On upgrade the previous choice is already selected. Uninstall removes the link.
+The workflow stages arcforge.exe, afc.exe and arcforge_preview.dll in payload.
+Use the matching native target on each Windows runner. Run msiexec with full UI
+on a fresh profile, cancel once and check neither shortcut exists. Reopen setup,
+clear Start menu, check Desktop and choose Install. Only the desktop shortcut appears.
 
-![Choose file types or close](install-complete.png)
+| Windows Installer, 100%, light | First install | First completion | Upgrade | Upgrade completion |
+| --- | --- | --- | --- | --- |
+| Server 2025 x64 | ![Initial choices](install.png) | ![Choose file types](install-complete.png) | ![Remembered choices](upgrade.png) | ![Close](upgrade-complete.png) |
+| Windows 11 ARM64 | ![Initial choices](arm64/install.png) | ![Choose file types](arm64/install-complete.png) | ![Remembered choices](arm64/upgrade.png) | ![Close](arm64/upgrade-complete.png) |
 
-The 412 × 186 pixel finish page offers the file type choice on first install.
-Selecting it passes the single fixed argument `--choose-file-types` to the installed EXE.
-The upgrade has only Close. No Windows dialog applies to macOS or Linux.
+PrintWindow captures the native dialog including chrome after the controls appear.
+On x64 the dialogs measure 412 × 235 and 412 × 186. On ARM64 they measure
+422 × 245 and 422 × 196 including the transparent frame. The labels fit the
+controls. On upgrade from 0.4.0 to 0.4.1 only Desktop remains checked.
+The upgrade completion offers only Close. Uninstall removes the shortcut.
+
+## First install on x64
+
+Select **Choose file types…**. Windows Settings shows Apps → Default apps →
+ArcForge. The system still opens .7z in Explorer. Unassigned formats such as
+.a and .aar still offer a choice. The capture uses the visible DWM window bounds
+including chrome, 802 × 634 pixels. No choice was confirmed during this run.
+
+![Windows Settings for ArcForge on x64](windows-defaults.png)
+
+The [x64](defaults.json) and [ARM64](arm64/defaults.json) results list every
+registered extension, its effective Windows ProgID and whether the shell offers
+ArcForge in Open with. Both jobs checked all 84 extensions, confirmed none used
+ArcForge as the default and verified msiexec still handles .msi.
+The ARM64 runner's first-login privacy prompt obscured Settings, so the exact
+destination on ARM64 is visually unverified. macOS and Linux have no MSI UI.
