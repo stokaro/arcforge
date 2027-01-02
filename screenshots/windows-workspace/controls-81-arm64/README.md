@@ -1,6 +1,6 @@
 # Frame controls on Windows 11 ARM64
 
-[Application revision](https://github.com/stokaro/arcforge/commit/4619c60410b7717a4dfdb14373023061bee558f7) · [Interactive run](https://github.com/stokaro/arcforge/actions/runs/53214870098) · [Original B02](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B02.png) · [Hit tests and window bounds](measurement.json) · [Positions](positions.json)
+[Application revision](https://github.com/stokaro/arcforge/commit/4619c60410b7717a4dfdb14373023061bee558f7) · [Interactive run](https://github.com/stokaro/arcforge/actions/runs/53218699076) · [Original B02](https://github.com/stokaro/arcforge/blob/042881e01a3f8798afe4cbcb0feeee3a4fa744f4/docs/design/windows-workspace/flows/B02.png) · [Hit tests and window bounds](measurement.json) · [Positions](positions.json)
 
 Actual debug application with native-capture, opening Field notes.zip on build 26200.10251. This frame observer leaves the root visible for the button test. The idle frame is 1536 × 921 at 150%, light. The design and baseline use a selected image. All PNGs are original DWM captures. x and y are mean coordinates of pixels with each RGB channel below 130 within 19 pixels of each icon centre on rows 8–65. Hit tests cover the first 80 rows independently of the visible glyph.
 
@@ -12,7 +12,7 @@ Actual debug application with native-capture, opening Field notes.zip on build 2
 
 Dragging from Close to Minimize and releasing left the document active. The click at y 57 maximized it. The next click restored the previous frame. The restored image differs from the original in 0 pixels. The active hover and delayed hover are saved separately. A hover highlight is distinct from a visible Snap layout flyout. Win+Left produced a 800 × 1128 frame with left edge x 0 on a 1600 px desktop. The driver's width threshold returned true.
 
-[Scale replay](replay.json) result **failed**. The scale changes and contrast switch completed. During the final Save As step the observer detected loss of foreground while typing in the system dialog. It stopped before confirming a saved ZIP. [Repeat with the same application](https://github.com/stokaro/arcforge/actions/runs/53216781126). Win32 returned HTMINBUTTON, HTMAXBUTTON and HTCLOSE before both maximize and restore at 100%, 150%, 200%. [Customized toolbar and large type replay](routes.json) result **passed**.
+[Scale replay](replay.json) result **passed**. Win32 returned HTMINBUTTON, HTMAXBUTTON and HTCLOSE before both maximize and restore at 100%, 150%, 200%. [Customized toolbar and large type replay](routes.json) result **passed**.
 
 ## Caption masks and pointer input
 
@@ -79,3 +79,43 @@ Against the idle second window, hover changed 2,303 pixels, press changed 2,303 
 ![06-scaled-200-maximize](06-scaled-200-maximize.png)
 
 ![06-scaled-200-restore](06-scaled-200-restore.png)
+
+## Display and native menu
+
+The same Live display scale.zip document was kept open throughout the display changes. These original frames include the File popup at 100%, 150%, 125% and 200%, the narrow layout and the high-contrast fallback at 100%. Windows paints the standard shorter controls in contrast mode. This test finishes by renaming Guide.txt, undoing the edit and saving a new file.
+
+![01-original-100](01-original-100.png)
+
+![01-original-100-file-menu](01-original-100-file-menu.png)
+
+![02-scaled-150](02-scaled-150.png)
+
+![02-scaled-150-file-menu](02-scaled-150-file-menu.png)
+
+![04-scaled-125](04-scaled-125.png)
+
+![04-scaled-125-file-menu](04-scaled-125-file-menu.png)
+
+![06-scaled-200](06-scaled-200.png)
+
+![06-scaled-200-file-menu](06-scaled-200-file-menu.png)
+
+![06-narrow](06-narrow.png)
+
+![06-narrow-file-menu](06-narrow-file-menu.png)
+
+![07-contrast](07-contrast.png)
+
+![07-contrast-file-menu](07-contrast-file-menu.png)
+
+## Save As after the display changes
+
+The driver pasted the path with Ctrl+V after checking the exact owned Save ZIP As dialog. [Earlier foreground loss](https://github.com/stokaro/arcforge/actions/runs/53216781126) occurred while Windows Terminal was active. The initial rename was undone. A second rename was saved into a separate archive. An independent Python read verified the two archive hashes in replay.json and identical file contents. The original contains only Guide.txt and the copy contains only Notes.txt.
+
+![08-pending](08-pending.png)
+
+![09-undone](09-undone.png)
+
+![10-save-as](10-save-as.png)
+
+![11-saved](11-saved.png)

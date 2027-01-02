@@ -1,8 +1,8 @@
 {
-  "status": "failed",
+  "status": "passed",
   "product": {
-    "application_sha256": "747113454707548f1121715180be6672b53feb6d4607cfe62998125e07b1fb56",
-    "driver_commit": "6ae733d19d99fc32122a734a5be879dddc7fafab",
+    "application_sha256": "72805f01b6878f7a38feb86e5fbff2bbf3d410b3552eb256aab077f43fdc2209",
+    "driver_commit": "445b811c172ae1e235c65f2a6934cd3fc03d0f94",
     "product_commit": "4619c60410b7717a4dfdb14373023061bee558f7"
   },
   "desktop": {
@@ -20,7 +20,7 @@
   "fixture": "Live display scale.zip",
   "frames": {
     "01-original-100": {
-      "window": 458818,
+      "window": 458786,
       "dpi": 96,
       "bounds": [
         31,
@@ -76,34 +76,34 @@
         1101
       ],
       "maximize": {
-        "hits": [
-          8,
-          9,
-          20
-        ],
         "bounds": [
           31,
           24,
           1561,
           1125
-        ]
-      },
-      "restore": {
+        ],
         "hits": [
           8,
           9,
           20
-        ],
+        ]
+      },
+      "restore": {
         "bounds": [
           0,
           0,
           1600,
           1152
+        ],
+        "hits": [
+          8,
+          9,
+          20
         ]
       }
     },
     "02-scaled-150": {
-      "window": 458818,
+      "window": 458786,
       "dpi": 144,
       "bounds": [
         10,
@@ -159,34 +159,34 @@
         1117
       ],
       "maximize": {
-        "hits": [
-          8,
-          9,
-          20
-        ],
         "bounds": [
           10,
           1,
           1590,
           1118
-        ]
-      },
-      "restore": {
+        ],
         "hits": [
           8,
           9,
           20
-        ],
+        ]
+      },
+      "restore": {
         "bounds": [
           0,
           0,
           1600,
           1128
+        ],
+        "hits": [
+          8,
+          9,
+          20
         ]
       }
     },
     "03-restored-100": {
-      "window": 458818,
+      "window": 458786,
       "dpi": 96,
       "bounds": [
         31,
@@ -243,7 +243,7 @@
       ]
     },
     "04-scaled-125": {
-      "window": 458818,
+      "window": 458786,
       "dpi": 120,
       "bounds": [
         9,
@@ -300,7 +300,7 @@
       ]
     },
     "05-restored-100": {
-      "window": 458818,
+      "window": 458786,
       "dpi": 96,
       "bounds": [
         31,
@@ -357,7 +357,7 @@
       ]
     },
     "06-scaled-200": {
-      "window": 458818,
+      "window": 458786,
       "dpi": 192,
       "bounds": [
         12,
@@ -413,34 +413,34 @@
         1103
       ],
       "maximize": {
-        "hits": [
-          8,
-          9,
-          20
-        ],
         "bounds": [
           12,
           1,
           1588,
           1092
-        ]
-      },
-      "restore": {
+        ],
         "hits": [
           8,
           9,
           20
-        ],
+        ]
+      },
+      "restore": {
         "bounds": [
           0,
           0,
           1600,
           1104
+        ],
+        "hits": [
+          8,
+          9,
+          20
         ]
       }
     },
     "06-returned-100": {
-      "window": 458818,
+      "window": 458786,
       "dpi": 96,
       "bounds": [
         31,
@@ -497,7 +497,7 @@
       ]
     },
     "06-narrow": {
-      "window": 458818,
+      "window": 458786,
       "dpi": 96,
       "bounds": [
         43,
@@ -554,7 +554,7 @@
       ]
     },
     "07-contrast": {
-      "window": 458818,
+      "window": 458786,
       "dpi": 96,
       "bounds": [
         36,
@@ -621,13 +621,17 @@
     "undone": [
       706,
       563
+    ],
+    "path_input": "Ctrl+V",
+    "picker": [
+      801,
+      600
+    ],
+    "saved_sha256": "966D2A4A2C0B4B39F83937BB58BE827B354B02AAE275D64FC34187DECCEB5222",
+    "original_sha256": "399F48394C9A8008F4E677AC3E3ECF40F6A98C4CCC732F26E5C5E91998D188E3",
+    "saved": [
+      706,
+      563
     ]
-  },
-  "reason": "Exception calling \"TypeText\" with \"2\" argument(s): \"The replayed application lost the foreground while typing.\"",
-  "windows": [
-    "#32770 | Save ZIP As | owner=458818 | handle=2229110",
-    "Window Class | *Live display scale.zip - ArcForge | owner=0 | handle=458818",
-    "Winit Thread Event Target |  | owner=0 | handle=590342"
-  ],
-  "active": false
+  }
 }

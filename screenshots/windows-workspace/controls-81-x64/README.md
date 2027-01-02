@@ -107,3 +107,15 @@ The same Live display scale.zip document was kept open throughout the display ch
 ![07-contrast](07-contrast.png)
 
 ![07-contrast-file-menu](07-contrast-file-menu.png)
+
+## Save As after the display changes
+
+The driver typed the path into the owned Save ZIP As dialog. The initial rename was undone. A second rename was saved into a separate archive. An independent Python read verified the two archive hashes in replay.json and identical file contents. The original contains only Guide.txt and the copy contains only Notes.txt.
+
+![08-pending](08-pending.png)
+
+![09-undone](09-undone.png)
+
+![10-save-as](10-save-as.png)
+
+![11-saved](11-saved.png)

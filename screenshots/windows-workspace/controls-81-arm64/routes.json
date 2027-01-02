@@ -1,7 +1,7 @@
 {
   "product": {
-    "application_sha256": "747113454707548f1121715180be6672b53feb6d4607cfe62998125e07b1fb56",
-    "driver_commit": "6ae733d19d99fc32122a734a5be879dddc7fafab",
+    "application_sha256": "72805f01b6878f7a38feb86e5fbff2bbf3d410b3552eb256aab077f43fdc2209",
+    "driver_commit": "445b811c172ae1e235c65f2a6934cd3fc03d0f94",
     "product_commit": "4619c60410b7717a4dfdb14373023061bee558f7"
   },
   "desktop": {
