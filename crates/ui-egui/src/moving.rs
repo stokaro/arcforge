@@ -487,6 +487,13 @@ impl ArchiveWorkspace {
 
     /// Edit > Copy outside a text field: remember the selection for Paste,
     /// which stages copies of it, and for other windows and applications.
+    /// Whether the kept rows were copied and not cut, and their paths.
+    #[cfg(test)]
+    pub(super) fn clipboard_for_tests(&self) -> Option<(bool, &str)> {
+        let items = self.clipboard.as_ref()?;
+        Some((items.copy, &items.text))
+    }
+
     pub(super) fn copy_selection(&mut self, context: &egui::Context) {
         if self.can_copy_selection() {
             self.remember_selection(true, context);

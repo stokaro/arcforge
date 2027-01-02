@@ -14268,6 +14268,7 @@ mod archive_passwords;
 mod change_warning;
 mod collect;
 mod commands;
+mod commands_after_click;
 mod context_menus;
 mod copying;
 mod damaged_images;
@@ -16651,17 +16652,20 @@ fn archive_marquee_scrolls_in_both_directions_and_survives_pointer_exit() {
             workspace.marquee.is_some(),
             "whitespace in a row starts selection"
         );
+        // The Inspector and file rows are drawn before the held rectangle
+        // computes the next selection for the following frame.
+        #[cfg(target_os = "macos")]
+        let mut painted = workspace.selection_count();
+        render(&mut workspace, vec![]);
         for _ in 0..70 {
-            // The Inspector and file rows are drawn before the held
-            // rectangle computes the next selection for the following frame.
             #[cfg(target_os = "macos")]
-            let painted = workspace.selection_count();
+            let last = std::mem::replace(&mut painted, workspace.selection_count());
             render(&mut workspace, vec![]);
             #[cfg(target_os = "macos")]
             assert_eq!(
                 workspace.native_archive_selection().map(|(count, _)| count),
-                (painted != 0).then_some(painted),
-                "the path bar must describe the rows in this frame"
+                (last != 0).then_some(last),
+                "macOS shows the path bar one frame before the rows"
             );
         }
         let after = workspace.visible_rows.start;

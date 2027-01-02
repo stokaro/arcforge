@@ -1028,6 +1028,9 @@ pub(crate) struct NativeShell {
     attempted: bool,
     #[cfg(target_os = "macos")]
     inner: Option<arcforge_platform_macos::NativeShell>,
+    /// Menu commands that came in one frame with a click on a row.
+    #[cfg(target_os = "macos")]
+    after_click: arcforge_ui_egui::CommandsAfterClick<arcforge_platform_macos::Command>,
     #[cfg(target_os = "macos")]
     share: Option<arcforge_ui_egui::ArchiveShare<arcforge_platform_macos::ShareFile>>,
     /// The edition that the menus and the toolbar are made for.
@@ -1133,11 +1136,20 @@ impl NativeShell {
     /// whether one of them needs the window on the screen.
     #[cfg(target_os = "macos")]
     pub(crate) fn waiting_commands(&self) -> Option<bool> {
-        self.inner.as_ref()?.waiting_commands()
+        let new = self.inner.as_ref()?.waiting_commands();
+        let held = self.after_click.waiting();
+        if held.is_empty() {
+            return new;
+        }
+        let needs_window = held
+            .iter()
+            .any(arcforge_platform_macos::Command::needs_window);
+        Some(needs_window || new == Some(true))
     }
 
     #[cfg(target_os = "macos")]
-    pub(crate) fn forget_commands(&self) {
+    pub(crate) fn forget_commands(&mut self) {
+        self.after_click.forget();
         if let Some(shell) = &self.inner {
             shell.forget_commands();
         }
@@ -1474,7 +1486,10 @@ impl NativeShell {
                 if workspace.take_filter_search_reset() {
                     shell.clear_archive_search();
                 }
-                for command in shell.drain_commands() {
+                let commands = self
+                    .after_click
+                    .take(shell.drain_commands(), acts_on_rows, context);
+                for command in commands {
                     match command {
                         arcforge_platform_macos::Command::FocusSearch => shell.focus_search(),
                         arcforge_platform_macos::Command::ShareArchive => workspace
@@ -3158,6 +3173,26 @@ fn shell_control(
         Workspace::NewArchive => Shell::NewArchive,
         Workspace::ToolbarOverflow => Shell::ToolbarOverflow,
     }
+}
+
+/// Whether `command` can depend on the selected rows, and so has to wait for
+/// a click that came with it. An answer to a menu or a sheet belongs to what
+/// was open, and the search field has no part in the rows.
+#[cfg(target_os = "macos")]
+fn acts_on_rows(command: &arcforge_platform_macos::Command) -> bool {
+    use arcforge_platform_macos::Command as Native;
+    !matches!(
+        command,
+        Native::ContextMenuChoice(_)
+            | Native::ExtractionForm { .. }
+            | Native::ExtractionConflict { .. }
+            | Native::CancelExtractionProgress(_)
+            | Native::BackgroundExtractionProgress(_)
+            | Native::FilenameReview(_)
+            | Native::OpenPathAnswered { .. }
+            | Native::SearchQuery(_)
+            | Native::FilesSearchQuery(_)
+    )
 }
 
 /// The workspace command for a menu or toolbar intent; None for intents the
