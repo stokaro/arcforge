@@ -2250,29 +2250,35 @@ impl NativeShell {
                     );
                     #[cfg(feature = "winui")]
                     use crate::winui_trial::open_menu;
+                    use arcforge_platform_windows::MenuTrigger;
                     #[cfg(not(feature = "winui"))]
                     use arcforge_platform_windows::open_menu;
-                    let caption = workspace.windows_menu_heading().map(|(initial, headings)| {
-                        let active = self.open_heading.clone();
-                        let paint = context.clone();
-                        arcforge_platform_windows::CaptionMenu {
-                            initial,
-                            headings: headings
-                                .iter()
-                                .map(|rect| {
-                                    [rect.left(), rect.top(), rect.right(), rect.bottom()]
-                                        .map(|point| (point * scale).round() as i32)
-                                })
-                                .collect(),
-                            changed: Box::new(move |index| {
-                                active.set(index);
-                                paint.request_repaint();
-                            }),
-                        }
-                    });
+                    let client_bounds = |rect: &eframe::egui::Rect| {
+                        [rect.left(), rect.top(), rect.right(), rect.bottom()]
+                            .map(|point| (point * scale).round() as i32)
+                    };
+                    let trigger = workspace
+                        .windows_menu_heading()
+                        .map(|(initial, headings)| {
+                            let active = self.open_heading.clone();
+                            let paint = context.clone();
+                            MenuTrigger::Headings(arcforge_platform_windows::CaptionMenu {
+                                initial,
+                                headings: headings.iter().map(client_bounds).collect(),
+                                changed: Box::new(move |index| {
+                                    active.set(index);
+                                    paint.request_repaint();
+                                }),
+                            })
+                        })
+                        .or_else(|| {
+                            workspace
+                                .windows_menu_trigger()
+                                .map(|rect| MenuTrigger::Button(client_bounds(&rect)))
+                        });
                     let request = arcforge_platform_windows::MenuRequest {
                         owner,
-                        caption,
+                        trigger,
                         items: windows_menu(&menu.entries, menu.show_shortcuts.then_some(context)),
                         point: (
                             (menu.anchor.x * scale).round() as i32,
@@ -2298,7 +2304,7 @@ impl NativeShell {
                             repaint.request_repaint();
                         }),
                     };
-                    if request.caption.is_some() {
+                    if matches!(request.trigger, Some(MenuTrigger::Headings(_))) {
                         arcforge_platform_windows::open_menu(request);
                     } else {
                         open_menu(request);

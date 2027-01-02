@@ -9192,7 +9192,7 @@ impl ArchiveWorkspace {
             extract_into::ConflictStep::Stay => {}
             extract_into::ConflictStep::ShowChoices {
                 row,
-                anchor,
+                bounds,
                 button,
             } => {
                 if self.extraction.open
@@ -9216,7 +9216,7 @@ impl ArchiveWorkspace {
                             },
                         })
                         .collect();
-                    self.open_choice_menu_in(context.viewport_id(), entries, anchor, button);
+                    self.open_choice_menu_in(context.viewport_id(), entries, bounds, button);
                 }
             }
             extract_into::ConflictStep::Extract => self.extract_with_choices(context),

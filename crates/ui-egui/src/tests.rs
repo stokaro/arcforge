@@ -4638,6 +4638,41 @@ fn open_by_path_does_not_draw_a_second_prompt_in_the_appkit_workspace() {
 }
 
 #[test]
+fn windows_menu_buttons_only_intercept_clicks_on_their_own_trigger() {
+    let context = egui::Context::default();
+    let fixture = Fixture::new(b"first.txt");
+    let mut workspace = opened_workspace(&fixture, &context);
+    workspace.set_native_context_menus(true);
+    let bounds = egui::Rect::from_min_size(egui::pos2(45., 28.), egui::vec2(80., 30.));
+    workspace.open_choice_menu_in(
+        egui::ViewportId::ROOT,
+        workspace.background_menu(),
+        bounds,
+        egui::Id::new("view"),
+    );
+    assert_eq!(workspace.windows_menu_trigger(), None);
+    assert_eq!(
+        workspace.take_context_menu().unwrap().anchor,
+        bounds.left_bottom()
+    );
+    assert_eq!(workspace.windows_menu_trigger(), Some(bounds));
+    workspace.answer_context_menu(None, &context);
+    assert_eq!(workspace.windows_menu_trigger(), None);
+    workspace.caption.headings = vec![bounds];
+    workspace.open_desktop_menu(
+        desktop_menu::DesktopMenuTarget::All,
+        bounds.left_bottom(),
+        &context,
+    );
+    assert!(workspace.take_context_menu().is_some());
+    assert_eq!(workspace.windows_menu_trigger(), Some(bounds));
+    workspace.answer_context_menu(None, &context);
+    workspace.open_context_menu(workspace.background_menu(), bounds.center());
+    assert!(workspace.take_context_menu().is_some());
+    assert_eq!(workspace.windows_menu_trigger(), None);
+}
+
+#[test]
 fn an_attached_native_path_dialog_hides_the_client_window_and_preserves_cancel() {
     let context = egui::Context::default();
     let fixture = Fixture::new(b"first.txt");

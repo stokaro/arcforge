@@ -347,6 +347,8 @@ pub(super) struct PendingMenu {
     pub menu: ContextMenu,
     #[cfg(any(windows, test))]
     desktop_target: Option<DesktopMenuTarget>,
+    #[cfg(any(windows, test))]
+    trigger: Option<egui::Rect>,
     pub generation: u64,
     pub shown: bool,
     /// The drawn menu's highlighted item, moved by the pointer and the
@@ -701,12 +703,7 @@ impl ArchiveWorkspace {
     /// shell places its menus over the archive window only, so a button in
     /// another egui window, the Linux Settings window, draws its menu there.
     pub(super) fn open_choice_menu(&mut self, entries: Vec<MenuEntry>, button: &egui::Response) {
-        self.open_choice_menu_in(
-            button.ctx.viewport_id(),
-            entries,
-            button.rect.left_bottom(),
-            button.id,
-        );
+        self.open_choice_menu_in(button.ctx.viewport_id(), entries, button.rect, button.id);
     }
 
     /// The same for a button in the egui window `viewport`. The context of
@@ -715,11 +712,11 @@ impl ArchiveWorkspace {
         &mut self,
         viewport: egui::ViewportId,
         entries: Vec<MenuEntry>,
-        anchor: egui::Pos2,
+        bounds: egui::Rect,
         button: egui::Id,
     ) {
         let first = entries.iter().position(selectable);
-        self.open_context_menu(entries, anchor);
+        self.open_context_menu(entries, bounds.left_bottom());
         if viewport != egui::ViewportId::ROOT
             && let Some(pending) = self.context_menu.take()
         {
@@ -733,6 +730,10 @@ impl ArchiveWorkspace {
         if let Some(pending) = pending {
             pending.focus = first;
             pending.return_focus = Some(button);
+            #[cfg(any(windows, test))]
+            {
+                pending.trigger = Some(bounds);
+            }
             pending.pointer_focus = false;
             pending.reveal_focus = first.is_some();
             pending.viewport = viewport;
@@ -803,6 +804,15 @@ impl ArchiveWorkspace {
         }
         if policy_menu(&self.drawn_menu) {
             self.drawn_menu = None;
+        }
+    }
+
+    #[cfg(any(windows, test))]
+    pub fn windows_menu_trigger(&self) -> Option<egui::Rect> {
+        let pending = self.context_menu.as_ref().filter(|menu| menu.shown)?;
+        match (pending.desktop_target, self.caption.headings.as_slice()) {
+            (Some(_), [button]) => Some(*button),
+            _ => pending.trigger,
         }
     }
 
@@ -879,6 +889,8 @@ impl ArchiveWorkspace {
             menu,
             #[cfg(any(windows, test))]
             desktop_target: None,
+            #[cfg(any(windows, test))]
+            trigger: None,
             generation: self.generation,
             shown: false,
             focus: None,

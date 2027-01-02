@@ -914,7 +914,7 @@ fn native_conflict_picker_applies_a_choice_without_writing_the_destination() {
     workspace.apply_conflict_step(
         ConflictStep::ShowChoices {
             row: 0,
-            anchor: menu.anchor,
+            bounds: egui::Rect::from_min_max(menu.anchor, menu.anchor),
             button: egui::Id::unique("previous conflict"),
         },
         &context,

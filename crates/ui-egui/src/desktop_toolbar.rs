@@ -413,6 +413,9 @@ impl ArchiveWorkspace {
         if response.clicked() {
             match toolbar_command(item) {
                 Some(command) => self.dispatch_command(command, ui.ctx()),
+                None if self.native_context_menus => {
+                    self.open_choice_menu(self.toolbar_submenu(item, state), &response);
+                }
                 None => self.open_context_menu(
                     self.toolbar_submenu(item, state),
                     response.rect.left_bottom(),
@@ -491,7 +494,11 @@ impl ArchiveWorkspace {
                     }
                 })
                 .collect();
-            self.open_context_menu(entries, response.rect.left_bottom());
+            if self.native_context_menus {
+                self.open_choice_menu(entries, &response);
+            } else {
+                self.open_context_menu(entries, response.rect.left_bottom());
+            }
         }
     }
 }

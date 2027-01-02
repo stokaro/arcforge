@@ -200,7 +200,7 @@ impl ArchiveWorkspace {
         if let Some((entries, button)) = outcome.menu
             && !self.menu_open()
         {
-            self.open_choice_menu_in(shown_in, entries, button.rect.left_bottom(), button.id);
+            self.open_choice_menu_in(shown_in, entries, button.rect, button.id);
         }
         // A text belongs to what was selected while it was typed, and
         // one frame can end it and select something else.
