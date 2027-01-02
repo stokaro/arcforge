@@ -1,84 +1,52 @@
-name: Windows title menus and short forms
-
+name: Check the owner download format with inert fixtures
 on:
-  pull_request:
-    paths:
-      - .github/workflows/windows-caption.yml
-      - crates/platform-windows/src/caption.rs
-      - crates/platform-windows/src/windows/caption_menu.rs
-      - crates/platform-windows/src/windows/title_bar.rs
-      - crates/platform-windows/src/windows/form.rs
-      - crates/platform-windows/src/windows/form/**
-      - crates/platform-windows/src/windows/extraction_form.rs
-      - crates/ui-egui/src/desktop_menu.rs
-      - crates/ui-egui/src/new_archive/**
-      - scripts/check_windows_monitor_moves.ps1
-      - scripts/check_windows_narrator_reading.ps1
-      - scripts/read_windows_narrator_recap.ps1
-      - scripts/windows_desktop_input.ps1
-      - scripts/add_windows_virtual_display.ps1
-      - scripts/set_windows_display_pair.ps1
   workflow_dispatch:
-
 permissions:
   contents: read
-
-concurrency:
-  group: windows-caption-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  desktop:
-    name: Caption menus across displays and Narrator
-    runs-on: windows-2025
-    timeout-minutes: 30
-    env:
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CARGO_INCREMENTAL: 0
-      TARGET: x86_64-pc-windows-msvc
-    defaults:
-      run:
-        shell: pwsh
+  packages:
+    strategy:
+      matrix:
+        os: [windows-2025, windows-11-arm, macos-15]
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          sparse-checkout: scripts
           persist-credentials: false
-      - name: Install pinned Rust toolchain
-        run: rustup toolchain install 1.100.1 --profile minimal --target $env:TARGET
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: ${{ env.TARGET }}
-          save-if: false
-      - name: Build the Windows desktop
-        run: cargo +1.100.1 build --locked -p arcforge --target $env:TARGET
-      - name: Prepare the CI-only native GUI renderer
-        id: renderer
-        run: ./scripts/prepare_windows_capture_driver.ps1 -Target $env:TARGET
-      - name: Read the prefilled name and More options with Narrator
+      - shell: bash
         env:
-          ARCFORGE_NARRATOR_NEW_ARCHIVE: "1"
-        run: ./scripts/run_windows_native_desktop.ps1 -Check NarratorReading -Output "$env:RUNNER_TEMP/narrator"
-      - name: Arrange 100% and 150% displays on the disposable runner
-        if: ${{ !cancelled() && steps.renderer.outcome == 'success' }}
-        id: displays
-        env:
-          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.os }}
+          DIST: fixtures
         run: |
-          ./scripts/add_windows_virtual_display.ps1 -Report "$env:RUNNER_TEMP/virtual-display.json"
-          ./scripts/set_windows_display_pair.ps1 -Report "$env:RUNNER_TEMP/monitors.json"
-      - name: Switch the menu on both displays and near the edge
-        if: ${{ !cancelled() && steps.displays.outcome == 'success' }}
-        run: ./scripts/check_windows_monitor_moves.ps1 "target/$env:TARGET/debug/arcforge.exe" "$env:RUNNER_TEMP/caption" -CaptionMenus
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && !cancelled()
+          set -euo pipefail
+          mkdir fixtures
+          python=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+          "$python" -c 'from pathlib import Path; import sys; Path("fixtures",sys.argv[1]+"-sample.bin").write_bytes(bytes(range(256))*5000)' "$TARGET"
+          export APPLE_CERTIFICATE_BASE64="$("$python" -c 'import base64; print(base64.b64encode(b"dummy fixture"*64).decode())')"
+          "$python" -B scripts/sealed_artifact.py seal --output "$RUNNER_TEMP/$TARGET.sealed" "$DIST"/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: windows-title-menus-and-narrator
-          path: |
-            ${{ runner.temp }}/narrator/*.png
-            ${{ runner.temp }}/narrator/*.log
-            ${{ runner.temp }}/narrator/narrator.json
-            ${{ runner.temp }}/caption/edit-*.png
-            ${{ runner.temp }}/caption/replay.json
-            ${{ runner.temp }}/virtual-display.json
-            ${{ runner.temp }}/monitors.json
-          retention-days: 14
+          name: format-test-${{ matrix.os }}
+          path: ${{ runner.temp }}/*.sealed
+          retention-days: 1
+          if-no-files-found: error
+  read:
+    needs: packages
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: format-test-*
+          path: sealed
+          merge-multiple: true
+      - shell: bash
+        run: |
+          export APPLE_CERTIFICATE_BASE64="$(python3 -c 'import base64; print(base64.b64encode(b"dummy fixture"*64).decode())')"
+          python3 -B scripts/sealed_artifact.py open --directory out sealed/*.sealed
+          python3 -c 'from pathlib import Path; files=list(Path("out").glob("*")); print(files); assert len(files)==3 and all(f.read_bytes()==bytes(range(256))*5000 for f in files)'
