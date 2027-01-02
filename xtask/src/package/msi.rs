@@ -247,14 +247,9 @@ fn package_association(package: &Value, formats: &[Association]) -> Result<Assoc
 /// and App Paths. It never writes an extension's default value or a
 /// `UserChoice` key: the default app stays the user's choice.
 ///
-/// `Capabilities` is what offers ArcForge for every type. An extension's
-/// `OpenWithProgids` makes it the program of a type that has none, but where
-/// the type has a class default and the user never chose, a second ProgID
-/// there makes Windows drop that default with its icon and type name
-/// (#748). Windows 11 opens `.7z`, `.rar`, `.tar` and others through such a
-/// default. Two searches read the default the user and the machine have,
-/// and each extension is a component of its own that is left out when there
-/// is one. A repair or an upgrade looks again.
+/// Register the available choices through Capabilities and SupportedTypes.
+/// An OpenWithProgids entry can make ArcForge the implicit default for
+/// unassigned extensions or displace an existing Windows handler (#748).
 pub(crate) fn associations_source(associations: &[Association]) -> Result<String> {
     // [INSTALLFOLDER] rather than [#ArcForgeExe]: a file reference from
     // another component trips ICE69, and the path is the same.
@@ -264,8 +259,6 @@ pub(crate) fn associations_source(associations: &[Association]) -> Result<String
     let mut types = String::new();
     let mut capabilities = String::new();
     let mut prog_ids = String::new();
-    let mut searches = String::new();
-    let mut listed = String::new();
     let mut explorer_actions = explorer_verb(
         "AllFilesystemObjects",
         "Compress",
@@ -325,25 +318,6 @@ pub(crate) fn associations_source(associations: &[Association]) -> Result<String
             capabilities.push_str(&format!(
                 "          <RegistryValue Key=\"FileAssociations\" Name=\".{extension}\" Type=\"string\" Value=\"{prog_id}\" />\n"
             ));
-            let id = extension.to_ascii_lowercase();
-            let upper = extension.to_ascii_uppercase();
-            let user = format!("ARCFORGE_DEFAULT_USER_{upper}");
-            let machine = format!("ARCFORGE_DEFAULT_MACHINE_{upper}");
-            searches.push_str(&format!(
-                r#"    <Property Id="{user}" Secure="yes">
-      <RegistrySearch Id="DefaultUser_{id}" Root="HKCU" Key="Software\Classes\.{extension}" Type="raw" />
-    </Property>
-    <Property Id="{machine}" Secure="yes">
-      <RegistrySearch Id="DefaultMachine_{id}" Root="HKLM" Key="Software\Classes\.{extension}" Type="raw" Bitness="always64" />
-    </Property>
-"#
-            ));
-            listed.push_str(&format!(
-                r#"      <Component Id="OpenWith_{id}" Transitive="yes" Condition="NOT {user} AND NOT {machine}">
-        <RegistryValue Root="HKMU" Key="Software\Classes\.{extension}\OpenWithProgids" Name="{prog_id}" Type="string" Value="" KeyPath="yes" />
-      </Component>
-"#
-            ));
         }
     }
     Ok(format!(
@@ -352,7 +326,7 @@ pub(crate) fn associations_source(associations: &[Association]) -> Result<String
      afc lists (#59). Do not edit. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Fragment>
-{searches}    <ComponentGroup Id="Associations" Directory="INSTALLFOLDER">
+    <ComponentGroup Id="Associations" Directory="INSTALLFOLDER">
       <Component Id="Associations">
         <RegistryValue Root="HKMU" Key="Software\Stokaro\ArcForge" Name="Associations" Type="integer" Value="1" KeyPath="yes" />
         <!-- The name and icon Open with shows for arcforge.exe, and the
@@ -377,9 +351,7 @@ pub(crate) fn associations_source(associations: &[Association]) -> Result<String
         </RegistryKey>
         <!-- A ProgID per format, which Capabilities names for its extensions. -->
 {prog_ids}{explorer_actions}      </Component>
-      <!-- The program of a type that has none. A second ProgID would take the
-           name, the icon and the program from a type that has a default. -->
-{listed}    </ComponentGroup>
+    </ComponentGroup>
   </Fragment>
 </Wix>
 "#
@@ -926,7 +898,7 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].extensions, ["zip"]);
         let xml = associations_source(&items)?.to_ascii_lowercase();
-        assert!(xml.contains(r"classes\.zip\openwithprogids"));
+        assert!(xml.contains(r#"key="fileassociations" name=".zip""#));
         assert!(!xml.contains(".msi"));
         assert!(!xml.contains("arcforge.msi"));
         Ok(())
@@ -984,7 +956,7 @@ mod tests {
         }
         let source = associations_source(&associations)?;
         for expected in [
-            r#"Key="Software\Classes\.apk\OpenWithProgids" Name="ArcForge.androidpackages""#,
+            r#"Key="FileAssociations" Name=".apk" Type="string" Value="ArcForge.androidpackages""#,
             r#"Key="FileAssociations" Name=".xapk" Type="string" Value="ArcForge.androidpackages""#,
             r#"<RegistryValue Type="string" Value="Android package" />"#,
             r#"SystemFileAssociations\.apk\shell\ArcForge.Extract"#,
@@ -1030,8 +1002,8 @@ mod tests {
         ])
         .unwrap();
         for expected in [
-            r#"Key="Software\Classes\.zip\OpenWithProgids" Name="ArcForge.zip""#,
-            r#"Key="Software\Classes\.tgz\OpenWithProgids" Name="ArcForge.tarustar""#,
+            r#"Key="FileAssociations" Name=".zip" Type="string" Value="ArcForge.zip""#,
+            r#"Key="SupportedTypes" Name=".tgz""#,
             r#"Key="Software\Classes\ArcForge.zip" ForceDeleteOnUninstall="yes""#,
             r#"<RegistryValue Type="string" Value="TAR (USTAR) archive" />"#,
             r#"Value="&quot;[INSTALLFOLDER]arcforge.exe&quot; -- &quot;%1&quot;""#,
@@ -1050,14 +1022,8 @@ mod tests {
         for line in source.lines().filter(writes) {
             assert!(line.contains(r#"Root="HKMU""#), "{line}");
         }
-        // An extension key gets only an OpenWithProgids value: no default
-        // value, no UserChoice, no OpenWithList.
-        for line in source.lines().filter(writes) {
-            assert!(
-                !line.contains(r"Classes\.") || line.contains(r"\OpenWithProgids"),
-                "{line}"
-            );
-        }
+        assert!(!source.contains(r"Classes\."));
+        assert!(!source.contains("OpenWithProgids"));
         assert!(!source.contains("UserChoice"));
         assert!(!source.contains("OpenWithList"));
         // Applications\arcforge.exe may be Windows' key for a portable
@@ -1141,7 +1107,7 @@ mod tests {
     /// Windows drops a class default, with its name and icon, when a second
     /// ProgID appears beside it (#748).
     #[test]
-    fn a_type_with_a_default_keeps_its_open_with_list() {
+    fn even_an_unassigned_type_keeps_its_open_with_list() {
         let source = associations_source(&[Association {
             prog_id: "ArcForge.compress".into(),
             icon: "compress".into(),
@@ -1153,32 +1119,12 @@ mod tests {
             preview: true,
         }])
         .unwrap();
-        for (extension, id, upper) in [("Z", "z", "Z"), ("taz", "taz", "TAZ")] {
-            for expected in [
-                // See `only_the_found_handlers_are_secure`.
-                format!(r#"<Property Id="ARCFORGE_DEFAULT_USER_{upper}" Secure="yes">"#),
-                format!(r#"<Property Id="ARCFORGE_DEFAULT_MACHINE_{upper}" Secure="yes">"#),
-                format!(
-                    r#"<RegistrySearch Id="DefaultUser_{id}" Root="HKCU" Key="Software\Classes\.{extension}" Type="raw" />"#
-                ),
-                format!(
-                    r#"<RegistrySearch Id="DefaultMachine_{id}" Root="HKLM" Key="Software\Classes\.{extension}" Type="raw" Bitness="always64" />"#
-                ),
-                format!(
-                    r#"<Component Id="OpenWith_{id}" Transitive="yes" Condition="NOT ARCFORGE_DEFAULT_USER_{upper} AND NOT ARCFORGE_DEFAULT_MACHINE_{upper}">"#
-                ),
-            ] {
-                assert!(source.contains(&expected), "missing {expected}\n{source}");
-            }
+        for ext in ["Z", "taz"] {
+            assert!(source.contains(&format!(r#"Key="FileAssociations" Name=".{ext}""#)));
+            assert!(source.contains(&format!(r#"Key="SupportedTypes" Name=".{ext}""#)));
         }
-        // No list is written outside those components.
-        let associations = source
-            .split(r#"<Component Id="Associations">"#)
-            .nth(1)
-            .and_then(|rest| rest.split("</Component>").next())
-            .expect("Associations component");
-        assert!(!associations.contains("OpenWithProgids"), "{associations}");
-        assert!(associations.contains(r#"Key="FileAssociations" Name=".Z""#));
+        assert!(!source.contains("OpenWithProgids"));
+        assert!(!source.contains("<RegistrySearch"));
     }
 
     #[test]
@@ -1386,4 +1332,14 @@ mod tests {
         assert!(arguments("x86_64-unknown-linux-gnu", Variant::default()).is_err());
         Ok(())
     }
+}
+
+#[test]
+fn build_smoke_installer() -> Result<()> {
+    let root = crate::workspace_root()?;
+    let payload = root.join("payload");
+    for (name, version) in [("setup.msi","0.4.0"), ("upgrade.msi","0.4.1")] {
+        build(&root, &std::env::var("TARGET")?, &payload, &payload.join("afc.exe"), Variant::default(), version, &root.join(name))?;
+    }
+    Ok(())
 }
