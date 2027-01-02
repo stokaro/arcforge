@@ -113,6 +113,11 @@ free build also becomes an asset of the public GitHub release is open in
 workflow attaches Windows and Linux files only, and keeps the signed macOS files
 as a separate Actions artifact for the site.
 
+The repository is public, so an Actions artifact is a download for everybody with
+a GitHub account. A signed macOS package is therefore
+[encrypted](../release.md#signed-packages-in-a-public-repository) before a workflow
+uploads it.
+
 Building and verifying all six native targets stays required whatever is
 published where.
 

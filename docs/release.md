@@ -334,7 +334,9 @@ check share one directory. All three editions must still list `kept.txt`
 after a refused paste into a TAR, with the original TAR bytes unchanged.
 
 In a run with `sign_macos`, as for a version tag, the native legs package the
-full variant and sign it. The free edition is not part of that run.
+full variant and sign it. The free edition is not part of that run, and its
+macOS packages are uploaded
+[only encrypted](#signed-packages-in-a-public-repository).
 
 ### App Store variant
 
@@ -1686,8 +1688,9 @@ Run the existing **CI** workflow manually on the intended branch:
   ArcForge's application behavior.
 - `sign_macos: true`, leaving `macos_signing_smoke: false`, runs the complete
   six-target product build and verification with signed macOS bundles, the
-  universal one included. It uploads normal workflow artifacts and does not
-  create a GitHub release.
+  universal one included. It uploads the macOS packages
+  [encrypted](#signed-packages-in-a-public-repository), and does not create a
+  GitHub release.
 
 For #776, the credential smoke on `9344ce3b0` signed the app, both CLI
 copies, and its nested Quick Look extension with the configured Developer
@@ -1815,6 +1818,27 @@ The source commit is required and must identify the checkout used to produce all
 
 CI selects a Rust host toolchain matching each native target, runs the per-target package verification before upload, then downloads all six jobs' assets and runs the complete-set verifier. On main and in a signed build it waits for the universal bundle and its checks first; a pull request verifies the six targets alone. This exercises the release inventory on pull requests as well as on the main branch and tag builds.
 
+### Signed packages in a public repository
+
+Everybody with a GitHub account can download the artifacts of a public
+repository. The signed macOS packages are the paid full edition, so a signed
+run encrypts them with [sealed_artifact.py](../scripts/sealed_artifact.py)
+before the upload. Its artifacts are `sealed-{target}` for the two macOS
+targets and for `universal-apple-darwin`; there is no `arcforge-{target}` for
+macOS in such a run. The jobs that merge and check the packages open them
+again. The evidence of the GUI checks leaves out the app that they ran.
+
+The key is derived from `APPLE_CERTIFICATE_BASE64`, which every signed run
+has. To open a file outside CI, use the same signing identity:
+
+```sh
+APPLE_CERTIFICATE_BASE64="$(base64 < identity.p12)" \
+  python3 scripts/sealed_artifact.py open --directory out aarch64-apple-darwin.sealed
+```
+
+`test_sealed_artifact.py` fails if a workflow uploads a macOS package of a
+signed run in any other way.
+
 ## Draft release workflow
 
 The tag workflow requires `v{workspace-version}`, waits for native CI and
@@ -1828,8 +1852,9 @@ and 16 macOS files for the direct channel, four of them for the universal
 bundle. The macOS library packages go with the macOS bundles. It rejects missing, additional or symlinked assets and requires fresh
 output directories. GitHub release creation receives an explicit NUL-delimited
 public file list rather than the complete `dist/*`. The macOS handoff is an
-Actions artifact named `macos-direct-delivery-{tag}`, retained for 14 days; it
-is not a website upload.
+Actions artifact named `macos-direct-delivery-{tag}`, retained for 14 days. It
+holds one [encrypted](#signed-packages-in-a-public-repository) file,
+`macos-direct.sealed`, and is not a website upload.
 
 The workflow creates a **draft** GitHub release containing only the public
 subset. It downloads those files into a fresh directory, requires exactly that
@@ -1844,7 +1869,7 @@ flowchart TD
     P --> G["30 Windows/Linux assets"]
     P --> M["16 signed macOS assets"]
     G --> R["GitHub draft: download and compare"]
-    M --> A["Actions handoff for website work"]
+    M --> A["Encrypted Actions handoff for website work"]
 ```
 
 The GitHub release service itself is exercised when a version tag is intentionally released. A passing PR validates the packager, native command evidence, and complete asset set; it does not claim that a draft was uploaded. The workflow never creates a release merely to test a PR.
