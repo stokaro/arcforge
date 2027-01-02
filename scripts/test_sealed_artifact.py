@@ -129,6 +129,14 @@ class WorkflowTests(unittest.TestCase):
             text = (WORKFLOWS / workflow).read_text()
             self.assertEqual(text.count("sealed_artifact.py open --directory dist"), jobs)
 
+    def test_sealed_packages_are_downloaded_outside_the_checkout(self):
+        """An untracked file makes the source dirty, and the universal bundle refuses that."""
+        for workflow, jobs in (("ci.yml", 4), ("release.yml", 1)):
+            downloads = [step for step in steps(workflow) if re.search(r"(?m)^          pattern: sealed-", step)]
+            self.assertEqual(len(downloads), jobs)
+            for step in downloads:
+                self.assertRegex(step, r"(?m)^          path: \$\{\{ runner\.temp \}\}/sealed$")
+
 
 if __name__ == "__main__":
     unittest.main()
