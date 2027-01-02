@@ -23,6 +23,7 @@ pub(crate) const REQUIRED: &[&str] = &[
     "competing-default-handler",
     "portable-copy-registers-nothing",
     "failed-install-rollback",
+    "shortcut-options",
     "per-user-install",
     "open-with-lists-arcforge",
     "a-later-default-is-kept",

@@ -1,0 +1,422 @@
+[
+  {
+    "ext": ".zip",
+    "progid": "CompressedFolder",
+    "listed": true
+  },
+  {
+    "ext": ".7z",
+    "progid": "ArchiveFolder",
+    "listed": true
+  },
+  {
+    "ext": ".tar",
+    "progid": "ArchiveFolder",
+    "listed": true
+  },
+  {
+    "ext": ".tgz",
+    "progid": "ArchiveFolder",
+    "listed": true
+  },
+  {
+    "ext": ".tbz",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".tbz2",
+    "progid": "ArchiveFolder",
+    "listed": true
+  },
+  {
+    "ext": ".tb2",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".txz",
+    "progid": "ArchiveFolder",
+    "listed": true
+  },
+  {
+    "ext": ".tzst",
+    "progid": "ArchiveFolder",
+    "listed": true
+  },
+  {
+    "ext": ".tlz4",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".tlz",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".taz",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".gz",
+    "progid": "ArchiveFolder",
+    "listed": true
+  },
+  {
+    "ext": ".zz",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".bz2",
+    "progid": "ArchiveFolder",
+    "listed": true
+  },
+  {
+    "ext": ".bz",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".xz",
+    "progid": "ArchiveFolder",
+    "listed": true
+  },
+  {
+    "ext": ".lzma",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".zst",
+    "progid": "ArchiveFolder",
+    "listed": true
+  },
+  {
+    "ext": ".zstd",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".br",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".lz",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".lz4",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".Z",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".rar",
+    "progid": "ArchiveFolder",
+    "listed": true
+  },
+  {
+    "ext": ".a",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".cpio",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".cpgz",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".aar",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".yaa",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".xar",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".deb",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".rpm",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".pkg",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".cab",
+    "progid": "CABFolder",
+    "listed": true
+  },
+  {
+    "ext": ".wim",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".swm",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".esd",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".lzh",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".lha",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".lzs",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".pma",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".arj",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".cue",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".nrg",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".mds",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".isz",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".vdi",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".vmdk",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".qcow",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".qcow2",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".dmg",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".udif",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".fat",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".ntfs",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".ext2",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".ext3",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".ext4",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".hfs",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".hfsplus",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".hfsx",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".apfs",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".cramfs",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".sqfs",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".squashfs",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".exfat",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".hex",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".ihex",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".fv",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".ffs",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".fd",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".cfb",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".ole",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".mbox",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".mbx",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".tnef",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".hqx",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".hcx",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".macbin",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".sit",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".apk",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".xapk",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".apks",
+    "progid": "Unknown",
+    "listed": true
+  },
+  {
+    "ext": ".apkm",
+    "progid": "Unknown",
+    "listed": true
+  }
+]

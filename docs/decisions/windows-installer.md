@@ -24,21 +24,24 @@ Contract: [Windows installer](../release.md#windows-installer).
    tables, the embedded cabinet and nothing else: no WixUI, no WiX
    extensions, no custom action DLLs, so no Binary table. WiX is MS-RL
    licensed, and its custom action DLLs would put MS-RL binaries into the
-   product. The lifecycle check fails if the Binary table appears or a custom
-   action runs code. No notice for WiX is needed in
-   [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) while this holds.
-3. **Windows Installer's own progress window instead of WixUI.** WixUI draws Windows
-   Installer's internal dialogs, a design unchanged since the early 2000s,
-   with fixed-size bitmaps that blur at high DPI, and its folder check needs
-   WiX's custom action DLL. Double-clicking the MSI shows the system's own
-   progress window and installs for the current user with no questions.
-   Choices are properties on the msiexec command line (below). A better
-   first run than either is a small native bootstrapper with the system's
-   task dialogs; it is not part of this decision and would need its own
-   signing and review.
+   product. The lifecycle check rejects an embedded binary or an
+   executable action outside the single finish-page action below. No notice
+   for WiX is needed in [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).
+3. **Native Windows Installer dialogs.** On double-click, the user chooses
+   Start menu (initially checked) and Desktop (initially clear) independently.
+   The package remembers both choices in the installation's registry hive
+   even when neither shortcut is installed. Commands can explicitly set
+   `START_MENU_SHORTCUT` and `DESKTOP_SHORTCUT` to 0 or 1.
+   Only the successful first installation offers **Choose file types**.
+   The button invokes the installed `arcforge.exe --choose-file-types` in
+   the user's UI. This immediate action uses a fixed file ID and argument
+   and has no sequence entry. Its result cannot undo a completed install.
+   It opens ArcForge's page in Default apps on supported Windows versions.
+   Older systems may show the Default apps list. Close skips the choice.
+   Upgrades, repairs, removals and unattended installations never open Settings.
 4. **Per user by default, per machine on request.** The package is
    `perUserOrMachine` (ALLUSERS=2, MSIINSTALLPERUSER=1). Without elevation it
-   installs to `%LOCALAPPDATA%\Programs\ArcForge`, adds a Start menu shortcut
+   installs to `%LOCALAPPDATA%\Programs\ArcForge`, adds the selected shortcuts
    for the user and writes only HKCU. `MSIINSTALLPERUSER=""` installs for all
    users to `%ProgramFiles%\ArcForge`, which needs an administrator; the
    registry goes to HKLM. `INSTALLFOLDER` chooses another folder, kept for
@@ -66,7 +69,7 @@ Contract: [Windows installer](../release.md#windows-installer).
    shell resolves `afc`, and most users start the desktop
    application. The folder goes at the end of PATH, so another program
    called `afc` keeps its place; `afc doctor` names the one a shell runs.
-6. **Open with, never the default.** Each readable format gets its own
+6. **Open with, never the default.** Each eligible archive format gets its own
    ProgID (`ArcForge.zip`, `ArcForge.7z` and so on) with its name, icon and
    open command. A `RegisteredApplications` entry with
    `Capabilities\FileAssociations` names the ProgID of every extension: that
@@ -79,28 +82,18 @@ Contract: [Windows installer](../release.md#windows-installer).
    only its own values, never the key. The package never writes an
    extension's default value, `UserChoice` or anything under `FileExts`. The
    formats come from `afc formats --json` of the build being
-   packaged, so the list follows the capability report. Uninstallation
+   packaged. The MSI and the preview DLL both exclude
+   [Windows and document types](../../release/windows/reserved-types.txt)
+   such as `.msi`, `.exe`, `.iso` and `.chm`. Users may still inspect those
+   files inside ArcForge. Uninstallation
    removes all of these keys and values; another application's default and
-   `OpenWithProgids` entries stay as they were. An extension lists its
-   ProgID under `OpenWithProgids` only when it has no class default, the
-   user's or the machine's, at the time of the installation. ArcForge then
-   opens the type, such as `.lz`, with its name and icon. Where a default
-   exists and the user never confirmed it, a second ProgID in that list
-   makes Windows drop the default: the type loses its name and icon, and the
-   next double click asks for a program (#748). On Windows 11 and Windows
-   Server 2025 that would happen to `.7z`, `.rar`, `.tar`, `.gz` and the
-   other types Windows opens itself (`ArchiveFolder`). A probe compared the
-   ways to register on both: `SupportedTypes` and `Capabilities` change no
-   default, `OpenWithProgids` does, and neither `NeverDefault` on the class
-   nor listing `ArchiveFolder` again prevents it. A repair and an upgrade
-   look for a default again. Windows Installer cannot list the values of a
-   key, so a type that another program claims only under `OpenWithProgids`,
-   without a class default, still makes Windows ask once. Where the user
-   chose a program (`UserChoice`), files keep opening with it. After
-   uninstallation every type opens as before. The installer sends no shell
-   change notification, because that takes custom action code; a program
-   that read the Open with lists before the installation may show ArcForge
-   only after it restarts.
+   `OpenWithProgids` entries stay as they were. The installer writes no
+   `OpenWithProgids` entries at all. An entry there can make ArcForge the
+   implicit default for an unclaimed extension such as `.lz`. Adding a
+   second entry can also displace a Windows default, losing the type name
+   and icon (#748). Instead, `SupportedTypes` and `Capabilities` make the
+   application available in Open with and Default apps. Applications with a
+   cached list may need to restart before they show ArcForge.
    In File Explorer, archives associated with ArcForge use yellow zipped
    folders by default. **Settings → Formats → File Explorer icons** switches
    the current user's installed ArcForge classes to **Documents** or back.

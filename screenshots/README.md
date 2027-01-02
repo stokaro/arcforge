@@ -141,6 +141,7 @@ Real ArcForge application captures are grouped by feature. This organization fol
 | [Detached Preview on Windows](windows-detached-preview/README.md) | Win32 caption and focus, UI Automation mode controls, and Text and Hex clipboard on Windows 11 ARM64 and Server 2025 x64 |
 | [Compact Windows archive views](windows-archive-views/README.md) | List, Flat List, and Columns at 96 DPI in both appearances, including detached Preview, clipboard readback, and focus return |
 | [Windows workspace size restoration](windows-window-restore/README.md) | Native client and frame measurements across resize, relaunch, and restore from maximized on x64 and ARM64 |
+| [Windows shortcuts and file types](windows-installer-shortcuts/README.md) | First install, upgrade, Windows Settings and effective file handlers on both architectures |
 | [Windows installer](windows-msi/README.md) | The MSI on Windows 11 ARM64 and Server 2025 x64: Windows Installer progress, Programs and Features, the startup failure dialog, first launch without a console, an archive opened through the registered command, the Open with dialog, and a non-ASCII installation folder |
 | [Archive context menus](archive-context-menu/README.md) | AppKit, Win32, and Linux menus for archive rows and the open folder. Windows ARM64 and x64 Open with icons |
 | [ZIP rename](zip-rename/README.md) | Inline filename editing and the staged result on macOS 26, Windows and Linux |
